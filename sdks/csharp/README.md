@@ -19,7 +19,7 @@ Open a client and call any Rust operation through its typed method. This needs n
 ```csharp
 using Ish.Harness;
 
-using var client = IshClient.Open();
+using var client = Client.Open();
 var digest = client.CryptoSha256(new CryptoSha256Request { Text = "hello" });
 Console.WriteLine(digest.Sha256);
 ```
@@ -30,7 +30,7 @@ Run an agent with a host tool. This needs a configured model provider (here Open
 using System.Text.Json;
 using Ish.Harness;
 
-using var client = IshClient.Open();
+using var client = Client.Open();
 
 var lookup = new HostTool
 {
@@ -49,7 +49,7 @@ Console.WriteLine(response.Content);
 
 ## How it works
 
-Rust decides everything. The SDK is generated from one language-neutral description of the Rust core (`sdks/generator/describe/api.json`); no line of it is hand-written, including the native-library loader and the raw binding. Every operation has a typed request, a typed response and two methods on `IshClient`: `<Operation>` (blocking) and `<Operation>Async`. Both take a `CancellationToken`. A request with no required member may be left out.
+Rust decides everything. The SDK is generated from one language-neutral description of the Rust core (`sdks/generator/describe/api.json`); no line of it is hand-written, including the native-library loader and the raw binding. Every operation has a typed request, a typed response and two methods on `Client`: `<Operation>` (blocking) and `<Operation>Async`. Both take a `CancellationToken`. Every call takes its one request object (an empty request is `new XRequest()`), never an optional parameter.
 
 - Enums are open string-backed value types (`new ModelConfigProvider("openai_chat")`, or a plain string): Rust validates the value.
 - Classes that own a Rust handle (`ContextStore`, `PersistenceStore`, `DurableWorkflow`, ...) are created with `Create(client, request)` / `CreateAsync`, attached to a handle you already hold with `Attach`, or borrow another class's handle with `Borrow`. `Close()` releases an owned handle and is idempotent; later calls fail with Rust's `handle_closed` error.
@@ -68,10 +68,10 @@ The lookup is the same in every ISH SDK:
 
 1. the path passed in `new ClientOptions { NativeLibrary = path }`, loaded as given;
 2. the `ISH_NATIVE_LIBRARY` environment variable, which must name an existing file;
-3. the library bundled in the application directory (`AppContext.BaseDirectory`);
+3. the library bundled next to the application (the system loader looks in the application directory first);
 4. the bare library name for the system loader.
 
-One library is loaded per process: the first client decides, and a later path naming another file fails. `IshClient.Open` fails when the library's ABI major is not 4.
+One library is loaded per process: the first client decides, and a later path naming another file fails. `Client.Open` fails when the library's ABI major is not 4.
 
 ## Building from source
 

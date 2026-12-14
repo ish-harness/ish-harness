@@ -4,7 +4,7 @@ package io.github.ishharness;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
-/** Options of `IshClient.open`. */
+/** Options of `Client.open`. */
 public record ClientOptions(Optional<String> nativeLibrary) {
   /** A builder with every member unset. */
   public static Builder builder() {

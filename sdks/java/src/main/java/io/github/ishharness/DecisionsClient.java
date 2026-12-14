@@ -8,20 +8,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** The DecisionsClient class: uses the handle of None. */
+/** The DecisionsClient class: has no handle of its own. */
 public final class DecisionsClient implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
   private final DecisionsClientOptions options;
 
-  private DecisionsClient(IshClient client, HandleCell handle, DecisionsClientOptions options) {
+  private DecisionsClient(Client client, HandleCell handle, DecisionsClientOptions options) {
     this.client = client;
     this.handle = handle;
     this.options = Optional.ofNullable(options).orElseGet(() -> DecisionsClientOptions.builder().build());
   }
 
+  /** A DecisionsClient over the client: it has no handle of its own, so `close` releases nothing. */
+  public DecisionsClient(Client client, DecisionsClientOptions options) {
+    this(client, new HandleCell(client, "", false, "DecisionsClient"), options);
+  }
+
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

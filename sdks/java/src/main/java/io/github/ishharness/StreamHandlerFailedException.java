@@ -8,13 +8,16 @@ import java.util.*;
 /** The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: &lt;message&gt;'; the run was cancelled because of it. */
 public final class StreamHandlerFailedException extends IshException {
   /** A StreamHandlerFailed error (code stream_handler_failed) with its details. */
-  public StreamHandlerFailedException(String message, JsonNode details) {
-    super(message, "stream_handler_failed", details);
+  public StreamHandlerFailedException(String message, StreamHandlerFailedDetails details) {
+    super(message, "stream_handler_failed", StreamHandlerFailedDetails.encode(details));
   }
 
   StreamHandlerFailedException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public StreamHandlerFailedDetails typedDetails() {
+    return StreamHandlerFailedDetails.decode(details);
+  }
 }

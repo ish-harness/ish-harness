@@ -8,13 +8,16 @@ import java.util.*;
 /** A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed). */
 public final class StreamClosedException extends IshException {
   /** A StreamClosed error (code stream_closed) with its details. */
-  public StreamClosedException(String message, JsonNode details) {
-    super(message, "stream_closed", details);
+  public StreamClosedException(String message, StreamClosedDetails details) {
+    super(message, "stream_closed", StreamClosedDetails.encode(details));
   }
 
   StreamClosedException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public StreamClosedDetails typedDetails() {
+    return StreamClosedDetails.decode(details);
+  }
 }

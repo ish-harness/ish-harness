@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The PermissionsManager class: permissions. */
 public final class PermissionsManager implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private PermissionsManager(IshClient client, HandleCell handle) {
+  private PermissionsManager(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`permissions.create`) and owns it. */
-  public static PermissionsManager create(IshClient client, PermissionsCreateRequest request) {
+  public static PermissionsManager create(Client client, PermissionsCreateRequest request) {
     PermissionsCreateResponse response = client.call("permissions.create", Json.enc(request, PermissionsCreateRequest::encode), PermissionsCreateResponse::decode);
     return new PermissionsManager(client, new HandleCell(client, response.handle(), true, "PermissionsManager"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<PermissionsManager> createAsync(IshClient client, PermissionsCreateRequest request) {
+  public static CompletableFuture<PermissionsManager> createAsync(Client client, PermissionsCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static PermissionsManager attach(IshClient client, String handle) {
+  public static PermissionsManager attach(Client client, String handle) {
     return new PermissionsManager(client, new HandleCell(client, handle, true, "PermissionsManager"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

@@ -39,6 +39,10 @@ func hostPrimitives(handlers AgentHandlers) ([]any, []ToolHandler) {
 		primitives = append(primitives, map[string]any{"kind": "tool", "name": tool.Descriptor.Name, "has_executor": true, "descriptor": tool.Descriptor})
 		table = append(table, tool.Handler)
 	}
+	for _, workflow := range handlers.Workflows {
+		primitives = append(primitives, map[string]any{"kind": "workflow", "name": workflow.Descriptor.Name, "has_executor": true, "descriptor": workflow.Descriptor})
+		table = append(table, workflow.Handler)
+	}
 	for _, subagent := range handlers.HostSubagents {
 		primitives = append(primitives, map[string]any{"kind": "host_subagent", "name": subagent.Descriptor.Name, "has_executor": true, "descriptor": subagent.Descriptor})
 		table = append(table, subagent.Handler)
@@ -67,7 +71,7 @@ func modelArguments(request AgentRunRequest, handlers AgentHandlers) []any {
 
 func agentRoutes(handlers AgentHandlers, order []string, table []ToolHandler) (map[string]route, uint32) {
 	routes := map[string]route{}
-	tools, subagents := splitTable(order, table, len(handlers.Tools))
+	tools, subagents := splitTable(order, table, len(handlers.Tools)+len(handlers.Workflows))
 	for name, handler := range tools {
 		routes[name] = handler.route()
 	}
@@ -137,7 +141,7 @@ func (c Client) launchStream(ctx context.Context, id, payload string, session *s
 		token.release()
 		return nil, err
 	}
-	stream := &AgentStream{client: c, stream: newHandleCell(id, true, "the stream"), session: session, token: token}
+	stream := &AgentStream{client: c, stream: newSubjectCell(id, true, "", "stream"), session: session, token: token}
 	runtime.AddCleanup(stream, releaseToken, token)
 	return stream, nil
 }
@@ -274,6 +278,12 @@ func (s *AgentStream) CloseAsync() *Future[struct{}] {
 type AsyncDelegationFleet struct {
 	client Client
 	handle *handleCell
+	opened AsyncJobsOpenFleetResponse
+}
+
+// Opened is the open call's answer, as Rust gave it.
+func (e *AsyncDelegationFleet) Opened() AsyncJobsOpenFleetResponse {
+	return e.opened
 }
 
 // HandleID is the handle of the opened object.
@@ -292,15 +302,17 @@ func (e *AsyncDelegationFleet) CloseAsync() *Future[struct{}] {
 }
 
 // Cancel runs `async_fleet.cancel`.
-func (e *AsyncDelegationFleet) Cancel(request AsyncFleetCancelRequest) (result AsyncFleetCancelResponse, err error) {
+func (e *AsyncDelegationFleet) Cancel(request AsyncFleetCancelRequest) (AsyncFleetCancelResponse, error) {
+	var result AsyncFleetCancelResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncFleetCancelResponse
 	if response, err = callOp[AsyncFleetCancelResponse](e.client, "async_fleet.cancel", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -311,15 +323,17 @@ func (e *AsyncDelegationFleet) CancelAsync(request AsyncFleetCancelRequest) *Fut
 }
 
 // Drain runs `async_fleet.drain`.
-func (e *AsyncDelegationFleet) Drain(request AsyncFleetDrainRequest) (result AsyncFleetDrainResponse, err error) {
+func (e *AsyncDelegationFleet) Drain(request AsyncFleetDrainRequest) (AsyncFleetDrainResponse, error) {
+	var result AsyncFleetDrainResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncFleetDrainResponse
 	if response, err = callOp[AsyncFleetDrainResponse](e.client, "async_fleet.drain", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -330,15 +344,17 @@ func (e *AsyncDelegationFleet) DrainAsync(request AsyncFleetDrainRequest) *Futur
 }
 
 // Get runs `async_fleet.get`.
-func (e *AsyncDelegationFleet) Get(request AsyncFleetGetRequest) (result AsyncFleetGetResponse, err error) {
+func (e *AsyncDelegationFleet) Get(request AsyncFleetGetRequest) (AsyncFleetGetResponse, error) {
+	var result AsyncFleetGetResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncFleetGetResponse
 	if response, err = callOp[AsyncFleetGetResponse](e.client, "async_fleet.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -349,15 +365,17 @@ func (e *AsyncDelegationFleet) GetAsync(request AsyncFleetGetRequest) *Future[As
 }
 
 // Launch runs `async_fleet.launch`.
-func (e *AsyncDelegationFleet) Launch(request AsyncFleetLaunchRequest) (result AsyncFleetLaunchResponse, err error) {
+func (e *AsyncDelegationFleet) Launch(request AsyncFleetLaunchRequest) (AsyncFleetLaunchResponse, error) {
+	var result AsyncFleetLaunchResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncFleetLaunchResponse
 	if response, err = callOp[AsyncFleetLaunchResponse](e.client, "async_fleet.launch", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -368,15 +386,17 @@ func (e *AsyncDelegationFleet) LaunchAsync(request AsyncFleetLaunchRequest) *Fut
 }
 
 // List runs `async_fleet.list`.
-func (e *AsyncDelegationFleet) List(request AsyncFleetListRequest) (result AsyncFleetListResponse, err error) {
+func (e *AsyncDelegationFleet) List(request AsyncFleetListRequest) (AsyncFleetListResponse, error) {
+	var result AsyncFleetListResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncFleetListResponse
 	if response, err = callOp[AsyncFleetListResponse](e.client, "async_fleet.list", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -387,15 +407,17 @@ func (e *AsyncDelegationFleet) ListAsync(request AsyncFleetListRequest) *Future[
 }
 
 // RegisterSubagent runs `async_fleet.register_subagent`.
-func (e *AsyncDelegationFleet) RegisterSubagent(request AsyncFleetRegisterSubagentRequest) (result AsyncFleetRegisterSubagentResponse, err error) {
+func (e *AsyncDelegationFleet) RegisterSubagent(request AsyncFleetRegisterSubagentRequest) (AsyncFleetRegisterSubagentResponse, error) {
+	var result AsyncFleetRegisterSubagentResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncFleetRegisterSubagentResponse
 	if response, err = callOp[AsyncFleetRegisterSubagentResponse](e.client, "async_fleet.register_subagent", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -406,15 +428,17 @@ func (e *AsyncDelegationFleet) RegisterSubagentAsync(request AsyncFleetRegisterS
 }
 
 // ToolAction runs `async_fleet.tool_action`.
-func (e *AsyncDelegationFleet) ToolAction(request AsyncFleetToolActionRequest) (result AsyncFleetToolActionResponse, err error) {
+func (e *AsyncDelegationFleet) ToolAction(request AsyncFleetToolActionRequest) (AsyncFleetToolActionResponse, error) {
+	var result AsyncFleetToolActionResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncFleetToolActionResponse
 	if response, err = callOp[AsyncFleetToolActionResponse](e.client, "async_fleet.tool_action", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -425,15 +449,17 @@ func (e *AsyncDelegationFleet) ToolActionAsync(request AsyncFleetToolActionReque
 }
 
 // ToolDefinitions runs `async_fleet.tool_definitions`.
-func (e *AsyncDelegationFleet) ToolDefinitions(request AsyncFleetToolDefinitionsRequest) (result AsyncFleetToolDefinitionsResponse, err error) {
+func (e *AsyncDelegationFleet) ToolDefinitions(request AsyncFleetToolDefinitionsRequest) (AsyncFleetToolDefinitionsResponse, error) {
+	var result AsyncFleetToolDefinitionsResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncFleetToolDefinitionsResponse
 	if response, err = callOp[AsyncFleetToolDefinitionsResponse](e.client, "async_fleet.tool_definitions", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -452,7 +478,7 @@ func (c Client) OpenAsyncFleet(request AsyncJobsOpenFleetRequest, handlers map[s
 		return nil, err
 	}
 	handle := response.Handle
-	return &AsyncDelegationFleet{client: c, handle: newHandleCell(handle, true, "AsyncDelegationFleet")}, nil
+	return &AsyncDelegationFleet{client: c, handle: newHandleCell(handle, true, "AsyncDelegationFleet"), opened: response}, nil
 }
 
 // OpenAsyncFleetAsync is the async form of OpenAsyncFleet.
@@ -464,6 +490,12 @@ func (c Client) OpenAsyncFleetAsync(request AsyncJobsOpenFleetRequest, handlers 
 type AgentHttpServer struct {
 	client Client
 	handle *handleCell
+	opened HttpServerOpenResponse
+}
+
+// Opened is the open call's answer, as Rust gave it.
+func (e *AgentHttpServer) Opened() HttpServerOpenResponse {
+	return e.opened
 }
 
 // HandleID is the handle of the opened object.
@@ -482,15 +514,17 @@ func (e *AgentHttpServer) CloseAsync() *Future[struct{}] {
 }
 
 // The bound address of the agent HTTP server; listening is false before http_server.start.
-func (e *AgentHttpServer) Address(request HttpServerAddressRequest) (result HttpServerAddressResponse, err error) {
+func (e *AgentHttpServer) Address(request HttpServerAddressRequest) (HttpServerAddressResponse, error) {
+	var result HttpServerAddressResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response HttpServerAddressResponse
 	if response, err = callOp[HttpServerAddressResponse](e.client, "http_server.address", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -501,15 +535,17 @@ func (e *AgentHttpServer) AddressAsync(request HttpServerAddressRequest) *Future
 }
 
 // Bind the agent HTTP server's socket and start serving on Rust threads. Fails with code bind_failed when the address cannot be bound and invalid_state when the server already started or was stopped.
-func (e *AgentHttpServer) Start(request HttpServerStartRequest) (result HttpServerStartResponse, err error) {
+func (e *AgentHttpServer) Start(request HttpServerStartRequest) (HttpServerStartResponse, error) {
+	var result HttpServerStartResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response HttpServerStartResponse
 	if response, err = callOp[HttpServerStartResponse](e.client, "http_server.start", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -520,15 +556,17 @@ func (e *AgentHttpServer) StartAsync(request HttpServerStartRequest) *Future[Htt
 }
 
 // Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections and release the handle. Stopping a stopped server again returns the same answer.
-func (e *AgentHttpServer) Stop(request HttpServerStopRequest) (result HttpServerStopResponse, err error) {
+func (e *AgentHttpServer) Stop(request HttpServerStopRequest) (HttpServerStopResponse, error) {
+	var result HttpServerStopResponse
+	var err error
 	var id string
 	if id, err = e.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response HttpServerStopResponse
 	if response, err = callOp[HttpServerStopResponse](e.client, "http_server.stop", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -543,14 +581,14 @@ func (c Client) OpenHttpServer(request HttpServerOpenRequest, handlers map[strin
 	if err := checkFixed(handlers, []string{"run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"}); err != nil {
 		return nil, err
 	}
-	request.Handlers = handlerNames[HttpServerOpenRequestHandlersItem](handlers)
+	request.Handlers = handlerNames[HttpServerOpenRequestHandlersItem](handlers, "stream_next", "stream_close")
 	session := newSession(context.Background(), nil, toolTable(handlers), true, []string{"__ish_http_server_closed"})
 	response, err := openOn[HttpServerOpenResponse](c, native.Loaded().HttpServerOpen, request, session)
 	if err != nil {
 		return nil, err
 	}
 	handle := response.Handle
-	return &AgentHttpServer{client: c, handle: newHandleCell(handle, true, "AgentHttpServer")}, nil
+	return &AgentHttpServer{client: c, handle: newHandleCell(handle, true, "AgentHttpServer"), opened: response}, nil
 }
 
 // OpenHttpServerAsync is the async form of OpenHttpServer.

@@ -8,41 +8,16 @@ import java.util.*;
 /** agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit). */
 public final class ToolDispatchException extends IshException {
   /** A ToolDispatch error (code tool_dispatch_error) with its details. */
-  public ToolDispatchException(String message, JsonNode details) {
-    super(message, "tool_dispatch_error", details);
+  public ToolDispatchException(String message, ToolDispatchDetails details) {
+    super(message, "tool_dispatch_error", ToolDispatchDetails.encode(details));
   }
 
   ToolDispatchException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `reason` detail, when present and of its type. */
-  public Optional<String> reason() {
-    return Json.opt(details, "reason", Json::asString);
-  }
-
-  /** The `tool_name` detail, when present and of its type. */
-  public Optional<String> toolName() {
-    return Json.opt(details, "tool_name", Json::asString);
-  }
-
-  /** The `parameter_name` detail, when present and of its type. */
-  public Optional<String> parameterName() {
-    return Json.opt(details, "parameter_name", Json::asString);
-  }
-
-  /** The `call_count` detail, when present and of its type. */
-  public Optional<Long> callCount() {
-    return Json.opt(details, "call_count", Json::asLong);
-  }
-
-  /** The `limit` detail, when present and of its type. */
-  public Optional<Long> limit() {
-    return Json.opt(details, "limit", Json::asLong);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ToolDispatchDetails typedDetails() {
+    return ToolDispatchDetails.decode(details);
   }
 }

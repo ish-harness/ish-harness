@@ -18,9 +18,9 @@ Open an explicit client and call any Rust operation through its typed method. Th
 ```java
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.CryptoSha256Request;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.Client;
 
-try (IshClient ish = IshClient.open(ClientOptions.builder().build())) {
+try (Client ish = Client.open(ClientOptions.builder().build())) {
     var digest = ish.cryptoSha256(CryptoSha256Request.builder().text("hello").build());
     System.out.println(digest.sha256());
 }
@@ -29,17 +29,17 @@ try (IshClient ish = IshClient.open(ClientOptions.builder().build())) {
 Run an agent with a host tool. This needs a configured model provider:
 
 ```java
-import com.fasterxml.jackson.databind.node.TextNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.ishharness.AgentHandlers;
 import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.HostTool;
-import io.github.ishharness.IshClient;
+import io.github.ishharness.Client;
 import io.github.ishharness.ToolDescriptor;
 import io.github.ishharness.ToolHandler;
 
-try (IshClient ish = IshClient.open(ClientOptions.builder().build())) {
-    ToolHandler weather = ToolHandler.blocking((name, arguments, cancel) -> TextNode.valueOf("Sunny"));
+try (Client ish = Client.open(ClientOptions.builder().build())) {
+    ToolHandler weather = ToolHandler.blocking((name, arguments, cancel) -> new ObjectMapper().valueToTree("Sunny"));
     AgentHandlers handlers = AgentHandlers.builder()
         .tools(List.of(new HostTool(ToolDescriptor.builder().name("weather").description("Look up the weather").build(), weather)))
         .build();
@@ -56,9 +56,9 @@ Every SDK (Python, TypeScript, Go, C#, Java and Rust) is generated from the same
 - Every call has a blocking form `name` and an async form `nameAsync` that returns a `CompletableFuture`.
 - The client is explicit. `close()` is idempotent and every later call fails with Rust's `client_closed` error.
 - Enums are open string-backed value types and Rust validates them.
-- Cancellation is a `CompletableFuture<Void>` you complete; pass `null` for none.
+- Cancellation is a `Cancellation` you create and `cancel()`; pass `null` for none.
 - One handler class per callback kind (`ToolHandler`, `ModelHandler`, `LifecycleHandler`, `PolicyDecisionHandler`, `StreamHandler`, `StorageHandler`), each built with `blocking(...)` or `asynchronous(...)`.
-- A stream (`AgentStream`) is `Iterable`, has `next`, `request`, `result` and `close`, and each has an async form.
+- A stream (`AgentStream`) is `Iterable` (synchronous iteration) and has `aiter()` (asynchronous iteration, a `Flow.Publisher`), `next`, `request`, `result` and `close`; each has an async form.
 - Errors are one hierarchy generated from Rust's error catalogue: `IshException` with `code`, `details` and Rust's message verbatim, and a subclass per error type. When a host callback caused the failure, `getCause()` is the exception your callback threw.
 - Facade classes (`Scratchpad`, `ContextStore`, `PersistenceStore`, `DurableWorkflow` and the rest) are made with `create`, `attach` or `borrow`; each owns a Rust handle and `close()` releases it.
 

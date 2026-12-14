@@ -58,11 +58,16 @@ public class IshException : Exception
 
 internal static class Errors
 {
-    /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown code is the base error).</summary>
-    internal static IshException Create(string? code, string message, JsonElement details, Exception? cause) => code switch
+    private delegate IshException Make(string code, string message, JsonElement details, Exception? cause);
+
+    /// <summary>The class the catalogue gives each stable code.</summary>
+    private static readonly IReadOnlyDictionary<string, Make> Classes = new Dictionary<string, Make>
     {
-%%arms%%        _ => new IshException(code, message, details, cause),
-    };
+%%arms%%    };
+
+    /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown code is the base error).</summary>
+    internal static IshException Create(string? code, string message, JsonElement details, Exception? cause) =>
+        Classes.TryGetValue(code ?? "", out var make) ? make(code!, message, details, cause) : new IshException(code, message, details, cause);
 
     internal static IshException InvalidArgument(string message) => Create("invalid_argument", message, default, null);
 
@@ -87,15 +92,14 @@ internal static class Errors
     /// <summary>The typed error of a failed envelope; when the call failed because of a host request, that request's host error is the cause.</summary>
     internal static IshException FromEnvelope(JsonElement envelope, Session? session, Exception? hostCause = null)
     {
-        var message = envelope.ValueKind == JsonValueKind.Object && envelope.TryGetProperty("error", out var text) && text.ValueKind == JsonValueKind.String
-            ? text.GetString()! : "native call failed";
-        var code = envelope.ValueKind == JsonValueKind.Object && envelope.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-        var details = envelope.ValueKind == JsonValueKind.Object && envelope.TryGetProperty("details", out var d) && d.ValueKind == JsonValueKind.Object ? d : default;
-        var cause = hostCause;
-        if (session is not null && details.ValueKind == JsonValueKind.Object && details.TryGetProperty("callback_id", out var id) && id.TryGetUInt64(out var number))
-            cause = session.Failure(number);
-        return Create(code, message, details, cause);
+        var details = Codec.Member(envelope, "details", JsonValueKind.Object) ?? default;
+        var message = Codec.Member(envelope, "error", JsonValueKind.String)?.GetString() ?? "native call failed";
+        var code = Codec.Member(envelope, "code", JsonValueKind.String)?.GetString();
+        return Create(code, message, details, Cause(session, details, hostCause));
     }
+
+    private static Exception? Cause(Session? session, JsonElement details, Exception? hostCause) =>
+        session is not null && Codec.Member(details, "callback_id", JsonValueKind.Number) is { } id && id.TryGetUInt64(out var number) ? session.Failure(number) : hostCause;
 }
 
 %%classes%%

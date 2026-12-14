@@ -8,18 +8,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** The PromptAssembler class: uses the handle of None. */
+/** The PromptAssembler class: has no handle of its own. */
 public final class PromptAssembler implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private PromptAssembler(IshClient client, HandleCell handle) {
+  private PromptAssembler(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
+  /** A PromptAssembler over the client: it has no handle of its own, so `close` releases nothing. */
+  public PromptAssembler(Client client) {
+    this(client, new HandleCell(client, "", false, "PromptAssembler"));
+  }
+
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

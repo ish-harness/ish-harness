@@ -7,87 +7,95 @@ using System.Text.Json.Serialization;
 
 namespace Ish.Harness;
 
-public sealed partial class IshClient
+public sealed partial class Client
 {
     /// <summary>Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names.</summary>
     private (string Request, Dictionary<string, Route> Routes, uint Mask) ComposeAgent(AgentRunRequest request, AgentHandlers handlers, CancellationToken cancel)
     {
-        var primitives = new List<object>();
-        var table = new List<ToolHandler>();
-        var served = handlers.Tools.Select(t => ("tool", t.Descriptor.Name, (object)t.Descriptor, t.Handler))
-            .Concat(handlers.Workflows.Select(w => ("workflow", w.Descriptor.Name, (object)w.Descriptor, w.Handler)))
-            .Concat(handlers.HostSubagents.Select(s => ("host_subagent", s.Descriptor.Name, (object)s.Descriptor, s.Handler)));
-        foreach (var (kind, name, descriptor, handler) in served)
-        {
-            primitives.Add(new Dictionary<string, object?> { ["kind"] = kind, ["name"] = name, ["has_executor"] = true, ["descriptor"] = descriptor });
-            table.Add(handler);
-        }
-        var host = new Dictionary<string, object?> { ["primitives"] = primitives };
-        if (handlers.HostPersistence.Count > 0) host["persistence_hooks"] = handlers.HostPersistence.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
-        var modelArguments = new List<object>();
-        foreach (var (field, given) in new[] { ("model_provider", handlers.Model is not null), ("draft_model_provider", handlers.DraftModel is not null) })
-        {
-            if (given) modelArguments.Add(new Dictionary<string, object?> { ["field"] = field, ["host_provider"] = true, ["config"] = request.Model is not null });
-        }
-        if (modelArguments.Count > 0)
-        {
-            host["model_arguments"] = modelArguments;
-            host["model_provider_options"] = request.Model;
-        }
         RequireOpen();
-        var composed = Runtime.NativeCall("agent.request.compose", Codec.Encode(new Dictionary<string, object?> { ["request"] = request, ["host"] = host }), cancel);
-        var order = new List<string>();
-        if (composed.ValueKind == JsonValueKind.Object && composed.TryGetProperty("primitive_order", out var listed) && listed.ValueKind == JsonValueKind.Array)
+        var served = Served(handlers);
+        var facts = new Dictionary<string, object?> { ["request"] = request, ["host"] = HostFacts(request, handlers, served) };
+        var composed = Runtime.NativeCall("agent.request.compose", Codec.Encode(facts), cancel);
+        var routes = PrimitiveRoutes(handlers, PrimitiveNames(composed, served.Count), served.Count(s => s.Kind != "host_subagent"));
+        var mask = AddHandlerRoutes(handlers, routes);
+        return (Codec.Member(composed, "request") is { } composedRequest ? composedRequest.GetRawText() : "null", routes, mask);
+    }
+
+    private sealed record Primitive(string Kind, string? Name, object Descriptor, ToolHandler Handler);
+
+    /// <summary>The host primitives in the order they are reported: tools, workflows, host subagents.</summary>
+    private static List<Primitive> Served(AgentHandlers handlers) =>
+        handlers.Tools.Select(t => new Primitive("tool", t.Descriptor.Name, t.Descriptor, t.Handler))
+            .Concat(handlers.Workflows.Select(w => new Primitive("workflow", w.Descriptor.Name, w.Descriptor, w.Handler)))
+            .Concat(handlers.HostSubagents.Select(s => new Primitive("host_subagent", s.Descriptor.Name, s.Descriptor, s.Handler)))
+            .ToList();
+
+    private static Dictionary<string, object?> HostFacts(AgentRunRequest request, AgentHandlers handlers, List<Primitive> served)
+    {
+        var primitives = served.Select(s => (object)new Dictionary<string, object?> { ["kind"] = s.Kind, ["name"] = s.Name, ["has_executor"] = true, ["descriptor"] = s.Descriptor }).ToList();
+        var models = ModelArguments(request, handlers);
+        var host = new Dictionary<string, object?> { ["primitives"] = primitives };
+        var optional = new (string Key, object? Value, bool Present)[]
         {
-            foreach (var item in listed.EnumerateArray())
-            {
-                if (item.ValueKind == JsonValueKind.String) order.Add(item.GetString()!);
-            }
-        }
-        var routes = new Dictionary<string, Route>();
-        var subagents = new Dictionary<string, ToolHandler>();
-        var tools = new Dictionary<string, ToolHandler>();
-        for (var index = 0; index < table.Count && index < order.Count; index++)
+            ("persistence_hooks", handlers.HostPersistence.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList(), handlers.HostPersistence.Count > 0),
+            ("model_arguments", models, models.Count > 0),
+            ("model_provider_options", request.Model, models.Count > 0),
+        };
+        foreach (var (key, value, present) in optional)
         {
-            if (index < handlers.Tools.Count + handlers.Workflows.Count) tools[order[index]] = table[index];
-            else subagents[order[index]] = table[index];
+            if (present) host[key] = value;
         }
-        foreach (var (name, handler) in tools) routes[name] = handler.AsRoute();
-        if (subagents.Count > 0) routes["__ish_host_subagent"] = ToolHandler.Selected(subagents, "subagent_name", "subagent");
-        if (handlers.HostPersistence.Count > 0) routes["__ish_host_persistence"] = ToolHandler.Selected(handlers.HostPersistence, "hook", "host_persistence");
-        uint mask = 0;
-        if (handlers.Stream is { } stream)
+        return host;
+    }
+
+    private static List<object> ModelArguments(AgentRunRequest request, AgentHandlers handlers) =>
+        new[] { ("model_provider", (object?)handlers.Model), ("draft_model_provider", (object?)handlers.DraftModel) }
+            .Where(m => m.Item2 is not null)
+            .Select(m => (object)new Dictionary<string, object?> { ["field"] = m.Item1, ["host_provider"] = true, ["config"] = request.Model is not null })
+            .ToList();
+
+    /// <summary>The names of Rust's primitive order (as many as there are primitives served).</summary>
+    private static List<string> PrimitiveNames(JsonElement composed, int served) =>
+        (Codec.Member(composed, "primitive_order", JsonValueKind.Array)?.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.String).Select(i => i.GetString()!).ToList() ?? [])
+            .Take(served).ToList();
+
+    private static Dictionary<string, ToolHandler> Named(IEnumerable<(string Name, ToolHandler Handler)> items)
+    {
+        var table = new Dictionary<string, ToolHandler>();
+        foreach (var (name, handler) in items) table[name] = handler;
+        return table;
+    }
+
+    /// <summary>The routes of the primitives Rust's answer names: the first `tools` are tools or workflows served by name, the rest host subagents.</summary>
+    private static Dictionary<string, Route> PrimitiveRoutes(AgentHandlers handlers, List<string> order, int tools)
+    {
+        var table = handlers.Tools.Select(t => t.Handler).Concat(handlers.Workflows.Select(w => w.Handler)).Concat(handlers.HostSubagents.Select(s => s.Handler));
+        var named = order.Zip(table, (name, handler) => (name, handler)).Select((pair, index) => (pair.name, pair.handler, index)).ToList();
+        var routes = Named(named.Where(p => p.index < tools).Select(p => (p.name, p.handler))).ToDictionary(p => p.Key, p => p.Value.AsRoute());
+        AddSelected(routes, "__ish_host_subagent", Named(named.Where(p => p.index >= tools).Select(p => (p.name, p.handler))), "subagent_name", "subagent");
+        AddSelected(routes, "__ish_host_persistence", handlers.HostPersistence, "hook", "host_persistence");
+        return routes;
+    }
+
+    private static void AddSelected(Dictionary<string, Route> routes, string callback, IReadOnlyDictionary<string, ToolHandler> table, string field, string subject)
+    {
+        if (table.Count > 0) routes[callback] = ToolHandler.Selected(table, field, subject);
+    }
+
+    /// <summary>Adds the route of every handler given to the table of routes; the mask names them to Rust.</summary>
+    private static uint AddHandlerRoutes(AgentHandlers handlers, Dictionary<string, Route> routes)
+    {
+        var served = new (uint Mask, string Callback, Route? Route)[]
         {
-            mask |= 32;
-            routes["__ish_event"] = stream.AsRoute();
-        }
-        if (handlers.Lifecycle is { } lifecycle)
-        {
-            mask |= 2;
-            routes["__ish_lifecycle"] = lifecycle.AsRoute();
-        }
-        if (handlers.Model is { } model)
-        {
-            mask |= 4;
-            routes["__ish_model"] = model.AsRoute();
-        }
-        if (handlers.DraftModel is { } draftModel)
-        {
-            mask |= 16;
-            routes["__ish_draft_model"] = draftModel.AsRoute();
-        }
-        if (handlers.PolicyDecision is { } policyDecision)
-        {
-            mask |= 1;
-            routes["__ish_policy_decision"] = policyDecision.AsRoute();
-        }
-        if (handlers.ToolStages is { } toolStages)
-        {
-            mask |= 8;
-            routes["__ish_tool_stage"] = toolStages.AsRoute();
-        }
-        var requestText = composed.ValueKind == JsonValueKind.Object && composed.TryGetProperty("request", out var composedRequest) ? composedRequest.GetRawText() : "null";
-        return (requestText, routes, mask);
+            (32u, "__ish_event", handlers.Stream?.AsRoute()),
+            (2u, "__ish_lifecycle", handlers.Lifecycle?.AsRoute()),
+            (4u, "__ish_model", handlers.Model?.AsRoute()),
+            (16u, "__ish_draft_model", handlers.DraftModel?.AsRoute()),
+            (1u, "__ish_policy_decision", handlers.PolicyDecision?.AsRoute()),
+            (8u, "__ish_tool_stage", handlers.ToolStages?.AsRoute()),
+        };
+        foreach (var (_, callback, route) in served.Where(s => s.Route is not null)) routes[callback] = route!;
+        return served.Where(s => s.Route is not null).Aggregate(0u, (mask, s) => mask | s.Mask);
     }
 
     /// <summary>Runs the agent (`agent.run`): the request, the handlers and the cancellation token.</summary>
@@ -190,12 +198,12 @@ public sealed partial class IshClient
 /// <summary>One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration, `Result` and `Close`.</summary>
 public sealed class AgentStream : IEnumerable<IReadOnlyDictionary<string, JsonElement>>, IAsyncEnumerable<IReadOnlyDictionary<string, JsonElement>>, IDisposable, IAsyncDisposable
 {
-    private readonly IshClient _client;
+    private readonly Client _client;
     private readonly HandleCell _stream;
     private readonly Task<string> _done;
     private int _ended;
 
-    internal AgentStream(IshClient client, HandleCell stream, Task<string> done)
+    internal AgentStream(Client client, HandleCell stream, Task<string> done)
     {
         _client = client;
         _stream = stream;
@@ -292,10 +300,10 @@ public sealed class AgentStream : IEnumerable<IReadOnlyDictionary<string, JsonEl
 /// <summary>A fleet of asynchronous subagent jobs run by host handlers.</summary>
 public sealed class AsyncDelegationFleet : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient _client;
+    private readonly Client _client;
     private readonly HandleCell _handle;
 
-    internal AsyncDelegationFleet(IshClient client, HandleCell handle)
+    internal AsyncDelegationFleet(Client client, HandleCell handle)
     {
         _client = client;
         _handle = handle;
@@ -417,10 +425,10 @@ public sealed class AsyncDelegationFleet : IDisposable, IAsyncDisposable
 /// <summary>The agent HTTP server: Rust owns the socket, the host serves the routes.</summary>
 public sealed class AgentHttpServer : IDisposable, IAsyncDisposable
 {
-    private readonly IshClient _client;
+    private readonly Client _client;
     private readonly HandleCell _handle;
 
-    internal AgentHttpServer(IshClient client, HandleCell handle)
+    internal AgentHttpServer(Client client, HandleCell handle)
     {
         _client = client;
         _handle = handle;

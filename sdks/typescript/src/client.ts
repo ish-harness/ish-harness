@@ -129,4261 +129,4261 @@ export class Client {
     return data;
   }
 
-  a2aClear(request: A2aClearRequest = {}): A2aClearResponse {
+  a2aClear(request: A2aClearRequest): A2aClearResponse {
     return this.call("a2a.clear", request) as A2aClearResponse;
   }
 
   /** The asynchronous counterpart of `a2aClear`. */
-  async a2aClearAsync(request: A2aClearRequest = {}): Promise<A2aClearResponse> {
+  async a2aClearAsync(request: A2aClearRequest): Promise<A2aClearResponse> {
     return (await this.callAsync("a2a.clear", request)) as A2aClearResponse;
   }
 
-  a2aCreate(request: A2aCreateRequest = {}): A2aCreateResponse {
+  a2aCreate(request: A2aCreateRequest): A2aCreateResponse {
     return this.call("a2a.create", request) as A2aCreateResponse;
   }
 
   /** The asynchronous counterpart of `a2aCreate`. */
-  async a2aCreateAsync(request: A2aCreateRequest = {}): Promise<A2aCreateResponse> {
+  async a2aCreateAsync(request: A2aCreateRequest): Promise<A2aCreateResponse> {
     return (await this.callAsync("a2a.create", request)) as A2aCreateResponse;
   }
 
-  a2aEndpointRegister(request: A2aEndpointRegisterRequest = {}): A2aEndpointRegisterResponse {
+  a2aEndpointRegister(request: A2aEndpointRegisterRequest): A2aEndpointRegisterResponse {
     return this.call("a2a.endpoint.register", request) as A2aEndpointRegisterResponse;
   }
 
   /** The asynchronous counterpart of `a2aEndpointRegister`. */
-  async a2aEndpointRegisterAsync(request: A2aEndpointRegisterRequest = {}): Promise<A2aEndpointRegisterResponse> {
+  async a2aEndpointRegisterAsync(request: A2aEndpointRegisterRequest): Promise<A2aEndpointRegisterResponse> {
     return (await this.callAsync("a2a.endpoint.register", request)) as A2aEndpointRegisterResponse;
   }
 
-  a2aEndpointUnregister(request: A2aEndpointUnregisterRequest = {}): A2aEndpointUnregisterResponse {
+  a2aEndpointUnregister(request: A2aEndpointUnregisterRequest): A2aEndpointUnregisterResponse {
     return this.call("a2a.endpoint.unregister", request) as A2aEndpointUnregisterResponse;
   }
 
   /** The asynchronous counterpart of `a2aEndpointUnregister`. */
-  async a2aEndpointUnregisterAsync(request: A2aEndpointUnregisterRequest = {}): Promise<A2aEndpointUnregisterResponse> {
+  async a2aEndpointUnregisterAsync(request: A2aEndpointUnregisterRequest): Promise<A2aEndpointUnregisterResponse> {
     return (await this.callAsync("a2a.endpoint.unregister", request)) as A2aEndpointUnregisterResponse;
   }
 
-  a2aHistory(request: A2aHistoryRequest = {}): A2aHistoryResponse {
+  a2aHistory(request: A2aHistoryRequest): A2aHistoryResponse {
     return this.call("a2a.history", request) as A2aHistoryResponse;
   }
 
   /** The asynchronous counterpart of `a2aHistory`. */
-  async a2aHistoryAsync(request: A2aHistoryRequest = {}): Promise<A2aHistoryResponse> {
+  async a2aHistoryAsync(request: A2aHistoryRequest): Promise<A2aHistoryResponse> {
     return (await this.callAsync("a2a.history", request)) as A2aHistoryResponse;
   }
 
-  a2aLimits(request: A2aLimitsRequest = {}): A2aLimitsResponse {
+  a2aLimits(request: A2aLimitsRequest): A2aLimitsResponse {
     return this.call("a2a.limits", request) as A2aLimitsResponse;
   }
 
   /** The asynchronous counterpart of `a2aLimits`. */
-  async a2aLimitsAsync(request: A2aLimitsRequest = {}): Promise<A2aLimitsResponse> {
+  async a2aLimitsAsync(request: A2aLimitsRequest): Promise<A2aLimitsResponse> {
     return (await this.callAsync("a2a.limits", request)) as A2aLimitsResponse;
   }
 
-  a2aMessageAppend(request: A2aMessageAppendRequest = {}): A2aMessageAppendResponse {
+  a2aMessageAppend(request: A2aMessageAppendRequest): A2aMessageAppendResponse {
     return this.call("a2a.message.append", request) as A2aMessageAppendResponse;
   }
 
   /** The asynchronous counterpart of `a2aMessageAppend`. */
-  async a2aMessageAppendAsync(request: A2aMessageAppendRequest = {}): Promise<A2aMessageAppendResponse> {
+  async a2aMessageAppendAsync(request: A2aMessageAppendRequest): Promise<A2aMessageAppendResponse> {
     return (await this.callAsync("a2a.message.append", request)) as A2aMessageAppendResponse;
   }
 
-  a2aMessageCreate(request: A2aMessageCreateRequest = {}): A2aMessageCreateResponse {
+  a2aMessageCreate(request: A2aMessageCreateRequest): A2aMessageCreateResponse {
     return this.call("a2a.message.create", request) as A2aMessageCreateResponse;
   }
 
   /** The asynchronous counterpart of `a2aMessageCreate`. */
-  async a2aMessageCreateAsync(request: A2aMessageCreateRequest = {}): Promise<A2aMessageCreateResponse> {
+  async a2aMessageCreateAsync(request: A2aMessageCreateRequest): Promise<A2aMessageCreateResponse> {
     return (await this.callAsync("a2a.message.create", request)) as A2aMessageCreateResponse;
   }
 
-  a2aMessageRoute(request: A2aMessageRouteRequest = {}): A2aMessageRouteResponse {
+  a2aMessageRoute(request: A2aMessageRouteRequest): A2aMessageRouteResponse {
     return this.call("a2a.message.route", request) as A2aMessageRouteResponse;
   }
 
   /** The asynchronous counterpart of `a2aMessageRoute`. */
-  async a2aMessageRouteAsync(request: A2aMessageRouteRequest = {}): Promise<A2aMessageRouteResponse> {
+  async a2aMessageRouteAsync(request: A2aMessageRouteRequest): Promise<A2aMessageRouteResponse> {
     return (await this.callAsync("a2a.message.route", request)) as A2aMessageRouteResponse;
   }
 
-  a2aStats(request: A2aStatsRequest = {}): A2aStatsResponse {
+  a2aStats(request: A2aStatsRequest): A2aStatsResponse {
     return this.call("a2a.stats", request) as A2aStatsResponse;
   }
 
   /** The asynchronous counterpart of `a2aStats`. */
-  async a2aStatsAsync(request: A2aStatsRequest = {}): Promise<A2aStatsResponse> {
+  async a2aStatsAsync(request: A2aStatsRequest): Promise<A2aStatsResponse> {
     return (await this.callAsync("a2a.stats", request)) as A2aStatsResponse;
   }
 
-  abiSchema(request: AbiSchemaRequest = {}): AbiSchemaResponse {
+  abiSchema(request: AbiSchemaRequest): AbiSchemaResponse {
     return this.call("abi.schema", request) as AbiSchemaResponse;
   }
 
   /** The asynchronous counterpart of `abiSchema`. */
-  async abiSchemaAsync(request: AbiSchemaRequest = {}): Promise<AbiSchemaResponse> {
+  async abiSchemaAsync(request: AbiSchemaRequest): Promise<AbiSchemaResponse> {
     return (await this.callAsync("abi.schema", request)) as AbiSchemaResponse;
   }
 
-  abiValidate(request: AbiValidateRequest = {}): AbiValidation {
+  abiValidate(request: AbiValidateRequest): AbiValidation {
     return this.call("abi.validate", request) as AbiValidation;
   }
 
   /** The asynchronous counterpart of `abiValidate`. */
-  async abiValidateAsync(request: AbiValidateRequest = {}): Promise<AbiValidation> {
+  async abiValidateAsync(request: AbiValidateRequest): Promise<AbiValidation> {
     return (await this.callAsync("abi.validate", request)) as AbiValidation;
   }
 
-  acpCompleteTurn(request: AcpCompleteTurnRequest = {}): AcpCompleteTurnResponse {
+  acpCompleteTurn(request: AcpCompleteTurnRequest): AcpCompleteTurnResponse {
     return this.call("acp.complete_turn", request) as AcpCompleteTurnResponse;
   }
 
   /** The asynchronous counterpart of `acpCompleteTurn`. */
-  async acpCompleteTurnAsync(request: AcpCompleteTurnRequest = {}): Promise<AcpCompleteTurnResponse> {
+  async acpCompleteTurnAsync(request: AcpCompleteTurnRequest): Promise<AcpCompleteTurnResponse> {
     return (await this.callAsync("acp.complete_turn", request)) as AcpCompleteTurnResponse;
   }
 
-  acpCreate(request: AcpCreateRequest = {}): AcpCreateResponse {
+  acpCreate(request: AcpCreateRequest): AcpCreateResponse {
     return this.call("acp.create", request) as AcpCreateResponse;
   }
 
   /** The asynchronous counterpart of `acpCreate`. */
-  async acpCreateAsync(request: AcpCreateRequest = {}): Promise<AcpCreateResponse> {
+  async acpCreateAsync(request: AcpCreateRequest): Promise<AcpCreateResponse> {
     return (await this.callAsync("acp.create", request)) as AcpCreateResponse;
   }
 
-  acpHandleRpc(request: AcpHandleRpcRequest = {}): AcpHandleRpcResponse {
+  acpHandleRpc(request: AcpHandleRpcRequest): AcpHandleRpcResponse {
     return this.call("acp.handle_rpc", request) as AcpHandleRpcResponse;
   }
 
   /** The asynchronous counterpart of `acpHandleRpc`. */
-  async acpHandleRpcAsync(request: AcpHandleRpcRequest = {}): Promise<AcpHandleRpcResponse> {
+  async acpHandleRpcAsync(request: AcpHandleRpcRequest): Promise<AcpHandleRpcResponse> {
     return (await this.callAsync("acp.handle_rpc", request)) as AcpHandleRpcResponse;
   }
 
-  acpSessionStatus(request: AcpSessionStatusRequest = {}): AcpSessionStatusResponse {
+  acpSessionStatus(request: AcpSessionStatusRequest): AcpSessionStatusResponse {
     return this.call("acp.session_status", request) as AcpSessionStatusResponse;
   }
 
   /** The asynchronous counterpart of `acpSessionStatus`. */
-  async acpSessionStatusAsync(request: AcpSessionStatusRequest = {}): Promise<AcpSessionStatusResponse> {
+  async acpSessionStatusAsync(request: AcpSessionStatusRequest): Promise<AcpSessionStatusResponse> {
     return (await this.callAsync("acp.session_status", request)) as AcpSessionStatusResponse;
   }
 
   /** Normalises what a host-object runner read off its model, tools and handles into the agent.run request */
-  agentHostRunnerPrepare(request: AgentHostRunnerPrepareRequest = {}): AgentHostRunnerPrepareResponse {
+  agentHostRunnerPrepare(request: AgentHostRunnerPrepareRequest): AgentHostRunnerPrepareResponse {
     return this.call("agent.host_runner.prepare", request) as AgentHostRunnerPrepareResponse;
   }
 
   /** The asynchronous counterpart of `agentHostRunnerPrepare`. */
-  async agentHostRunnerPrepareAsync(request: AgentHostRunnerPrepareRequest = {}): Promise<AgentHostRunnerPrepareResponse> {
+  async agentHostRunnerPrepareAsync(request: AgentHostRunnerPrepareRequest): Promise<AgentHostRunnerPrepareResponse> {
     return (await this.callAsync("agent.host_runner.prepare", request)) as AgentHostRunnerPrepareResponse;
   }
 
-  agentOptionsValidate(request: AgentOptionsValidateRequest = {}): AgentOptionsValidateResponse {
+  agentOptionsValidate(request: AgentOptionsValidateRequest): AgentOptionsValidateResponse {
     return this.call("agent.options.validate", request) as AgentOptionsValidateResponse;
   }
 
   /** The asynchronous counterpart of `agentOptionsValidate`. */
-  async agentOptionsValidateAsync(request: AgentOptionsValidateRequest = {}): Promise<AgentOptionsValidateResponse> {
+  async agentOptionsValidateAsync(request: AgentOptionsValidateRequest): Promise<AgentOptionsValidateResponse> {
     return (await this.callAsync("agent.options.validate", request)) as AgentOptionsValidateResponse;
   }
 
-  agentRequestCompose(request: AgentRequestComposeRequest = {}): AgentRequestComposeResponse {
+  agentRequestCompose(request: AgentRequestComposeRequest): AgentRequestComposeResponse {
     return this.call("agent.request.compose", request) as AgentRequestComposeResponse;
   }
 
   /** The asynchronous counterpart of `agentRequestCompose`. */
-  async agentRequestComposeAsync(request: AgentRequestComposeRequest = {}): Promise<AgentRequestComposeResponse> {
+  async agentRequestComposeAsync(request: AgentRequestComposeRequest): Promise<AgentRequestComposeResponse> {
     return (await this.callAsync("agent.request.compose", request)) as AgentRequestComposeResponse;
   }
 
   /** Layers a host carries (a facade's constructor defaults, a runner's configuration, the run's own fields), lowest first. A member absent from a layer keeps the lower layers' value; a present member overrides it whatever its value (null, '', 0, false, empty array or object); arrays and objects replace as a whole. A null layer is empty. */
-  agentRequestLayer(request: AgentRequestLayerRequest = {}): AgentRequestLayerResponse {
+  agentRequestLayer(request: AgentRequestLayerRequest): AgentRequestLayerResponse {
     return this.call("agent.request.layer", request) as AgentRequestLayerResponse;
   }
 
   /** The asynchronous counterpart of `agentRequestLayer`. */
-  async agentRequestLayerAsync(request: AgentRequestLayerRequest = {}): Promise<AgentRequestLayerResponse> {
+  async agentRequestLayerAsync(request: AgentRequestLayerRequest): Promise<AgentRequestLayerResponse> {
     return (await this.callAsync("agent.request.layer", request)) as AgentRequestLayerResponse;
   }
 
-  agentResumePlan(request: AgentResumePlanRequest = {}): AgentResumePlanResponse {
+  agentResumePlan(request: AgentResumePlanRequest): AgentResumePlanResponse {
     return this.call("agent.resume.plan", request) as AgentResumePlanResponse;
   }
 
   /** The asynchronous counterpart of `agentResumePlan`. */
-  async agentResumePlanAsync(request: AgentResumePlanRequest = {}): Promise<AgentResumePlanResponse> {
+  async agentResumePlanAsync(request: AgentResumePlanRequest): Promise<AgentResumePlanResponse> {
     return (await this.callAsync("agent.resume.plan", request)) as AgentResumePlanResponse;
   }
 
   /** Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run. The event is null once the stream ended (every event taken, or closed). */
-  agentStreamAdvance(request: AgentStreamAdvanceRequest = {}): AgentStreamAdvanceResponse {
+  agentStreamAdvance(request: AgentStreamAdvanceRequest): AgentStreamAdvanceResponse {
     return this.call("agent.stream.advance", request) as AgentStreamAdvanceResponse;
   }
 
   /** The asynchronous counterpart of `agentStreamAdvance`. */
-  async agentStreamAdvanceAsync(request: AgentStreamAdvanceRequest = {}): Promise<AgentStreamAdvanceResponse> {
+  async agentStreamAdvanceAsync(request: AgentStreamAdvanceRequest): Promise<AgentStreamAdvanceResponse> {
     return (await this.callAsync("agent.stream.advance", request)) as AgentStreamAdvanceResponse;
   }
 
   /** Stop a stream early: discard the buffered events and the outstanding demand, and cancel its run. Idempotent. */
-  agentStreamClose(request: AgentStreamCloseRequest = {}): AgentStreamCloseResponse {
+  agentStreamClose(request: AgentStreamCloseRequest): AgentStreamCloseResponse {
     return this.call("agent.stream.close", request) as AgentStreamCloseResponse;
   }
 
   /** The asynchronous counterpart of `agentStreamClose`. */
-  async agentStreamCloseAsync(request: AgentStreamCloseRequest = {}): Promise<AgentStreamCloseResponse> {
+  async agentStreamCloseAsync(request: AgentStreamCloseRequest): Promise<AgentStreamCloseResponse> {
     return (await this.callAsync("agent.stream.close", request)) as AgentStreamCloseResponse;
   }
 
   /** A host consumer's Reactive Streams request(n): add n to the stream's outstanding demand. Rust keeps the demand (saturating at 9223372036854775807) and discards it when the stream is closed; n that is not a positive integer fails with code invalid_argument and the message 'request must be positive' (as stream.demand.validate). agent.stream.advance with demanded true takes one unit. */
-  agentStreamDemand(request: AgentStreamDemandRequest = {}): AgentStreamDemandResponse {
+  agentStreamDemand(request: AgentStreamDemandRequest): AgentStreamDemandResponse {
     return this.call("agent.stream.demand", request) as AgentStreamDemandResponse;
   }
 
   /** The asynchronous counterpart of `agentStreamDemand`. */
-  async agentStreamDemandAsync(request: AgentStreamDemandRequest = {}): Promise<AgentStreamDemandResponse> {
+  async agentStreamDemandAsync(request: AgentStreamDemandRequest): Promise<AgentStreamDemandResponse> {
     return (await this.callAsync("agent.stream.demand", request)) as AgentStreamDemandResponse;
   }
 
   /** The current event of a stream: the one the last agent.stream.advance took. Fails when there is none. */
-  agentStreamEvent(request: AgentStreamEventRequest = {}): AgentStreamEventResponse {
+  agentStreamEvent(request: AgentStreamEventRequest): AgentStreamEventResponse {
     return this.call("agent.stream.event", request) as AgentStreamEventResponse;
   }
 
   /** The asynchronous counterpart of `agentStreamEvent`. */
-  async agentStreamEventAsync(request: AgentStreamEventRequest = {}): Promise<AgentStreamEventResponse> {
+  async agentStreamEventAsync(request: AgentStreamEventRequest): Promise<AgentStreamEventResponse> {
     return (await this.callAsync("agent.stream.event", request)) as AgentStreamEventResponse;
   }
 
   /** Open a Rust-owned bounded agent stream (capacity 64 events). Pass the handle as stream_handle of an agent run request; release it with handle.close. */
-  agentStreamOpen(request: AgentStreamOpenRequest = {}): AgentStreamOpenResponse {
+  agentStreamOpen(request: AgentStreamOpenRequest): AgentStreamOpenResponse {
     return this.call("agent.stream.open", request) as AgentStreamOpenResponse;
   }
 
   /** The asynchronous counterpart of `agentStreamOpen`. */
-  async agentStreamOpenAsync(request: AgentStreamOpenRequest = {}): Promise<AgentStreamOpenResponse> {
+  async agentStreamOpenAsync(request: AgentStreamOpenRequest): Promise<AgentStreamOpenResponse> {
     return (await this.callAsync("agent.stream.open", request)) as AgentStreamOpenResponse;
   }
 
   /** The outcome of a stream's run: null while the stream runs; once it ended (or was closed), waits for the run and returns its result, or fails with the run's failure. An early stop's cancellation (close without a failure) is null. */
-  agentStreamResult(request: AgentStreamResultRequest = {}): AgentStreamResultResponse {
+  agentStreamResult(request: AgentStreamResultRequest): AgentStreamResultResponse {
     return this.call("agent.stream.result", request) as AgentStreamResultResponse;
   }
 
   /** The asynchronous counterpart of `agentStreamResult`. */
-  async agentStreamResultAsync(request: AgentStreamResultRequest = {}): Promise<AgentStreamResultResponse> {
+  async agentStreamResultAsync(request: AgentStreamResultRequest): Promise<AgentStreamResultResponse> {
     return (await this.callAsync("agent.stream.result", request)) as AgentStreamResultResponse;
   }
 
   /** The host reports whether a host subagent has an execute handler and whether it has an agent instance; Rust decides: one with neither fails with code invalid_argument and the message 'a subagent needs an execute handler or an agent instance', the same in every SDK. */
-  agentSubagentRequireExecutor(request: AgentSubagentRequireExecutorRequest = {}): AgentSubagentRequireExecutorResponse {
+  agentSubagentRequireExecutor(request: AgentSubagentRequireExecutorRequest): AgentSubagentRequireExecutorResponse {
     return this.call("agent.subagent.require_executor", request) as AgentSubagentRequireExecutorResponse;
   }
 
   /** The asynchronous counterpart of `agentSubagentRequireExecutor`. */
-  async agentSubagentRequireExecutorAsync(request: AgentSubagentRequireExecutorRequest = {}): Promise<AgentSubagentRequireExecutorResponse> {
+  async agentSubagentRequireExecutorAsync(request: AgentSubagentRequireExecutorRequest): Promise<AgentSubagentRequireExecutorResponse> {
     return (await this.callAsync("agent.subagent.require_executor", request)) as AgentSubagentRequireExecutorResponse;
   }
 
-  agentsMdAppend(request: AgentsMdAppendRequest = {}): AgentsMdAppendResponse {
+  agentsMdAppend(request: AgentsMdAppendRequest): AgentsMdAppendResponse {
     return this.call("agents_md.append", request) as AgentsMdAppendResponse;
   }
 
   /** The asynchronous counterpart of `agentsMdAppend`. */
-  async agentsMdAppendAsync(request: AgentsMdAppendRequest = {}): Promise<AgentsMdAppendResponse> {
+  async agentsMdAppendAsync(request: AgentsMdAppendRequest): Promise<AgentsMdAppendResponse> {
     return (await this.callAsync("agents_md.append", request)) as AgentsMdAppendResponse;
   }
 
-  agentsMdAppendPitfall(request: AgentsMdAppendPitfallRequest = {}): AgentsMdAppendPitfallResponse {
+  agentsMdAppendPitfall(request: AgentsMdAppendPitfallRequest): AgentsMdAppendPitfallResponse {
     return this.call("agents_md.append_pitfall", request) as AgentsMdAppendPitfallResponse;
   }
 
   /** The asynchronous counterpart of `agentsMdAppendPitfall`. */
-  async agentsMdAppendPitfallAsync(request: AgentsMdAppendPitfallRequest = {}): Promise<AgentsMdAppendPitfallResponse> {
+  async agentsMdAppendPitfallAsync(request: AgentsMdAppendPitfallRequest): Promise<AgentsMdAppendPitfallResponse> {
     return (await this.callAsync("agents_md.append_pitfall", request)) as AgentsMdAppendPitfallResponse;
   }
 
-  agentsMdCreate(request: AgentsMdCreateRequest = {}): AgentsMdCreateResponse {
+  agentsMdCreate(request: AgentsMdCreateRequest): AgentsMdCreateResponse {
     return this.call("agents_md.create", request) as AgentsMdCreateResponse;
   }
 
   /** The asynchronous counterpart of `agentsMdCreate`. */
-  async agentsMdCreateAsync(request: AgentsMdCreateRequest = {}): Promise<AgentsMdCreateResponse> {
+  async agentsMdCreateAsync(request: AgentsMdCreateRequest): Promise<AgentsMdCreateResponse> {
     return (await this.callAsync("agents_md.create", request)) as AgentsMdCreateResponse;
   }
 
-  agentsMdLoad(request: AgentsMdLoadRequest = {}): AgentsMdLoadResponse {
+  agentsMdLoad(request: AgentsMdLoadRequest): AgentsMdLoadResponse {
     return this.call("agents_md.load", request) as AgentsMdLoadResponse;
   }
 
   /** The asynchronous counterpart of `agentsMdLoad`. */
-  async agentsMdLoadAsync(request: AgentsMdLoadRequest = {}): Promise<AgentsMdLoadResponse> {
+  async agentsMdLoadAsync(request: AgentsMdLoadRequest): Promise<AgentsMdLoadResponse> {
     return (await this.callAsync("agents_md.load", request)) as AgentsMdLoadResponse;
   }
 
-  aguiEventSse(request: AguiEventSseRequest = {}): AguiEventSseResponse {
+  aguiEventSse(request: AguiEventSseRequest): AguiEventSseResponse {
     return this.call("agui.event.sse", request) as AguiEventSseResponse;
   }
 
   /** The asynchronous counterpart of `aguiEventSse`. */
-  async aguiEventSseAsync(request: AguiEventSseRequest = {}): Promise<AguiEventSseResponse> {
+  async aguiEventSseAsync(request: AguiEventSseRequest): Promise<AguiEventSseResponse> {
     return (await this.callAsync("agui.event.sse", request)) as AguiEventSseResponse;
   }
 
-  aguiEventValidate(request: AguiEventValidateRequest = {}): AguiEventValidateResponse {
+  aguiEventValidate(request: AguiEventValidateRequest): AguiEventValidateResponse {
     return this.call("agui.event.validate", request) as AguiEventValidateResponse;
   }
 
   /** The asynchronous counterpart of `aguiEventValidate`. */
-  async aguiEventValidateAsync(request: AguiEventValidateRequest = {}): Promise<AguiEventValidateResponse> {
+  async aguiEventValidateAsync(request: AguiEventValidateRequest): Promise<AguiEventValidateResponse> {
     return (await this.callAsync("agui.event.validate", request)) as AguiEventValidateResponse;
   }
 
-  aguiStreamClose(request: AguiStreamCloseRequest = {}): AguiStreamCloseResponse {
+  aguiStreamClose(request: AguiStreamCloseRequest): AguiStreamCloseResponse {
     return this.call("agui.stream.close", request) as AguiStreamCloseResponse;
   }
 
   /** The asynchronous counterpart of `aguiStreamClose`. */
-  async aguiStreamCloseAsync(request: AguiStreamCloseRequest = {}): Promise<AguiStreamCloseResponse> {
+  async aguiStreamCloseAsync(request: AguiStreamCloseRequest): Promise<AguiStreamCloseResponse> {
     return (await this.callAsync("agui.stream.close", request)) as AguiStreamCloseResponse;
   }
 
-  aguiStreamCreate(request: AguiStreamCreateRequest = {}): AguiStreamCreateResponse {
+  aguiStreamCreate(request: AguiStreamCreateRequest): AguiStreamCreateResponse {
     return this.call("agui.stream.create", request) as AguiStreamCreateResponse;
   }
 
   /** The asynchronous counterpart of `aguiStreamCreate`. */
-  async aguiStreamCreateAsync(request: AguiStreamCreateRequest = {}): Promise<AguiStreamCreateResponse> {
+  async aguiStreamCreateAsync(request: AguiStreamCreateRequest): Promise<AguiStreamCreateResponse> {
     return (await this.callAsync("agui.stream.create", request)) as AguiStreamCreateResponse;
   }
 
-  aguiStreamEmit(request: AguiStreamEmitRequest = {}): AguiStreamEmitResponse {
+  aguiStreamEmit(request: AguiStreamEmitRequest): AguiStreamEmitResponse {
     return this.call("agui.stream.emit", request) as AguiStreamEmitResponse;
   }
 
   /** The asynchronous counterpart of `aguiStreamEmit`. */
-  async aguiStreamEmitAsync(request: AguiStreamEmitRequest = {}): Promise<AguiStreamEmitResponse> {
+  async aguiStreamEmitAsync(request: AguiStreamEmitRequest): Promise<AguiStreamEmitResponse> {
     return (await this.callAsync("agui.stream.emit", request)) as AguiStreamEmitResponse;
   }
 
-  aguiStreamReceive(request: AguiStreamReceiveRequest = {}): AguiStreamReceiveResponse {
+  aguiStreamReceive(request: AguiStreamReceiveRequest): AguiStreamReceiveResponse {
     return this.call("agui.stream.receive", request) as AguiStreamReceiveResponse;
   }
 
   /** The asynchronous counterpart of `aguiStreamReceive`. */
-  async aguiStreamReceiveAsync(request: AguiStreamReceiveRequest = {}): Promise<AguiStreamReceiveResponse> {
+  async aguiStreamReceiveAsync(request: AguiStreamReceiveRequest): Promise<AguiStreamReceiveResponse> {
     return (await this.callAsync("agui.stream.receive", request)) as AguiStreamReceiveResponse;
   }
 
-  approvalActionsIndex(request: ApprovalActionsIndexRequest = {}): ApprovalActionsIndexResponse {
+  approvalActionsIndex(request: ApprovalActionsIndexRequest): ApprovalActionsIndexResponse {
     return this.call("approval.actions.index", request) as ApprovalActionsIndexResponse;
   }
 
   /** The asynchronous counterpart of `approvalActionsIndex`. */
-  async approvalActionsIndexAsync(request: ApprovalActionsIndexRequest = {}): Promise<ApprovalActionsIndexResponse> {
+  async approvalActionsIndexAsync(request: ApprovalActionsIndexRequest): Promise<ApprovalActionsIndexResponse> {
     return (await this.callAsync("approval.actions.index", request)) as ApprovalActionsIndexResponse;
   }
 
-  approvalActionsValidate(request: ApprovalActionsValidateRequest = {}): ApprovalActionsValidateResponse {
+  approvalActionsValidate(request: ApprovalActionsValidateRequest): ApprovalActionsValidateResponse {
     return this.call("approval.actions.validate", request) as ApprovalActionsValidateResponse;
   }
 
   /** The asynchronous counterpart of `approvalActionsValidate`. */
-  async approvalActionsValidateAsync(request: ApprovalActionsValidateRequest = {}): Promise<ApprovalActionsValidateResponse> {
+  async approvalActionsValidateAsync(request: ApprovalActionsValidateRequest): Promise<ApprovalActionsValidateResponse> {
     return (await this.callAsync("approval.actions.validate", request)) as ApprovalActionsValidateResponse;
   }
 
-  approvalResumeBegin(request: ApprovalResumeBeginRequest = {}): ApprovalResumeBeginResponse {
+  approvalResumeBegin(request: ApprovalResumeBeginRequest): ApprovalResumeBeginResponse {
     return this.call("approval.resume.begin", request) as ApprovalResumeBeginResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeBegin`. */
-  async approvalResumeBeginAsync(request: ApprovalResumeBeginRequest = {}): Promise<ApprovalResumeBeginResponse> {
+  async approvalResumeBeginAsync(request: ApprovalResumeBeginRequest): Promise<ApprovalResumeBeginResponse> {
     return (await this.callAsync("approval.resume.begin", request)) as ApprovalResumeBeginResponse;
   }
 
-  approvalResumeFinish(request: ApprovalResumeFinishRequest = {}): ApprovalResumeFinishResponse {
+  approvalResumeFinish(request: ApprovalResumeFinishRequest): ApprovalResumeFinishResponse {
     return this.call("approval.resume.finish", request) as ApprovalResumeFinishResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeFinish`. */
-  async approvalResumeFinishAsync(request: ApprovalResumeFinishRequest = {}): Promise<ApprovalResumeFinishResponse> {
+  async approvalResumeFinishAsync(request: ApprovalResumeFinishRequest): Promise<ApprovalResumeFinishResponse> {
     return (await this.callAsync("approval.resume.finish", request)) as ApprovalResumeFinishResponse;
   }
 
-  approvalResumeHistory(request: ApprovalResumeHistoryRequest = {}): ApprovalResumeHistoryResponse {
+  approvalResumeHistory(request: ApprovalResumeHistoryRequest): ApprovalResumeHistoryResponse {
     return this.call("approval.resume.history", request) as ApprovalResumeHistoryResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeHistory`. */
-  async approvalResumeHistoryAsync(request: ApprovalResumeHistoryRequest = {}): Promise<ApprovalResumeHistoryResponse> {
+  async approvalResumeHistoryAsync(request: ApprovalResumeHistoryRequest): Promise<ApprovalResumeHistoryResponse> {
     return (await this.callAsync("approval.resume.history", request)) as ApprovalResumeHistoryResponse;
   }
 
-  approvalResumeInspect(request: ApprovalResumeInspectRequest = {}): ApprovalResumeInspectResponse {
+  approvalResumeInspect(request: ApprovalResumeInspectRequest): ApprovalResumeInspectResponse {
     return this.call("approval.resume.inspect", request) as ApprovalResumeInspectResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeInspect`. */
-  async approvalResumeInspectAsync(request: ApprovalResumeInspectRequest = {}): Promise<ApprovalResumeInspectResponse> {
+  async approvalResumeInspectAsync(request: ApprovalResumeInspectRequest): Promise<ApprovalResumeInspectResponse> {
     return (await this.callAsync("approval.resume.inspect", request)) as ApprovalResumeInspectResponse;
   }
 
-  approvalResumePersistReapproval(request: ApprovalResumePersistReapprovalRequest = {}): ApprovalResumePersistReapprovalResponse {
+  approvalResumePersistReapproval(request: ApprovalResumePersistReapprovalRequest): ApprovalResumePersistReapprovalResponse {
     return this.call("approval.resume.persist_reapproval", request) as ApprovalResumePersistReapprovalResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumePersistReapproval`. */
-  async approvalResumePersistReapprovalAsync(request: ApprovalResumePersistReapprovalRequest = {}): Promise<ApprovalResumePersistReapprovalResponse> {
+  async approvalResumePersistReapprovalAsync(request: ApprovalResumePersistReapprovalRequest): Promise<ApprovalResumePersistReapprovalResponse> {
     return (await this.callAsync("approval.resume.persist_reapproval", request)) as ApprovalResumePersistReapprovalResponse;
   }
 
-  approvalResumeSaveProgress(request: ApprovalResumeSaveProgressRequest = {}): ApprovalResumeSaveProgressResponse {
+  approvalResumeSaveProgress(request: ApprovalResumeSaveProgressRequest): ApprovalResumeSaveProgressResponse {
     return this.call("approval.resume.save_progress", request) as ApprovalResumeSaveProgressResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeSaveProgress`. */
-  async approvalResumeSaveProgressAsync(request: ApprovalResumeSaveProgressRequest = {}): Promise<ApprovalResumeSaveProgressResponse> {
+  async approvalResumeSaveProgressAsync(request: ApprovalResumeSaveProgressRequest): Promise<ApprovalResumeSaveProgressResponse> {
     return (await this.callAsync("approval.resume.save_progress", request)) as ApprovalResumeSaveProgressResponse;
   }
 
-  approvalResumeSessionBegin(request: ApprovalResumeSessionBeginRequest = {}): ApprovalResumeSessionBeginResponse {
+  approvalResumeSessionBegin(request: ApprovalResumeSessionBeginRequest): ApprovalResumeSessionBeginResponse {
     return this.call("approval.resume.session.begin", request) as ApprovalResumeSessionBeginResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeSessionBegin`. */
-  async approvalResumeSessionBeginAsync(request: ApprovalResumeSessionBeginRequest = {}): Promise<ApprovalResumeSessionBeginResponse> {
+  async approvalResumeSessionBeginAsync(request: ApprovalResumeSessionBeginRequest): Promise<ApprovalResumeSessionBeginResponse> {
     return (await this.callAsync("approval.resume.session.begin", request)) as ApprovalResumeSessionBeginResponse;
   }
 
-  approvalResumeSessionFinish(request: ApprovalResumeSessionFinishRequest = {}): ApprovalResumeSessionFinishResponse {
+  approvalResumeSessionFinish(request: ApprovalResumeSessionFinishRequest): ApprovalResumeSessionFinishResponse {
     return this.call("approval.resume.session.finish", request) as ApprovalResumeSessionFinishResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeSessionFinish`. */
-  async approvalResumeSessionFinishAsync(request: ApprovalResumeSessionFinishRequest = {}): Promise<ApprovalResumeSessionFinishResponse> {
+  async approvalResumeSessionFinishAsync(request: ApprovalResumeSessionFinishRequest): Promise<ApprovalResumeSessionFinishResponse> {
     return (await this.callAsync("approval.resume.session.finish", request)) as ApprovalResumeSessionFinishResponse;
   }
 
   /** approval.resume.inspect for the session's claimed snapshot. */
-  approvalResumeSessionInspect(request: ApprovalResumeSessionInspectRequest = {}): ApprovalResumeSessionInspectResponse {
+  approvalResumeSessionInspect(request: ApprovalResumeSessionInspectRequest): ApprovalResumeSessionInspectResponse {
     return this.call("approval.resume.session.inspect", request) as ApprovalResumeSessionInspectResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeSessionInspect`. */
-  async approvalResumeSessionInspectAsync(request: ApprovalResumeSessionInspectRequest = {}): Promise<ApprovalResumeSessionInspectResponse> {
+  async approvalResumeSessionInspectAsync(request: ApprovalResumeSessionInspectRequest): Promise<ApprovalResumeSessionInspectResponse> {
     return (await this.callAsync("approval.resume.session.inspect", request)) as ApprovalResumeSessionInspectResponse;
   }
 
-  approvalResumeSessionSaveProgress(request: ApprovalResumeSessionSaveProgressRequest = {}): ApprovalResumeSessionSaveProgressResponse {
+  approvalResumeSessionSaveProgress(request: ApprovalResumeSessionSaveProgressRequest): ApprovalResumeSessionSaveProgressResponse {
     return this.call("approval.resume.session.save_progress", request) as ApprovalResumeSessionSaveProgressResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeSessionSaveProgress`. */
-  async approvalResumeSessionSaveProgressAsync(request: ApprovalResumeSessionSaveProgressRequest = {}): Promise<ApprovalResumeSessionSaveProgressResponse> {
+  async approvalResumeSessionSaveProgressAsync(request: ApprovalResumeSessionSaveProgressRequest): Promise<ApprovalResumeSessionSaveProgressResponse> {
     return (await this.callAsync("approval.resume.session.save_progress", request)) as ApprovalResumeSessionSaveProgressResponse;
   }
 
   /** approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished. */
-  approvalResumeSessionSettle(request: ApprovalResumeSessionSettleRequest = {}): ApprovalResumeSessionSettleResponse {
+  approvalResumeSessionSettle(request: ApprovalResumeSessionSettleRequest): ApprovalResumeSessionSettleResponse {
     return this.call("approval.resume.session.settle", request) as ApprovalResumeSessionSettleResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeSessionSettle`. */
-  async approvalResumeSessionSettleAsync(request: ApprovalResumeSessionSettleRequest = {}): Promise<ApprovalResumeSessionSettleResponse> {
+  async approvalResumeSessionSettleAsync(request: ApprovalResumeSessionSettleRequest): Promise<ApprovalResumeSessionSettleResponse> {
     return (await this.callAsync("approval.resume.session.settle", request)) as ApprovalResumeSessionSettleResponse;
   }
 
-  approvalResumeSessionState(request: ApprovalResumeSessionStateRequest = {}): ApprovalResumeSessionStateResponse {
+  approvalResumeSessionState(request: ApprovalResumeSessionStateRequest): ApprovalResumeSessionStateResponse {
     return this.call("approval.resume.session.state", request) as ApprovalResumeSessionStateResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeSessionState`. */
-  async approvalResumeSessionStateAsync(request: ApprovalResumeSessionStateRequest = {}): Promise<ApprovalResumeSessionStateResponse> {
+  async approvalResumeSessionStateAsync(request: ApprovalResumeSessionStateRequest): Promise<ApprovalResumeSessionStateResponse> {
     return (await this.callAsync("approval.resume.session.state", request)) as ApprovalResumeSessionStateResponse;
   }
 
-  approvalResumeSettle(request: ApprovalResumeSettleRequest = {}): ApprovalResumeSettleResponse {
+  approvalResumeSettle(request: ApprovalResumeSettleRequest): ApprovalResumeSettleResponse {
     return this.call("approval.resume.settle", request) as ApprovalResumeSettleResponse;
   }
 
   /** The asynchronous counterpart of `approvalResumeSettle`. */
-  async approvalResumeSettleAsync(request: ApprovalResumeSettleRequest = {}): Promise<ApprovalResumeSettleResponse> {
+  async approvalResumeSettleAsync(request: ApprovalResumeSettleRequest): Promise<ApprovalResumeSettleResponse> {
     return (await this.callAsync("approval.resume.settle", request)) as ApprovalResumeSettleResponse;
   }
 
-  asyncFleetCancel(request: AsyncFleetCancelRequest = {}): AsyncFleetCancelResponse {
+  asyncFleetCancel(request: AsyncFleetCancelRequest): AsyncFleetCancelResponse {
     return this.call("async_fleet.cancel", request) as AsyncFleetCancelResponse;
   }
 
   /** The asynchronous counterpart of `asyncFleetCancel`. */
-  async asyncFleetCancelAsync(request: AsyncFleetCancelRequest = {}): Promise<AsyncFleetCancelResponse> {
+  async asyncFleetCancelAsync(request: AsyncFleetCancelRequest): Promise<AsyncFleetCancelResponse> {
     return (await this.callAsync("async_fleet.cancel", request)) as AsyncFleetCancelResponse;
   }
 
   /** Close the fleet: cancel every running job, wait until every job handler has returned (a handler that closes its own fleet is not waited for), then release the host callback (the host receives the __ish_fleet_closed notice once) and the job store; the job records survive in the store as cancelled. A close that arrives while another close of the same fleet is still running waits for it and answers the same (closed true, the same cancelled). Idempotent: a fleet whose close has finished or that is unknown answers closed false (cancelled 0), never an error. */
-  asyncFleetClose(request: AsyncFleetCloseRequest = {}): AsyncFleetCloseResponse {
+  asyncFleetClose(request: AsyncFleetCloseRequest): AsyncFleetCloseResponse {
     return this.call("async_fleet.close", request) as AsyncFleetCloseResponse;
   }
 
   /** The asynchronous counterpart of `asyncFleetClose`. */
-  async asyncFleetCloseAsync(request: AsyncFleetCloseRequest = {}): Promise<AsyncFleetCloseResponse> {
+  async asyncFleetCloseAsync(request: AsyncFleetCloseRequest): Promise<AsyncFleetCloseResponse> {
     return (await this.callAsync("async_fleet.close", request)) as AsyncFleetCloseResponse;
   }
 
-  asyncFleetDrain(request: AsyncFleetDrainRequest = {}): AsyncFleetDrainResponse {
+  asyncFleetDrain(request: AsyncFleetDrainRequest): AsyncFleetDrainResponse {
     return this.call("async_fleet.drain", request) as AsyncFleetDrainResponse;
   }
 
   /** The asynchronous counterpart of `asyncFleetDrain`. */
-  async asyncFleetDrainAsync(request: AsyncFleetDrainRequest = {}): Promise<AsyncFleetDrainResponse> {
+  async asyncFleetDrainAsync(request: AsyncFleetDrainRequest): Promise<AsyncFleetDrainResponse> {
     return (await this.callAsync("async_fleet.drain", request)) as AsyncFleetDrainResponse;
   }
 
-  asyncFleetGet(request: AsyncFleetGetRequest = {}): AsyncFleetGetResponse {
+  asyncFleetGet(request: AsyncFleetGetRequest): AsyncFleetGetResponse {
     return this.call("async_fleet.get", request) as AsyncFleetGetResponse;
   }
 
   /** The asynchronous counterpart of `asyncFleetGet`. */
-  async asyncFleetGetAsync(request: AsyncFleetGetRequest = {}): Promise<AsyncFleetGetResponse> {
+  async asyncFleetGetAsync(request: AsyncFleetGetRequest): Promise<AsyncFleetGetResponse> {
     return (await this.callAsync("async_fleet.get", request)) as AsyncFleetGetResponse;
   }
 
-  asyncFleetLaunch(request: AsyncFleetLaunchRequest = {}): AsyncFleetLaunchResponse {
+  asyncFleetLaunch(request: AsyncFleetLaunchRequest): AsyncFleetLaunchResponse {
     return this.call("async_fleet.launch", request) as AsyncFleetLaunchResponse;
   }
 
   /** The asynchronous counterpart of `asyncFleetLaunch`. */
-  async asyncFleetLaunchAsync(request: AsyncFleetLaunchRequest = {}): Promise<AsyncFleetLaunchResponse> {
+  async asyncFleetLaunchAsync(request: AsyncFleetLaunchRequest): Promise<AsyncFleetLaunchResponse> {
     return (await this.callAsync("async_fleet.launch", request)) as AsyncFleetLaunchResponse;
   }
 
-  asyncFleetList(request: AsyncFleetListRequest = {}): AsyncFleetListResponse {
+  asyncFleetList(request: AsyncFleetListRequest): AsyncFleetListResponse {
     return this.call("async_fleet.list", request) as AsyncFleetListResponse;
   }
 
   /** The asynchronous counterpart of `asyncFleetList`. */
-  async asyncFleetListAsync(request: AsyncFleetListRequest = {}): Promise<AsyncFleetListResponse> {
+  async asyncFleetListAsync(request: AsyncFleetListRequest): Promise<AsyncFleetListResponse> {
     return (await this.callAsync("async_fleet.list", request)) as AsyncFleetListResponse;
   }
 
-  asyncFleetRegisterSubagent(request: AsyncFleetRegisterSubagentRequest = {}): AsyncFleetRegisterSubagentResponse {
+  asyncFleetRegisterSubagent(request: AsyncFleetRegisterSubagentRequest): AsyncFleetRegisterSubagentResponse {
     return this.call("async_fleet.register_subagent", request) as AsyncFleetRegisterSubagentResponse;
   }
 
   /** The asynchronous counterpart of `asyncFleetRegisterSubagent`. */
-  async asyncFleetRegisterSubagentAsync(request: AsyncFleetRegisterSubagentRequest = {}): Promise<AsyncFleetRegisterSubagentResponse> {
+  async asyncFleetRegisterSubagentAsync(request: AsyncFleetRegisterSubagentRequest): Promise<AsyncFleetRegisterSubagentResponse> {
     return (await this.callAsync("async_fleet.register_subagent", request)) as AsyncFleetRegisterSubagentResponse;
   }
 
-  asyncFleetToolAction(request: AsyncFleetToolActionRequest = {}): AsyncFleetToolActionResponse {
+  asyncFleetToolAction(request: AsyncFleetToolActionRequest): AsyncFleetToolActionResponse {
     return this.call("async_fleet.tool_action", request) as AsyncFleetToolActionResponse;
   }
 
   /** The asynchronous counterpart of `asyncFleetToolAction`. */
-  async asyncFleetToolActionAsync(request: AsyncFleetToolActionRequest = {}): Promise<AsyncFleetToolActionResponse> {
+  async asyncFleetToolActionAsync(request: AsyncFleetToolActionRequest): Promise<AsyncFleetToolActionResponse> {
     return (await this.callAsync("async_fleet.tool_action", request)) as AsyncFleetToolActionResponse;
   }
 
-  asyncFleetToolDefinitions(request: AsyncFleetToolDefinitionsRequest = {}): AsyncFleetToolDefinitionsResponse {
+  asyncFleetToolDefinitions(request: AsyncFleetToolDefinitionsRequest): AsyncFleetToolDefinitionsResponse {
     return this.call("async_fleet.tool_definitions", request) as AsyncFleetToolDefinitionsResponse;
   }
 
   /** The asynchronous counterpart of `asyncFleetToolDefinitions`. */
-  async asyncFleetToolDefinitionsAsync(request: AsyncFleetToolDefinitionsRequest = {}): Promise<AsyncFleetToolDefinitionsResponse> {
+  async asyncFleetToolDefinitionsAsync(request: AsyncFleetToolDefinitionsRequest): Promise<AsyncFleetToolDefinitionsResponse> {
     return (await this.callAsync("async_fleet.tool_definitions", request)) as AsyncFleetToolDefinitionsResponse;
   }
 
-  asyncJobFormat(request: AsyncJobFormatRequest = {}): AsyncJobFormatResponse {
+  asyncJobFormat(request: AsyncJobFormatRequest): AsyncJobFormatResponse {
     return this.call("async_job.format", request) as AsyncJobFormatResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobFormat`. */
-  async asyncJobFormatAsync(request: AsyncJobFormatRequest = {}): Promise<AsyncJobFormatResponse> {
+  async asyncJobFormatAsync(request: AsyncJobFormatRequest): Promise<AsyncJobFormatResponse> {
     return (await this.callAsync("async_job.format", request)) as AsyncJobFormatResponse;
   }
 
-  asyncJobToolDefinitions(request: AsyncJobToolDefinitionsRequest = {}): AsyncJobToolDefinitionsResponse {
+  asyncJobToolDefinitions(request: AsyncJobToolDefinitionsRequest): AsyncJobToolDefinitionsResponse {
     return this.call("async_job.tool_definitions", request) as AsyncJobToolDefinitionsResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobToolDefinitions`. */
-  async asyncJobToolDefinitionsAsync(request: AsyncJobToolDefinitionsRequest = {}): Promise<AsyncJobToolDefinitionsResponse> {
+  async asyncJobToolDefinitionsAsync(request: AsyncJobToolDefinitionsRequest): Promise<AsyncJobToolDefinitionsResponse> {
     return (await this.callAsync("async_job.tool_definitions", request)) as AsyncJobToolDefinitionsResponse;
   }
 
-  asyncJobsCallbackResult(request: AsyncJobsCallbackResultRequest = {}): AsyncJobsCallbackResultResponse {
+  asyncJobsCallbackResult(request: AsyncJobsCallbackResultRequest): AsyncJobsCallbackResultResponse {
     return this.call("async_jobs.callback_result", request) as AsyncJobsCallbackResultResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsCallbackResult`. */
-  async asyncJobsCallbackResultAsync(request: AsyncJobsCallbackResultRequest = {}): Promise<AsyncJobsCallbackResultResponse> {
+  async asyncJobsCallbackResultAsync(request: AsyncJobsCallbackResultRequest): Promise<AsyncJobsCallbackResultResponse> {
     return (await this.callAsync("async_jobs.callback_result", request)) as AsyncJobsCallbackResultResponse;
   }
 
-  asyncJobsCancel(request: AsyncJobsCancelRequest = {}): AsyncJobsCancelResponse {
+  asyncJobsCancel(request: AsyncJobsCancelRequest): AsyncJobsCancelResponse {
     return this.call("async_jobs.cancel", request) as AsyncJobsCancelResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsCancel`. */
-  async asyncJobsCancelAsync(request: AsyncJobsCancelRequest = {}): Promise<AsyncJobsCancelResponse> {
+  async asyncJobsCancelAsync(request: AsyncJobsCancelRequest): Promise<AsyncJobsCancelResponse> {
     return (await this.callAsync("async_jobs.cancel", request)) as AsyncJobsCancelResponse;
   }
 
-  asyncJobsCancelClaimed(request: AsyncJobsCancelClaimedRequest = {}): AsyncJobsCancelClaimedResponse {
+  asyncJobsCancelClaimed(request: AsyncJobsCancelClaimedRequest): AsyncJobsCancelClaimedResponse {
     return this.call("async_jobs.cancel_claimed", request) as AsyncJobsCancelClaimedResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsCancelClaimed`. */
-  async asyncJobsCancelClaimedAsync(request: AsyncJobsCancelClaimedRequest = {}): Promise<AsyncJobsCancelClaimedResponse> {
+  async asyncJobsCancelClaimedAsync(request: AsyncJobsCancelClaimedRequest): Promise<AsyncJobsCancelClaimedResponse> {
     return (await this.callAsync("async_jobs.cancel_claimed", request)) as AsyncJobsCancelClaimedResponse;
   }
 
-  asyncJobsClaim(request: AsyncJobsClaimRequest = {}): AsyncJobsClaimResponse {
+  asyncJobsClaim(request: AsyncJobsClaimRequest): AsyncJobsClaimResponse {
     return this.call("async_jobs.claim", request) as AsyncJobsClaimResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsClaim`. */
-  async asyncJobsClaimAsync(request: AsyncJobsClaimRequest = {}): Promise<AsyncJobsClaimResponse> {
+  async asyncJobsClaimAsync(request: AsyncJobsClaimRequest): Promise<AsyncJobsClaimResponse> {
     return (await this.callAsync("async_jobs.claim", request)) as AsyncJobsClaimResponse;
   }
 
-  asyncJobsComplete(request: AsyncJobsCompleteRequest = {}): AsyncJobsCompleteResponse {
+  asyncJobsComplete(request: AsyncJobsCompleteRequest): AsyncJobsCompleteResponse {
     return this.call("async_jobs.complete", request) as AsyncJobsCompleteResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsComplete`. */
-  async asyncJobsCompleteAsync(request: AsyncJobsCompleteRequest = {}): Promise<AsyncJobsCompleteResponse> {
+  async asyncJobsCompleteAsync(request: AsyncJobsCompleteRequest): Promise<AsyncJobsCompleteResponse> {
     return (await this.callAsync("async_jobs.complete", request)) as AsyncJobsCompleteResponse;
   }
 
-  asyncJobsCompleteClaimed(request: AsyncJobsCompleteClaimedRequest = {}): AsyncJobsCompleteClaimedResponse {
+  asyncJobsCompleteClaimed(request: AsyncJobsCompleteClaimedRequest): AsyncJobsCompleteClaimedResponse {
     return this.call("async_jobs.complete_claimed", request) as AsyncJobsCompleteClaimedResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsCompleteClaimed`. */
-  async asyncJobsCompleteClaimedAsync(request: AsyncJobsCompleteClaimedRequest = {}): Promise<AsyncJobsCompleteClaimedResponse> {
+  async asyncJobsCompleteClaimedAsync(request: AsyncJobsCompleteClaimedRequest): Promise<AsyncJobsCompleteClaimedResponse> {
     return (await this.callAsync("async_jobs.complete_claimed", request)) as AsyncJobsCompleteClaimedResponse;
   }
 
-  asyncJobsCreate(request: AsyncJobsCreateRequest = {}): AsyncJobsCreateResponse {
+  asyncJobsCreate(request: AsyncJobsCreateRequest): AsyncJobsCreateResponse {
     return this.call("async_jobs.create", request) as AsyncJobsCreateResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsCreate`. */
-  async asyncJobsCreateAsync(request: AsyncJobsCreateRequest = {}): Promise<AsyncJobsCreateResponse> {
+  async asyncJobsCreateAsync(request: AsyncJobsCreateRequest): Promise<AsyncJobsCreateResponse> {
     return (await this.callAsync("async_jobs.create", request)) as AsyncJobsCreateResponse;
   }
 
-  asyncJobsFail(request: AsyncJobsFailRequest = {}): AsyncJobsFailResponse {
+  asyncJobsFail(request: AsyncJobsFailRequest): AsyncJobsFailResponse {
     return this.call("async_jobs.fail", request) as AsyncJobsFailResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsFail`. */
-  async asyncJobsFailAsync(request: AsyncJobsFailRequest = {}): Promise<AsyncJobsFailResponse> {
+  async asyncJobsFailAsync(request: AsyncJobsFailRequest): Promise<AsyncJobsFailResponse> {
     return (await this.callAsync("async_jobs.fail", request)) as AsyncJobsFailResponse;
   }
 
-  asyncJobsFailClaimed(request: AsyncJobsFailClaimedRequest = {}): AsyncJobsFailClaimedResponse {
+  asyncJobsFailClaimed(request: AsyncJobsFailClaimedRequest): AsyncJobsFailClaimedResponse {
     return this.call("async_jobs.fail_claimed", request) as AsyncJobsFailClaimedResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsFailClaimed`. */
-  async asyncJobsFailClaimedAsync(request: AsyncJobsFailClaimedRequest = {}): Promise<AsyncJobsFailClaimedResponse> {
+  async asyncJobsFailClaimedAsync(request: AsyncJobsFailClaimedRequest): Promise<AsyncJobsFailClaimedResponse> {
     return (await this.callAsync("async_jobs.fail_claimed", request)) as AsyncJobsFailClaimedResponse;
   }
 
-  asyncJobsGet(request: AsyncJobsGetRequest = {}): AsyncJobsGetResponse {
+  asyncJobsGet(request: AsyncJobsGetRequest): AsyncJobsGetResponse {
     return this.call("async_jobs.get", request) as AsyncJobsGetResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsGet`. */
-  async asyncJobsGetAsync(request: AsyncJobsGetRequest = {}): Promise<AsyncJobsGetResponse> {
+  async asyncJobsGetAsync(request: AsyncJobsGetRequest): Promise<AsyncJobsGetResponse> {
     return (await this.callAsync("async_jobs.get", request)) as AsyncJobsGetResponse;
   }
 
-  asyncJobsLaunch(request: AsyncJobsLaunchRequest = {}): AsyncJobsLaunchResponse {
+  asyncJobsLaunch(request: AsyncJobsLaunchRequest): AsyncJobsLaunchResponse {
     return this.call("async_jobs.launch", request) as AsyncJobsLaunchResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsLaunch`. */
-  async asyncJobsLaunchAsync(request: AsyncJobsLaunchRequest = {}): Promise<AsyncJobsLaunchResponse> {
+  async asyncJobsLaunchAsync(request: AsyncJobsLaunchRequest): Promise<AsyncJobsLaunchResponse> {
     return (await this.callAsync("async_jobs.launch", request)) as AsyncJobsLaunchResponse;
   }
 
-  asyncJobsList(request: AsyncJobsListRequest = {}): AsyncJobsListResponse {
+  asyncJobsList(request: AsyncJobsListRequest): AsyncJobsListResponse {
     return this.call("async_jobs.list", request) as AsyncJobsListResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsList`. */
-  async asyncJobsListAsync(request: AsyncJobsListRequest = {}): Promise<AsyncJobsListResponse> {
+  async asyncJobsListAsync(request: AsyncJobsListRequest): Promise<AsyncJobsListResponse> {
     return (await this.callAsync("async_jobs.list", request)) as AsyncJobsListResponse;
   }
 
-  asyncJobsReconcile(request: AsyncJobsReconcileRequest = {}): AsyncJobsReconcileResponse {
+  asyncJobsReconcile(request: AsyncJobsReconcileRequest): AsyncJobsReconcileResponse {
     return this.call("async_jobs.reconcile", request) as AsyncJobsReconcileResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsReconcile`. */
-  async asyncJobsReconcileAsync(request: AsyncJobsReconcileRequest = {}): Promise<AsyncJobsReconcileResponse> {
+  async asyncJobsReconcileAsync(request: AsyncJobsReconcileRequest): Promise<AsyncJobsReconcileResponse> {
     return (await this.callAsync("async_jobs.reconcile", request)) as AsyncJobsReconcileResponse;
   }
 
-  asyncJobsRelease(request: AsyncJobsReleaseRequest = {}): AsyncJobsReleaseResponse {
+  asyncJobsRelease(request: AsyncJobsReleaseRequest): AsyncJobsReleaseResponse {
     return this.call("async_jobs.release", request) as AsyncJobsReleaseResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsRelease`. */
-  async asyncJobsReleaseAsync(request: AsyncJobsReleaseRequest = {}): Promise<AsyncJobsReleaseResponse> {
+  async asyncJobsReleaseAsync(request: AsyncJobsReleaseRequest): Promise<AsyncJobsReleaseResponse> {
     return (await this.callAsync("async_jobs.release", request)) as AsyncJobsReleaseResponse;
   }
 
-  asyncJobsRenew(request: AsyncJobsRenewRequest = {}): AsyncJobsRenewResponse {
+  asyncJobsRenew(request: AsyncJobsRenewRequest): AsyncJobsRenewResponse {
     return this.call("async_jobs.renew", request) as AsyncJobsRenewResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsRenew`. */
-  async asyncJobsRenewAsync(request: AsyncJobsRenewRequest = {}): Promise<AsyncJobsRenewResponse> {
+  async asyncJobsRenewAsync(request: AsyncJobsRenewRequest): Promise<AsyncJobsRenewResponse> {
     return (await this.callAsync("async_jobs.renew", request)) as AsyncJobsRenewResponse;
   }
 
-  asyncJobsToolAction(request: AsyncJobsToolActionRequest = {}): AsyncJobsToolActionResponse {
+  asyncJobsToolAction(request: AsyncJobsToolActionRequest): AsyncJobsToolActionResponse {
     return this.call("async_jobs.tool_action", request) as AsyncJobsToolActionResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsToolAction`. */
-  async asyncJobsToolActionAsync(request: AsyncJobsToolActionRequest = {}): Promise<AsyncJobsToolActionResponse> {
+  async asyncJobsToolActionAsync(request: AsyncJobsToolActionRequest): Promise<AsyncJobsToolActionResponse> {
     return (await this.callAsync("async_jobs.tool_action", request)) as AsyncJobsToolActionResponse;
   }
 
-  asyncJobsUpdate(request: AsyncJobsUpdateRequest = {}): AsyncJobsUpdateResponse {
+  asyncJobsUpdate(request: AsyncJobsUpdateRequest): AsyncJobsUpdateResponse {
     return this.call("async_jobs.update", request) as AsyncJobsUpdateResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsUpdate`. */
-  async asyncJobsUpdateAsync(request: AsyncJobsUpdateRequest = {}): Promise<AsyncJobsUpdateResponse> {
+  async asyncJobsUpdateAsync(request: AsyncJobsUpdateRequest): Promise<AsyncJobsUpdateResponse> {
     return (await this.callAsync("async_jobs.update", request)) as AsyncJobsUpdateResponse;
   }
 
-  asyncJobsUpdateClaimed(request: AsyncJobsUpdateClaimedRequest = {}): AsyncJobsUpdateClaimedResponse {
+  asyncJobsUpdateClaimed(request: AsyncJobsUpdateClaimedRequest): AsyncJobsUpdateClaimedResponse {
     return this.call("async_jobs.update_claimed", request) as AsyncJobsUpdateClaimedResponse;
   }
 
   /** The asynchronous counterpart of `asyncJobsUpdateClaimed`. */
-  async asyncJobsUpdateClaimedAsync(request: AsyncJobsUpdateClaimedRequest = {}): Promise<AsyncJobsUpdateClaimedResponse> {
+  async asyncJobsUpdateClaimedAsync(request: AsyncJobsUpdateClaimedRequest): Promise<AsyncJobsUpdateClaimedResponse> {
     return (await this.callAsync("async_jobs.update_claimed", request)) as AsyncJobsUpdateClaimedResponse;
   }
 
-  bm25Add(request: Bm25AddRequest = {}): Bm25AddResponse {
+  bm25Add(request: Bm25AddRequest): Bm25AddResponse {
     return this.call("bm25.add", request) as Bm25AddResponse;
   }
 
   /** The asynchronous counterpart of `bm25Add`. */
-  async bm25AddAsync(request: Bm25AddRequest = {}): Promise<Bm25AddResponse> {
+  async bm25AddAsync(request: Bm25AddRequest): Promise<Bm25AddResponse> {
     return (await this.callAsync("bm25.add", request)) as Bm25AddResponse;
   }
 
-  bm25Create(request: Bm25CreateRequest = {}): Bm25CreateResponse {
+  bm25Create(request: Bm25CreateRequest): Bm25CreateResponse {
     return this.call("bm25.create", request) as Bm25CreateResponse;
   }
 
   /** The asynchronous counterpart of `bm25Create`. */
-  async bm25CreateAsync(request: Bm25CreateRequest = {}): Promise<Bm25CreateResponse> {
+  async bm25CreateAsync(request: Bm25CreateRequest): Promise<Bm25CreateResponse> {
     return (await this.callAsync("bm25.create", request)) as Bm25CreateResponse;
   }
 
-  bm25NumDocs(request: Bm25NumDocsRequest = {}): Bm25NumDocsResponse {
+  bm25NumDocs(request: Bm25NumDocsRequest): Bm25NumDocsResponse {
     return this.call("bm25.num_docs", request) as Bm25NumDocsResponse;
   }
 
   /** The asynchronous counterpart of `bm25NumDocs`. */
-  async bm25NumDocsAsync(request: Bm25NumDocsRequest = {}): Promise<Bm25NumDocsResponse> {
+  async bm25NumDocsAsync(request: Bm25NumDocsRequest): Promise<Bm25NumDocsResponse> {
     return (await this.callAsync("bm25.num_docs", request)) as Bm25NumDocsResponse;
   }
 
-  bm25Search(request: Bm25SearchRequest = {}): Bm25SearchResponse {
+  bm25Search(request: Bm25SearchRequest): Bm25SearchResponse {
     return this.call("bm25.search", request) as Bm25SearchResponse;
   }
 
   /** The asynchronous counterpart of `bm25Search`. */
-  async bm25SearchAsync(request: Bm25SearchRequest = {}): Promise<Bm25SearchResponse> {
+  async bm25SearchAsync(request: Bm25SearchRequest): Promise<Bm25SearchResponse> {
     return (await this.callAsync("bm25.search", request)) as Bm25SearchResponse;
   }
 
-  bm25Tokenize(request: Bm25TokenizeRequest = {}): Bm25TokenizeResponse {
+  bm25Tokenize(request: Bm25TokenizeRequest): Bm25TokenizeResponse {
     return this.call("bm25.tokenize", request) as Bm25TokenizeResponse;
   }
 
   /** The asynchronous counterpart of `bm25Tokenize`. */
-  async bm25TokenizeAsync(request: Bm25TokenizeRequest = {}): Promise<Bm25TokenizeResponse> {
+  async bm25TokenizeAsync(request: Bm25TokenizeRequest): Promise<Bm25TokenizeResponse> {
     return (await this.callAsync("bm25.tokenize", request)) as Bm25TokenizeResponse;
   }
 
-  contextAgentTools(request: ContextAgentToolsRequest = {}): ContextAgentToolsResponse {
+  contextAgentTools(request: ContextAgentToolsRequest): ContextAgentToolsResponse {
     return this.call("context.agent_tools", request) as ContextAgentToolsResponse;
   }
 
   /** The asynchronous counterpart of `contextAgentTools`. */
-  async contextAgentToolsAsync(request: ContextAgentToolsRequest = {}): Promise<ContextAgentToolsResponse> {
+  async contextAgentToolsAsync(request: ContextAgentToolsRequest): Promise<ContextAgentToolsResponse> {
     return (await this.callAsync("context.agent_tools", request)) as ContextAgentToolsResponse;
   }
 
-  contextAppend(request: ContextAppendRequest = {}): ContextAppendResponse {
+  contextAppend(request: ContextAppendRequest): ContextAppendResponse {
     return this.call("context.append", request) as ContextAppendResponse;
   }
 
   /** The asynchronous counterpart of `contextAppend`. */
-  async contextAppendAsync(request: ContextAppendRequest = {}): Promise<ContextAppendResponse> {
+  async contextAppendAsync(request: ContextAppendRequest): Promise<ContextAppendResponse> {
     return (await this.callAsync("context.append", request)) as ContextAppendResponse;
   }
 
-  contextBlackboardAction(request: ContextBlackboardActionRequest = {}): ContextBlackboardActionResponse {
+  contextBlackboardAction(request: ContextBlackboardActionRequest): ContextBlackboardActionResponse {
     return this.call("context.blackboard.action", request) as ContextBlackboardActionResponse;
   }
 
   /** The asynchronous counterpart of `contextBlackboardAction`. */
-  async contextBlackboardActionAsync(request: ContextBlackboardActionRequest = {}): Promise<ContextBlackboardActionResponse> {
+  async contextBlackboardActionAsync(request: ContextBlackboardActionRequest): Promise<ContextBlackboardActionResponse> {
     return (await this.callAsync("context.blackboard.action", request)) as ContextBlackboardActionResponse;
   }
 
-  contextCheckStoragePath(request: ContextCheckStoragePathRequest = {}): ContextCheckStoragePathResponse {
+  contextCheckStoragePath(request: ContextCheckStoragePathRequest): ContextCheckStoragePathResponse {
     return this.call("context.check_storage_path", request) as ContextCheckStoragePathResponse;
   }
 
   /** The asynchronous counterpart of `contextCheckStoragePath`. */
-  async contextCheckStoragePathAsync(request: ContextCheckStoragePathRequest = {}): Promise<ContextCheckStoragePathResponse> {
+  async contextCheckStoragePathAsync(request: ContextCheckStoragePathRequest): Promise<ContextCheckStoragePathResponse> {
     return (await this.callAsync("context.check_storage_path", request)) as ContextCheckStoragePathResponse;
   }
 
-  contextClear(request: ContextClearRequest = {}): ContextClearResponse {
+  contextClear(request: ContextClearRequest): ContextClearResponse {
     return this.call("context.clear", request) as ContextClearResponse;
   }
 
   /** The asynchronous counterpart of `contextClear`. */
-  async contextClearAsync(request: ContextClearRequest = {}): Promise<ContextClearResponse> {
+  async contextClearAsync(request: ContextClearRequest): Promise<ContextClearResponse> {
     return (await this.callAsync("context.clear", request)) as ContextClearResponse;
   }
 
-  contextCompactMessages(request: ContextCompactMessagesRequest = {}): unknown {
+  contextCompactMessages(request: ContextCompactMessagesRequest): unknown {
     return this.call("context.compact_messages", request) as unknown;
   }
 
   /** The asynchronous counterpart of `contextCompactMessages`. */
-  async contextCompactMessagesAsync(request: ContextCompactMessagesRequest = {}): Promise<unknown> {
+  async contextCompactMessagesAsync(request: ContextCompactMessagesRequest): Promise<unknown> {
     return (await this.callAsync("context.compact_messages", request)) as unknown;
   }
 
-  contextCreate(request: ContextCreateRequest = {}): ContextCreateResponse {
+  contextCreate(request: ContextCreateRequest): ContextCreateResponse {
     return this.call("context.create", request) as ContextCreateResponse;
   }
 
   /** The asynchronous counterpart of `contextCreate`. */
-  async contextCreateAsync(request: ContextCreateRequest = {}): Promise<ContextCreateResponse> {
+  async contextCreateAsync(request: ContextCreateRequest): Promise<ContextCreateResponse> {
     return (await this.callAsync("context.create", request)) as ContextCreateResponse;
   }
 
-  contextDelete(request: ContextDeleteRequest = {}): ContextDeleteResponse {
+  contextDelete(request: ContextDeleteRequest): ContextDeleteResponse {
     return this.call("context.delete", request) as ContextDeleteResponse;
   }
 
   /** The asynchronous counterpart of `contextDelete`. */
-  async contextDeleteAsync(request: ContextDeleteRequest = {}): Promise<ContextDeleteResponse> {
+  async contextDeleteAsync(request: ContextDeleteRequest): Promise<ContextDeleteResponse> {
     return (await this.callAsync("context.delete", request)) as ContextDeleteResponse;
   }
 
-  contextDocumentCompare(request: ContextDocumentCompareRequest = {}): ContextDocumentCompareResponse {
+  contextDocumentCompare(request: ContextDocumentCompareRequest): ContextDocumentCompareResponse {
     return this.call("context.document.compare", request) as ContextDocumentCompareResponse;
   }
 
   /** The asynchronous counterpart of `contextDocumentCompare`. */
-  async contextDocumentCompareAsync(request: ContextDocumentCompareRequest = {}): Promise<ContextDocumentCompareResponse> {
+  async contextDocumentCompareAsync(request: ContextDocumentCompareRequest): Promise<ContextDocumentCompareResponse> {
     return (await this.callAsync("context.document.compare", request)) as ContextDocumentCompareResponse;
   }
 
-  contextDocumentInspect(request: ContextDocumentInspectRequest = {}): ContextDocumentInspectResponse {
+  contextDocumentInspect(request: ContextDocumentInspectRequest): ContextDocumentInspectResponse {
     return this.call("context.document.inspect", request) as ContextDocumentInspectResponse;
   }
 
   /** The asynchronous counterpart of `contextDocumentInspect`. */
-  async contextDocumentInspectAsync(request: ContextDocumentInspectRequest = {}): Promise<ContextDocumentInspectResponse> {
+  async contextDocumentInspectAsync(request: ContextDocumentInspectRequest): Promise<ContextDocumentInspectResponse> {
     return (await this.callAsync("context.document.inspect", request)) as ContextDocumentInspectResponse;
   }
 
-  contextDocumentRead(request: ContextDocumentReadRequest = {}): ContextDocumentReadResponse {
+  contextDocumentRead(request: ContextDocumentReadRequest): ContextDocumentReadResponse {
     return this.call("context.document.read", request) as ContextDocumentReadResponse;
   }
 
   /** The asynchronous counterpart of `contextDocumentRead`. */
-  async contextDocumentReadAsync(request: ContextDocumentReadRequest = {}): Promise<ContextDocumentReadResponse> {
+  async contextDocumentReadAsync(request: ContextDocumentReadRequest): Promise<ContextDocumentReadResponse> {
     return (await this.callAsync("context.document.read", request)) as ContextDocumentReadResponse;
   }
 
-  contextDocumentSearch(request: ContextDocumentSearchRequest = {}): ContextDocumentSearchResponse {
+  contextDocumentSearch(request: ContextDocumentSearchRequest): ContextDocumentSearchResponse {
     return this.call("context.document.search", request) as ContextDocumentSearchResponse;
   }
 
   /** The asynchronous counterpart of `contextDocumentSearch`. */
-  async contextDocumentSearchAsync(request: ContextDocumentSearchRequest = {}): Promise<ContextDocumentSearchResponse> {
+  async contextDocumentSearchAsync(request: ContextDocumentSearchRequest): Promise<ContextDocumentSearchResponse> {
     return (await this.callAsync("context.document.search", request)) as ContextDocumentSearchResponse;
   }
 
-  contextDocumentStats(request: ContextDocumentStatsRequest = {}): ContextDocumentStatsResponse {
+  contextDocumentStats(request: ContextDocumentStatsRequest): ContextDocumentStatsResponse {
     return this.call("context.document.stats", request) as ContextDocumentStatsResponse;
   }
 
   /** The asynchronous counterpart of `contextDocumentStats`. */
-  async contextDocumentStatsAsync(request: ContextDocumentStatsRequest = {}): Promise<ContextDocumentStatsResponse> {
+  async contextDocumentStatsAsync(request: ContextDocumentStatsRequest): Promise<ContextDocumentStatsResponse> {
     return (await this.callAsync("context.document.stats", request)) as ContextDocumentStatsResponse;
   }
 
-  contextFileRead(request: ContextFileReadRequest = {}): ContextFileReadResponse {
+  contextFileRead(request: ContextFileReadRequest): ContextFileReadResponse {
     return this.call("context.file.read", request) as ContextFileReadResponse;
   }
 
   /** The asynchronous counterpart of `contextFileRead`. */
-  async contextFileReadAsync(request: ContextFileReadRequest = {}): Promise<ContextFileReadResponse> {
+  async contextFileReadAsync(request: ContextFileReadRequest): Promise<ContextFileReadResponse> {
     return (await this.callAsync("context.file.read", request)) as ContextFileReadResponse;
   }
 
-  contextFileWrite(request: ContextFileWriteRequest = {}): ContextFileWriteResponse {
+  contextFileWrite(request: ContextFileWriteRequest): ContextFileWriteResponse {
     return this.call("context.file.write", request) as ContextFileWriteResponse;
   }
 
   /** The asynchronous counterpart of `contextFileWrite`. */
-  async contextFileWriteAsync(request: ContextFileWriteRequest = {}): Promise<ContextFileWriteResponse> {
+  async contextFileWriteAsync(request: ContextFileWriteRequest): Promise<ContextFileWriteResponse> {
     return (await this.callAsync("context.file.write", request)) as ContextFileWriteResponse;
   }
 
-  contextGet(request: ContextGetRequest = {}): ContextGetResponse {
+  contextGet(request: ContextGetRequest): ContextGetResponse {
     return this.call("context.get", request) as ContextGetResponse;
   }
 
   /** The asynchronous counterpart of `contextGet`. */
-  async contextGetAsync(request: ContextGetRequest = {}): Promise<ContextGetResponse> {
+  async contextGetAsync(request: ContextGetRequest): Promise<ContextGetResponse> {
     return (await this.callAsync("context.get", request)) as ContextGetResponse;
   }
 
-  contextGrep(request: ContextGrepRequest = {}): ContextGrepResponse {
+  contextGrep(request: ContextGrepRequest): ContextGrepResponse {
     return this.call("context.grep", request) as ContextGrepResponse;
   }
 
   /** The asynchronous counterpart of `contextGrep`. */
-  async contextGrepAsync(request: ContextGrepRequest = {}): Promise<ContextGrepResponse> {
+  async contextGrepAsync(request: ContextGrepRequest): Promise<ContextGrepResponse> {
     return (await this.callAsync("context.grep", request)) as ContextGrepResponse;
   }
 
-  contextHas(request: ContextHasRequest = {}): ContextHasResponse {
+  contextHas(request: ContextHasRequest): ContextHasResponse {
     return this.call("context.has", request) as ContextHasResponse;
   }
 
   /** The asynchronous counterpart of `contextHas`. */
-  async contextHasAsync(request: ContextHasRequest = {}): Promise<ContextHasResponse> {
+  async contextHasAsync(request: ContextHasRequest): Promise<ContextHasResponse> {
     return (await this.callAsync("context.has", request)) as ContextHasResponse;
   }
 
-  contextList(request: ContextListRequest = {}): ContextListResponse {
+  contextList(request: ContextListRequest): ContextListResponse {
     return this.call("context.list", request) as ContextListResponse;
   }
 
   /** The asynchronous counterpart of `contextList`. */
-  async contextListAsync(request: ContextListRequest = {}): Promise<ContextListResponse> {
+  async contextListAsync(request: ContextListRequest): Promise<ContextListResponse> {
     return (await this.callAsync("context.list", request)) as ContextListResponse;
   }
 
-  contextListFormatted(request: ContextListFormattedRequest = {}): ContextListFormattedResponse {
+  contextListFormatted(request: ContextListFormattedRequest): ContextListFormattedResponse {
     return this.call("context.list_formatted", request) as ContextListFormattedResponse;
   }
 
   /** The asynchronous counterpart of `contextListFormatted`. */
-  async contextListFormattedAsync(request: ContextListFormattedRequest = {}): Promise<ContextListFormattedResponse> {
+  async contextListFormattedAsync(request: ContextListFormattedRequest): Promise<ContextListFormattedResponse> {
     return (await this.callAsync("context.list_formatted", request)) as ContextListFormattedResponse;
   }
 
-  contextOffloadOutput(request: ContextOffloadOutputRequest = {}): ContextOffloadOutputResponse {
+  contextOffloadOutput(request: ContextOffloadOutputRequest): ContextOffloadOutputResponse {
     return this.call("context.offload_output", request) as ContextOffloadOutputResponse;
   }
 
   /** The asynchronous counterpart of `contextOffloadOutput`. */
-  async contextOffloadOutputAsync(request: ContextOffloadOutputRequest = {}): Promise<ContextOffloadOutputResponse> {
+  async contextOffloadOutputAsync(request: ContextOffloadOutputRequest): Promise<ContextOffloadOutputResponse> {
     return (await this.callAsync("context.offload_output", request)) as ContextOffloadOutputResponse;
   }
 
-  contextPatch(request: ContextPatchRequest = {}): ContextPatchResponse {
+  contextPatch(request: ContextPatchRequest): ContextPatchResponse {
     return this.call("context.patch", request) as ContextPatchResponse;
   }
 
   /** The asynchronous counterpart of `contextPatch`. */
-  async contextPatchAsync(request: ContextPatchRequest = {}): Promise<ContextPatchResponse> {
+  async contextPatchAsync(request: ContextPatchRequest): Promise<ContextPatchResponse> {
     return (await this.callAsync("context.patch", request)) as ContextPatchResponse;
   }
 
-  contextProject(request: ContextProjectRequest = {}): ContextProjectResponse {
+  contextProject(request: ContextProjectRequest): ContextProjectResponse {
     return this.call("context.project", request) as ContextProjectResponse;
   }
 
   /** The asynchronous counterpart of `contextProject`. */
-  async contextProjectAsync(request: ContextProjectRequest = {}): Promise<ContextProjectResponse> {
+  async contextProjectAsync(request: ContextProjectRequest): Promise<ContextProjectResponse> {
     return (await this.callAsync("context.project", request)) as ContextProjectResponse;
   }
 
-  contextPrompt(request: ContextPromptRequest = {}): ContextPromptResponse {
+  contextPrompt(request: ContextPromptRequest): ContextPromptResponse {
     return this.call("context.prompt", request) as ContextPromptResponse;
   }
 
   /** The asynchronous counterpart of `contextPrompt`. */
-  async contextPromptAsync(request: ContextPromptRequest = {}): Promise<ContextPromptResponse> {
+  async contextPromptAsync(request: ContextPromptRequest): Promise<ContextPromptResponse> {
     return (await this.callAsync("context.prompt", request)) as ContextPromptResponse;
   }
 
-  contextPromptProjection(request: ContextPromptProjectionRequest = {}): ContextPromptProjectionResponse {
+  contextPromptProjection(request: ContextPromptProjectionRequest): ContextPromptProjectionResponse {
     return this.call("context.prompt_projection", request) as ContextPromptProjectionResponse;
   }
 
   /** The asynchronous counterpart of `contextPromptProjection`. */
-  async contextPromptProjectionAsync(request: ContextPromptProjectionRequest = {}): Promise<ContextPromptProjectionResponse> {
+  async contextPromptProjectionAsync(request: ContextPromptProjectionRequest): Promise<ContextPromptProjectionResponse> {
     return (await this.callAsync("context.prompt_projection", request)) as ContextPromptProjectionResponse;
   }
 
-  contextReadBytes(request: ContextReadBytesRequest = {}): ContextReadBytesResponse {
+  contextReadBytes(request: ContextReadBytesRequest): ContextReadBytesResponse {
     return this.call("context.read_bytes", request) as ContextReadBytesResponse;
   }
 
   /** The asynchronous counterpart of `contextReadBytes`. */
-  async contextReadBytesAsync(request: ContextReadBytesRequest = {}): Promise<ContextReadBytesResponse> {
+  async contextReadBytesAsync(request: ContextReadBytesRequest): Promise<ContextReadBytesResponse> {
     return (await this.callAsync("context.read_bytes", request)) as ContextReadBytesResponse;
   }
 
-  contextReadFormatted(request: ContextReadFormattedRequest = {}): ContextReadFormattedResponse {
+  contextReadFormatted(request: ContextReadFormattedRequest): ContextReadFormattedResponse {
     return this.call("context.read_formatted", request) as ContextReadFormattedResponse;
   }
 
   /** The asynchronous counterpart of `contextReadFormatted`. */
-  async contextReadFormattedAsync(request: ContextReadFormattedRequest = {}): Promise<ContextReadFormattedResponse> {
+  async contextReadFormattedAsync(request: ContextReadFormattedRequest): Promise<ContextReadFormattedResponse> {
     return (await this.callAsync("context.read_formatted", request)) as ContextReadFormattedResponse;
   }
 
-  contextReadLines(request: ContextReadLinesRequest = {}): ContextReadLinesResponse {
+  contextReadLines(request: ContextReadLinesRequest): ContextReadLinesResponse {
     return this.call("context.read_lines", request) as ContextReadLinesResponse;
   }
 
   /** The asynchronous counterpart of `contextReadLines`. */
-  async contextReadLinesAsync(request: ContextReadLinesRequest = {}): Promise<ContextReadLinesResponse> {
+  async contextReadLinesAsync(request: ContextReadLinesRequest): Promise<ContextReadLinesResponse> {
     return (await this.callAsync("context.read_lines", request)) as ContextReadLinesResponse;
   }
 
-  contextReplaceLines(request: ContextReplaceLinesRequest = {}): ContextReplaceLinesResponse {
+  contextReplaceLines(request: ContextReplaceLinesRequest): ContextReplaceLinesResponse {
     return this.call("context.replace_lines", request) as ContextReplaceLinesResponse;
   }
 
   /** The asynchronous counterpart of `contextReplaceLines`. */
-  async contextReplaceLinesAsync(request: ContextReplaceLinesRequest = {}): Promise<ContextReplaceLinesResponse> {
+  async contextReplaceLinesAsync(request: ContextReplaceLinesRequest): Promise<ContextReplaceLinesResponse> {
     return (await this.callAsync("context.replace_lines", request)) as ContextReplaceLinesResponse;
   }
 
-  contextSearchFormatted(request: ContextSearchFormattedRequest = {}): ContextSearchFormattedResponse {
+  contextSearchFormatted(request: ContextSearchFormattedRequest): ContextSearchFormattedResponse {
     return this.call("context.search_formatted", request) as ContextSearchFormattedResponse;
   }
 
   /** The asynchronous counterpart of `contextSearchFormatted`. */
-  async contextSearchFormattedAsync(request: ContextSearchFormattedRequest = {}): Promise<ContextSearchFormattedResponse> {
+  async contextSearchFormattedAsync(request: ContextSearchFormattedRequest): Promise<ContextSearchFormattedResponse> {
     return (await this.callAsync("context.search_formatted", request)) as ContextSearchFormattedResponse;
   }
 
-  contextSection(request: ContextSectionRequest = {}): ContextSectionResponse {
+  contextSection(request: ContextSectionRequest): ContextSectionResponse {
     return this.call("context.section", request) as ContextSectionResponse;
   }
 
   /** The asynchronous counterpart of `contextSection`. */
-  async contextSectionAsync(request: ContextSectionRequest = {}): Promise<ContextSectionResponse> {
+  async contextSectionAsync(request: ContextSectionRequest): Promise<ContextSectionResponse> {
     return (await this.callAsync("context.section", request)) as ContextSectionResponse;
   }
 
-  contextSections(request: ContextSectionsRequest = {}): ContextSectionsResponse {
+  contextSections(request: ContextSectionsRequest): ContextSectionsResponse {
     return this.call("context.sections", request) as ContextSectionsResponse;
   }
 
   /** The asynchronous counterpart of `contextSections`. */
-  async contextSectionsAsync(request: ContextSectionsRequest = {}): Promise<ContextSectionsResponse> {
+  async contextSectionsAsync(request: ContextSectionsRequest): Promise<ContextSectionsResponse> {
     return (await this.callAsync("context.sections", request)) as ContextSectionsResponse;
   }
 
-  contextSet(request: ContextSetRequest = {}): ContextSetResponse {
+  contextSet(request: ContextSetRequest): ContextSetResponse {
     return this.call("context.set", request) as ContextSetResponse;
   }
 
   /** The asynchronous counterpart of `contextSet`. */
-  async contextSetAsync(request: ContextSetRequest = {}): Promise<ContextSetResponse> {
+  async contextSetAsync(request: ContextSetRequest): Promise<ContextSetResponse> {
     return (await this.callAsync("context.set", request)) as ContextSetResponse;
   }
 
-  contextStorageCreate(request: ContextStorageCreateRequest = {}): ContextStorageCreateResponse {
+  contextStorageCreate(request: ContextStorageCreateRequest): ContextStorageCreateResponse {
     return this.call("context.storage.create", request) as ContextStorageCreateResponse;
   }
 
   /** The asynchronous counterpart of `contextStorageCreate`. */
-  async contextStorageCreateAsync(request: ContextStorageCreateRequest = {}): Promise<ContextStorageCreateResponse> {
+  async contextStorageCreateAsync(request: ContextStorageCreateRequest): Promise<ContextStorageCreateResponse> {
     return (await this.callAsync("context.storage.create", request)) as ContextStorageCreateResponse;
   }
 
-  contextToolAction(request: ContextToolActionRequest = {}): ContextToolActionResponse {
+  contextToolAction(request: ContextToolActionRequest): ContextToolActionResponse {
     return this.call("context.tool_action", request) as ContextToolActionResponse;
   }
 
   /** The asynchronous counterpart of `contextToolAction`. */
-  async contextToolActionAsync(request: ContextToolActionRequest = {}): Promise<ContextToolActionResponse> {
+  async contextToolActionAsync(request: ContextToolActionRequest): Promise<ContextToolActionResponse> {
     return (await this.callAsync("context.tool_action", request)) as ContextToolActionResponse;
   }
 
   /** Start the ish-server control plane (HTTP/SSE API, SQLite control state, audit chain) on Rust-owned threads in this process. Fails with code invalid_argument for a bad option or missing admin key, and with code feature_disabled when ish-core was built without the server feature. */
-  controlPlaneStart(request: ControlPlaneStartRequest = {}): ControlPlaneStartResult {
+  controlPlaneStart(request: ControlPlaneStartRequest): ControlPlaneStartResult {
     return this.call("control_plane.start", request) as ControlPlaneStartResult;
   }
 
   /** The asynchronous counterpart of `controlPlaneStart`. */
-  async controlPlaneStartAsync(request: ControlPlaneStartRequest = {}): Promise<ControlPlaneStartResult> {
+  async controlPlaneStartAsync(request: ControlPlaneStartRequest): Promise<ControlPlaneStartResult> {
     return (await this.callAsync("control_plane.start", request)) as ControlPlaneStartResult;
   }
 
   /** Report a running control plane. An unknown or stopped handle fails with code invalid_argument. */
-  controlPlaneStatus(request: ControlPlaneStatusRequest = {}): ControlPlaneStatus {
+  controlPlaneStatus(request: ControlPlaneStatusRequest): ControlPlaneStatus {
     return this.call("control_plane.status", request) as ControlPlaneStatus;
   }
 
   /** The asynchronous counterpart of `controlPlaneStatus`. */
-  async controlPlaneStatusAsync(request: ControlPlaneStatusRequest = {}): Promise<ControlPlaneStatus> {
+  async controlPlaneStatusAsync(request: ControlPlaneStatusRequest): Promise<ControlPlaneStatus> {
     return (await this.callAsync("control_plane.status", request)) as ControlPlaneStatus;
   }
 
   /** Stop accepting connections, drain open connections for up to timeout_ms and release the handle. Stopping an unknown or already stopped handle returns stopped=false. */
-  controlPlaneStop(request: ControlPlaneStopRequest = {}): ControlPlaneStopResult {
+  controlPlaneStop(request: ControlPlaneStopRequest): ControlPlaneStopResult {
     return this.call("control_plane.stop", request) as ControlPlaneStopResult;
   }
 
   /** The asynchronous counterpart of `controlPlaneStop`. */
-  async controlPlaneStopAsync(request: ControlPlaneStopRequest = {}): Promise<ControlPlaneStopResult> {
+  async controlPlaneStopAsync(request: ControlPlaneStopRequest): Promise<ControlPlaneStopResult> {
     return (await this.callAsync("control_plane.stop", request)) as ControlPlaneStopResult;
   }
 
-  cryptoInfo(request: CryptoInfoRequest = {}): CryptoInfoResponse {
+  cryptoInfo(request: CryptoInfoRequest): CryptoInfoResponse {
     return this.call("crypto.info", request) as CryptoInfoResponse;
   }
 
   /** The asynchronous counterpart of `cryptoInfo`. */
-  async cryptoInfoAsync(request: CryptoInfoRequest = {}): Promise<CryptoInfoResponse> {
+  async cryptoInfoAsync(request: CryptoInfoRequest): Promise<CryptoInfoResponse> {
     return (await this.callAsync("crypto.info", request)) as CryptoInfoResponse;
   }
 
-  cryptoSha256(request: CryptoSha256Request = {}): CryptoSha256Response {
+  cryptoSha256(request: CryptoSha256Request): CryptoSha256Response {
     return this.call("crypto.sha256", request) as CryptoSha256Response;
   }
 
   /** The asynchronous counterpart of `cryptoSha256`. */
-  async cryptoSha256Async(request: CryptoSha256Request = {}): Promise<CryptoSha256Response> {
+  async cryptoSha256Async(request: CryptoSha256Request): Promise<CryptoSha256Response> {
     return (await this.callAsync("crypto.sha256", request)) as CryptoSha256Response;
   }
 
-  cycleDetectorBeforeTool(request: CycleDetectorBeforeToolRequest = {}): CycleDetectorBeforeToolResponse {
+  cycleDetectorBeforeTool(request: CycleDetectorBeforeToolRequest): CycleDetectorBeforeToolResponse {
     return this.call("cycle_detector.before_tool", request) as CycleDetectorBeforeToolResponse;
   }
 
   /** The asynchronous counterpart of `cycleDetectorBeforeTool`. */
-  async cycleDetectorBeforeToolAsync(request: CycleDetectorBeforeToolRequest = {}): Promise<CycleDetectorBeforeToolResponse> {
+  async cycleDetectorBeforeToolAsync(request: CycleDetectorBeforeToolRequest): Promise<CycleDetectorBeforeToolResponse> {
     return (await this.callAsync("cycle_detector.before_tool", request)) as CycleDetectorBeforeToolResponse;
   }
 
-  cycleDetectorCreate(request: CycleDetectorCreateRequest = {}): CycleDetectorCreateResponse {
+  cycleDetectorCreate(request: CycleDetectorCreateRequest): CycleDetectorCreateResponse {
     return this.call("cycle_detector.create", request) as CycleDetectorCreateResponse;
   }
 
   /** The asynchronous counterpart of `cycleDetectorCreate`. */
-  async cycleDetectorCreateAsync(request: CycleDetectorCreateRequest = {}): Promise<CycleDetectorCreateResponse> {
+  async cycleDetectorCreateAsync(request: CycleDetectorCreateRequest): Promise<CycleDetectorCreateResponse> {
     return (await this.callAsync("cycle_detector.create", request)) as CycleDetectorCreateResponse;
   }
 
-  cycleDetectorHistory(request: CycleDetectorHistoryRequest = {}): CycleDetectorHistoryResponse {
+  cycleDetectorHistory(request: CycleDetectorHistoryRequest): CycleDetectorHistoryResponse {
     return this.call("cycle_detector.history", request) as CycleDetectorHistoryResponse;
   }
 
   /** The asynchronous counterpart of `cycleDetectorHistory`. */
-  async cycleDetectorHistoryAsync(request: CycleDetectorHistoryRequest = {}): Promise<CycleDetectorHistoryResponse> {
+  async cycleDetectorHistoryAsync(request: CycleDetectorHistoryRequest): Promise<CycleDetectorHistoryResponse> {
     return (await this.callAsync("cycle_detector.history", request)) as CycleDetectorHistoryResponse;
   }
 
-  cycleDetectorRecord(request: CycleDetectorRecordRequest = {}): CycleDetectorRecordResponse {
+  cycleDetectorRecord(request: CycleDetectorRecordRequest): CycleDetectorRecordResponse {
     return this.call("cycle_detector.record", request) as CycleDetectorRecordResponse;
   }
 
   /** The asynchronous counterpart of `cycleDetectorRecord`. */
-  async cycleDetectorRecordAsync(request: CycleDetectorRecordRequest = {}): Promise<CycleDetectorRecordResponse> {
+  async cycleDetectorRecordAsync(request: CycleDetectorRecordRequest): Promise<CycleDetectorRecordResponse> {
     return (await this.callAsync("cycle_detector.record", request)) as CycleDetectorRecordResponse;
   }
 
-  cycleDetectorRecordEvent(request: CycleDetectorRecordEventRequest = {}): CycleDetectorRecordEventResponse {
+  cycleDetectorRecordEvent(request: CycleDetectorRecordEventRequest): CycleDetectorRecordEventResponse {
     return this.call("cycle_detector.record_event", request) as CycleDetectorRecordEventResponse;
   }
 
   /** The asynchronous counterpart of `cycleDetectorRecordEvent`. */
-  async cycleDetectorRecordEventAsync(request: CycleDetectorRecordEventRequest = {}): Promise<CycleDetectorRecordEventResponse> {
+  async cycleDetectorRecordEventAsync(request: CycleDetectorRecordEventRequest): Promise<CycleDetectorRecordEventResponse> {
     return (await this.callAsync("cycle_detector.record_event", request)) as CycleDetectorRecordEventResponse;
   }
 
-  dataBlobCacheStats(request: DataBlobCacheStatsRequest = {}): DataBlobCacheStatsResponse {
+  dataBlobCacheStats(request: DataBlobCacheStatsRequest): DataBlobCacheStatsResponse {
     return this.call("data.blob.cache_stats", request) as DataBlobCacheStatsResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobCacheStats`. */
-  async dataBlobCacheStatsAsync(request: DataBlobCacheStatsRequest = {}): Promise<DataBlobCacheStatsResponse> {
+  async dataBlobCacheStatsAsync(request: DataBlobCacheStatsRequest): Promise<DataBlobCacheStatsResponse> {
     return (await this.callAsync("data.blob.cache_stats", request)) as DataBlobCacheStatsResponse;
   }
 
-  dataBlobClear(request: DataBlobClearRequest = {}): DataBlobClearResponse {
+  dataBlobClear(request: DataBlobClearRequest): DataBlobClearResponse {
     return this.call("data.blob.clear", request) as DataBlobClearResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobClear`. */
-  async dataBlobClearAsync(request: DataBlobClearRequest = {}): Promise<DataBlobClearResponse> {
+  async dataBlobClearAsync(request: DataBlobClearRequest): Promise<DataBlobClearResponse> {
     return (await this.callAsync("data.blob.clear", request)) as DataBlobClearResponse;
   }
 
-  dataBlobClearCache(request: DataBlobClearCacheRequest = {}): DataBlobClearCacheResponse {
+  dataBlobClearCache(request: DataBlobClearCacheRequest): DataBlobClearCacheResponse {
     return this.call("data.blob.clear_cache", request) as DataBlobClearCacheResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobClearCache`. */
-  async dataBlobClearCacheAsync(request: DataBlobClearCacheRequest = {}): Promise<DataBlobClearCacheResponse> {
+  async dataBlobClearCacheAsync(request: DataBlobClearCacheRequest): Promise<DataBlobClearCacheResponse> {
     return (await this.callAsync("data.blob.clear_cache", request)) as DataBlobClearCacheResponse;
   }
 
-  dataBlobContains(request: DataBlobContainsRequest = {}): DataBlobContainsResponse {
+  dataBlobContains(request: DataBlobContainsRequest): DataBlobContainsResponse {
     return this.call("data.blob.contains", request) as DataBlobContainsResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobContains`. */
-  async dataBlobContainsAsync(request: DataBlobContainsRequest = {}): Promise<DataBlobContainsResponse> {
+  async dataBlobContainsAsync(request: DataBlobContainsRequest): Promise<DataBlobContainsResponse> {
     return (await this.callAsync("data.blob.contains", request)) as DataBlobContainsResponse;
   }
 
-  dataBlobCreate(request: DataBlobCreateRequest = {}): DataBlobCreateResponse {
+  dataBlobCreate(request: DataBlobCreateRequest): DataBlobCreateResponse {
     return this.call("data.blob.create", request) as DataBlobCreateResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobCreate`. */
-  async dataBlobCreateAsync(request: DataBlobCreateRequest = {}): Promise<DataBlobCreateResponse> {
+  async dataBlobCreateAsync(request: DataBlobCreateRequest): Promise<DataBlobCreateResponse> {
     return (await this.callAsync("data.blob.create", request)) as DataBlobCreateResponse;
   }
 
-  dataBlobDelete(request: DataBlobDeleteRequest = {}): DataBlobDeleteResponse {
+  dataBlobDelete(request: DataBlobDeleteRequest): DataBlobDeleteResponse {
     return this.call("data.blob.delete", request) as DataBlobDeleteResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobDelete`. */
-  async dataBlobDeleteAsync(request: DataBlobDeleteRequest = {}): Promise<DataBlobDeleteResponse> {
+  async dataBlobDeleteAsync(request: DataBlobDeleteRequest): Promise<DataBlobDeleteResponse> {
     return (await this.callAsync("data.blob.delete", request)) as DataBlobDeleteResponse;
   }
 
-  dataBlobGet(request: DataBlobGetRequest = {}): DataBlobGetResponse {
+  dataBlobGet(request: DataBlobGetRequest): DataBlobGetResponse {
     return this.call("data.blob.get", request) as DataBlobGetResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobGet`. */
-  async dataBlobGetAsync(request: DataBlobGetRequest = {}): Promise<DataBlobGetResponse> {
+  async dataBlobGetAsync(request: DataBlobGetRequest): Promise<DataBlobGetResponse> {
     return (await this.callAsync("data.blob.get", request)) as DataBlobGetResponse;
   }
 
-  dataBlobLen(request: DataBlobLenRequest = {}): DataBlobLenResponse {
+  dataBlobLen(request: DataBlobLenRequest): DataBlobLenResponse {
     return this.call("data.blob.len", request) as DataBlobLenResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobLen`. */
-  async dataBlobLenAsync(request: DataBlobLenRequest = {}): Promise<DataBlobLenResponse> {
+  async dataBlobLenAsync(request: DataBlobLenRequest): Promise<DataBlobLenResponse> {
     return (await this.callAsync("data.blob.len", request)) as DataBlobLenResponse;
   }
 
-  dataBlobMetadata(request: DataBlobMetadataRequest = {}): DataBlobMetadataResponse {
+  dataBlobMetadata(request: DataBlobMetadataRequest): DataBlobMetadataResponse {
     return this.call("data.blob.metadata", request) as DataBlobMetadataResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobMetadata`. */
-  async dataBlobMetadataAsync(request: DataBlobMetadataRequest = {}): Promise<DataBlobMetadataResponse> {
+  async dataBlobMetadataAsync(request: DataBlobMetadataRequest): Promise<DataBlobMetadataResponse> {
     return (await this.callAsync("data.blob.metadata", request)) as DataBlobMetadataResponse;
   }
 
-  dataBlobPath(request: DataBlobPathRequest = {}): DataBlobPathResponse {
+  dataBlobPath(request: DataBlobPathRequest): DataBlobPathResponse {
     return this.call("data.blob.path", request) as DataBlobPathResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobPath`. */
-  async dataBlobPathAsync(request: DataBlobPathRequest = {}): Promise<DataBlobPathResponse> {
+  async dataBlobPathAsync(request: DataBlobPathRequest): Promise<DataBlobPathResponse> {
     return (await this.callAsync("data.blob.path", request)) as DataBlobPathResponse;
   }
 
-  dataBlobPurge(request: DataBlobPurgeRequest = {}): DataBlobPurgeResponse {
+  dataBlobPurge(request: DataBlobPurgeRequest): DataBlobPurgeResponse {
     return this.call("data.blob.purge", request) as DataBlobPurgeResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobPurge`. */
-  async dataBlobPurgeAsync(request: DataBlobPurgeRequest = {}): Promise<DataBlobPurgeResponse> {
+  async dataBlobPurgeAsync(request: DataBlobPurgeRequest): Promise<DataBlobPurgeResponse> {
     return (await this.callAsync("data.blob.purge", request)) as DataBlobPurgeResponse;
   }
 
-  dataBlobStore(request: DataBlobStoreRequest = {}): DataBlobStoreResponse {
+  dataBlobStore(request: DataBlobStoreRequest): DataBlobStoreResponse {
     return this.call("data.blob.store", request) as DataBlobStoreResponse;
   }
 
   /** The asynchronous counterpart of `dataBlobStore`. */
-  async dataBlobStoreAsync(request: DataBlobStoreRequest = {}): Promise<DataBlobStoreResponse> {
+  async dataBlobStoreAsync(request: DataBlobStoreRequest): Promise<DataBlobStoreResponse> {
     return (await this.callAsync("data.blob.store", request)) as DataBlobStoreResponse;
   }
 
-  dataObjectClear(request: DataObjectClearRequest = {}): DataObjectClearResponse {
+  dataObjectClear(request: DataObjectClearRequest): DataObjectClearResponse {
     return this.call("data.object.clear", request) as DataObjectClearResponse;
   }
 
   /** The asynchronous counterpart of `dataObjectClear`. */
-  async dataObjectClearAsync(request: DataObjectClearRequest = {}): Promise<DataObjectClearResponse> {
+  async dataObjectClearAsync(request: DataObjectClearRequest): Promise<DataObjectClearResponse> {
     return (await this.callAsync("data.object.clear", request)) as DataObjectClearResponse;
   }
 
-  dataObjectContains(request: DataObjectContainsRequest = {}): DataObjectContainsResponse {
+  dataObjectContains(request: DataObjectContainsRequest): DataObjectContainsResponse {
     return this.call("data.object.contains", request) as DataObjectContainsResponse;
   }
 
   /** The asynchronous counterpart of `dataObjectContains`. */
-  async dataObjectContainsAsync(request: DataObjectContainsRequest = {}): Promise<DataObjectContainsResponse> {
+  async dataObjectContainsAsync(request: DataObjectContainsRequest): Promise<DataObjectContainsResponse> {
     return (await this.callAsync("data.object.contains", request)) as DataObjectContainsResponse;
   }
 
-  dataObjectCreate(request: DataObjectCreateRequest = {}): DataObjectCreateResponse {
+  dataObjectCreate(request: DataObjectCreateRequest): DataObjectCreateResponse {
     return this.call("data.object.create", request) as DataObjectCreateResponse;
   }
 
   /** The asynchronous counterpart of `dataObjectCreate`. */
-  async dataObjectCreateAsync(request: DataObjectCreateRequest = {}): Promise<DataObjectCreateResponse> {
+  async dataObjectCreateAsync(request: DataObjectCreateRequest): Promise<DataObjectCreateResponse> {
     return (await this.callAsync("data.object.create", request)) as DataObjectCreateResponse;
   }
 
-  dataObjectDelete(request: DataObjectDeleteRequest = {}): DataObjectDeleteResponse {
+  dataObjectDelete(request: DataObjectDeleteRequest): DataObjectDeleteResponse {
     return this.call("data.object.delete", request) as DataObjectDeleteResponse;
   }
 
   /** The asynchronous counterpart of `dataObjectDelete`. */
-  async dataObjectDeleteAsync(request: DataObjectDeleteRequest = {}): Promise<DataObjectDeleteResponse> {
+  async dataObjectDeleteAsync(request: DataObjectDeleteRequest): Promise<DataObjectDeleteResponse> {
     return (await this.callAsync("data.object.delete", request)) as DataObjectDeleteResponse;
   }
 
-  dataObjectGet(request: DataObjectGetRequest = {}): DataObjectGetResponse {
+  dataObjectGet(request: DataObjectGetRequest): DataObjectGetResponse {
     return this.call("data.object.get", request) as DataObjectGetResponse;
   }
 
   /** The asynchronous counterpart of `dataObjectGet`. */
-  async dataObjectGetAsync(request: DataObjectGetRequest = {}): Promise<DataObjectGetResponse> {
+  async dataObjectGetAsync(request: DataObjectGetRequest): Promise<DataObjectGetResponse> {
     return (await this.callAsync("data.object.get", request)) as DataObjectGetResponse;
   }
 
-  dataObjectGetStr(request: DataObjectGetStrRequest = {}): DataObjectGetStrResponse {
+  dataObjectGetStr(request: DataObjectGetStrRequest): DataObjectGetStrResponse {
     return this.call("data.object.get_str", request) as DataObjectGetStrResponse;
   }
 
   /** The asynchronous counterpart of `dataObjectGetStr`. */
-  async dataObjectGetStrAsync(request: DataObjectGetStrRequest = {}): Promise<DataObjectGetStrResponse> {
+  async dataObjectGetStrAsync(request: DataObjectGetStrRequest): Promise<DataObjectGetStrResponse> {
     return (await this.callAsync("data.object.get_str", request)) as DataObjectGetStrResponse;
   }
 
-  dataObjectLen(request: DataObjectLenRequest = {}): DataObjectLenResponse {
+  dataObjectLen(request: DataObjectLenRequest): DataObjectLenResponse {
     return this.call("data.object.len", request) as DataObjectLenResponse;
   }
 
   /** The asynchronous counterpart of `dataObjectLen`. */
-  async dataObjectLenAsync(request: DataObjectLenRequest = {}): Promise<DataObjectLenResponse> {
+  async dataObjectLenAsync(request: DataObjectLenRequest): Promise<DataObjectLenResponse> {
     return (await this.callAsync("data.object.len", request)) as DataObjectLenResponse;
   }
 
-  dataObjectStore(request: DataObjectStoreRequest = {}): DataObjectStoreResponse {
+  dataObjectStore(request: DataObjectStoreRequest): DataObjectStoreResponse {
     return this.call("data.object.store", request) as DataObjectStoreResponse;
   }
 
   /** The asynchronous counterpart of `dataObjectStore`. */
-  async dataObjectStoreAsync(request: DataObjectStoreRequest = {}): Promise<DataObjectStoreResponse> {
+  async dataObjectStoreAsync(request: DataObjectStoreRequest): Promise<DataObjectStoreResponse> {
     return (await this.callAsync("data.object.store", request)) as DataObjectStoreResponse;
   }
 
-  dataPolicyCheck(request: DataPolicyCheckRequest = {}): DataPolicyCheckResponse {
+  dataPolicyCheck(request: DataPolicyCheckRequest): DataPolicyCheckResponse {
     return this.call("data_policy.check", request) as DataPolicyCheckResponse;
   }
 
   /** The asynchronous counterpart of `dataPolicyCheck`. */
-  async dataPolicyCheckAsync(request: DataPolicyCheckRequest = {}): Promise<DataPolicyCheckResponse> {
+  async dataPolicyCheckAsync(request: DataPolicyCheckRequest): Promise<DataPolicyCheckResponse> {
     return (await this.callAsync("data_policy.check", request)) as DataPolicyCheckResponse;
   }
 
-  dataPolicyCreate(request: DataPolicyCreateRequest = {}): DataPolicyCreateResponse {
+  dataPolicyCreate(request: DataPolicyCreateRequest): DataPolicyCreateResponse {
     return this.call("data_policy.create", request) as DataPolicyCreateResponse;
   }
 
   /** The asynchronous counterpart of `dataPolicyCreate`. */
-  async dataPolicyCreateAsync(request: DataPolicyCreateRequest = {}): Promise<DataPolicyCreateResponse> {
+  async dataPolicyCreateAsync(request: DataPolicyCreateRequest): Promise<DataPolicyCreateResponse> {
     return (await this.callAsync("data_policy.create", request)) as DataPolicyCreateResponse;
   }
 
-  dataPolicyDescribe(request: DataPolicyDescribeRequest = {}): DataPolicyDescribeResponse {
+  dataPolicyDescribe(request: DataPolicyDescribeRequest): DataPolicyDescribeResponse {
     return this.call("data_policy.describe", request) as DataPolicyDescribeResponse;
   }
 
   /** The asynchronous counterpart of `dataPolicyDescribe`. */
-  async dataPolicyDescribeAsync(request: DataPolicyDescribeRequest = {}): Promise<DataPolicyDescribeResponse> {
+  async dataPolicyDescribeAsync(request: DataPolicyDescribeRequest): Promise<DataPolicyDescribeResponse> {
     return (await this.callAsync("data_policy.describe", request)) as DataPolicyDescribeResponse;
   }
 
-  dataPolicyNormalizeCallbackResult(request: DataPolicyNormalizeCallbackResultRequest = {}): PolicyDecision {
+  dataPolicyNormalizeCallbackResult(request: DataPolicyNormalizeCallbackResultRequest): PolicyDecision {
     return this.call("data_policy.normalize_callback_result", request) as PolicyDecision;
   }
 
   /** The asynchronous counterpart of `dataPolicyNormalizeCallbackResult`. */
-  async dataPolicyNormalizeCallbackResultAsync(request: DataPolicyNormalizeCallbackResultRequest = {}): Promise<PolicyDecision> {
+  async dataPolicyNormalizeCallbackResultAsync(request: DataPolicyNormalizeCallbackResultRequest): Promise<PolicyDecision> {
     return (await this.callAsync("data_policy.normalize_callback_result", request)) as PolicyDecision;
   }
 
-  dataPolicyPayloadLength(request: DataPolicyPayloadLengthRequest = {}): DataPolicyPayloadLengthResponse {
+  dataPolicyPayloadLength(request: DataPolicyPayloadLengthRequest): DataPolicyPayloadLengthResponse {
     return this.call("data_policy.payload_length", request) as DataPolicyPayloadLengthResponse;
   }
 
   /** The asynchronous counterpart of `dataPolicyPayloadLength`. */
-  async dataPolicyPayloadLengthAsync(request: DataPolicyPayloadLengthRequest = {}): Promise<DataPolicyPayloadLengthResponse> {
+  async dataPolicyPayloadLengthAsync(request: DataPolicyPayloadLengthRequest): Promise<DataPolicyPayloadLengthResponse> {
     return (await this.callAsync("data_policy.payload_length", request)) as DataPolicyPayloadLengthResponse;
   }
 
-  dataPolicySanitize(request: DataPolicySanitizeRequest = {}): DataPolicySanitizeResponse {
+  dataPolicySanitize(request: DataPolicySanitizeRequest): DataPolicySanitizeResponse {
     return this.call("data_policy.sanitize", request) as DataPolicySanitizeResponse;
   }
 
   /** The asynchronous counterpart of `dataPolicySanitize`. */
-  async dataPolicySanitizeAsync(request: DataPolicySanitizeRequest = {}): Promise<DataPolicySanitizeResponse> {
+  async dataPolicySanitizeAsync(request: DataPolicySanitizeRequest): Promise<DataPolicySanitizeResponse> {
     return (await this.callAsync("data_policy.sanitize", request)) as DataPolicySanitizeResponse;
   }
 
-  dataPolicySanitizeNested(request: DataPolicySanitizeNestedRequest = {}): DataPolicySanitizeNestedResponse {
+  dataPolicySanitizeNested(request: DataPolicySanitizeNestedRequest): DataPolicySanitizeNestedResponse {
     return this.call("data_policy.sanitize_nested", request) as DataPolicySanitizeNestedResponse;
   }
 
   /** The asynchronous counterpart of `dataPolicySanitizeNested`. */
-  async dataPolicySanitizeNestedAsync(request: DataPolicySanitizeNestedRequest = {}): Promise<DataPolicySanitizeNestedResponse> {
+  async dataPolicySanitizeNestedAsync(request: DataPolicySanitizeNestedRequest): Promise<DataPolicySanitizeNestedResponse> {
     return (await this.callAsync("data_policy.sanitize_nested", request)) as DataPolicySanitizeNestedResponse;
   }
 
-  documentIndexCompare(request: DocumentIndexCompareRequest = {}): DocumentIndexCompareResponse {
+  documentIndexCompare(request: DocumentIndexCompareRequest): DocumentIndexCompareResponse {
     return this.call("document_index.compare", request) as DocumentIndexCompareResponse;
   }
 
   /** The asynchronous counterpart of `documentIndexCompare`. */
-  async documentIndexCompareAsync(request: DocumentIndexCompareRequest = {}): Promise<DocumentIndexCompareResponse> {
+  async documentIndexCompareAsync(request: DocumentIndexCompareRequest): Promise<DocumentIndexCompareResponse> {
     return (await this.callAsync("document_index.compare", request)) as DocumentIndexCompareResponse;
   }
 
-  documentIndexCreate(request: DocumentIndexCreateRequest = {}): DocumentIndexCreateResponse {
+  documentIndexCreate(request: DocumentIndexCreateRequest): DocumentIndexCreateResponse {
     return this.call("document_index.create", request) as DocumentIndexCreateResponse;
   }
 
   /** The asynchronous counterpart of `documentIndexCreate`. */
-  async documentIndexCreateAsync(request: DocumentIndexCreateRequest = {}): Promise<DocumentIndexCreateResponse> {
+  async documentIndexCreateAsync(request: DocumentIndexCreateRequest): Promise<DocumentIndexCreateResponse> {
     return (await this.callAsync("document_index.create", request)) as DocumentIndexCreateResponse;
   }
 
-  documentIndexInspect(request: DocumentIndexInspectRequest = {}): DocumentIndexInspectResponse {
+  documentIndexInspect(request: DocumentIndexInspectRequest): DocumentIndexInspectResponse {
     return this.call("document_index.inspect", request) as DocumentIndexInspectResponse;
   }
 
   /** The asynchronous counterpart of `documentIndexInspect`. */
-  async documentIndexInspectAsync(request: DocumentIndexInspectRequest = {}): Promise<DocumentIndexInspectResponse> {
+  async documentIndexInspectAsync(request: DocumentIndexInspectRequest): Promise<DocumentIndexInspectResponse> {
     return (await this.callAsync("document_index.inspect", request)) as DocumentIndexInspectResponse;
   }
 
-  documentIndexRead(request: DocumentIndexReadRequest = {}): DocumentIndexReadResponse {
+  documentIndexRead(request: DocumentIndexReadRequest): DocumentIndexReadResponse {
     return this.call("document_index.read", request) as DocumentIndexReadResponse;
   }
 
   /** The asynchronous counterpart of `documentIndexRead`. */
-  async documentIndexReadAsync(request: DocumentIndexReadRequest = {}): Promise<DocumentIndexReadResponse> {
+  async documentIndexReadAsync(request: DocumentIndexReadRequest): Promise<DocumentIndexReadResponse> {
     return (await this.callAsync("document_index.read", request)) as DocumentIndexReadResponse;
   }
 
-  documentIndexSearch(request: DocumentIndexSearchRequest = {}): DocumentIndexSearchResponse {
+  documentIndexSearch(request: DocumentIndexSearchRequest): DocumentIndexSearchResponse {
     return this.call("document_index.search", request) as DocumentIndexSearchResponse;
   }
 
   /** The asynchronous counterpart of `documentIndexSearch`. */
-  async documentIndexSearchAsync(request: DocumentIndexSearchRequest = {}): Promise<DocumentIndexSearchResponse> {
+  async documentIndexSearchAsync(request: DocumentIndexSearchRequest): Promise<DocumentIndexSearchResponse> {
     return (await this.callAsync("document_index.search", request)) as DocumentIndexSearchResponse;
   }
 
-  documentIndexStats(request: DocumentIndexStatsRequest = {}): DocumentIndexStatsResponse {
+  documentIndexStats(request: DocumentIndexStatsRequest): DocumentIndexStatsResponse {
     return this.call("document_index.stats", request) as DocumentIndexStatsResponse;
   }
 
   /** The asynchronous counterpart of `documentIndexStats`. */
-  async documentIndexStatsAsync(request: DocumentIndexStatsRequest = {}): Promise<DocumentIndexStatsResponse> {
+  async documentIndexStatsAsync(request: DocumentIndexStatsRequest): Promise<DocumentIndexStatsResponse> {
     return (await this.callAsync("document_index.stats", request)) as DocumentIndexStatsResponse;
   }
 
-  envFingerprint(request: EnvFingerprintRequest = {}): EnvironmentFingerprint {
+  envFingerprint(request: EnvFingerprintRequest): EnvironmentFingerprint {
     return this.call("env.fingerprint", request) as EnvironmentFingerprint;
   }
 
   /** The asynchronous counterpart of `envFingerprint`. */
-  async envFingerprintAsync(request: EnvFingerprintRequest = {}): Promise<EnvironmentFingerprint> {
+  async envFingerprintAsync(request: EnvFingerprintRequest): Promise<EnvironmentFingerprint> {
     return (await this.callAsync("env.fingerprint", request)) as EnvironmentFingerprint;
   }
 
-  envVerify(request: EnvVerifyRequest = {}): EnvVerifyResponse {
+  envVerify(request: EnvVerifyRequest): EnvVerifyResponse {
     return this.call("env.verify", request) as EnvVerifyResponse;
   }
 
   /** The asynchronous counterpart of `envVerify`. */
-  async envVerifyAsync(request: EnvVerifyRequest = {}): Promise<EnvVerifyResponse> {
+  async envVerifyAsync(request: EnvVerifyRequest): Promise<EnvVerifyResponse> {
     return (await this.callAsync("env.verify", request)) as EnvVerifyResponse;
   }
 
-  evalAggregate(request: EvalAggregateRequest = {}): EvalAggregateResponse {
+  evalAggregate(request: EvalAggregateRequest): EvalAggregateResponse {
     return this.call("eval.aggregate", request) as EvalAggregateResponse;
   }
 
   /** The asynchronous counterpart of `evalAggregate`. */
-  async evalAggregateAsync(request: EvalAggregateRequest = {}): Promise<EvalAggregateResponse> {
+  async evalAggregateAsync(request: EvalAggregateRequest): Promise<EvalAggregateResponse> {
     return (await this.callAsync("eval.aggregate", request)) as EvalAggregateResponse;
   }
 
-  evalAggregateByTag(request: EvalAggregateByTagRequest = {}): EvalAggregateByTagResponse {
+  evalAggregateByTag(request: EvalAggregateByTagRequest): EvalAggregateByTagResponse {
     return this.call("eval.aggregate_by_tag", request) as EvalAggregateByTagResponse;
   }
 
   /** The asynchronous counterpart of `evalAggregateByTag`. */
-  async evalAggregateByTagAsync(request: EvalAggregateByTagRequest = {}): Promise<EvalAggregateByTagResponse> {
+  async evalAggregateByTagAsync(request: EvalAggregateByTagRequest): Promise<EvalAggregateByTagResponse> {
     return (await this.callAsync("eval.aggregate_by_tag", request)) as EvalAggregateByTagResponse;
   }
 
-  evalAssert(request: EvalAssertRequest = {}): EvalAssertResponse {
+  evalAssert(request: EvalAssertRequest): EvalAssertResponse {
     return this.call("eval.assert", request) as EvalAssertResponse;
   }
 
   /** The asynchronous counterpart of `evalAssert`. */
-  async evalAssertAsync(request: EvalAssertRequest = {}): Promise<EvalAssertResponse> {
+  async evalAssertAsync(request: EvalAssertRequest): Promise<EvalAssertResponse> {
     return (await this.callAsync("eval.assert", request)) as EvalAssertResponse;
   }
 
-  evalCase(request: EvalCaseRequest = {}): EvalCaseResponse {
+  evalCase(request: EvalCaseRequest): EvalCaseResponse {
     return this.call("eval.case", request) as EvalCaseResponse;
   }
 
   /** The asynchronous counterpart of `evalCase`. */
-  async evalCaseAsync(request: EvalCaseRequest = {}): Promise<EvalCaseResponse> {
+  async evalCaseAsync(request: EvalCaseRequest): Promise<EvalCaseResponse> {
     return (await this.callAsync("eval.case", request)) as EvalCaseResponse;
   }
 
-  evalCaseId(request: EvalCaseIdRequest = {}): EvalCaseIdResponse {
+  evalCaseId(request: EvalCaseIdRequest): EvalCaseIdResponse {
     return this.call("eval.case_id", request) as EvalCaseIdResponse;
   }
 
   /** The asynchronous counterpart of `evalCaseId`. */
-  async evalCaseIdAsync(request: EvalCaseIdRequest = {}): Promise<EvalCaseIdResponse> {
+  async evalCaseIdAsync(request: EvalCaseIdRequest): Promise<EvalCaseIdResponse> {
     return (await this.callAsync("eval.case_id", request)) as EvalCaseIdResponse;
   }
 
-  evalDiff(request: EvalDiffRequest = {}): EvalDiffResponse {
+  evalDiff(request: EvalDiffRequest): EvalDiffResponse {
     return this.call("eval.diff", request) as EvalDiffResponse;
   }
 
   /** The asynchronous counterpart of `evalDiff`. */
-  async evalDiffAsync(request: EvalDiffRequest = {}): Promise<EvalDiffResponse> {
+  async evalDiffAsync(request: EvalDiffRequest): Promise<EvalDiffResponse> {
     return (await this.callAsync("eval.diff", request)) as EvalDiffResponse;
   }
 
-  evalFormatScoreboard(request: EvalFormatScoreboardRequest = {}): EvalFormatScoreboardResponse {
+  evalFormatScoreboard(request: EvalFormatScoreboardRequest): EvalFormatScoreboardResponse {
     return this.call("eval.format_scoreboard", request) as EvalFormatScoreboardResponse;
   }
 
   /** The asynchronous counterpart of `evalFormatScoreboard`. */
-  async evalFormatScoreboardAsync(request: EvalFormatScoreboardRequest = {}): Promise<EvalFormatScoreboardResponse> {
+  async evalFormatScoreboardAsync(request: EvalFormatScoreboardRequest): Promise<EvalFormatScoreboardResponse> {
     return (await this.callAsync("eval.format_scoreboard", request)) as EvalFormatScoreboardResponse;
   }
 
-  evalNormalizeConcurrency(request: EvalNormalizeConcurrencyRequest = {}): EvalNormalizeConcurrencyResponse {
+  evalNormalizeConcurrency(request: EvalNormalizeConcurrencyRequest): EvalNormalizeConcurrencyResponse {
     return this.call("eval.normalize_concurrency", request) as EvalNormalizeConcurrencyResponse;
   }
 
   /** The asynchronous counterpart of `evalNormalizeConcurrency`. */
-  async evalNormalizeConcurrencyAsync(request: EvalNormalizeConcurrencyRequest = {}): Promise<EvalNormalizeConcurrencyResponse> {
+  async evalNormalizeConcurrencyAsync(request: EvalNormalizeConcurrencyRequest): Promise<EvalNormalizeConcurrencyResponse> {
     return (await this.callAsync("eval.normalize_concurrency", request)) as EvalNormalizeConcurrencyResponse;
   }
 
-  evalParseJsonl(request: EvalParseJsonlRequest = {}): EvalParseJsonlResponse {
+  evalParseJsonl(request: EvalParseJsonlRequest): EvalParseJsonlResponse {
     return this.call("eval.parse_jsonl", request) as EvalParseJsonlResponse;
   }
 
   /** The asynchronous counterpart of `evalParseJsonl`. */
-  async evalParseJsonlAsync(request: EvalParseJsonlRequest = {}): Promise<EvalParseJsonlResponse> {
+  async evalParseJsonlAsync(request: EvalParseJsonlRequest): Promise<EvalParseJsonlResponse> {
     return (await this.callAsync("eval.parse_jsonl", request)) as EvalParseJsonlResponse;
   }
 
-  evalQualityGate(request: EvalQualityGateRequest = {}): EvalQualityGateResponse {
+  evalQualityGate(request: EvalQualityGateRequest): EvalQualityGateResponse {
     return this.call("eval.quality_gate", request) as EvalQualityGateResponse;
   }
 
   /** The asynchronous counterpart of `evalQualityGate`. */
-  async evalQualityGateAsync(request: EvalQualityGateRequest = {}): Promise<EvalQualityGateResponse> {
+  async evalQualityGateAsync(request: EvalQualityGateRequest): Promise<EvalQualityGateResponse> {
     return (await this.callAsync("eval.quality_gate", request)) as EvalQualityGateResponse;
   }
 
-  evalReplayArtifact(request: EvalReplayArtifactRequest = {}): EvalReplayArtifactResponse {
+  evalReplayArtifact(request: EvalReplayArtifactRequest): EvalReplayArtifactResponse {
     return this.call("eval.replay_artifact", request) as EvalReplayArtifactResponse;
   }
 
   /** The asynchronous counterpart of `evalReplayArtifact`. */
-  async evalReplayArtifactAsync(request: EvalReplayArtifactRequest = {}): Promise<EvalReplayArtifactResponse> {
+  async evalReplayArtifactAsync(request: EvalReplayArtifactRequest): Promise<EvalReplayArtifactResponse> {
     return (await this.callAsync("eval.replay_artifact", request)) as EvalReplayArtifactResponse;
   }
 
-  evalRunClaim(request: EvalRunClaimRequest = {}): EvalRunClaimResponse {
+  evalRunClaim(request: EvalRunClaimRequest): EvalRunClaimResponse {
     return this.call("eval.run.claim", request) as EvalRunClaimResponse;
   }
 
   /** The asynchronous counterpart of `evalRunClaim`. */
-  async evalRunClaimAsync(request: EvalRunClaimRequest = {}): Promise<EvalRunClaimResponse> {
+  async evalRunClaimAsync(request: EvalRunClaimRequest): Promise<EvalRunClaimResponse> {
     return (await this.callAsync("eval.run.claim", request)) as EvalRunClaimResponse;
   }
 
-  evalRunFinish(request: EvalRunFinishRequest = {}): EvalRunFinishResponse {
+  evalRunFinish(request: EvalRunFinishRequest): EvalRunFinishResponse {
     return this.call("eval.run.finish", request) as EvalRunFinishResponse;
   }
 
   /** The asynchronous counterpart of `evalRunFinish`. */
-  async evalRunFinishAsync(request: EvalRunFinishRequest = {}): Promise<EvalRunFinishResponse> {
+  async evalRunFinishAsync(request: EvalRunFinishRequest): Promise<EvalRunFinishResponse> {
     return (await this.callAsync("eval.run.finish", request)) as EvalRunFinishResponse;
   }
 
-  evalRunGet(request: EvalRunGetRequest = {}): EvalRunGetResponse {
+  evalRunGet(request: EvalRunGetRequest): EvalRunGetResponse {
     return this.call("eval.run.get", request) as EvalRunGetResponse;
   }
 
   /** The asynchronous counterpart of `evalRunGet`. */
-  async evalRunGetAsync(request: EvalRunGetRequest = {}): Promise<EvalRunGetResponse> {
+  async evalRunGetAsync(request: EvalRunGetRequest): Promise<EvalRunGetResponse> {
     return (await this.callAsync("eval.run.get", request)) as EvalRunGetResponse;
   }
 
-  evalRunList(request: EvalRunListRequest = {}): EvalRunListResponse {
+  evalRunList(request: EvalRunListRequest): EvalRunListResponse {
     return this.call("eval.run.list", request) as EvalRunListResponse;
   }
 
   /** The asynchronous counterpart of `evalRunList`. */
-  async evalRunListAsync(request: EvalRunListRequest = {}): Promise<EvalRunListResponse> {
+  async evalRunListAsync(request: EvalRunListRequest): Promise<EvalRunListResponse> {
     return (await this.callAsync("eval.run.list", request)) as EvalRunListResponse;
   }
 
-  evalRunPrepare(request: EvalRunPrepareRequest = {}): EvalRunPrepareResponse {
+  evalRunPrepare(request: EvalRunPrepareRequest): EvalRunPrepareResponse {
     return this.call("eval.run.prepare", request) as EvalRunPrepareResponse;
   }
 
   /** The asynchronous counterpart of `evalRunPrepare`. */
-  async evalRunPrepareAsync(request: EvalRunPrepareRequest = {}): Promise<EvalRunPrepareResponse> {
+  async evalRunPrepareAsync(request: EvalRunPrepareRequest): Promise<EvalRunPrepareResponse> {
     return (await this.callAsync("eval.run.prepare", request)) as EvalRunPrepareResponse;
   }
 
-  evalRunRecordCase(request: EvalRunRecordCaseRequest = {}): EvalRunRecordCaseResponse {
+  evalRunRecordCase(request: EvalRunRecordCaseRequest): EvalRunRecordCaseResponse {
     return this.call("eval.run.record_case", request) as EvalRunRecordCaseResponse;
   }
 
   /** The asynchronous counterpart of `evalRunRecordCase`. */
-  async evalRunRecordCaseAsync(request: EvalRunRecordCaseRequest = {}): Promise<EvalRunRecordCaseResponse> {
+  async evalRunRecordCaseAsync(request: EvalRunRecordCaseRequest): Promise<EvalRunRecordCaseResponse> {
     return (await this.callAsync("eval.run.record_case", request)) as EvalRunRecordCaseResponse;
   }
 
-  evalRunRelease(request: EvalRunReleaseRequest = {}): EvalRunReleaseResponse {
+  evalRunRelease(request: EvalRunReleaseRequest): EvalRunReleaseResponse {
     return this.call("eval.run.release", request) as EvalRunReleaseResponse;
   }
 
   /** The asynchronous counterpart of `evalRunRelease`. */
-  async evalRunReleaseAsync(request: EvalRunReleaseRequest = {}): Promise<EvalRunReleaseResponse> {
+  async evalRunReleaseAsync(request: EvalRunReleaseRequest): Promise<EvalRunReleaseResponse> {
     return (await this.callAsync("eval.run.release", request)) as EvalRunReleaseResponse;
   }
 
-  evalRunSave(request: EvalRunSaveRequest = {}): EvalRunSaveResponse {
+  evalRunSave(request: EvalRunSaveRequest): EvalRunSaveResponse {
     return this.call("eval.run.save", request) as EvalRunSaveResponse;
   }
 
   /** The asynchronous counterpart of `evalRunSave`. */
-  async evalRunSaveAsync(request: EvalRunSaveRequest = {}): Promise<EvalRunSaveResponse> {
+  async evalRunSaveAsync(request: EvalRunSaveRequest): Promise<EvalRunSaveResponse> {
     return (await this.callAsync("eval.run.save", request)) as EvalRunSaveResponse;
   }
 
-  evalRunSaveClaimed(request: EvalRunSaveClaimedRequest = {}): EvalRunSaveClaimedResponse {
+  evalRunSaveClaimed(request: EvalRunSaveClaimedRequest): EvalRunSaveClaimedResponse {
     return this.call("eval.run.save_claimed", request) as EvalRunSaveClaimedResponse;
   }
 
   /** The asynchronous counterpart of `evalRunSaveClaimed`. */
-  async evalRunSaveClaimedAsync(request: EvalRunSaveClaimedRequest = {}): Promise<EvalRunSaveClaimedResponse> {
+  async evalRunSaveClaimedAsync(request: EvalRunSaveClaimedRequest): Promise<EvalRunSaveClaimedResponse> {
     return (await this.callAsync("eval.run.save_claimed", request)) as EvalRunSaveClaimedResponse;
   }
 
-  evalSuite(request: EvalSuiteRequest = {}): EvalSuiteResponse {
+  evalSuite(request: EvalSuiteRequest): EvalSuiteResponse {
     return this.call("eval.suite", request) as EvalSuiteResponse;
   }
 
   /** The asynchronous counterpart of `evalSuite`. */
-  async evalSuiteAsync(request: EvalSuiteRequest = {}): Promise<EvalSuiteResponse> {
+  async evalSuiteAsync(request: EvalSuiteRequest): Promise<EvalSuiteResponse> {
     return (await this.callAsync("eval.suite", request)) as EvalSuiteResponse;
   }
 
-  evalValidateCases(request: EvalValidateCasesRequest = {}): EvalValidateCasesResponse {
+  evalValidateCases(request: EvalValidateCasesRequest): EvalValidateCasesResponse {
     return this.call("eval.validate_cases", request) as EvalValidateCasesResponse;
   }
 
   /** The asynchronous counterpart of `evalValidateCases`. */
-  async evalValidateCasesAsync(request: EvalValidateCasesRequest = {}): Promise<EvalValidateCasesResponse> {
+  async evalValidateCasesAsync(request: EvalValidateCasesRequest): Promise<EvalValidateCasesResponse> {
     return (await this.callAsync("eval.validate_cases", request)) as EvalValidateCasesResponse;
   }
 
-  eventsAgentTools(request: EventsAgentToolsRequest = {}): EventsAgentToolsResponse {
+  eventsAgentTools(request: EventsAgentToolsRequest): EventsAgentToolsResponse {
     return this.call("events.agent_tools", request) as EventsAgentToolsResponse;
   }
 
   /** The asynchronous counterpart of `eventsAgentTools`. */
-  async eventsAgentToolsAsync(request: EventsAgentToolsRequest = {}): Promise<EventsAgentToolsResponse> {
+  async eventsAgentToolsAsync(request: EventsAgentToolsRequest): Promise<EventsAgentToolsResponse> {
     return (await this.callAsync("events.agent_tools", request)) as EventsAgentToolsResponse;
   }
 
   /** ISH events.clear_failures request/response */
-  eventsClearFailures(request: EventsClearFailuresRequest = {}): EventsClearFailuresResponse {
+  eventsClearFailures(request: EventsClearFailuresRequest): EventsClearFailuresResponse {
     return this.call("events.clear_failures", request) as EventsClearFailuresResponse;
   }
 
   /** The asynchronous counterpart of `eventsClearFailures`. */
-  async eventsClearFailuresAsync(request: EventsClearFailuresRequest = {}): Promise<EventsClearFailuresResponse> {
+  async eventsClearFailuresAsync(request: EventsClearFailuresRequest): Promise<EventsClearFailuresResponse> {
     return (await this.callAsync("events.clear_failures", request)) as EventsClearFailuresResponse;
   }
 
-  eventsClearHistory(request: EventsClearHistoryRequest = {}): EventsClearHistoryResponse {
+  eventsClearHistory(request: EventsClearHistoryRequest): EventsClearHistoryResponse {
     return this.call("events.clear_history", request) as EventsClearHistoryResponse;
   }
 
   /** The asynchronous counterpart of `eventsClearHistory`. */
-  async eventsClearHistoryAsync(request: EventsClearHistoryRequest = {}): Promise<EventsClearHistoryResponse> {
+  async eventsClearHistoryAsync(request: EventsClearHistoryRequest): Promise<EventsClearHistoryResponse> {
     return (await this.callAsync("events.clear_history", request)) as EventsClearHistoryResponse;
   }
 
   /** ISH events.create request/response */
-  eventsCreate(request: EventsCreateRequest = {}): EventsCreateResponse {
+  eventsCreate(request: EventsCreateRequest): EventsCreateResponse {
     return this.call("events.create", request) as EventsCreateResponse;
   }
 
   /** The asynchronous counterpart of `eventsCreate`. */
-  async eventsCreateAsync(request: EventsCreateRequest = {}): Promise<EventsCreateResponse> {
+  async eventsCreateAsync(request: EventsCreateRequest): Promise<EventsCreateResponse> {
     return (await this.callAsync("events.create", request)) as EventsCreateResponse;
   }
 
-  eventsDurableMailboxAck(request: EventsDurableMailboxAckRequest = {}): EventsDurableMailboxAckResponse {
+  eventsDurableMailboxAck(request: EventsDurableMailboxAckRequest): EventsDurableMailboxAckResponse {
     return this.call("events.durable_mailbox.ack", request) as EventsDurableMailboxAckResponse;
   }
 
   /** The asynchronous counterpart of `eventsDurableMailboxAck`. */
-  async eventsDurableMailboxAckAsync(request: EventsDurableMailboxAckRequest = {}): Promise<EventsDurableMailboxAckResponse> {
+  async eventsDurableMailboxAckAsync(request: EventsDurableMailboxAckRequest): Promise<EventsDurableMailboxAckResponse> {
     return (await this.callAsync("events.durable_mailbox.ack", request)) as EventsDurableMailboxAckResponse;
   }
 
-  eventsDurableMailboxClaim(request: EventsDurableMailboxClaimRequest = {}): EventsDurableMailboxClaimResponse {
+  eventsDurableMailboxClaim(request: EventsDurableMailboxClaimRequest): EventsDurableMailboxClaimResponse {
     return this.call("events.durable_mailbox.claim", request) as EventsDurableMailboxClaimResponse;
   }
 
   /** The asynchronous counterpart of `eventsDurableMailboxClaim`. */
-  async eventsDurableMailboxClaimAsync(request: EventsDurableMailboxClaimRequest = {}): Promise<EventsDurableMailboxClaimResponse> {
+  async eventsDurableMailboxClaimAsync(request: EventsDurableMailboxClaimRequest): Promise<EventsDurableMailboxClaimResponse> {
     return (await this.callAsync("events.durable_mailbox.claim", request)) as EventsDurableMailboxClaimResponse;
   }
 
-  eventsDurableMailboxOpen(request: EventsDurableMailboxOpenRequest = {}): EventsDurableMailboxOpenResponse {
+  eventsDurableMailboxOpen(request: EventsDurableMailboxOpenRequest): EventsDurableMailboxOpenResponse {
     return this.call("events.durable_mailbox.open", request) as EventsDurableMailboxOpenResponse;
   }
 
   /** The asynchronous counterpart of `eventsDurableMailboxOpen`. */
-  async eventsDurableMailboxOpenAsync(request: EventsDurableMailboxOpenRequest = {}): Promise<EventsDurableMailboxOpenResponse> {
+  async eventsDurableMailboxOpenAsync(request: EventsDurableMailboxOpenRequest): Promise<EventsDurableMailboxOpenResponse> {
     return (await this.callAsync("events.durable_mailbox.open", request)) as EventsDurableMailboxOpenResponse;
   }
 
-  eventsDurableMailboxPop(request: EventsDurableMailboxPopRequest = {}): EventsDurableMailboxPopResponse {
+  eventsDurableMailboxPop(request: EventsDurableMailboxPopRequest): EventsDurableMailboxPopResponse {
     return this.call("events.durable_mailbox.pop", request) as EventsDurableMailboxPopResponse;
   }
 
   /** The asynchronous counterpart of `eventsDurableMailboxPop`. */
-  async eventsDurableMailboxPopAsync(request: EventsDurableMailboxPopRequest = {}): Promise<EventsDurableMailboxPopResponse> {
+  async eventsDurableMailboxPopAsync(request: EventsDurableMailboxPopRequest): Promise<EventsDurableMailboxPopResponse> {
     return (await this.callAsync("events.durable_mailbox.pop", request)) as EventsDurableMailboxPopResponse;
   }
 
-  eventsDurableMailboxSend(request: EventsDurableMailboxSendRequest = {}): EventsDurableMailboxSendResponse {
+  eventsDurableMailboxSend(request: EventsDurableMailboxSendRequest): EventsDurableMailboxSendResponse {
     return this.call("events.durable_mailbox.send", request) as EventsDurableMailboxSendResponse;
   }
 
   /** The asynchronous counterpart of `eventsDurableMailboxSend`. */
-  async eventsDurableMailboxSendAsync(request: EventsDurableMailboxSendRequest = {}): Promise<EventsDurableMailboxSendResponse> {
+  async eventsDurableMailboxSendAsync(request: EventsDurableMailboxSendRequest): Promise<EventsDurableMailboxSendResponse> {
     return (await this.callAsync("events.durable_mailbox.send", request)) as EventsDurableMailboxSendResponse;
   }
 
-  eventsDurableMailboxStats(request: EventsDurableMailboxStatsRequest = {}): EventsDurableMailboxStatsResponse {
+  eventsDurableMailboxStats(request: EventsDurableMailboxStatsRequest): EventsDurableMailboxStatsResponse {
     return this.call("events.durable_mailbox.stats", request) as EventsDurableMailboxStatsResponse;
   }
 
   /** The asynchronous counterpart of `eventsDurableMailboxStats`. */
-  async eventsDurableMailboxStatsAsync(request: EventsDurableMailboxStatsRequest = {}): Promise<EventsDurableMailboxStatsResponse> {
+  async eventsDurableMailboxStatsAsync(request: EventsDurableMailboxStatsRequest): Promise<EventsDurableMailboxStatsResponse> {
     return (await this.callAsync("events.durable_mailbox.stats", request)) as EventsDurableMailboxStatsResponse;
   }
 
   /** ISH events.failures request/response */
-  eventsFailures(request: EventsFailuresRequest = {}): EventsFailuresResponse {
+  eventsFailures(request: EventsFailuresRequest): EventsFailuresResponse {
     return this.call("events.failures", request) as EventsFailuresResponse;
   }
 
   /** The asynchronous counterpart of `eventsFailures`. */
-  async eventsFailuresAsync(request: EventsFailuresRequest = {}): Promise<EventsFailuresResponse> {
+  async eventsFailuresAsync(request: EventsFailuresRequest): Promise<EventsFailuresResponse> {
     return (await this.callAsync("events.failures", request)) as EventsFailuresResponse;
   }
 
-  eventsHistory(request: EventsHistoryRequest = {}): EventsHistoryResponse {
+  eventsHistory(request: EventsHistoryRequest): EventsHistoryResponse {
     return this.call("events.history", request) as EventsHistoryResponse;
   }
 
   /** The asynchronous counterpart of `eventsHistory`. */
-  async eventsHistoryAsync(request: EventsHistoryRequest = {}): Promise<EventsHistoryResponse> {
+  async eventsHistoryAsync(request: EventsHistoryRequest): Promise<EventsHistoryResponse> {
     return (await this.callAsync("events.history", request)) as EventsHistoryResponse;
   }
 
-  eventsInbox(request: EventsInboxRequest = {}): EventsInboxResponse {
+  eventsInbox(request: EventsInboxRequest): EventsInboxResponse {
     return this.call("events.inbox", request) as EventsInboxResponse;
   }
 
   /** The asynchronous counterpart of `eventsInbox`. */
-  async eventsInboxAsync(request: EventsInboxRequest = {}): Promise<EventsInboxResponse> {
+  async eventsInboxAsync(request: EventsInboxRequest): Promise<EventsInboxResponse> {
     return (await this.callAsync("events.inbox", request)) as EventsInboxResponse;
   }
 
-  eventsMailboxCreate(request: EventsMailboxCreateRequest = {}): EventsMailboxCreateResponse {
+  eventsMailboxCreate(request: EventsMailboxCreateRequest): EventsMailboxCreateResponse {
     return this.call("events.mailbox.create", request) as EventsMailboxCreateResponse;
   }
 
   /** The asynchronous counterpart of `eventsMailboxCreate`. */
-  async eventsMailboxCreateAsync(request: EventsMailboxCreateRequest = {}): Promise<EventsMailboxCreateResponse> {
+  async eventsMailboxCreateAsync(request: EventsMailboxCreateRequest): Promise<EventsMailboxCreateResponse> {
     return (await this.callAsync("events.mailbox.create", request)) as EventsMailboxCreateResponse;
   }
 
-  eventsMailboxDeliveryGaps(request: EventsMailboxDeliveryGapsRequest = {}): EventsMailboxDeliveryGapsResponse {
+  eventsMailboxDeliveryGaps(request: EventsMailboxDeliveryGapsRequest): EventsMailboxDeliveryGapsResponse {
     return this.call("events.mailbox.delivery_gaps", request) as EventsMailboxDeliveryGapsResponse;
   }
 
   /** The asynchronous counterpart of `eventsMailboxDeliveryGaps`. */
-  async eventsMailboxDeliveryGapsAsync(request: EventsMailboxDeliveryGapsRequest = {}): Promise<EventsMailboxDeliveryGapsResponse> {
+  async eventsMailboxDeliveryGapsAsync(request: EventsMailboxDeliveryGapsRequest): Promise<EventsMailboxDeliveryGapsResponse> {
     return (await this.callAsync("events.mailbox.delivery_gaps", request)) as EventsMailboxDeliveryGapsResponse;
   }
 
-  eventsMailboxPop(request: EventsMailboxPopRequest = {}): EventsMailboxPopResponse {
+  eventsMailboxPop(request: EventsMailboxPopRequest): EventsMailboxPopResponse {
     return this.call("events.mailbox.pop", request) as EventsMailboxPopResponse;
   }
 
   /** The asynchronous counterpart of `eventsMailboxPop`. */
-  async eventsMailboxPopAsync(request: EventsMailboxPopRequest = {}): Promise<EventsMailboxPopResponse> {
+  async eventsMailboxPopAsync(request: EventsMailboxPopRequest): Promise<EventsMailboxPopResponse> {
     return (await this.callAsync("events.mailbox.pop", request)) as EventsMailboxPopResponse;
   }
 
-  eventsMailboxSend(request: EventsMailboxSendRequest = {}): EventsMailboxSendResponse {
+  eventsMailboxSend(request: EventsMailboxSendRequest): EventsMailboxSendResponse {
     return this.call("events.mailbox.send", request) as EventsMailboxSendResponse;
   }
 
   /** The asynchronous counterpart of `eventsMailboxSend`. */
-  async eventsMailboxSendAsync(request: EventsMailboxSendRequest = {}): Promise<EventsMailboxSendResponse> {
+  async eventsMailboxSendAsync(request: EventsMailboxSendRequest): Promise<EventsMailboxSendResponse> {
     return (await this.callAsync("events.mailbox.send", request)) as EventsMailboxSendResponse;
   }
 
-  eventsMailboxStats(request: EventsMailboxStatsRequest = {}): EventsMailboxStatsResponse {
+  eventsMailboxStats(request: EventsMailboxStatsRequest): EventsMailboxStatsResponse {
     return this.call("events.mailbox.stats", request) as EventsMailboxStatsResponse;
   }
 
   /** The asynchronous counterpart of `eventsMailboxStats`. */
-  async eventsMailboxStatsAsync(request: EventsMailboxStatsRequest = {}): Promise<EventsMailboxStatsResponse> {
+  async eventsMailboxStatsAsync(request: EventsMailboxStatsRequest): Promise<EventsMailboxStatsResponse> {
     return (await this.callAsync("events.mailbox.stats", request)) as EventsMailboxStatsResponse;
   }
 
-  eventsMailboxTelemetryTags(request: EventsMailboxTelemetryTagsRequest = {}): EventsMailboxTelemetryTagsResponse {
+  eventsMailboxTelemetryTags(request: EventsMailboxTelemetryTagsRequest): EventsMailboxTelemetryTagsResponse {
     return this.call("events.mailbox.telemetry_tags", request) as EventsMailboxTelemetryTagsResponse;
   }
 
   /** The asynchronous counterpart of `eventsMailboxTelemetryTags`. */
-  async eventsMailboxTelemetryTagsAsync(request: EventsMailboxTelemetryTagsRequest = {}): Promise<EventsMailboxTelemetryTagsResponse> {
+  async eventsMailboxTelemetryTagsAsync(request: EventsMailboxTelemetryTagsRequest): Promise<EventsMailboxTelemetryTagsResponse> {
     return (await this.callAsync("events.mailbox.telemetry_tags", request)) as EventsMailboxTelemetryTagsResponse;
   }
 
-  eventsMatchesTopic(request: EventsMatchesTopicRequest = {}): EventsMatchesTopicResponse {
+  eventsMatchesTopic(request: EventsMatchesTopicRequest): EventsMatchesTopicResponse {
     return this.call("events.matches_topic", request) as EventsMatchesTopicResponse;
   }
 
   /** The asynchronous counterpart of `eventsMatchesTopic`. */
-  async eventsMatchesTopicAsync(request: EventsMatchesTopicRequest = {}): Promise<EventsMatchesTopicResponse> {
+  async eventsMatchesTopicAsync(request: EventsMatchesTopicRequest): Promise<EventsMatchesTopicResponse> {
     return (await this.callAsync("events.matches_topic", request)) as EventsMatchesTopicResponse;
   }
 
-  eventsPoll(request: EventsPollRequest = {}, signal?: AbortSignal): EventsPollResponse {
+  eventsPoll(request: EventsPollRequest, signal?: AbortSignal): EventsPollResponse {
     return this.cancellable(request, signal, (filled) => this.call("events.poll", filled)) as EventsPollResponse;
   }
 
   /** The asynchronous counterpart of `eventsPoll`. */
-  async eventsPollAsync(request: EventsPollRequest = {}, signal?: AbortSignal): Promise<EventsPollResponse> {
+  async eventsPollAsync(request: EventsPollRequest, signal?: AbortSignal): Promise<EventsPollResponse> {
     return (await this.cancellableAsync(request, signal, (filled) => this.callAsync("events.poll", filled))) as EventsPollResponse;
   }
 
-  eventsPublish(request: EventsPublishRequest = {}): EventsPublishResponse {
+  eventsPublish(request: EventsPublishRequest): EventsPublishResponse {
     return this.call("events.publish", request) as EventsPublishResponse;
   }
 
   /** The asynchronous counterpart of `eventsPublish`. */
-  async eventsPublishAsync(request: EventsPublishRequest = {}): Promise<EventsPublishResponse> {
+  async eventsPublishAsync(request: EventsPublishRequest): Promise<EventsPublishResponse> {
     return (await this.callAsync("events.publish", request)) as EventsPublishResponse;
   }
 
-  eventsPublishBatch(request: EventsPublishBatchRequest = {}): EventsPublishBatchResponse {
+  eventsPublishBatch(request: EventsPublishBatchRequest): EventsPublishBatchResponse {
     return this.call("events.publish_batch", request) as EventsPublishBatchResponse;
   }
 
   /** The asynchronous counterpart of `eventsPublishBatch`. */
-  async eventsPublishBatchAsync(request: EventsPublishBatchRequest = {}): Promise<EventsPublishBatchResponse> {
+  async eventsPublishBatchAsync(request: EventsPublishBatchRequest): Promise<EventsPublishBatchResponse> {
     return (await this.callAsync("events.publish_batch", request)) as EventsPublishBatchResponse;
   }
 
-  eventsSubscribe(request: EventsSubscribeRequest = {}): EventsSubscribeResponse {
+  eventsSubscribe(request: EventsSubscribeRequest): EventsSubscribeResponse {
     return this.call("events.subscribe", request) as EventsSubscribeResponse;
   }
 
   /** The asynchronous counterpart of `eventsSubscribe`. */
-  async eventsSubscribeAsync(request: EventsSubscribeRequest = {}): Promise<EventsSubscribeResponse> {
+  async eventsSubscribeAsync(request: EventsSubscribeRequest): Promise<EventsSubscribeResponse> {
     return (await this.callAsync("events.subscribe", request)) as EventsSubscribeResponse;
   }
 
-  eventsToolAction(request: EventsToolActionRequest = {}): EventsToolActionResponse {
+  eventsToolAction(request: EventsToolActionRequest): EventsToolActionResponse {
     return this.call("events.tool_action", request) as EventsToolActionResponse;
   }
 
   /** The asynchronous counterpart of `eventsToolAction`. */
-  async eventsToolActionAsync(request: EventsToolActionRequest = {}): Promise<EventsToolActionResponse> {
+  async eventsToolActionAsync(request: EventsToolActionRequest): Promise<EventsToolActionResponse> {
     return (await this.callAsync("events.tool_action", request)) as EventsToolActionResponse;
   }
 
-  eventsUnsubscribe(request: EventsUnsubscribeRequest = {}): EventsUnsubscribeResponse {
+  eventsUnsubscribe(request: EventsUnsubscribeRequest): EventsUnsubscribeResponse {
     return this.call("events.unsubscribe", request) as EventsUnsubscribeResponse;
   }
 
   /** The asynchronous counterpart of `eventsUnsubscribe`. */
-  async eventsUnsubscribeAsync(request: EventsUnsubscribeRequest = {}): Promise<EventsUnsubscribeResponse> {
+  async eventsUnsubscribeAsync(request: EventsUnsubscribeRequest): Promise<EventsUnsubscribeResponse> {
     return (await this.callAsync("events.unsubscribe", request)) as EventsUnsubscribeResponse;
   }
 
-  guardrailCheck(request: GuardrailCheckRequest = {}): GuardrailCheckResponse {
+  guardrailCheck(request: GuardrailCheckRequest): GuardrailCheckResponse {
     return this.call("guardrail.check", request) as GuardrailCheckResponse;
   }
 
   /** The asynchronous counterpart of `guardrailCheck`. */
-  async guardrailCheckAsync(request: GuardrailCheckRequest = {}): Promise<GuardrailCheckResponse> {
+  async guardrailCheckAsync(request: GuardrailCheckRequest): Promise<GuardrailCheckResponse> {
     return (await this.callAsync("guardrail.check", request)) as GuardrailCheckResponse;
   }
 
-  guardrailCheckAll(request: GuardrailCheckAllRequest = {}): GuardrailCheckAllResponse {
+  guardrailCheckAll(request: GuardrailCheckAllRequest): GuardrailCheckAllResponse {
     return this.call("guardrail.check_all", request) as GuardrailCheckAllResponse;
   }
 
   /** The asynchronous counterpart of `guardrailCheckAll`. */
-  async guardrailCheckAllAsync(request: GuardrailCheckAllRequest = {}): Promise<GuardrailCheckAllResponse> {
+  async guardrailCheckAllAsync(request: GuardrailCheckAllRequest): Promise<GuardrailCheckAllResponse> {
     return (await this.callAsync("guardrail.check_all", request)) as GuardrailCheckAllResponse;
   }
 
-  guardrailCreate(request: GuardrailCreateRequest = {}): GuardrailCreateResponse {
+  guardrailCreate(request: GuardrailCreateRequest): GuardrailCreateResponse {
     return this.call("guardrail.create", request) as GuardrailCreateResponse;
   }
 
   /** The asynchronous counterpart of `guardrailCreate`. */
-  async guardrailCreateAsync(request: GuardrailCreateRequest = {}): Promise<GuardrailCreateResponse> {
+  async guardrailCreateAsync(request: GuardrailCreateRequest): Promise<GuardrailCreateResponse> {
     return (await this.callAsync("guardrail.create", request)) as GuardrailCreateResponse;
   }
 
   /** Close any handle: Rust performs the teardown of its kind (an agent stream is stopped, an async fleet cancels its jobs and waits for its handlers, an MCP client closes its transport, a control plane server stops with its default timeout, an HTTP server stops, a persistence store flushes, an event bus drops its subscriptions, an OTel exporter cancels its exports, permissions, mailboxes and every other store are dropped) so no SDK chooses a close operation per kind. Idempotent: an unknown or already closed handle is closed false. */
-  handleClose(request: HandleCloseRequest = {}): HandleCloseResponse {
+  handleClose(request: HandleCloseRequest): HandleCloseResponse {
     return this.call("handle.close", request) as HandleCloseResponse;
   }
 
   /** The asynchronous counterpart of `handleClose`. */
-  async handleCloseAsync(request: HandleCloseRequest = {}): Promise<HandleCloseResponse> {
+  async handleCloseAsync(request: HandleCloseRequest): Promise<HandleCloseResponse> {
     return (await this.callAsync("handle.close", request)) as HandleCloseResponse;
   }
 
   /** Registers host handler names in a handler table (HostHandlers in every SDK): the ordered names a host-handler call registers (registered_handlers). The host keeps the handler behind each name. */
-  hostHandlersAdd(request: HostHandlersAddRequest = {}): HostHandlersAddResponse {
+  hostHandlersAdd(request: HostHandlersAddRequest): HostHandlersAddResponse {
     return this.call("host.handlers.add", request) as HostHandlersAddResponse;
   }
 
   /** The asynchronous counterpart of `hostHandlersAdd`. */
-  async hostHandlersAddAsync(request: HostHandlersAddRequest = {}): Promise<HostHandlersAddResponse> {
+  async hostHandlersAddAsync(request: HostHandlersAddRequest): Promise<HostHandlersAddResponse> {
     return (await this.callAsync("host.handlers.add", request)) as HostHandlersAddResponse;
   }
 
   /** The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message "unknown option '<name>'; options are [<sorted names>]", the same in every SDK. */
-  hostOptionsValidate(request: HostOptionsValidateRequest = {}): HostOptionsValidateResponse {
+  hostOptionsValidate(request: HostOptionsValidateRequest): HostOptionsValidateResponse {
     return this.call("host.options.validate", request) as HostOptionsValidateResponse;
   }
 
   /** The asynchronous counterpart of `hostOptionsValidate`. */
-  async hostOptionsValidateAsync(request: HostOptionsValidateRequest = {}): Promise<HostOptionsValidateResponse> {
+  async hostOptionsValidateAsync(request: HostOptionsValidateRequest): Promise<HostOptionsValidateResponse> {
     return (await this.callAsync("host.options.validate", request)) as HostOptionsValidateResponse;
   }
 
   /** The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: client (client_closed 'the ISH client is closed'), runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '<name> is closed'). missing: http_stream (stream_not_open 'no open stream for request <name>'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for <name>'), tool ('no callback registered for tool <name>'), workflow_step ('no callback registered for workflow step <name>'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent <name> is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement <name>'), storage_connector ('the connector does not implement <name>'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook <name>'), storage_connector ('unknown storage connector operation <name>'), invalid_argument. Any other subject/state pair, or a missing name where the text names one, is invalid_argument. */
-  hostStateRequire(request: HostStateRequireRequest = {}): HostStateRequireResponse {
+  hostStateRequire(request: HostStateRequireRequest): HostStateRequireResponse {
     return this.call("host.state.require", request) as HostStateRequireResponse;
   }
 
   /** The asynchronous counterpart of `hostStateRequire`. */
-  async hostStateRequireAsync(request: HostStateRequireRequest = {}): Promise<HostStateRequireResponse> {
+  async hostStateRequireAsync(request: HostStateRequireRequest): Promise<HostStateRequireResponse> {
     return (await this.callAsync("host.state.require", request)) as HostStateRequireResponse;
   }
 
   /** The host reports the neutral kind of a value it holds for a rule (and, for a value of its own classes, whether it is one the rule accepts); Rust decides: a value the rule refuses fails with code invalid_argument and the message '<subject> is required' for null, else '<subject> must be <expected>, not <kind>', the same in every SDK. */
-  hostValueRequire(request: HostValueRequireRequest = {}): HostValueRequireResponse {
+  hostValueRequire(request: HostValueRequireRequest): HostValueRequireResponse {
     return this.call("host.value.require", request) as HostValueRequireResponse;
   }
 
   /** The asynchronous counterpart of `hostValueRequire`. */
-  async hostValueRequireAsync(request: HostValueRequireRequest = {}): Promise<HostValueRequireResponse> {
+  async hostValueRequireAsync(request: HostValueRequireRequest): Promise<HostValueRequireResponse> {
     return (await this.callAsync("host.value.require", request)) as HostValueRequireResponse;
   }
 
   /** The bound address of the agent HTTP server; listening is false before http_server.start. */
-  httpServerAddress(request: HttpServerAddressRequest = {}): HttpServerAddressResponse {
+  httpServerAddress(request: HttpServerAddressRequest): HttpServerAddressResponse {
     return this.call("http_server.address", request) as HttpServerAddressResponse;
   }
 
   /** The asynchronous counterpart of `httpServerAddress`. */
-  async httpServerAddressAsync(request: HttpServerAddressRequest = {}): Promise<HttpServerAddressResponse> {
+  async httpServerAddressAsync(request: HttpServerAddressRequest): Promise<HttpServerAddressResponse> {
     return (await this.callAsync("http_server.address", request)) as HttpServerAddressResponse;
   }
 
   /** Bind the agent HTTP server's socket and start serving on Rust threads. Fails with code bind_failed when the address cannot be bound and invalid_state when the server already started or was stopped. */
-  httpServerStart(request: HttpServerStartRequest = {}): HttpServerStartResponse {
+  httpServerStart(request: HttpServerStartRequest): HttpServerStartResponse {
     return this.call("http_server.start", request) as HttpServerStartResponse;
   }
 
   /** The asynchronous counterpart of `httpServerStart`. */
-  async httpServerStartAsync(request: HttpServerStartRequest = {}): Promise<HttpServerStartResponse> {
+  async httpServerStartAsync(request: HttpServerStartRequest): Promise<HttpServerStartResponse> {
     return (await this.callAsync("http_server.start", request)) as HttpServerStartResponse;
   }
 
   /** Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections and release the handle. Stopping a stopped server again returns the same answer. */
-  httpServerStop(request: HttpServerStopRequest = {}): HttpServerStopResponse {
+  httpServerStop(request: HttpServerStopRequest): HttpServerStopResponse {
     return this.call("http_server.stop", request) as HttpServerStopResponse;
   }
 
   /** The asynchronous counterpart of `httpServerStop`. */
-  async httpServerStopAsync(request: HttpServerStopRequest = {}): Promise<HttpServerStopResponse> {
+  async httpServerStopAsync(request: HttpServerStopRequest): Promise<HttpServerStopResponse> {
     return (await this.callAsync("http_server.stop", request)) as HttpServerStopResponse;
   }
 
-  idGenerate(request: IdGenerateRequest = {}): IdGenerateResponse {
+  idGenerate(request: IdGenerateRequest): IdGenerateResponse {
     return this.call("id.generate", request) as IdGenerateResponse;
   }
 
   /** The asynchronous counterpart of `idGenerate`. */
-  async idGenerateAsync(request: IdGenerateRequest = {}): Promise<IdGenerateResponse> {
+  async idGenerateAsync(request: IdGenerateRequest): Promise<IdGenerateResponse> {
     return (await this.callAsync("id.generate", request)) as IdGenerateResponse;
   }
 
-  mcpClientCatalog(request: McpClientCatalogRequest = {}): McpClientCatalogResponse {
+  mcpClientCatalog(request: McpClientCatalogRequest): McpClientCatalogResponse {
     return this.call("mcp.client.catalog", request) as McpClientCatalogResponse;
   }
 
   /** The asynchronous counterpart of `mcpClientCatalog`. */
-  async mcpClientCatalogAsync(request: McpClientCatalogRequest = {}): Promise<McpClientCatalogResponse> {
+  async mcpClientCatalogAsync(request: McpClientCatalogRequest): Promise<McpClientCatalogResponse> {
     return (await this.callAsync("mcp.client.catalog", request)) as McpClientCatalogResponse;
   }
 
-  mcpClientCatalogContinue(request: McpClientCatalogContinueRequest = {}): McpClientCatalogContinueResponse {
+  mcpClientCatalogContinue(request: McpClientCatalogContinueRequest): McpClientCatalogContinueResponse {
     return this.call("mcp.client.catalog_continue", request) as McpClientCatalogContinueResponse;
   }
 
   /** The asynchronous counterpart of `mcpClientCatalogContinue`. */
-  async mcpClientCatalogContinueAsync(request: McpClientCatalogContinueRequest = {}): Promise<McpClientCatalogContinueResponse> {
+  async mcpClientCatalogContinueAsync(request: McpClientCatalogContinueRequest): Promise<McpClientCatalogContinueResponse> {
     return (await this.callAsync("mcp.client.catalog_continue", request)) as McpClientCatalogContinueResponse;
   }
 
-  mcpClientCatalogPage(request: McpClientCatalogPageRequest = {}): McpClientCatalogPageResponse {
+  mcpClientCatalogPage(request: McpClientCatalogPageRequest): McpClientCatalogPageResponse {
     return this.call("mcp.client.catalog_page", request) as McpClientCatalogPageResponse;
   }
 
   /** The asynchronous counterpart of `mcpClientCatalogPage`. */
-  async mcpClientCatalogPageAsync(request: McpClientCatalogPageRequest = {}): Promise<McpClientCatalogPageResponse> {
+  async mcpClientCatalogPageAsync(request: McpClientCatalogPageRequest): Promise<McpClientCatalogPageResponse> {
     return (await this.callAsync("mcp.client.catalog_page", request)) as McpClientCatalogPageResponse;
   }
 
-  mcpClientNotification(request: McpClientNotificationRequest = {}): McpClientNotificationResponse {
+  mcpClientNotification(request: McpClientNotificationRequest): McpClientNotificationResponse {
     return this.call("mcp.client.notification", request) as McpClientNotificationResponse;
   }
 
   /** The asynchronous counterpart of `mcpClientNotification`. */
-  async mcpClientNotificationAsync(request: McpClientNotificationRequest = {}): Promise<McpClientNotificationResponse> {
+  async mcpClientNotificationAsync(request: McpClientNotificationRequest): Promise<McpClientNotificationResponse> {
     return (await this.callAsync("mcp.client.notification", request)) as McpClientNotificationResponse;
   }
 
-  mcpClientRequest(request: McpClientRequestRequest = {}): McpClientRequestResponse {
+  mcpClientRequest(request: McpClientRequestRequest): McpClientRequestResponse {
     return this.call("mcp.client.request", request) as McpClientRequestResponse;
   }
 
   /** The asynchronous counterpart of `mcpClientRequest`. */
-  async mcpClientRequestAsync(request: McpClientRequestRequest = {}): Promise<McpClientRequestResponse> {
+  async mcpClientRequestAsync(request: McpClientRequestRequest): Promise<McpClientRequestResponse> {
     return (await this.callAsync("mcp.client.request", request)) as McpClientRequestResponse;
   }
 
-  mcpClientResult(request: McpClientResultRequest = {}): unknown {
+  mcpClientResult(request: McpClientResultRequest): unknown {
     return this.call("mcp.client.result", request) as unknown;
   }
 
   /** The asynchronous counterpart of `mcpClientResult`. */
-  async mcpClientResultAsync(request: McpClientResultRequest = {}): Promise<unknown> {
+  async mcpClientResultAsync(request: McpClientResultRequest): Promise<unknown> {
     return (await this.callAsync("mcp.client.result", request)) as unknown;
   }
 
-  mcpClientRouteResponse(request: McpClientRouteResponseRequest = {}): McpClientRouteResponseResponse {
+  mcpClientRouteResponse(request: McpClientRouteResponseRequest): McpClientRouteResponseResponse {
     return this.call("mcp.client.route_response", request) as McpClientRouteResponseResponse;
   }
 
   /** The asynchronous counterpart of `mcpClientRouteResponse`. */
-  async mcpClientRouteResponseAsync(request: McpClientRouteResponseRequest = {}): Promise<McpClientRouteResponseResponse> {
+  async mcpClientRouteResponseAsync(request: McpClientRouteResponseRequest): Promise<McpClientRouteResponseResponse> {
     return (await this.callAsync("mcp.client.route_response", request)) as McpClientRouteResponseResponse;
   }
 
-  mcpClientToolText(request: McpClientToolTextRequest = {}): McpClientToolTextResponse {
+  mcpClientToolText(request: McpClientToolTextRequest): McpClientToolTextResponse {
     return this.call("mcp.client.tool_text", request) as McpClientToolTextResponse;
   }
 
   /** The asynchronous counterpart of `mcpClientToolText`. */
-  async mcpClientToolTextAsync(request: McpClientToolTextRequest = {}): Promise<McpClientToolTextResponse> {
+  async mcpClientToolTextAsync(request: McpClientToolTextRequest): Promise<McpClientToolTextResponse> {
     return (await this.callAsync("mcp.client.tool_text", request)) as McpClientToolTextResponse;
   }
 
-  mcpClientTools(request: McpClientToolsRequest = {}): McpClientToolsResponse {
+  mcpClientTools(request: McpClientToolsRequest): McpClientToolsResponse {
     return this.call("mcp.client.tools", request) as McpClientToolsResponse;
   }
 
   /** The asynchronous counterpart of `mcpClientTools`. */
-  async mcpClientToolsAsync(request: McpClientToolsRequest = {}): Promise<McpClientToolsResponse> {
+  async mcpClientToolsAsync(request: McpClientToolsRequest): Promise<McpClientToolsResponse> {
     return (await this.callAsync("mcp.client.tools", request)) as McpClientToolsResponse;
   }
 
-  mcpServerCompleteResult(request: McpServerCompleteResultRequest = {}): McpServerCompleteResultResponse {
+  mcpServerCompleteResult(request: McpServerCompleteResultRequest): McpServerCompleteResultResponse {
     return this.call("mcp.server.complete_result", request) as McpServerCompleteResultResponse;
   }
 
   /** The asynchronous counterpart of `mcpServerCompleteResult`. */
-  async mcpServerCompleteResultAsync(request: McpServerCompleteResultRequest = {}): Promise<McpServerCompleteResultResponse> {
+  async mcpServerCompleteResultAsync(request: McpServerCompleteResultRequest): Promise<McpServerCompleteResultResponse> {
     return (await this.callAsync("mcp.server.complete_result", request)) as McpServerCompleteResultResponse;
   }
 
-  mcpServerCompleteTool(request: McpServerCompleteToolRequest = {}): McpServerCompleteToolResponse {
+  mcpServerCompleteTool(request: McpServerCompleteToolRequest): McpServerCompleteToolResponse {
     return this.call("mcp.server.complete_tool", request) as McpServerCompleteToolResponse;
   }
 
   /** The asynchronous counterpart of `mcpServerCompleteTool`. */
-  async mcpServerCompleteToolAsync(request: McpServerCompleteToolRequest = {}): Promise<McpServerCompleteToolResponse> {
+  async mcpServerCompleteToolAsync(request: McpServerCompleteToolRequest): Promise<McpServerCompleteToolResponse> {
     return (await this.callAsync("mcp.server.complete_tool", request)) as McpServerCompleteToolResponse;
   }
 
-  mcpServerConfigure(request: McpServerConfigureRequest = {}): McpServerConfigureResponse {
+  mcpServerConfigure(request: McpServerConfigureRequest): McpServerConfigureResponse {
     return this.call("mcp.server.configure", request) as McpServerConfigureResponse;
   }
 
   /** The asynchronous counterpart of `mcpServerConfigure`. */
-  async mcpServerConfigureAsync(request: McpServerConfigureRequest = {}): Promise<McpServerConfigureResponse> {
+  async mcpServerConfigureAsync(request: McpServerConfigureRequest): Promise<McpServerConfigureResponse> {
     return (await this.callAsync("mcp.server.configure", request)) as McpServerConfigureResponse;
   }
 
-  mcpServerCreate(request: McpServerCreateRequest = {}): McpServerCreateResponse {
+  mcpServerCreate(request: McpServerCreateRequest): McpServerCreateResponse {
     return this.call("mcp.server.create", request) as McpServerCreateResponse;
   }
 
   /** The asynchronous counterpart of `mcpServerCreate`. */
-  async mcpServerCreateAsync(request: McpServerCreateRequest = {}): Promise<McpServerCreateResponse> {
+  async mcpServerCreateAsync(request: McpServerCreateRequest): Promise<McpServerCreateResponse> {
     return (await this.callAsync("mcp.server.create", request)) as McpServerCreateResponse;
   }
 
-  mcpServerDispatch(request: McpServerDispatchRequest = {}): McpServerDispatchResponse {
+  mcpServerDispatch(request: McpServerDispatchRequest): McpServerDispatchResponse {
     return this.call("mcp.server.dispatch", request) as McpServerDispatchResponse;
   }
 
   /** The asynchronous counterpart of `mcpServerDispatch`. */
-  async mcpServerDispatchAsync(request: McpServerDispatchRequest = {}): Promise<McpServerDispatchResponse> {
+  async mcpServerDispatchAsync(request: McpServerDispatchRequest): Promise<McpServerDispatchResponse> {
     return (await this.callAsync("mcp.server.dispatch", request)) as McpServerDispatchResponse;
   }
 
-  mcpServerError(request: McpServerErrorRequest = {}): McpServerErrorResponse {
+  mcpServerError(request: McpServerErrorRequest): McpServerErrorResponse {
     return this.call("mcp.server.error", request) as McpServerErrorResponse;
   }
 
   /** The asynchronous counterpart of `mcpServerError`. */
-  async mcpServerErrorAsync(request: McpServerErrorRequest = {}): Promise<McpServerErrorResponse> {
+  async mcpServerErrorAsync(request: McpServerErrorRequest): Promise<McpServerErrorResponse> {
     return (await this.callAsync("mcp.server.error", request)) as McpServerErrorResponse;
   }
 
-  mcpServerRegister(request: McpServerRegisterRequest = {}): McpServerRegisterResponse {
+  mcpServerRegister(request: McpServerRegisterRequest): McpServerRegisterResponse {
     return this.call("mcp.server.register", request) as McpServerRegisterResponse;
   }
 
   /** The asynchronous counterpart of `mcpServerRegister`. */
-  async mcpServerRegisterAsync(request: McpServerRegisterRequest = {}): Promise<McpServerRegisterResponse> {
+  async mcpServerRegisterAsync(request: McpServerRegisterRequest): Promise<McpServerRegisterResponse> {
     return (await this.callAsync("mcp.server.register", request)) as McpServerRegisterResponse;
   }
 
   /** List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK. */
-  mcpTransportAgentTools(request: McpTransportAgentToolsRequest = {}): McpTransportAgentToolsResponse {
+  mcpTransportAgentTools(request: McpTransportAgentToolsRequest): McpTransportAgentToolsResponse {
     return this.call("mcp.transport.agent_tools", request) as McpTransportAgentToolsResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportAgentTools`. */
-  async mcpTransportAgentToolsAsync(request: McpTransportAgentToolsRequest = {}): Promise<McpTransportAgentToolsResponse> {
+  async mcpTransportAgentToolsAsync(request: McpTransportAgentToolsRequest): Promise<McpTransportAgentToolsResponse> {
     return (await this.callAsync("mcp.transport.agent_tools", request)) as McpTransportAgentToolsResponse;
   }
 
-  mcpTransportCall(request: McpTransportCallRequest = {}): McpTransportCallResponse {
+  mcpTransportCall(request: McpTransportCallRequest): McpTransportCallResponse {
     return this.call("mcp.transport.call", request) as McpTransportCallResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportCall`. */
-  async mcpTransportCallAsync(request: McpTransportCallRequest = {}): Promise<McpTransportCallResponse> {
+  async mcpTransportCallAsync(request: McpTransportCallRequest): Promise<McpTransportCallResponse> {
     return (await this.callAsync("mcp.transport.call", request)) as McpTransportCallResponse;
   }
 
   /** Call one tool (tools/call); returns its text result (an error result's text included). */
-  mcpTransportCallTool(request: McpTransportCallToolRequest = {}): McpTransportCallToolResponse {
+  mcpTransportCallTool(request: McpTransportCallToolRequest): McpTransportCallToolResponse {
     return this.call("mcp.transport.call_tool", request) as McpTransportCallToolResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportCallTool`. */
-  async mcpTransportCallToolAsync(request: McpTransportCallToolRequest = {}): Promise<McpTransportCallToolResponse> {
+  async mcpTransportCallToolAsync(request: McpTransportCallToolRequest): Promise<McpTransportCallToolResponse> {
     return (await this.callAsync("mcp.transport.call_tool", request)) as McpTransportCallToolResponse;
   }
 
   /** Get one prompt (prompts/get). */
-  mcpTransportGetPrompt(request: McpTransportGetPromptRequest = {}): McpTransportGetPromptResponse {
+  mcpTransportGetPrompt(request: McpTransportGetPromptRequest): McpTransportGetPromptResponse {
     return this.call("mcp.transport.get_prompt", request) as McpTransportGetPromptResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportGetPrompt`. */
-  async mcpTransportGetPromptAsync(request: McpTransportGetPromptRequest = {}): Promise<McpTransportGetPromptResponse> {
+  async mcpTransportGetPromptAsync(request: McpTransportGetPromptRequest): Promise<McpTransportGetPromptResponse> {
     return (await this.callAsync("mcp.transport.get_prompt", request)) as McpTransportGetPromptResponse;
   }
 
   /** The server's prompts (prompts/list, every page). */
-  mcpTransportListPrompts(request: McpTransportListPromptsRequest = {}): McpTransportListPromptsResponse {
+  mcpTransportListPrompts(request: McpTransportListPromptsRequest): McpTransportListPromptsResponse {
     return this.call("mcp.transport.list_prompts", request) as McpTransportListPromptsResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportListPrompts`. */
-  async mcpTransportListPromptsAsync(request: McpTransportListPromptsRequest = {}): Promise<McpTransportListPromptsResponse> {
+  async mcpTransportListPromptsAsync(request: McpTransportListPromptsRequest): Promise<McpTransportListPromptsResponse> {
     return (await this.callAsync("mcp.transport.list_prompts", request)) as McpTransportListPromptsResponse;
   }
 
   /** The server's resources (resources/list, every page). */
-  mcpTransportListResources(request: McpTransportListResourcesRequest = {}): McpTransportListResourcesResponse {
+  mcpTransportListResources(request: McpTransportListResourcesRequest): McpTransportListResourcesResponse {
     return this.call("mcp.transport.list_resources", request) as McpTransportListResourcesResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportListResources`. */
-  async mcpTransportListResourcesAsync(request: McpTransportListResourcesRequest = {}): Promise<McpTransportListResourcesResponse> {
+  async mcpTransportListResourcesAsync(request: McpTransportListResourcesRequest): Promise<McpTransportListResourcesResponse> {
     return (await this.callAsync("mcp.transport.list_resources", request)) as McpTransportListResourcesResponse;
   }
 
   /** The server's tools (tools/list, every page). */
-  mcpTransportListTools(request: McpTransportListToolsRequest = {}): McpTransportListToolsResponse {
+  mcpTransportListTools(request: McpTransportListToolsRequest): McpTransportListToolsResponse {
     return this.call("mcp.transport.list_tools", request) as McpTransportListToolsResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportListTools`. */
-  async mcpTransportListToolsAsync(request: McpTransportListToolsRequest = {}): Promise<McpTransportListToolsResponse> {
+  async mcpTransportListToolsAsync(request: McpTransportListToolsRequest): Promise<McpTransportListToolsResponse> {
     return (await this.callAsync("mcp.transport.list_tools", request)) as McpTransportListToolsResponse;
   }
 
-  mcpTransportNotify(request: McpTransportNotifyRequest = {}): McpTransportNotifyResponse {
+  mcpTransportNotify(request: McpTransportNotifyRequest): McpTransportNotifyResponse {
     return this.call("mcp.transport.notify", request) as McpTransportNotifyResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportNotify`. */
-  async mcpTransportNotifyAsync(request: McpTransportNotifyRequest = {}): Promise<McpTransportNotifyResponse> {
+  async mcpTransportNotifyAsync(request: McpTransportNotifyRequest): Promise<McpTransportNotifyResponse> {
     return (await this.callAsync("mcp.transport.notify", request)) as McpTransportNotifyResponse;
   }
 
   /** Read one resource (resources/read). */
-  mcpTransportReadResource(request: McpTransportReadResourceRequest = {}): McpTransportReadResourceResponse {
+  mcpTransportReadResource(request: McpTransportReadResourceRequest): McpTransportReadResourceResponse {
     return this.call("mcp.transport.read_resource", request) as McpTransportReadResourceResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportReadResource`. */
-  async mcpTransportReadResourceAsync(request: McpTransportReadResourceRequest = {}): Promise<McpTransportReadResourceResponse> {
+  async mcpTransportReadResourceAsync(request: McpTransportReadResourceRequest): Promise<McpTransportReadResourceResponse> {
     return (await this.callAsync("mcp.transport.read_resource", request)) as McpTransportReadResourceResponse;
   }
 
   /** Send any MCP request method; returns its result. */
-  mcpTransportRequest(request: McpTransportRequestRequest = {}): McpTransportRequestResponse {
+  mcpTransportRequest(request: McpTransportRequestRequest): McpTransportRequestResponse {
     return this.call("mcp.transport.request", request) as McpTransportRequestResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportRequest`. */
-  async mcpTransportRequestAsync(request: McpTransportRequestRequest = {}): Promise<McpTransportRequestResponse> {
+  async mcpTransportRequestAsync(request: McpTransportRequestRequest): Promise<McpTransportRequestResponse> {
     return (await this.callAsync("mcp.transport.request", request)) as McpTransportRequestResponse;
   }
 
   /** Start an MCP client transport: stdio when command is given, streamable HTTP when url is given (exactly one; cwd/env apply to stdio only, headers to HTTP only). */
-  mcpTransportStart(request: McpTransportStartRequest = {}): McpTransportStartResponse {
+  mcpTransportStart(request: McpTransportStartRequest): McpTransportStartResponse {
     return this.call("mcp.transport.start", request) as McpTransportStartResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportStart`. */
-  async mcpTransportStartAsync(request: McpTransportStartRequest = {}): Promise<McpTransportStartResponse> {
+  async mcpTransportStartAsync(request: McpTransportStartRequest): Promise<McpTransportStartResponse> {
     return (await this.callAsync("mcp.transport.start", request)) as McpTransportStartResponse;
   }
 
-  mcpTransportStartHttp(request: McpTransportStartHttpRequest = {}): McpTransportStartHttpResponse {
+  mcpTransportStartHttp(request: McpTransportStartHttpRequest): McpTransportStartHttpResponse {
     return this.call("mcp.transport.start_http", request) as McpTransportStartHttpResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportStartHttp`. */
-  async mcpTransportStartHttpAsync(request: McpTransportStartHttpRequest = {}): Promise<McpTransportStartHttpResponse> {
+  async mcpTransportStartHttpAsync(request: McpTransportStartHttpRequest): Promise<McpTransportStartHttpResponse> {
     return (await this.callAsync("mcp.transport.start_http", request)) as McpTransportStartHttpResponse;
   }
 
-  mcpTransportStartStdio(request: McpTransportStartStdioRequest = {}): McpTransportStartStdioResponse {
+  mcpTransportStartStdio(request: McpTransportStartStdioRequest): McpTransportStartStdioResponse {
     return this.call("mcp.transport.start_stdio", request) as McpTransportStartStdioResponse;
   }
 
   /** The asynchronous counterpart of `mcpTransportStartStdio`. */
-  async mcpTransportStartStdioAsync(request: McpTransportStartStdioRequest = {}): Promise<McpTransportStartStdioResponse> {
+  async mcpTransportStartStdioAsync(request: McpTransportStartStdioRequest): Promise<McpTransportStartStdioResponse> {
     return (await this.callAsync("mcp.transport.start_stdio", request)) as McpTransportStartStdioResponse;
   }
 
-  memoryAgentTools(request: MemoryAgentToolsRequest = {}): MemoryAgentToolsResponse {
+  memoryAgentTools(request: MemoryAgentToolsRequest): MemoryAgentToolsResponse {
     return this.call("memory.agent_tools", request) as MemoryAgentToolsResponse;
   }
 
   /** The asynchronous counterpart of `memoryAgentTools`. */
-  async memoryAgentToolsAsync(request: MemoryAgentToolsRequest = {}): Promise<MemoryAgentToolsResponse> {
+  async memoryAgentToolsAsync(request: MemoryAgentToolsRequest): Promise<MemoryAgentToolsResponse> {
     return (await this.callAsync("memory.agent_tools", request)) as MemoryAgentToolsResponse;
   }
 
-  memoryClear(request: MemoryClearRequest = {}): MemoryClearResponse {
+  memoryClear(request: MemoryClearRequest): MemoryClearResponse {
     return this.call("memory.clear", request) as MemoryClearResponse;
   }
 
   /** The asynchronous counterpart of `memoryClear`. */
-  async memoryClearAsync(request: MemoryClearRequest = {}): Promise<MemoryClearResponse> {
+  async memoryClearAsync(request: MemoryClearRequest): Promise<MemoryClearResponse> {
     return (await this.callAsync("memory.clear", request)) as MemoryClearResponse;
   }
 
-  memoryCreate(request: MemoryCreateRequest = {}): MemoryCreateResponse {
+  memoryCreate(request: MemoryCreateRequest): MemoryCreateResponse {
     return this.call("memory.create", request) as MemoryCreateResponse;
   }
 
   /** The asynchronous counterpart of `memoryCreate`. */
-  async memoryCreateAsync(request: MemoryCreateRequest = {}): Promise<MemoryCreateResponse> {
+  async memoryCreateAsync(request: MemoryCreateRequest): Promise<MemoryCreateResponse> {
     return (await this.callAsync("memory.create", request)) as MemoryCreateResponse;
   }
 
-  memoryGet(request: MemoryGetRequest = {}): MemoryGetResponse {
+  memoryGet(request: MemoryGetRequest): MemoryGetResponse {
     return this.call("memory.get", request) as MemoryGetResponse;
   }
 
   /** The asynchronous counterpart of `memoryGet`. */
-  async memoryGetAsync(request: MemoryGetRequest = {}): Promise<MemoryGetResponse> {
+  async memoryGetAsync(request: MemoryGetRequest): Promise<MemoryGetResponse> {
     return (await this.callAsync("memory.get", request)) as MemoryGetResponse;
   }
 
-  memoryPrompt(request: MemoryPromptRequest = {}): MemoryPromptResponse {
+  memoryPrompt(request: MemoryPromptRequest): MemoryPromptResponse {
     return this.call("memory.prompt", request) as MemoryPromptResponse;
   }
 
   /** The asynchronous counterpart of `memoryPrompt`. */
-  async memoryPromptAsync(request: MemoryPromptRequest = {}): Promise<MemoryPromptResponse> {
+  async memoryPromptAsync(request: MemoryPromptRequest): Promise<MemoryPromptResponse> {
     return (await this.callAsync("memory.prompt", request)) as MemoryPromptResponse;
   }
 
-  memoryRecall(request: MemoryRecallRequest = {}): MemoryRecallResponse {
+  memoryRecall(request: MemoryRecallRequest): MemoryRecallResponse {
     return this.call("memory.recall", request) as MemoryRecallResponse;
   }
 
   /** The asynchronous counterpart of `memoryRecall`. */
-  async memoryRecallAsync(request: MemoryRecallRequest = {}): Promise<MemoryRecallResponse> {
+  async memoryRecallAsync(request: MemoryRecallRequest): Promise<MemoryRecallResponse> {
     return (await this.callAsync("memory.recall", request)) as MemoryRecallResponse;
   }
 
-  memorySearch(request: MemorySearchRequest = {}): MemorySearchResponse {
+  memorySearch(request: MemorySearchRequest): MemorySearchResponse {
     return this.call("memory.search", request) as MemorySearchResponse;
   }
 
   /** The asynchronous counterpart of `memorySearch`. */
-  async memorySearchAsync(request: MemorySearchRequest = {}): Promise<MemorySearchResponse> {
+  async memorySearchAsync(request: MemorySearchRequest): Promise<MemorySearchResponse> {
     return (await this.callAsync("memory.search", request)) as MemorySearchResponse;
   }
 
-  memoryStore(request: MemoryStoreRequest = {}): MemoryStoreResponse {
+  memoryStore(request: MemoryStoreRequest): MemoryStoreResponse {
     return this.call("memory.store", request) as MemoryStoreResponse;
   }
 
   /** The asynchronous counterpart of `memoryStore`. */
-  async memoryStoreAsync(request: MemoryStoreRequest = {}): Promise<MemoryStoreResponse> {
+  async memoryStoreAsync(request: MemoryStoreRequest): Promise<MemoryStoreResponse> {
     return (await this.callAsync("memory.store", request)) as MemoryStoreResponse;
   }
 
-  metricsCreate(request: MetricsCreateRequest = {}): MetricsCreateResponse {
+  metricsCreate(request: MetricsCreateRequest): MetricsCreateResponse {
     return this.call("metrics.create", request) as MetricsCreateResponse;
   }
 
   /** The asynchronous counterpart of `metricsCreate`. */
-  async metricsCreateAsync(request: MetricsCreateRequest = {}): Promise<MetricsCreateResponse> {
+  async metricsCreateAsync(request: MetricsCreateRequest): Promise<MetricsCreateResponse> {
     return (await this.callAsync("metrics.create", request)) as MetricsCreateResponse;
   }
 
   /** The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type). */
-  metricsObserver(request: MetricsObserverRequest = {}): MetricsObserverResponse {
+  metricsObserver(request: MetricsObserverRequest): MetricsObserverResponse {
     return this.call("metrics.observer", request) as MetricsObserverResponse;
   }
 
   /** The asynchronous counterpart of `metricsObserver`. */
-  async metricsObserverAsync(request: MetricsObserverRequest = {}): Promise<MetricsObserverResponse> {
+  async metricsObserverAsync(request: MetricsObserverRequest): Promise<MetricsObserverResponse> {
     return (await this.callAsync("metrics.observer", request)) as MetricsObserverResponse;
   }
 
-  metricsOnLifecycle(request: MetricsOnLifecycleRequest = {}): MetricsOnLifecycleResponse {
+  metricsOnLifecycle(request: MetricsOnLifecycleRequest): MetricsOnLifecycleResponse {
     return this.call("metrics.on_lifecycle", request) as MetricsOnLifecycleResponse;
   }
 
   /** The asynchronous counterpart of `metricsOnLifecycle`. */
-  async metricsOnLifecycleAsync(request: MetricsOnLifecycleRequest = {}): Promise<MetricsOnLifecycleResponse> {
+  async metricsOnLifecycleAsync(request: MetricsOnLifecycleRequest): Promise<MetricsOnLifecycleResponse> {
     return (await this.callAsync("metrics.on_lifecycle", request)) as MetricsOnLifecycleResponse;
   }
 
-  metricsRecordCall(request: MetricsRecordCallRequest = {}): MetricsRecordCallResponse {
+  metricsRecordCall(request: MetricsRecordCallRequest): MetricsRecordCallResponse {
     return this.call("metrics.record_call", request) as MetricsRecordCallResponse;
   }
 
   /** The asynchronous counterpart of `metricsRecordCall`. */
-  async metricsRecordCallAsync(request: MetricsRecordCallRequest = {}): Promise<MetricsRecordCallResponse> {
+  async metricsRecordCallAsync(request: MetricsRecordCallRequest): Promise<MetricsRecordCallResponse> {
     return (await this.callAsync("metrics.record_call", request)) as MetricsRecordCallResponse;
   }
 
-  metricsRecordError(request: MetricsRecordErrorRequest = {}): MetricsRecordErrorResponse {
+  metricsRecordError(request: MetricsRecordErrorRequest): MetricsRecordErrorResponse {
     return this.call("metrics.record_error", request) as MetricsRecordErrorResponse;
   }
 
   /** The asynchronous counterpart of `metricsRecordError`. */
-  async metricsRecordErrorAsync(request: MetricsRecordErrorRequest = {}): Promise<MetricsRecordErrorResponse> {
+  async metricsRecordErrorAsync(request: MetricsRecordErrorRequest): Promise<MetricsRecordErrorResponse> {
     return (await this.callAsync("metrics.record_error", request)) as MetricsRecordErrorResponse;
   }
 
-  metricsSnapshot(request: MetricsSnapshotRequest = {}): MetricsSnapshotResponse {
+  metricsSnapshot(request: MetricsSnapshotRequest): MetricsSnapshotResponse {
     return this.call("metrics.snapshot", request) as MetricsSnapshotResponse;
   }
 
   /** The asynchronous counterpart of `metricsSnapshot`. */
-  async metricsSnapshotAsync(request: MetricsSnapshotRequest = {}): Promise<MetricsSnapshotResponse> {
+  async metricsSnapshotAsync(request: MetricsSnapshotRequest): Promise<MetricsSnapshotResponse> {
     return (await this.callAsync("metrics.snapshot", request)) as MetricsSnapshotResponse;
   }
 
   /** The host reports what kind of value it was given for a model argument (a HostModelProvider, a model configuration or name); Rust decides: a wire field (model, speculative_draft_model) refuses a host provider or anything that is not a configuration or name, a host field (model_provider, draft_model_provider) refuses a value that is neither a host provider nor a configuration. Both fail with code invalid_argument and one message in every SDK. */
-  modelArgumentCheck(request: ModelArgumentCheckRequest = {}): ModelArgumentCheckResponse {
+  modelArgumentCheck(request: ModelArgumentCheckRequest): ModelArgumentCheckResponse {
     return this.call("model.argument.check", request) as ModelArgumentCheckResponse;
   }
 
   /** The asynchronous counterpart of `modelArgumentCheck`. */
-  async modelArgumentCheckAsync(request: ModelArgumentCheckRequest = {}): Promise<ModelArgumentCheckResponse> {
+  async modelArgumentCheckAsync(request: ModelArgumentCheckRequest): Promise<ModelArgumentCheckResponse> {
     return (await this.callAsync("model.argument.check", request)) as ModelArgumentCheckResponse;
   }
 
-  modelCacheableText(request: ModelCacheableTextRequest = {}): ModelCacheableTextResponse {
+  modelCacheableText(request: ModelCacheableTextRequest): ModelCacheableTextResponse {
     return this.call("model.cacheable_text", request) as ModelCacheableTextResponse;
   }
 
   /** The asynchronous counterpart of `modelCacheableText`. */
-  async modelCacheableTextAsync(request: ModelCacheableTextRequest = {}): Promise<ModelCacheableTextResponse> {
+  async modelCacheableTextAsync(request: ModelCacheableTextRequest): Promise<ModelCacheableTextResponse> {
     return (await this.callAsync("model.cacheable_text", request)) as ModelCacheableTextResponse;
   }
 
-  modelCascadeNormalize(request: ModelCascadeNormalizeRequest = {}): ModelCascadeNormalizeResponse {
+  modelCascadeNormalize(request: ModelCascadeNormalizeRequest): ModelCascadeNormalizeResponse {
     return this.call("model.cascade.normalize", request) as ModelCascadeNormalizeResponse;
   }
 
   /** The asynchronous counterpart of `modelCascadeNormalize`. */
-  async modelCascadeNormalizeAsync(request: ModelCascadeNormalizeRequest = {}): Promise<ModelCascadeNormalizeResponse> {
+  async modelCascadeNormalizeAsync(request: ModelCascadeNormalizeRequest): Promise<ModelCascadeNormalizeResponse> {
     return (await this.callAsync("model.cascade.normalize", request)) as ModelCascadeNormalizeResponse;
   }
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
-  modelConfig(request: ModelConfigRequest = {}): ModelConfigResponse {
+  modelConfig(request: ModelConfigRequest): ModelConfigResponse {
     return this.call("model.config", request) as ModelConfigResponse;
   }
 
   /** The asynchronous counterpart of `modelConfig`. */
-  async modelConfigAsync(request: ModelConfigRequest = {}): Promise<ModelConfigResponse> {
+  async modelConfigAsync(request: ModelConfigRequest): Promise<ModelConfigResponse> {
     return (await this.callAsync("model.config", request)) as ModelConfigResponse;
   }
 
-  modelDecide(request: ModelDecideRequest = {}): ModelDecideResponse {
+  modelDecide(request: ModelDecideRequest): ModelDecideResponse {
     return this.call("model.decide", request) as ModelDecideResponse;
   }
 
   /** The asynchronous counterpart of `modelDecide`. */
-  async modelDecideAsync(request: ModelDecideRequest = {}): Promise<ModelDecideResponse> {
+  async modelDecideAsync(request: ModelDecideRequest): Promise<ModelDecideResponse> {
     return (await this.callAsync("model.decide", request)) as ModelDecideResponse;
   }
 
-  modelGenerate(request: ModelGenerateRequest = {}): ModelGenerateResponse {
+  modelGenerate(request: ModelGenerateRequest): ModelGenerateResponse {
     return this.call("model.generate", request) as ModelGenerateResponse;
   }
 
   /** The asynchronous counterpart of `modelGenerate`. */
-  async modelGenerateAsync(request: ModelGenerateRequest = {}): Promise<ModelGenerateResponse> {
+  async modelGenerateAsync(request: ModelGenerateRequest): Promise<ModelGenerateResponse> {
     return (await this.callAsync("model.generate", request)) as ModelGenerateResponse;
   }
 
-  modelProviderNormalize(request: ModelProviderNormalizeRequest = {}): ModelProviderNormalizeResponse {
+  modelProviderNormalize(request: ModelProviderNormalizeRequest): ModelProviderNormalizeResponse {
     return this.call("model.provider.normalize", request) as ModelProviderNormalizeResponse;
   }
 
   /** The asynchronous counterpart of `modelProviderNormalize`. */
-  async modelProviderNormalizeAsync(request: ModelProviderNormalizeRequest = {}): Promise<ModelProviderNormalizeResponse> {
+  async modelProviderNormalizeAsync(request: ModelProviderNormalizeRequest): Promise<ModelProviderNormalizeResponse> {
     return (await this.callAsync("model.provider.normalize", request)) as ModelProviderNormalizeResponse;
   }
 
-  modelProviderResolve(request: ModelProviderResolveRequest = {}): ModelProviderResolveResponse {
+  modelProviderResolve(request: ModelProviderResolveRequest): ModelProviderResolveResponse {
     return this.call("model.provider.resolve", request) as ModelProviderResolveResponse;
   }
 
   /** The asynchronous counterpart of `modelProviderResolve`. */
-  async modelProviderResolveAsync(request: ModelProviderResolveRequest = {}): Promise<ModelProviderResolveResponse> {
+  async modelProviderResolveAsync(request: ModelProviderResolveRequest): Promise<ModelProviderResolveResponse> {
     return (await this.callAsync("model.provider.resolve", request)) as ModelProviderResolveResponse;
   }
 
-  modelSupportsTemperature(request: ModelSupportsTemperatureRequest = {}): ModelSupportsTemperatureResponse {
+  modelSupportsTemperature(request: ModelSupportsTemperatureRequest): ModelSupportsTemperatureResponse {
     return this.call("model.supports_temperature", request) as ModelSupportsTemperatureResponse;
   }
 
   /** The asynchronous counterpart of `modelSupportsTemperature`. */
-  async modelSupportsTemperatureAsync(request: ModelSupportsTemperatureRequest = {}): Promise<ModelSupportsTemperatureResponse> {
+  async modelSupportsTemperatureAsync(request: ModelSupportsTemperatureRequest): Promise<ModelSupportsTemperatureResponse> {
     return (await this.callAsync("model.supports_temperature", request)) as ModelSupportsTemperatureResponse;
   }
 
-  otelBuildSpan(request: OtelBuildSpanRequest = {}): OtelBuildSpanResponse {
+  otelBuildSpan(request: OtelBuildSpanRequest): OtelBuildSpanResponse {
     return this.call("otel.build_span", request) as OtelBuildSpanResponse;
   }
 
   /** The asynchronous counterpart of `otelBuildSpan`. */
-  async otelBuildSpanAsync(request: OtelBuildSpanRequest = {}): Promise<OtelBuildSpanResponse> {
+  async otelBuildSpanAsync(request: OtelBuildSpanRequest): Promise<OtelBuildSpanResponse> {
     return (await this.callAsync("otel.build_span", request)) as OtelBuildSpanResponse;
   }
 
-  otelExporterCreate(request: OtelExporterCreateRequest = {}): OtelExporterCreateResponse {
+  otelExporterCreate(request: OtelExporterCreateRequest): OtelExporterCreateResponse {
     return this.call("otel.exporter.create", request) as OtelExporterCreateResponse;
   }
 
   /** The asynchronous counterpart of `otelExporterCreate`. */
-  async otelExporterCreateAsync(request: OtelExporterCreateRequest = {}): Promise<OtelExporterCreateResponse> {
+  async otelExporterCreateAsync(request: OtelExporterCreateRequest): Promise<OtelExporterCreateResponse> {
     return (await this.callAsync("otel.exporter.create", request)) as OtelExporterCreateResponse;
   }
 
   /** The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers). */
-  otelExporterDescribe(request: OtelExporterDescribeRequest = {}): OtelExporterDescribeResponse {
+  otelExporterDescribe(request: OtelExporterDescribeRequest): OtelExporterDescribeResponse {
     return this.call("otel.exporter.describe", request) as OtelExporterDescribeResponse;
   }
 
   /** The asynchronous counterpart of `otelExporterDescribe`. */
-  async otelExporterDescribeAsync(request: OtelExporterDescribeRequest = {}): Promise<OtelExporterDescribeResponse> {
+  async otelExporterDescribeAsync(request: OtelExporterDescribeRequest): Promise<OtelExporterDescribeResponse> {
     return (await this.callAsync("otel.exporter.describe", request)) as OtelExporterDescribeResponse;
   }
 
   /** The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type). */
-  otelExporterObserver(request: OtelExporterObserverRequest = {}): OtelExporterObserverResponse {
+  otelExporterObserver(request: OtelExporterObserverRequest): OtelExporterObserverResponse {
     return this.call("otel.exporter.observer", request) as OtelExporterObserverResponse;
   }
 
   /** The asynchronous counterpart of `otelExporterObserver`. */
-  async otelExporterObserverAsync(request: OtelExporterObserverRequest = {}): Promise<OtelExporterObserverResponse> {
+  async otelExporterObserverAsync(request: OtelExporterObserverRequest): Promise<OtelExporterObserverResponse> {
     return (await this.callAsync("otel.exporter.observer", request)) as OtelExporterObserverResponse;
   }
 
-  otelExporterOnLifecycle(request: OtelExporterOnLifecycleRequest = {}): OtelExporterOnLifecycleResponse {
+  otelExporterOnLifecycle(request: OtelExporterOnLifecycleRequest): OtelExporterOnLifecycleResponse {
     return this.call("otel.exporter.on_lifecycle", request) as OtelExporterOnLifecycleResponse;
   }
 
   /** The asynchronous counterpart of `otelExporterOnLifecycle`. */
-  async otelExporterOnLifecycleAsync(request: OtelExporterOnLifecycleRequest = {}): Promise<OtelExporterOnLifecycleResponse> {
+  async otelExporterOnLifecycleAsync(request: OtelExporterOnLifecycleRequest): Promise<OtelExporterOnLifecycleResponse> {
     return (await this.callAsync("otel.exporter.on_lifecycle", request)) as OtelExporterOnLifecycleResponse;
   }
 
-  otelExporterSpans(request: OtelExporterSpansRequest = {}): OtelExporterSpansResponse {
+  otelExporterSpans(request: OtelExporterSpansRequest): OtelExporterSpansResponse {
     return this.call("otel.exporter.spans", request) as OtelExporterSpansResponse;
   }
 
   /** The asynchronous counterpart of `otelExporterSpans`. */
-  async otelExporterSpansAsync(request: OtelExporterSpansRequest = {}): Promise<OtelExporterSpansResponse> {
+  async otelExporterSpansAsync(request: OtelExporterSpansRequest): Promise<OtelExporterSpansResponse> {
     return (await this.callAsync("otel.exporter.spans", request)) as OtelExporterSpansResponse;
   }
 
-  otelHex(request: OtelHexRequest = {}): OtelHexResponse {
+  otelHex(request: OtelHexRequest): OtelHexResponse {
     return this.call("otel.hex", request) as OtelHexResponse;
   }
 
   /** The asynchronous counterpart of `otelHex`. */
-  async otelHexAsync(request: OtelHexRequest = {}): Promise<OtelHexResponse> {
+  async otelHexAsync(request: OtelHexRequest): Promise<OtelHexResponse> {
     return (await this.callAsync("otel.hex", request)) as OtelHexResponse;
   }
 
-  otelProject(request: OtelProjectRequest = {}): OtelProjectResponse {
+  otelProject(request: OtelProjectRequest): OtelProjectResponse {
     return this.call("otel.project", request) as OtelProjectResponse;
   }
 
   /** The asynchronous counterpart of `otelProject`. */
-  async otelProjectAsync(request: OtelProjectRequest = {}): Promise<OtelProjectResponse> {
+  async otelProjectAsync(request: OtelProjectRequest): Promise<OtelProjectResponse> {
     return (await this.callAsync("otel.project", request)) as OtelProjectResponse;
   }
 
-  outputExtractStructuredJson(request: OutputExtractStructuredJsonRequest = {}): OutputExtractStructuredJsonResponse {
+  outputExtractStructuredJson(request: OutputExtractStructuredJsonRequest): OutputExtractStructuredJsonResponse {
     return this.call("output.extract_structured_json", request) as OutputExtractStructuredJsonResponse;
   }
 
   /** The asynchronous counterpart of `outputExtractStructuredJson`. */
-  async outputExtractStructuredJsonAsync(request: OutputExtractStructuredJsonRequest = {}): Promise<OutputExtractStructuredJsonResponse> {
+  async outputExtractStructuredJsonAsync(request: OutputExtractStructuredJsonRequest): Promise<OutputExtractStructuredJsonResponse> {
     return (await this.callAsync("output.extract_structured_json", request)) as OutputExtractStructuredJsonResponse;
   }
 
-  permissionsCheck(request: PermissionsCheckRequest = {}): PermissionsCheckResponse {
+  permissionsCheck(request: PermissionsCheckRequest): PermissionsCheckResponse {
     return this.call("permissions.check", request) as PermissionsCheckResponse;
   }
 
   /** The asynchronous counterpart of `permissionsCheck`. */
-  async permissionsCheckAsync(request: PermissionsCheckRequest = {}): Promise<PermissionsCheckResponse> {
+  async permissionsCheckAsync(request: PermissionsCheckRequest): Promise<PermissionsCheckResponse> {
     return (await this.callAsync("permissions.check", request)) as PermissionsCheckResponse;
   }
 
-  permissionsCheckFileTool(request: PermissionsCheckFileToolRequest = {}): PermissionsCheckFileToolResponse {
+  permissionsCheckFileTool(request: PermissionsCheckFileToolRequest): PermissionsCheckFileToolResponse {
     return this.call("permissions.check_file_tool", request) as PermissionsCheckFileToolResponse;
   }
 
   /** The asynchronous counterpart of `permissionsCheckFileTool`. */
-  async permissionsCheckFileToolAsync(request: PermissionsCheckFileToolRequest = {}): Promise<PermissionsCheckFileToolResponse> {
+  async permissionsCheckFileToolAsync(request: PermissionsCheckFileToolRequest): Promise<PermissionsCheckFileToolResponse> {
     return (await this.callAsync("permissions.check_file_tool", request)) as PermissionsCheckFileToolResponse;
   }
 
-  permissionsCheckToolCall(request: PermissionsCheckToolCallRequest = {}): PermissionsCheckToolCallResponse {
+  permissionsCheckToolCall(request: PermissionsCheckToolCallRequest): PermissionsCheckToolCallResponse {
     return this.call("permissions.check_tool_call", request) as PermissionsCheckToolCallResponse;
   }
 
   /** The asynchronous counterpart of `permissionsCheckToolCall`. */
-  async permissionsCheckToolCallAsync(request: PermissionsCheckToolCallRequest = {}): Promise<PermissionsCheckToolCallResponse> {
+  async permissionsCheckToolCallAsync(request: PermissionsCheckToolCallRequest): Promise<PermissionsCheckToolCallResponse> {
     return (await this.callAsync("permissions.check_tool_call", request)) as PermissionsCheckToolCallResponse;
   }
 
-  permissionsCreate(request: PermissionsCreateRequest = {}): PermissionsCreateResponse {
+  permissionsCreate(request: PermissionsCreateRequest): PermissionsCreateResponse {
     return this.call("permissions.create", request) as PermissionsCreateResponse;
   }
 
   /** The asynchronous counterpart of `permissionsCreate`. */
-  async permissionsCreateAsync(request: PermissionsCreateRequest = {}): Promise<PermissionsCreateResponse> {
+  async permissionsCreateAsync(request: PermissionsCreateRequest): Promise<PermissionsCreateResponse> {
     return (await this.callAsync("permissions.create", request)) as PermissionsCreateResponse;
   }
 
-  permissionsDescribe(request: PermissionsDescribeRequest = {}): PermissionsDescribeResponse {
+  permissionsDescribe(request: PermissionsDescribeRequest): PermissionsDescribeResponse {
     return this.call("permissions.describe", request) as PermissionsDescribeResponse;
   }
 
   /** The asynchronous counterpart of `permissionsDescribe`. */
-  async permissionsDescribeAsync(request: PermissionsDescribeRequest = {}): Promise<PermissionsDescribeResponse> {
+  async permissionsDescribeAsync(request: PermissionsDescribeRequest): Promise<PermissionsDescribeResponse> {
     return (await this.callAsync("permissions.describe", request)) as PermissionsDescribeResponse;
   }
 
-  permissionsExplainFileTool(request: PermissionsExplainFileToolRequest = {}): PermissionsExplainFileToolResponse {
+  permissionsExplainFileTool(request: PermissionsExplainFileToolRequest): PermissionsExplainFileToolResponse {
     return this.call("permissions.explain_file_tool", request) as PermissionsExplainFileToolResponse;
   }
 
   /** The asynchronous counterpart of `permissionsExplainFileTool`. */
-  async permissionsExplainFileToolAsync(request: PermissionsExplainFileToolRequest = {}): Promise<PermissionsExplainFileToolResponse> {
+  async permissionsExplainFileToolAsync(request: PermissionsExplainFileToolRequest): Promise<PermissionsExplainFileToolResponse> {
     return (await this.callAsync("permissions.explain_file_tool", request)) as PermissionsExplainFileToolResponse;
   }
 
   /** The host reports the kind of a persistence argument it was given; Rust decides whether that argument accepts it and words the error (code invalid_argument), the same in every SDK. resolve: null, a path string or a Rust store; store: a Rust store is required; persistence_handle: null, a handle string or a Rust store; host_persistence: anything but a Rust store. */
-  persistenceArgumentCheck(request: PersistenceArgumentCheckRequest = {}): PersistenceArgumentCheckResponse {
+  persistenceArgumentCheck(request: PersistenceArgumentCheckRequest): PersistenceArgumentCheckResponse {
     return this.call("persistence.argument.check", request) as PersistenceArgumentCheckResponse;
   }
 
   /** The asynchronous counterpart of `persistenceArgumentCheck`. */
-  async persistenceArgumentCheckAsync(request: PersistenceArgumentCheckRequest = {}): Promise<PersistenceArgumentCheckResponse> {
+  async persistenceArgumentCheckAsync(request: PersistenceArgumentCheckRequest): Promise<PersistenceArgumentCheckResponse> {
     return (await this.callAsync("persistence.argument.check", request)) as PersistenceArgumentCheckResponse;
   }
 
-  persistenceAwaitDurableAck(request: PersistenceAwaitDurableAckRequest = {}): PersistenceAwaitDurableAckResponse {
+  persistenceAwaitDurableAck(request: PersistenceAwaitDurableAckRequest): PersistenceAwaitDurableAckResponse {
     return this.call("persistence.await_durable_ack", request) as PersistenceAwaitDurableAckResponse;
   }
 
   /** The asynchronous counterpart of `persistenceAwaitDurableAck`. */
-  async persistenceAwaitDurableAckAsync(request: PersistenceAwaitDurableAckRequest = {}): Promise<PersistenceAwaitDurableAckResponse> {
+  async persistenceAwaitDurableAckAsync(request: PersistenceAwaitDurableAckRequest): Promise<PersistenceAwaitDurableAckResponse> {
     return (await this.callAsync("persistence.await_durable_ack", request)) as PersistenceAwaitDurableAckResponse;
   }
 
-  persistenceCreate(request: PersistenceCreateRequest = {}): PersistenceCreateResponse {
+  persistenceCreate(request: PersistenceCreateRequest): PersistenceCreateResponse {
     return this.call("persistence.create", request) as PersistenceCreateResponse;
   }
 
   /** The asynchronous counterpart of `persistenceCreate`. */
-  async persistenceCreateAsync(request: PersistenceCreateRequest = {}): Promise<PersistenceCreateResponse> {
+  async persistenceCreateAsync(request: PersistenceCreateRequest): Promise<PersistenceCreateResponse> {
     return (await this.callAsync("persistence.create", request)) as PersistenceCreateResponse;
   }
 
-  persistenceFlush(request: PersistenceFlushRequest = {}): PersistenceFlushResponse {
+  persistenceFlush(request: PersistenceFlushRequest): PersistenceFlushResponse {
     return this.call("persistence.flush", request) as PersistenceFlushResponse;
   }
 
   /** The asynchronous counterpart of `persistenceFlush`. */
-  async persistenceFlushAsync(request: PersistenceFlushRequest = {}): Promise<PersistenceFlushResponse> {
+  async persistenceFlushAsync(request: PersistenceFlushRequest): Promise<PersistenceFlushResponse> {
     return (await this.callAsync("persistence.flush", request)) as PersistenceFlushResponse;
   }
 
-  persistenceInfo(request: PersistenceInfoRequest = {}): PersistenceInfoResponse {
+  persistenceInfo(request: PersistenceInfoRequest): PersistenceInfoResponse {
     return this.call("persistence.info", request) as PersistenceInfoResponse;
   }
 
   /** The asynchronous counterpart of `persistenceInfo`. */
-  async persistenceInfoAsync(request: PersistenceInfoRequest = {}): Promise<PersistenceInfoResponse> {
+  async persistenceInfoAsync(request: PersistenceInfoRequest): Promise<PersistenceInfoResponse> {
     return (await this.callAsync("persistence.info", request)) as PersistenceInfoResponse;
   }
 
-  persistenceIntentClaimIrreversible(request: PersistenceIntentClaimIrreversibleRequest = {}): PersistenceIntentClaimIrreversibleResponse {
+  persistenceIntentClaimIrreversible(request: PersistenceIntentClaimIrreversibleRequest): PersistenceIntentClaimIrreversibleResponse {
     return this.call("persistence.intent.claim_irreversible", request) as PersistenceIntentClaimIrreversibleResponse;
   }
 
   /** The asynchronous counterpart of `persistenceIntentClaimIrreversible`. */
-  async persistenceIntentClaimIrreversibleAsync(request: PersistenceIntentClaimIrreversibleRequest = {}): Promise<PersistenceIntentClaimIrreversibleResponse> {
+  async persistenceIntentClaimIrreversibleAsync(request: PersistenceIntentClaimIrreversibleRequest): Promise<PersistenceIntentClaimIrreversibleResponse> {
     return (await this.callAsync("persistence.intent.claim_irreversible", request)) as PersistenceIntentClaimIrreversibleResponse;
   }
 
-  persistenceIntentGet(request: PersistenceIntentGetRequest = {}): PersistenceIntentGetResponse {
+  persistenceIntentGet(request: PersistenceIntentGetRequest): PersistenceIntentGetResponse {
     return this.call("persistence.intent.get", request) as PersistenceIntentGetResponse;
   }
 
   /** The asynchronous counterpart of `persistenceIntentGet`. */
-  async persistenceIntentGetAsync(request: PersistenceIntentGetRequest = {}): Promise<PersistenceIntentGetResponse> {
+  async persistenceIntentGetAsync(request: PersistenceIntentGetRequest): Promise<PersistenceIntentGetResponse> {
     return (await this.callAsync("persistence.intent.get", request)) as PersistenceIntentGetResponse;
   }
 
-  persistenceIntentGetByKey(request: PersistenceIntentGetByKeyRequest = {}): PersistenceIntentGetByKeyResponse {
+  persistenceIntentGetByKey(request: PersistenceIntentGetByKeyRequest): PersistenceIntentGetByKeyResponse {
     return this.call("persistence.intent.get_by_key", request) as PersistenceIntentGetByKeyResponse;
   }
 
   /** The asynchronous counterpart of `persistenceIntentGetByKey`. */
-  async persistenceIntentGetByKeyAsync(request: PersistenceIntentGetByKeyRequest = {}): Promise<PersistenceIntentGetByKeyResponse> {
+  async persistenceIntentGetByKeyAsync(request: PersistenceIntentGetByKeyRequest): Promise<PersistenceIntentGetByKeyResponse> {
     return (await this.callAsync("persistence.intent.get_by_key", request)) as PersistenceIntentGetByKeyResponse;
   }
 
-  persistenceIntentSave(request: PersistenceIntentSaveRequest = {}): PersistenceIntentSaveResponse {
+  persistenceIntentSave(request: PersistenceIntentSaveRequest): PersistenceIntentSaveResponse {
     return this.call("persistence.intent.save", request) as PersistenceIntentSaveResponse;
   }
 
   /** The asynchronous counterpart of `persistenceIntentSave`. */
-  async persistenceIntentSaveAsync(request: PersistenceIntentSaveRequest = {}): Promise<PersistenceIntentSaveResponse> {
+  async persistenceIntentSaveAsync(request: PersistenceIntentSaveRequest): Promise<PersistenceIntentSaveResponse> {
     return (await this.callAsync("persistence.intent.save", request)) as PersistenceIntentSaveResponse;
   }
 
-  persistenceIntentUpdate(request: PersistenceIntentUpdateRequest = {}): PersistenceIntentUpdateResponse {
+  persistenceIntentUpdate(request: PersistenceIntentUpdateRequest): PersistenceIntentUpdateResponse {
     return this.call("persistence.intent.update", request) as PersistenceIntentUpdateResponse;
   }
 
   /** The asynchronous counterpart of `persistenceIntentUpdate`. */
-  async persistenceIntentUpdateAsync(request: PersistenceIntentUpdateRequest = {}): Promise<PersistenceIntentUpdateResponse> {
+  async persistenceIntentUpdateAsync(request: PersistenceIntentUpdateRequest): Promise<PersistenceIntentUpdateResponse> {
     return (await this.callAsync("persistence.intent.update", request)) as PersistenceIntentUpdateResponse;
   }
 
-  persistenceLatencySamples(request: PersistenceLatencySamplesRequest = {}): PersistenceLatencySamplesResponse {
+  persistenceLatencySamples(request: PersistenceLatencySamplesRequest): PersistenceLatencySamplesResponse {
     return this.call("persistence.latency_samples", request) as PersistenceLatencySamplesResponse;
   }
 
   /** The asynchronous counterpart of `persistenceLatencySamples`. */
-  async persistenceLatencySamplesAsync(request: PersistenceLatencySamplesRequest = {}): Promise<PersistenceLatencySamplesResponse> {
+  async persistenceLatencySamplesAsync(request: PersistenceLatencySamplesRequest): Promise<PersistenceLatencySamplesResponse> {
     return (await this.callAsync("persistence.latency_samples", request)) as PersistenceLatencySamplesResponse;
   }
 
-  persistencePlanRunSpans(request: PersistencePlanRunSpansRequest = {}): PersistencePlanRunSpansResponse {
+  persistencePlanRunSpans(request: PersistencePlanRunSpansRequest): PersistencePlanRunSpansResponse {
     return this.call("persistence.plan_run_spans", request) as PersistencePlanRunSpansResponse;
   }
 
   /** The asynchronous counterpart of `persistencePlanRunSpans`. */
-  async persistencePlanRunSpansAsync(request: PersistencePlanRunSpansRequest = {}): Promise<PersistencePlanRunSpansResponse> {
+  async persistencePlanRunSpansAsync(request: PersistencePlanRunSpansRequest): Promise<PersistencePlanRunSpansResponse> {
     return (await this.callAsync("persistence.plan_run_spans", request)) as PersistencePlanRunSpansResponse;
   }
 
   /** Resolve a persistence argument the way the 0.1.2 Python resolve_persistence did: nothing or a path opens a SQLite store (persistence.create), an existing store handle is used as it is. */
-  persistenceResolve(request: PersistenceResolveRequest = {}): PersistenceResolveResponse {
+  persistenceResolve(request: PersistenceResolveRequest): PersistenceResolveResponse {
     return this.call("persistence.resolve", request) as PersistenceResolveResponse;
   }
 
   /** The asynchronous counterpart of `persistenceResolve`. */
-  async persistenceResolveAsync(request: PersistenceResolveRequest = {}): Promise<PersistenceResolveResponse> {
+  async persistenceResolveAsync(request: PersistenceResolveRequest): Promise<PersistenceResolveResponse> {
     return (await this.callAsync("persistence.resolve", request)) as PersistenceResolveResponse;
   }
 
-  persistenceRingBufferStats(request: PersistenceRingBufferStatsRequest = {}): PersistenceRingBufferStatsResponse {
+  persistenceRingBufferStats(request: PersistenceRingBufferStatsRequest): PersistenceRingBufferStatsResponse {
     return this.call("persistence.ring_buffer_stats", request) as PersistenceRingBufferStatsResponse;
   }
 
   /** The asynchronous counterpart of `persistenceRingBufferStats`. */
-  async persistenceRingBufferStatsAsync(request: PersistenceRingBufferStatsRequest = {}): Promise<PersistenceRingBufferStatsResponse> {
+  async persistenceRingBufferStatsAsync(request: PersistenceRingBufferStatsRequest): Promise<PersistenceRingBufferStatsResponse> {
     return (await this.callAsync("persistence.ring_buffer_stats", request)) as PersistenceRingBufferStatsResponse;
   }
 
-  persistenceSessionGetMessages(request: PersistenceSessionGetMessagesRequest = {}): PersistenceSessionGetMessagesResponse {
+  persistenceSessionGetMessages(request: PersistenceSessionGetMessagesRequest): PersistenceSessionGetMessagesResponse {
     return this.call("persistence.session.get_messages", request) as PersistenceSessionGetMessagesResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSessionGetMessages`. */
-  async persistenceSessionGetMessagesAsync(request: PersistenceSessionGetMessagesRequest = {}): Promise<PersistenceSessionGetMessagesResponse> {
+  async persistenceSessionGetMessagesAsync(request: PersistenceSessionGetMessagesRequest): Promise<PersistenceSessionGetMessagesResponse> {
     return (await this.callAsync("persistence.session.get_messages", request)) as PersistenceSessionGetMessagesResponse;
   }
 
-  persistenceSessionSaveMessage(request: PersistenceSessionSaveMessageRequest = {}): PersistenceSessionSaveMessageResponse {
+  persistenceSessionSaveMessage(request: PersistenceSessionSaveMessageRequest): PersistenceSessionSaveMessageResponse {
     return this.call("persistence.session.save_message", request) as PersistenceSessionSaveMessageResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSessionSaveMessage`. */
-  async persistenceSessionSaveMessageAsync(request: PersistenceSessionSaveMessageRequest = {}): Promise<PersistenceSessionSaveMessageResponse> {
+  async persistenceSessionSaveMessageAsync(request: PersistenceSessionSaveMessageRequest): Promise<PersistenceSessionSaveMessageResponse> {
     return (await this.callAsync("persistence.session.save_message", request)) as PersistenceSessionSaveMessageResponse;
   }
 
-  persistenceSnapshotClaimResume(request: PersistenceSnapshotClaimResumeRequest = {}): PersistenceSnapshotClaimResumeResponse {
+  persistenceSnapshotClaimResume(request: PersistenceSnapshotClaimResumeRequest): PersistenceSnapshotClaimResumeResponse {
     return this.call("persistence.snapshot.claim_resume", request) as PersistenceSnapshotClaimResumeResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSnapshotClaimResume`. */
-  async persistenceSnapshotClaimResumeAsync(request: PersistenceSnapshotClaimResumeRequest = {}): Promise<PersistenceSnapshotClaimResumeResponse> {
+  async persistenceSnapshotClaimResumeAsync(request: PersistenceSnapshotClaimResumeRequest): Promise<PersistenceSnapshotClaimResumeResponse> {
     return (await this.callAsync("persistence.snapshot.claim_resume", request)) as PersistenceSnapshotClaimResumeResponse;
   }
 
-  persistenceSnapshotFinishResume(request: PersistenceSnapshotFinishResumeRequest = {}): PersistenceSnapshotFinishResumeResponse {
+  persistenceSnapshotFinishResume(request: PersistenceSnapshotFinishResumeRequest): PersistenceSnapshotFinishResumeResponse {
     return this.call("persistence.snapshot.finish_resume", request) as PersistenceSnapshotFinishResumeResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSnapshotFinishResume`. */
-  async persistenceSnapshotFinishResumeAsync(request: PersistenceSnapshotFinishResumeRequest = {}): Promise<PersistenceSnapshotFinishResumeResponse> {
+  async persistenceSnapshotFinishResumeAsync(request: PersistenceSnapshotFinishResumeRequest): Promise<PersistenceSnapshotFinishResumeResponse> {
     return (await this.callAsync("persistence.snapshot.finish_resume", request)) as PersistenceSnapshotFinishResumeResponse;
   }
 
-  persistenceSnapshotGet(request: PersistenceSnapshotGetRequest = {}): PersistenceSnapshotGetResponse {
+  persistenceSnapshotGet(request: PersistenceSnapshotGetRequest): PersistenceSnapshotGetResponse {
     return this.call("persistence.snapshot.get", request) as PersistenceSnapshotGetResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSnapshotGet`. */
-  async persistenceSnapshotGetAsync(request: PersistenceSnapshotGetRequest = {}): Promise<PersistenceSnapshotGetResponse> {
+  async persistenceSnapshotGetAsync(request: PersistenceSnapshotGetRequest): Promise<PersistenceSnapshotGetResponse> {
     return (await this.callAsync("persistence.snapshot.get", request)) as PersistenceSnapshotGetResponse;
   }
 
-  persistenceSnapshotGetResumeClaim(request: PersistenceSnapshotGetResumeClaimRequest = {}): PersistenceSnapshotGetResumeClaimResponse {
+  persistenceSnapshotGetResumeClaim(request: PersistenceSnapshotGetResumeClaimRequest): PersistenceSnapshotGetResumeClaimResponse {
     return this.call("persistence.snapshot.get_resume_claim", request) as PersistenceSnapshotGetResumeClaimResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSnapshotGetResumeClaim`. */
-  async persistenceSnapshotGetResumeClaimAsync(request: PersistenceSnapshotGetResumeClaimRequest = {}): Promise<PersistenceSnapshotGetResumeClaimResponse> {
+  async persistenceSnapshotGetResumeClaimAsync(request: PersistenceSnapshotGetResumeClaimRequest): Promise<PersistenceSnapshotGetResumeClaimResponse> {
     return (await this.callAsync("persistence.snapshot.get_resume_claim", request)) as PersistenceSnapshotGetResumeClaimResponse;
   }
 
-  persistenceSnapshotReconcileResume(request: PersistenceSnapshotReconcileResumeRequest = {}): PersistenceSnapshotReconcileResumeResponse {
+  persistenceSnapshotReconcileResume(request: PersistenceSnapshotReconcileResumeRequest): PersistenceSnapshotReconcileResumeResponse {
     return this.call("persistence.snapshot.reconcile_resume", request) as PersistenceSnapshotReconcileResumeResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSnapshotReconcileResume`. */
-  async persistenceSnapshotReconcileResumeAsync(request: PersistenceSnapshotReconcileResumeRequest = {}): Promise<PersistenceSnapshotReconcileResumeResponse> {
+  async persistenceSnapshotReconcileResumeAsync(request: PersistenceSnapshotReconcileResumeRequest): Promise<PersistenceSnapshotReconcileResumeResponse> {
     return (await this.callAsync("persistence.snapshot.reconcile_resume", request)) as PersistenceSnapshotReconcileResumeResponse;
   }
 
-  persistenceSnapshotSave(request: PersistenceSnapshotSaveRequest = {}): PersistenceSnapshotSaveResponse {
+  persistenceSnapshotSave(request: PersistenceSnapshotSaveRequest): PersistenceSnapshotSaveResponse {
     return this.call("persistence.snapshot.save", request) as PersistenceSnapshotSaveResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSnapshotSave`. */
-  async persistenceSnapshotSaveAsync(request: PersistenceSnapshotSaveRequest = {}): Promise<PersistenceSnapshotSaveResponse> {
+  async persistenceSnapshotSaveAsync(request: PersistenceSnapshotSaveRequest): Promise<PersistenceSnapshotSaveResponse> {
     return (await this.callAsync("persistence.snapshot.save", request)) as PersistenceSnapshotSaveResponse;
   }
 
-  persistenceSnapshotSaveClaimed(request: PersistenceSnapshotSaveClaimedRequest = {}): PersistenceSnapshotSaveClaimedResponse {
+  persistenceSnapshotSaveClaimed(request: PersistenceSnapshotSaveClaimedRequest): PersistenceSnapshotSaveClaimedResponse {
     return this.call("persistence.snapshot.save_claimed", request) as PersistenceSnapshotSaveClaimedResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSnapshotSaveClaimed`. */
-  async persistenceSnapshotSaveClaimedAsync(request: PersistenceSnapshotSaveClaimedRequest = {}): Promise<PersistenceSnapshotSaveClaimedResponse> {
+  async persistenceSnapshotSaveClaimedAsync(request: PersistenceSnapshotSaveClaimedRequest): Promise<PersistenceSnapshotSaveClaimedResponse> {
     return (await this.callAsync("persistence.snapshot.save_claimed", request)) as PersistenceSnapshotSaveClaimedResponse;
   }
 
-  persistenceSpanList(request: PersistenceSpanListRequest = {}): PersistenceSpanListResponse {
+  persistenceSpanList(request: PersistenceSpanListRequest): PersistenceSpanListResponse {
     return this.call("persistence.span.list", request) as PersistenceSpanListResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSpanList`. */
-  async persistenceSpanListAsync(request: PersistenceSpanListRequest = {}): Promise<PersistenceSpanListResponse> {
+  async persistenceSpanListAsync(request: PersistenceSpanListRequest): Promise<PersistenceSpanListResponse> {
     return (await this.callAsync("persistence.span.list", request)) as PersistenceSpanListResponse;
   }
 
-  persistenceSpanListAll(request: PersistenceSpanListAllRequest = {}): PersistenceSpanListAllResponse {
+  persistenceSpanListAll(request: PersistenceSpanListAllRequest): PersistenceSpanListAllResponse {
     return this.call("persistence.span.list_all", request) as PersistenceSpanListAllResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSpanListAll`. */
-  async persistenceSpanListAllAsync(request: PersistenceSpanListAllRequest = {}): Promise<PersistenceSpanListAllResponse> {
+  async persistenceSpanListAllAsync(request: PersistenceSpanListAllRequest): Promise<PersistenceSpanListAllResponse> {
     return (await this.callAsync("persistence.span.list_all", request)) as PersistenceSpanListAllResponse;
   }
 
-  persistenceSpanLog(request: PersistenceSpanLogRequest = {}): PersistenceSpanLogResponse {
+  persistenceSpanLog(request: PersistenceSpanLogRequest): PersistenceSpanLogResponse {
     return this.call("persistence.span.log", request) as PersistenceSpanLogResponse;
   }
 
   /** The asynchronous counterpart of `persistenceSpanLog`. */
-  async persistenceSpanLogAsync(request: PersistenceSpanLogRequest = {}): Promise<PersistenceSpanLogResponse> {
+  async persistenceSpanLogAsync(request: PersistenceSpanLogRequest): Promise<PersistenceSpanLogResponse> {
     return (await this.callAsync("persistence.span.log", request)) as PersistenceSpanLogResponse;
   }
 
-  persistenceStepGet(request: PersistenceStepGetRequest = {}): PersistenceStepGetResponse {
+  persistenceStepGet(request: PersistenceStepGetRequest): PersistenceStepGetResponse {
     return this.call("persistence.step.get", request) as PersistenceStepGetResponse;
   }
 
   /** The asynchronous counterpart of `persistenceStepGet`. */
-  async persistenceStepGetAsync(request: PersistenceStepGetRequest = {}): Promise<PersistenceStepGetResponse> {
+  async persistenceStepGetAsync(request: PersistenceStepGetRequest): Promise<PersistenceStepGetResponse> {
     return (await this.callAsync("persistence.step.get", request)) as PersistenceStepGetResponse;
   }
 
-  persistenceStepResult(request: PersistenceStepResultRequest = {}): PersistenceStepResultResponse {
+  persistenceStepResult(request: PersistenceStepResultRequest): PersistenceStepResultResponse {
     return this.call("persistence.step.result", request) as PersistenceStepResultResponse;
   }
 
   /** The asynchronous counterpart of `persistenceStepResult`. */
-  async persistenceStepResultAsync(request: PersistenceStepResultRequest = {}): Promise<PersistenceStepResultResponse> {
+  async persistenceStepResultAsync(request: PersistenceStepResultRequest): Promise<PersistenceStepResultResponse> {
     return (await this.callAsync("persistence.step.result", request)) as PersistenceStepResultResponse;
   }
 
-  persistenceStepSave(request: PersistenceStepSaveRequest = {}): PersistenceStepSaveResponse {
+  persistenceStepSave(request: PersistenceStepSaveRequest): PersistenceStepSaveResponse {
     return this.call("persistence.step.save", request) as PersistenceStepSaveResponse;
   }
 
   /** The asynchronous counterpart of `persistenceStepSave`. */
-  async persistenceStepSaveAsync(request: PersistenceStepSaveRequest = {}): Promise<PersistenceStepSaveResponse> {
+  async persistenceStepSaveAsync(request: PersistenceStepSaveRequest): Promise<PersistenceStepSaveResponse> {
     return (await this.callAsync("persistence.step.save", request)) as PersistenceStepSaveResponse;
   }
 
-  persistenceTelemetry(request: PersistenceTelemetryRequest = {}): PersistenceTelemetryResponse {
+  persistenceTelemetry(request: PersistenceTelemetryRequest): PersistenceTelemetryResponse {
     return this.call("persistence.telemetry", request) as PersistenceTelemetryResponse;
   }
 
   /** The asynchronous counterpart of `persistenceTelemetry`. */
-  async persistenceTelemetryAsync(request: PersistenceTelemetryRequest = {}): Promise<PersistenceTelemetryResponse> {
+  async persistenceTelemetryAsync(request: PersistenceTelemetryRequest): Promise<PersistenceTelemetryResponse> {
     return (await this.callAsync("persistence.telemetry", request)) as PersistenceTelemetryResponse;
   }
 
-  persistenceTraceFinish(request: PersistenceTraceFinishRequest = {}): PersistenceTraceFinishResponse {
+  persistenceTraceFinish(request: PersistenceTraceFinishRequest): PersistenceTraceFinishResponse {
     return this.call("persistence.trace.finish", request) as PersistenceTraceFinishResponse;
   }
 
   /** The asynchronous counterpart of `persistenceTraceFinish`. */
-  async persistenceTraceFinishAsync(request: PersistenceTraceFinishRequest = {}): Promise<PersistenceTraceFinishResponse> {
+  async persistenceTraceFinishAsync(request: PersistenceTraceFinishRequest): Promise<PersistenceTraceFinishResponse> {
     return (await this.callAsync("persistence.trace.finish", request)) as PersistenceTraceFinishResponse;
   }
 
-  persistenceTraceList(request: PersistenceTraceListRequest = {}): PersistenceTraceListResponse {
+  persistenceTraceList(request: PersistenceTraceListRequest): PersistenceTraceListResponse {
     return this.call("persistence.trace.list", request) as PersistenceTraceListResponse;
   }
 
   /** The asynchronous counterpart of `persistenceTraceList`. */
-  async persistenceTraceListAsync(request: PersistenceTraceListRequest = {}): Promise<PersistenceTraceListResponse> {
+  async persistenceTraceListAsync(request: PersistenceTraceListRequest): Promise<PersistenceTraceListResponse> {
     return (await this.callAsync("persistence.trace.list", request)) as PersistenceTraceListResponse;
   }
 
-  persistenceTraceStart(request: PersistenceTraceStartRequest = {}): PersistenceTraceStartResponse {
+  persistenceTraceStart(request: PersistenceTraceStartRequest): PersistenceTraceStartResponse {
     return this.call("persistence.trace.start", request) as PersistenceTraceStartResponse;
   }
 
   /** The asynchronous counterpart of `persistenceTraceStart`. */
-  async persistenceTraceStartAsync(request: PersistenceTraceStartRequest = {}): Promise<PersistenceTraceStartResponse> {
+  async persistenceTraceStartAsync(request: PersistenceTraceStartRequest): Promise<PersistenceTraceStartResponse> {
     return (await this.callAsync("persistence.trace.start", request)) as PersistenceTraceStartResponse;
   }
 
-  persistenceWorkflowList(request: PersistenceWorkflowListRequest = {}): PersistenceWorkflowListResponse {
+  persistenceWorkflowList(request: PersistenceWorkflowListRequest): PersistenceWorkflowListResponse {
     return this.call("persistence.workflow.list", request) as PersistenceWorkflowListResponse;
   }
 
   /** The asynchronous counterpart of `persistenceWorkflowList`. */
-  async persistenceWorkflowListAsync(request: PersistenceWorkflowListRequest = {}): Promise<PersistenceWorkflowListResponse> {
+  async persistenceWorkflowListAsync(request: PersistenceWorkflowListRequest): Promise<PersistenceWorkflowListResponse> {
     return (await this.callAsync("persistence.workflow.list", request)) as PersistenceWorkflowListResponse;
   }
 
-  persistenceWorkflowSteps(request: PersistenceWorkflowStepsRequest = {}): PersistenceWorkflowStepsResponse {
+  persistenceWorkflowSteps(request: PersistenceWorkflowStepsRequest): PersistenceWorkflowStepsResponse {
     return this.call("persistence.workflow.steps", request) as PersistenceWorkflowStepsResponse;
   }
 
   /** The asynchronous counterpart of `persistenceWorkflowSteps`. */
-  async persistenceWorkflowStepsAsync(request: PersistenceWorkflowStepsRequest = {}): Promise<PersistenceWorkflowStepsResponse> {
+  async persistenceWorkflowStepsAsync(request: PersistenceWorkflowStepsRequest): Promise<PersistenceWorkflowStepsResponse> {
     return (await this.callAsync("persistence.workflow.steps", request)) as PersistenceWorkflowStepsResponse;
   }
 
-  planAgentTools(request: PlanAgentToolsRequest = {}): PlanAgentToolsResponse {
+  planAgentTools(request: PlanAgentToolsRequest): PlanAgentToolsResponse {
     return this.call("plan.agent_tools", request) as PlanAgentToolsResponse;
   }
 
   /** The asynchronous counterpart of `planAgentTools`. */
-  async planAgentToolsAsync(request: PlanAgentToolsRequest = {}): Promise<PlanAgentToolsResponse> {
+  async planAgentToolsAsync(request: PlanAgentToolsRequest): Promise<PlanAgentToolsResponse> {
     return (await this.callAsync("plan.agent_tools", request)) as PlanAgentToolsResponse;
   }
 
-  planCreate(request: PlanCreateRequest = {}): PlanCreateResponse {
+  planCreate(request: PlanCreateRequest): PlanCreateResponse {
     return this.call("plan.create", request) as PlanCreateResponse;
   }
 
   /** The asynchronous counterpart of `planCreate`. */
-  async planCreateAsync(request: PlanCreateRequest = {}): Promise<PlanCreateResponse> {
+  async planCreateAsync(request: PlanCreateRequest): Promise<PlanCreateResponse> {
     return (await this.callAsync("plan.create", request)) as PlanCreateResponse;
   }
 
-  planMarkdown(request: PlanMarkdownRequest = {}): PlanMarkdownResponse {
+  planMarkdown(request: PlanMarkdownRequest): PlanMarkdownResponse {
     return this.call("plan.markdown", request) as PlanMarkdownResponse;
   }
 
   /** The asynchronous counterpart of `planMarkdown`. */
-  async planMarkdownAsync(request: PlanMarkdownRequest = {}): Promise<PlanMarkdownResponse> {
+  async planMarkdownAsync(request: PlanMarkdownRequest): Promise<PlanMarkdownResponse> {
     return (await this.callAsync("plan.markdown", request)) as PlanMarkdownResponse;
   }
 
-  planSteps(request: PlanStepsRequest = {}): PlanStepsResponse {
+  planSteps(request: PlanStepsRequest): PlanStepsResponse {
     return this.call("plan.steps", request) as PlanStepsResponse;
   }
 
   /** The asynchronous counterpart of `planSteps`. */
-  async planStepsAsync(request: PlanStepsRequest = {}): Promise<PlanStepsResponse> {
+  async planStepsAsync(request: PlanStepsRequest): Promise<PlanStepsResponse> {
     return (await this.callAsync("plan.steps", request)) as PlanStepsResponse;
   }
 
-  planUpdate(request: PlanUpdateRequest = {}): PlanUpdateResponse {
+  planUpdate(request: PlanUpdateRequest): PlanUpdateResponse {
     return this.call("plan.update", request) as PlanUpdateResponse;
   }
 
   /** The asynchronous counterpart of `planUpdate`. */
-  async planUpdateAsync(request: PlanUpdateRequest = {}): Promise<PlanUpdateResponse> {
+  async planUpdateAsync(request: PlanUpdateRequest): Promise<PlanUpdateResponse> {
     return (await this.callAsync("plan.update", request)) as PlanUpdateResponse;
   }
 
-  promptAssemble(request: PromptAssembleRequest = {}): PromptAssembleResponse {
+  promptAssemble(request: PromptAssembleRequest): PromptAssembleResponse {
     return this.call("prompt.assemble", request) as PromptAssembleResponse;
   }
 
   /** The asynchronous counterpart of `promptAssemble`. */
-  async promptAssembleAsync(request: PromptAssembleRequest = {}): Promise<PromptAssembleResponse> {
+  async promptAssembleAsync(request: PromptAssembleRequest): Promise<PromptAssembleResponse> {
     return (await this.callAsync("prompt.assemble", request)) as PromptAssembleResponse;
   }
 
-  remoteAgentRun(request: RemoteAgentRunRequest = {}): RemoteAgentRunResponse {
+  remoteAgentRun(request: RemoteAgentRunRequest): RemoteAgentRunResponse {
     return this.call("remote_agent.run", request) as RemoteAgentRunResponse;
   }
 
   /** The asynchronous counterpart of `remoteAgentRun`. */
-  async remoteAgentRunAsync(request: RemoteAgentRunRequest = {}): Promise<RemoteAgentRunResponse> {
+  async remoteAgentRunAsync(request: RemoteAgentRunRequest): Promise<RemoteAgentRunResponse> {
     return (await this.callAsync("remote_agent.run", request)) as RemoteAgentRunResponse;
   }
 
-  runnerCheckpointFingerprint(request: RunnerCheckpointFingerprintRequest = {}): RunnerCheckpointFingerprintResponse {
+  runnerCheckpointFingerprint(request: RunnerCheckpointFingerprintRequest): RunnerCheckpointFingerprintResponse {
     return this.call("runner.checkpoint.fingerprint", request) as RunnerCheckpointFingerprintResponse;
   }
 
   /** The asynchronous counterpart of `runnerCheckpointFingerprint`. */
-  async runnerCheckpointFingerprintAsync(request: RunnerCheckpointFingerprintRequest = {}): Promise<RunnerCheckpointFingerprintResponse> {
+  async runnerCheckpointFingerprintAsync(request: RunnerCheckpointFingerprintRequest): Promise<RunnerCheckpointFingerprintResponse> {
     return (await this.callAsync("runner.checkpoint.fingerprint", request)) as RunnerCheckpointFingerprintResponse;
   }
 
-  runnerCheckpointGet(request: RunnerCheckpointGetRequest = {}): RunnerCheckpointGetResponse {
+  runnerCheckpointGet(request: RunnerCheckpointGetRequest): RunnerCheckpointGetResponse {
     return this.call("runner.checkpoint.get", request) as RunnerCheckpointGetResponse;
   }
 
   /** The asynchronous counterpart of `runnerCheckpointGet`. */
-  async runnerCheckpointGetAsync(request: RunnerCheckpointGetRequest = {}): Promise<RunnerCheckpointGetResponse> {
+  async runnerCheckpointGetAsync(request: RunnerCheckpointGetRequest): Promise<RunnerCheckpointGetResponse> {
     return (await this.callAsync("runner.checkpoint.get", request)) as RunnerCheckpointGetResponse;
   }
 
-  runnerCheckpointReconcile(request: RunnerCheckpointReconcileRequest = {}): RunnerCheckpointReconcileResponse {
+  runnerCheckpointReconcile(request: RunnerCheckpointReconcileRequest): RunnerCheckpointReconcileResponse {
     return this.call("runner.checkpoint.reconcile", request) as RunnerCheckpointReconcileResponse;
   }
 
   /** The asynchronous counterpart of `runnerCheckpointReconcile`. */
-  async runnerCheckpointReconcileAsync(request: RunnerCheckpointReconcileRequest = {}): Promise<RunnerCheckpointReconcileResponse> {
+  async runnerCheckpointReconcileAsync(request: RunnerCheckpointReconcileRequest): Promise<RunnerCheckpointReconcileResponse> {
     return (await this.callAsync("runner.checkpoint.reconcile", request)) as RunnerCheckpointReconcileResponse;
   }
 
-  runnerCheckpointValidateControls(request: RunnerCheckpointValidateControlsRequest = {}): RunnerCheckpointValidateControlsResponse {
+  runnerCheckpointValidateControls(request: RunnerCheckpointValidateControlsRequest): RunnerCheckpointValidateControlsResponse {
     return this.call("runner.checkpoint.validate_controls", request) as RunnerCheckpointValidateControlsResponse;
   }
 
   /** The asynchronous counterpart of `runnerCheckpointValidateControls`. */
-  async runnerCheckpointValidateControlsAsync(request: RunnerCheckpointValidateControlsRequest = {}): Promise<RunnerCheckpointValidateControlsResponse> {
+  async runnerCheckpointValidateControlsAsync(request: RunnerCheckpointValidateControlsRequest): Promise<RunnerCheckpointValidateControlsResponse> {
     return (await this.callAsync("runner.checkpoint.validate_controls", request)) as RunnerCheckpointValidateControlsResponse;
   }
 
-  runnerOptionsValidate(request: RunnerOptionsValidateRequest = {}): RunnerOptionsValidateResponse {
+  runnerOptionsValidate(request: RunnerOptionsValidateRequest): RunnerOptionsValidateResponse {
     return this.call("runner.options.validate", request) as RunnerOptionsValidateResponse;
   }
 
   /** The asynchronous counterpart of `runnerOptionsValidate`. */
-  async runnerOptionsValidateAsync(request: RunnerOptionsValidateRequest = {}): Promise<RunnerOptionsValidateResponse> {
+  async runnerOptionsValidateAsync(request: RunnerOptionsValidateRequest): Promise<RunnerOptionsValidateResponse> {
     return (await this.callAsync("runner.options.validate", request)) as RunnerOptionsValidateResponse;
   }
 
-  runnerRegistersClone(request: RunnerRegistersCloneRequest = {}): RunnerRegistersCloneResponse {
+  runnerRegistersClone(request: RunnerRegistersCloneRequest): RunnerRegistersCloneResponse {
     return this.call("runner.registers.clone", request) as RunnerRegistersCloneResponse;
   }
 
   /** The asynchronous counterpart of `runnerRegistersClone`. */
-  async runnerRegistersCloneAsync(request: RunnerRegistersCloneRequest = {}): Promise<RunnerRegistersCloneResponse> {
+  async runnerRegistersCloneAsync(request: RunnerRegistersCloneRequest): Promise<RunnerRegistersCloneResponse> {
     return (await this.callAsync("runner.registers.clone", request)) as RunnerRegistersCloneResponse;
   }
 
-  runnerRegistersCreate(request: RunnerRegistersCreateRequest = {}): RunnerRegistersCreateResponse {
+  runnerRegistersCreate(request: RunnerRegistersCreateRequest): RunnerRegistersCreateResponse {
     return this.call("runner.registers.create", request) as RunnerRegistersCreateResponse;
   }
 
   /** The asynchronous counterpart of `runnerRegistersCreate`. */
-  async runnerRegistersCreateAsync(request: RunnerRegistersCreateRequest = {}): Promise<RunnerRegistersCreateResponse> {
+  async runnerRegistersCreateAsync(request: RunnerRegistersCreateRequest): Promise<RunnerRegistersCreateResponse> {
     return (await this.callAsync("runner.registers.create", request)) as RunnerRegistersCreateResponse;
   }
 
-  runnerRegistersDefer(request: RunnerRegistersDeferRequest = {}): RunnerRegistersDeferResponse {
+  runnerRegistersDefer(request: RunnerRegistersDeferRequest): RunnerRegistersDeferResponse {
     return this.call("runner.registers.defer", request) as RunnerRegistersDeferResponse;
   }
 
   /** The asynchronous counterpart of `runnerRegistersDefer`. */
-  async runnerRegistersDeferAsync(request: RunnerRegistersDeferRequest = {}): Promise<RunnerRegistersDeferResponse> {
+  async runnerRegistersDeferAsync(request: RunnerRegistersDeferRequest): Promise<RunnerRegistersDeferResponse> {
     return (await this.callAsync("runner.registers.defer", request)) as RunnerRegistersDeferResponse;
   }
 
-  runnerRegistersFinish(request: RunnerRegistersFinishRequest = {}): RunnerRegistersFinishResponse {
+  runnerRegistersFinish(request: RunnerRegistersFinishRequest): RunnerRegistersFinishResponse {
     return this.call("runner.registers.finish", request) as RunnerRegistersFinishResponse;
   }
 
   /** The asynchronous counterpart of `runnerRegistersFinish`. */
-  async runnerRegistersFinishAsync(request: RunnerRegistersFinishRequest = {}): Promise<RunnerRegistersFinishResponse> {
+  async runnerRegistersFinishAsync(request: RunnerRegistersFinishRequest): Promise<RunnerRegistersFinishResponse> {
     return (await this.callAsync("runner.registers.finish", request)) as RunnerRegistersFinishResponse;
   }
 
-  runnerRegistersGet(request: RunnerRegistersGetRequest = {}): RunnerRegistersGetResponse {
+  runnerRegistersGet(request: RunnerRegistersGetRequest): RunnerRegistersGetResponse {
     return this.call("runner.registers.get", request) as RunnerRegistersGetResponse;
   }
 
   /** The asynchronous counterpart of `runnerRegistersGet`. */
-  async runnerRegistersGetAsync(request: RunnerRegistersGetRequest = {}): Promise<RunnerRegistersGetResponse> {
+  async runnerRegistersGetAsync(request: RunnerRegistersGetRequest): Promise<RunnerRegistersGetResponse> {
     return (await this.callAsync("runner.registers.get", request)) as RunnerRegistersGetResponse;
   }
 
-  runnerRegistersPublish(request: RunnerRegistersPublishRequest = {}): RunnerRegistersPublishResponse {
+  runnerRegistersPublish(request: RunnerRegistersPublishRequest): RunnerRegistersPublishResponse {
     return this.call("runner.registers.publish", request) as RunnerRegistersPublishResponse;
   }
 
   /** The asynchronous counterpart of `runnerRegistersPublish`. */
-  async runnerRegistersPublishAsync(request: RunnerRegistersPublishRequest = {}): Promise<RunnerRegistersPublishResponse> {
+  async runnerRegistersPublishAsync(request: RunnerRegistersPublishRequest): Promise<RunnerRegistersPublishResponse> {
     return (await this.callAsync("runner.registers.publish", request)) as RunnerRegistersPublishResponse;
   }
 
-  runnerRegistersSet(request: RunnerRegistersSetRequest = {}): RunnerRegistersSetResponse {
+  runnerRegistersSet(request: RunnerRegistersSetRequest): RunnerRegistersSetResponse {
     return this.call("runner.registers.set", request) as RunnerRegistersSetResponse;
   }
 
   /** The asynchronous counterpart of `runnerRegistersSet`. */
-  async runnerRegistersSetAsync(request: RunnerRegistersSetRequest = {}): Promise<RunnerRegistersSetResponse> {
+  async runnerRegistersSetAsync(request: RunnerRegistersSetRequest): Promise<RunnerRegistersSetResponse> {
     return (await this.callAsync("runner.registers.set", request)) as RunnerRegistersSetResponse;
   }
 
-  runnerTranscriptAfterPersistedPrefix(request: RunnerTranscriptAfterPersistedPrefixRequest = {}): RunnerTranscriptAfterPersistedPrefixResponse {
+  runnerTranscriptAfterPersistedPrefix(request: RunnerTranscriptAfterPersistedPrefixRequest): RunnerTranscriptAfterPersistedPrefixResponse {
     return this.call("runner.transcript.after_persisted_prefix", request) as RunnerTranscriptAfterPersistedPrefixResponse;
   }
 
   /** The asynchronous counterpart of `runnerTranscriptAfterPersistedPrefix`. */
-  async runnerTranscriptAfterPersistedPrefixAsync(request: RunnerTranscriptAfterPersistedPrefixRequest = {}): Promise<RunnerTranscriptAfterPersistedPrefixResponse> {
+  async runnerTranscriptAfterPersistedPrefixAsync(request: RunnerTranscriptAfterPersistedPrefixRequest): Promise<RunnerTranscriptAfterPersistedPrefixResponse> {
     return (await this.callAsync("runner.transcript.after_persisted_prefix", request)) as RunnerTranscriptAfterPersistedPrefixResponse;
   }
 
-  runnerTranscriptNewRunMessages(request: RunnerTranscriptNewRunMessagesRequest = {}): RunnerTranscriptNewRunMessagesResponse {
+  runnerTranscriptNewRunMessages(request: RunnerTranscriptNewRunMessagesRequest): RunnerTranscriptNewRunMessagesResponse {
     return this.call("runner.transcript.new_run_messages", request) as RunnerTranscriptNewRunMessagesResponse;
   }
 
   /** The asynchronous counterpart of `runnerTranscriptNewRunMessages`. */
-  async runnerTranscriptNewRunMessagesAsync(request: RunnerTranscriptNewRunMessagesRequest = {}): Promise<RunnerTranscriptNewRunMessagesResponse> {
+  async runnerTranscriptNewRunMessagesAsync(request: RunnerTranscriptNewRunMessagesRequest): Promise<RunnerTranscriptNewRunMessagesResponse> {
     return (await this.callAsync("runner.transcript.new_run_messages", request)) as RunnerTranscriptNewRunMessagesResponse;
   }
 
-  sandboxAssess(request: SandboxAssessRequest = {}): SandboxAssessResponse {
+  sandboxAssess(request: SandboxAssessRequest): SandboxAssessResponse {
     return this.call("sandbox.assess", request) as SandboxAssessResponse;
   }
 
   /** The asynchronous counterpart of `sandboxAssess`. */
-  async sandboxAssessAsync(request: SandboxAssessRequest = {}): Promise<SandboxAssessResponse> {
+  async sandboxAssessAsync(request: SandboxAssessRequest): Promise<SandboxAssessResponse> {
     return (await this.callAsync("sandbox.assess", request)) as SandboxAssessResponse;
   }
 
-  sandboxCreate(request: SandboxCreateRequest = {}): SandboxCreateResponse {
+  sandboxCreate(request: SandboxCreateRequest): SandboxCreateResponse {
     return this.call("sandbox.create", request) as SandboxCreateResponse;
   }
 
   /** The asynchronous counterpart of `sandboxCreate`. */
-  async sandboxCreateAsync(request: SandboxCreateRequest = {}): Promise<SandboxCreateResponse> {
+  async sandboxCreateAsync(request: SandboxCreateRequest): Promise<SandboxCreateResponse> {
     return (await this.callAsync("sandbox.create", request)) as SandboxCreateResponse;
   }
 
-  sandboxDelete(request: SandboxDeleteRequest = {}): SandboxDeleteResponse {
+  sandboxDelete(request: SandboxDeleteRequest): SandboxDeleteResponse {
     return this.call("sandbox.delete", request) as SandboxDeleteResponse;
   }
 
   /** The asynchronous counterpart of `sandboxDelete`. */
-  async sandboxDeleteAsync(request: SandboxDeleteRequest = {}): Promise<SandboxDeleteResponse> {
+  async sandboxDeleteAsync(request: SandboxDeleteRequest): Promise<SandboxDeleteResponse> {
     return (await this.callAsync("sandbox.delete", request)) as SandboxDeleteResponse;
   }
 
-  sandboxEditFile(request: SandboxEditFileRequest = {}): SandboxEditFileResponse {
+  sandboxEditFile(request: SandboxEditFileRequest): SandboxEditFileResponse {
     return this.call("sandbox.edit_file", request) as SandboxEditFileResponse;
   }
 
   /** The asynchronous counterpart of `sandboxEditFile`. */
-  async sandboxEditFileAsync(request: SandboxEditFileRequest = {}): Promise<SandboxEditFileResponse> {
+  async sandboxEditFileAsync(request: SandboxEditFileRequest): Promise<SandboxEditFileResponse> {
     return (await this.callAsync("sandbox.edit_file", request)) as SandboxEditFileResponse;
   }
 
-  sandboxEvalExpression(request: SandboxEvalExpressionRequest = {}): SandboxEvalExpressionResponse {
+  sandboxEvalExpression(request: SandboxEvalExpressionRequest): SandboxEvalExpressionResponse {
     return this.call("sandbox.eval_expression", request) as SandboxEvalExpressionResponse;
   }
 
   /** The asynchronous counterpart of `sandboxEvalExpression`. */
-  async sandboxEvalExpressionAsync(request: SandboxEvalExpressionRequest = {}): Promise<SandboxEvalExpressionResponse> {
+  async sandboxEvalExpressionAsync(request: SandboxEvalExpressionRequest): Promise<SandboxEvalExpressionResponse> {
     return (await this.callAsync("sandbox.eval_expression", request)) as SandboxEvalExpressionResponse;
   }
 
   /** Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message. */
-  sandboxExecute(request: SandboxExecuteRequest = {}): SandboxExecuteResponse {
+  sandboxExecute(request: SandboxExecuteRequest): SandboxExecuteResponse {
     return this.call("sandbox.execute", request) as SandboxExecuteResponse;
   }
 
   /** The asynchronous counterpart of `sandboxExecute`. */
-  async sandboxExecuteAsync(request: SandboxExecuteRequest = {}): Promise<SandboxExecuteResponse> {
+  async sandboxExecuteAsync(request: SandboxExecuteRequest): Promise<SandboxExecuteResponse> {
     return (await this.callAsync("sandbox.execute", request)) as SandboxExecuteResponse;
   }
 
-  sandboxGlob(request: SandboxGlobRequest = {}): SandboxGlobResponse {
+  sandboxGlob(request: SandboxGlobRequest): SandboxGlobResponse {
     return this.call("sandbox.glob", request) as SandboxGlobResponse;
   }
 
   /** The asynchronous counterpart of `sandboxGlob`. */
-  async sandboxGlobAsync(request: SandboxGlobRequest = {}): Promise<SandboxGlobResponse> {
+  async sandboxGlobAsync(request: SandboxGlobRequest): Promise<SandboxGlobResponse> {
     return (await this.callAsync("sandbox.glob", request)) as SandboxGlobResponse;
   }
 
-  sandboxGrep(request: SandboxGrepRequest = {}): SandboxGrepResponse {
+  sandboxGrep(request: SandboxGrepRequest): SandboxGrepResponse {
     return this.call("sandbox.grep", request) as SandboxGrepResponse;
   }
 
   /** The asynchronous counterpart of `sandboxGrep`. */
-  async sandboxGrepAsync(request: SandboxGrepRequest = {}): Promise<SandboxGrepResponse> {
+  async sandboxGrepAsync(request: SandboxGrepRequest): Promise<SandboxGrepResponse> {
     return (await this.callAsync("sandbox.grep", request)) as SandboxGrepResponse;
   }
 
-  sandboxLs(request: SandboxLsRequest = {}): SandboxLsResponse {
+  sandboxLs(request: SandboxLsRequest): SandboxLsResponse {
     return this.call("sandbox.ls", request) as SandboxLsResponse;
   }
 
   /** The asynchronous counterpart of `sandboxLs`. */
-  async sandboxLsAsync(request: SandboxLsRequest = {}): Promise<SandboxLsResponse> {
+  async sandboxLsAsync(request: SandboxLsRequest): Promise<SandboxLsResponse> {
     return (await this.callAsync("sandbox.ls", request)) as SandboxLsResponse;
   }
 
-  sandboxProcessExecute(request: SandboxProcessExecuteRequest = {}): ProcessExecution {
+  sandboxProcessExecute(request: SandboxProcessExecuteRequest): ProcessExecution {
     return this.call("sandbox.process.execute", request) as ProcessExecution;
   }
 
   /** The asynchronous counterpart of `sandboxProcessExecute`. */
-  async sandboxProcessExecuteAsync(request: SandboxProcessExecuteRequest = {}): Promise<ProcessExecution> {
+  async sandboxProcessExecuteAsync(request: SandboxProcessExecuteRequest): Promise<ProcessExecution> {
     return (await this.callAsync("sandbox.process.execute", request)) as ProcessExecution;
   }
 
-  sandboxProcessFormat(request: SandboxProcessFormatRequest = {}): SandboxProcessFormatResponse {
+  sandboxProcessFormat(request: SandboxProcessFormatRequest): SandboxProcessFormatResponse {
     return this.call("sandbox.process.format", request) as SandboxProcessFormatResponse;
   }
 
   /** The asynchronous counterpart of `sandboxProcessFormat`. */
-  async sandboxProcessFormatAsync(request: SandboxProcessFormatRequest = {}): Promise<SandboxProcessFormatResponse> {
+  async sandboxProcessFormatAsync(request: SandboxProcessFormatRequest): Promise<SandboxProcessFormatResponse> {
     return (await this.callAsync("sandbox.process.format", request)) as SandboxProcessFormatResponse;
   }
 
-  sandboxProcessOptions(request: SandboxProcessOptionsRequest = {}): SandboxProcessOptionsResponse {
+  sandboxProcessOptions(request: SandboxProcessOptionsRequest): SandboxProcessOptionsResponse {
     return this.call("sandbox.process.options", request) as SandboxProcessOptionsResponse;
   }
 
   /** The asynchronous counterpart of `sandboxProcessOptions`. */
-  async sandboxProcessOptionsAsync(request: SandboxProcessOptionsRequest = {}): Promise<SandboxProcessOptionsResponse> {
+  async sandboxProcessOptionsAsync(request: SandboxProcessOptionsRequest): Promise<SandboxProcessOptionsResponse> {
     return (await this.callAsync("sandbox.process.options", request)) as SandboxProcessOptionsResponse;
   }
 
-  sandboxReadFile(request: SandboxReadFileRequest = {}): SandboxReadFileResponse {
+  sandboxReadFile(request: SandboxReadFileRequest): SandboxReadFileResponse {
     return this.call("sandbox.read_file", request) as SandboxReadFileResponse;
   }
 
   /** The asynchronous counterpart of `sandboxReadFile`. */
-  async sandboxReadFileAsync(request: SandboxReadFileRequest = {}): Promise<SandboxReadFileResponse> {
+  async sandboxReadFileAsync(request: SandboxReadFileRequest): Promise<SandboxReadFileResponse> {
     return (await this.callAsync("sandbox.read_file", request)) as SandboxReadFileResponse;
   }
 
-  sandboxResolve(request: SandboxResolveRequest = {}): SandboxResolveResponse {
+  sandboxResolve(request: SandboxResolveRequest): SandboxResolveResponse {
     return this.call("sandbox.resolve", request) as SandboxResolveResponse;
   }
 
   /** The asynchronous counterpart of `sandboxResolve`. */
-  async sandboxResolveAsync(request: SandboxResolveRequest = {}): Promise<SandboxResolveResponse> {
+  async sandboxResolveAsync(request: SandboxResolveRequest): Promise<SandboxResolveResponse> {
     return (await this.callAsync("sandbox.resolve", request)) as SandboxResolveResponse;
   }
 
-  sandboxTools(request: SandboxToolsRequest = {}): SandboxToolsResponse {
+  sandboxTools(request: SandboxToolsRequest): SandboxToolsResponse {
     return this.call("sandbox.tools", request) as SandboxToolsResponse;
   }
 
   /** The asynchronous counterpart of `sandboxTools`. */
-  async sandboxToolsAsync(request: SandboxToolsRequest = {}): Promise<SandboxToolsResponse> {
+  async sandboxToolsAsync(request: SandboxToolsRequest): Promise<SandboxToolsResponse> {
     return (await this.callAsync("sandbox.tools", request)) as SandboxToolsResponse;
   }
 
-  sandboxWasmExecute(request: SandboxWasmExecuteRequest = {}): SandboxWasmExecuteResponse {
+  sandboxWasmExecute(request: SandboxWasmExecuteRequest): SandboxWasmExecuteResponse {
     return this.call("sandbox.wasm.execute", request) as SandboxWasmExecuteResponse;
   }
 
   /** The asynchronous counterpart of `sandboxWasmExecute`. */
-  async sandboxWasmExecuteAsync(request: SandboxWasmExecuteRequest = {}): Promise<SandboxWasmExecuteResponse> {
+  async sandboxWasmExecuteAsync(request: SandboxWasmExecuteRequest): Promise<SandboxWasmExecuteResponse> {
     return (await this.callAsync("sandbox.wasm.execute", request)) as SandboxWasmExecuteResponse;
   }
 
-  sandboxWriteFile(request: SandboxWriteFileRequest = {}): SandboxWriteFileResponse {
+  sandboxWriteFile(request: SandboxWriteFileRequest): SandboxWriteFileResponse {
     return this.call("sandbox.write_file", request) as SandboxWriteFileResponse;
   }
 
   /** The asynchronous counterpart of `sandboxWriteFile`. */
-  async sandboxWriteFileAsync(request: SandboxWriteFileRequest = {}): Promise<SandboxWriteFileResponse> {
+  async sandboxWriteFileAsync(request: SandboxWriteFileRequest): Promise<SandboxWriteFileResponse> {
     return (await this.callAsync("sandbox.write_file", request)) as SandboxWriteFileResponse;
   }
 
-  schemaMinify(request: SchemaMinifyRequest = {}): SchemaMinifyResponse {
+  schemaMinify(request: SchemaMinifyRequest): SchemaMinifyResponse {
     return this.call("schema.minify", request) as SchemaMinifyResponse;
   }
 
   /** The asynchronous counterpart of `schemaMinify`. */
-  async schemaMinifyAsync(request: SchemaMinifyRequest = {}): Promise<SchemaMinifyResponse> {
+  async schemaMinifyAsync(request: SchemaMinifyRequest): Promise<SchemaMinifyResponse> {
     return (await this.callAsync("schema.minify", request)) as SchemaMinifyResponse;
   }
 
-  schemaProviderNormalize(request: SchemaProviderNormalizeRequest = {}): SchemaProviderNormalizeResponse {
+  schemaProviderNormalize(request: SchemaProviderNormalizeRequest): SchemaProviderNormalizeResponse {
     return this.call("schema.provider.normalize", request) as SchemaProviderNormalizeResponse;
   }
 
   /** The asynchronous counterpart of `schemaProviderNormalize`. */
-  async schemaProviderNormalizeAsync(request: SchemaProviderNormalizeRequest = {}): Promise<SchemaProviderNormalizeResponse> {
+  async schemaProviderNormalizeAsync(request: SchemaProviderNormalizeRequest): Promise<SchemaProviderNormalizeResponse> {
     return (await this.callAsync("schema.provider.normalize", request)) as SchemaProviderNormalizeResponse;
   }
 
-  scratchpadCreate(request: ScratchpadCreateRequest = {}): ScratchpadCreateResponse {
+  scratchpadCreate(request: ScratchpadCreateRequest): ScratchpadCreateResponse {
     return this.call("scratchpad.create", request) as ScratchpadCreateResponse;
   }
 
   /** The asynchronous counterpart of `scratchpadCreate`. */
-  async scratchpadCreateAsync(request: ScratchpadCreateRequest = {}): Promise<ScratchpadCreateResponse> {
+  async scratchpadCreateAsync(request: ScratchpadCreateRequest): Promise<ScratchpadCreateResponse> {
     return (await this.callAsync("scratchpad.create", request)) as ScratchpadCreateResponse;
   }
 
-  scratchpadExport(request: ScratchpadExportRequest = {}): ScratchpadExportResponse {
+  scratchpadExport(request: ScratchpadExportRequest): ScratchpadExportResponse {
     return this.call("scratchpad.export", request) as ScratchpadExportResponse;
   }
 
   /** The asynchronous counterpart of `scratchpadExport`. */
-  async scratchpadExportAsync(request: ScratchpadExportRequest = {}): Promise<ScratchpadExportResponse> {
+  async scratchpadExportAsync(request: ScratchpadExportRequest): Promise<ScratchpadExportResponse> {
     return (await this.callAsync("scratchpad.export", request)) as ScratchpadExportResponse;
   }
 
-  scratchpadGet(request: ScratchpadGetRequest = {}): ScratchpadGetResponse {
+  scratchpadGet(request: ScratchpadGetRequest): ScratchpadGetResponse {
     return this.call("scratchpad.get", request) as ScratchpadGetResponse;
   }
 
   /** The asynchronous counterpart of `scratchpadGet`. */
-  async scratchpadGetAsync(request: ScratchpadGetRequest = {}): Promise<ScratchpadGetResponse> {
+  async scratchpadGetAsync(request: ScratchpadGetRequest): Promise<ScratchpadGetResponse> {
     return (await this.callAsync("scratchpad.get", request)) as ScratchpadGetResponse;
   }
 
-  scratchpadMerge(request: ScratchpadMergeRequest = {}): ScratchpadMergeResponse {
+  scratchpadMerge(request: ScratchpadMergeRequest): ScratchpadMergeResponse {
     return this.call("scratchpad.merge", request) as ScratchpadMergeResponse;
   }
 
   /** The asynchronous counterpart of `scratchpadMerge`. */
-  async scratchpadMergeAsync(request: ScratchpadMergeRequest = {}): Promise<ScratchpadMergeResponse> {
+  async scratchpadMergeAsync(request: ScratchpadMergeRequest): Promise<ScratchpadMergeResponse> {
     return (await this.callAsync("scratchpad.merge", request)) as ScratchpadMergeResponse;
   }
 
-  scratchpadSet(request: ScratchpadSetRequest = {}): ScratchpadSetResponse {
+  scratchpadSet(request: ScratchpadSetRequest): ScratchpadSetResponse {
     return this.call("scratchpad.set", request) as ScratchpadSetResponse;
   }
 
   /** The asynchronous counterpart of `scratchpadSet`. */
-  async scratchpadSetAsync(request: ScratchpadSetRequest = {}): Promise<ScratchpadSetResponse> {
+  async scratchpadSetAsync(request: ScratchpadSetRequest): Promise<ScratchpadSetResponse> {
     return (await this.callAsync("scratchpad.set", request)) as ScratchpadSetResponse;
   }
 
-  securityCheckDomain(request: SecurityCheckDomainRequest = {}): SecurityCheckDomainResponse {
+  securityCheckDomain(request: SecurityCheckDomainRequest): SecurityCheckDomainResponse {
     return this.call("security.check_domain", request) as SecurityCheckDomainResponse;
   }
 
   /** The asynchronous counterpart of `securityCheckDomain`. */
-  async securityCheckDomainAsync(request: SecurityCheckDomainRequest = {}): Promise<SecurityCheckDomainResponse> {
+  async securityCheckDomainAsync(request: SecurityCheckDomainRequest): Promise<SecurityCheckDomainResponse> {
     return (await this.callAsync("security.check_domain", request)) as SecurityCheckDomainResponse;
   }
 
-  securityFindForgedSecret(request: SecurityFindForgedSecretRequest = {}): SecurityFindForgedSecretResponse {
+  securityFindForgedSecret(request: SecurityFindForgedSecretRequest): SecurityFindForgedSecretResponse {
     return this.call("security.find_forged_secret", request) as SecurityFindForgedSecretResponse;
   }
 
   /** The asynchronous counterpart of `securityFindForgedSecret`. */
-  async securityFindForgedSecretAsync(request: SecurityFindForgedSecretRequest = {}): Promise<SecurityFindForgedSecretResponse> {
+  async securityFindForgedSecretAsync(request: SecurityFindForgedSecretRequest): Promise<SecurityFindForgedSecretResponse> {
     return (await this.callAsync("security.find_forged_secret", request)) as SecurityFindForgedSecretResponse;
   }
 
-  securityMaskerCreate(request: SecurityMaskerCreateRequest = {}): SecurityMaskerCreateResponse {
+  securityMaskerCreate(request: SecurityMaskerCreateRequest): SecurityMaskerCreateResponse {
     return this.call("security.masker.create", request) as SecurityMaskerCreateResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerCreate`. */
-  async securityMaskerCreateAsync(request: SecurityMaskerCreateRequest = {}): Promise<SecurityMaskerCreateResponse> {
+  async securityMaskerCreateAsync(request: SecurityMaskerCreateRequest): Promise<SecurityMaskerCreateResponse> {
     return (await this.callAsync("security.masker.create", request)) as SecurityMaskerCreateResponse;
   }
 
-  securityMaskerHas(request: SecurityMaskerHasRequest = {}): SecurityMaskerHasResponse {
+  securityMaskerHas(request: SecurityMaskerHasRequest): SecurityMaskerHasResponse {
     return this.call("security.masker.has", request) as SecurityMaskerHasResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerHas`. */
-  async securityMaskerHasAsync(request: SecurityMaskerHasRequest = {}): Promise<SecurityMaskerHasResponse> {
+  async securityMaskerHasAsync(request: SecurityMaskerHasRequest): Promise<SecurityMaskerHasResponse> {
     return (await this.callAsync("security.masker.has", request)) as SecurityMaskerHasResponse;
   }
 
-  securityMaskerInfo(request: SecurityMaskerInfoRequest = {}): SecurityMaskerInfoResponse {
+  securityMaskerInfo(request: SecurityMaskerInfoRequest): SecurityMaskerInfoResponse {
     return this.call("security.masker.info", request) as SecurityMaskerInfoResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerInfo`. */
-  async securityMaskerInfoAsync(request: SecurityMaskerInfoRequest = {}): Promise<SecurityMaskerInfoResponse> {
+  async securityMaskerInfoAsync(request: SecurityMaskerInfoRequest): Promise<SecurityMaskerInfoResponse> {
     return (await this.callAsync("security.masker.info", request)) as SecurityMaskerInfoResponse;
   }
 
-  securityMaskerMask(request: SecurityMaskerMaskRequest = {}): SecurityMaskerMaskResponse {
+  securityMaskerMask(request: SecurityMaskerMaskRequest): SecurityMaskerMaskResponse {
     return this.call("security.masker.mask", request) as SecurityMaskerMaskResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerMask`. */
-  async securityMaskerMaskAsync(request: SecurityMaskerMaskRequest = {}): Promise<SecurityMaskerMaskResponse> {
+  async securityMaskerMaskAsync(request: SecurityMaskerMaskRequest): Promise<SecurityMaskerMaskResponse> {
     return (await this.callAsync("security.masker.mask", request)) as SecurityMaskerMaskResponse;
   }
 
-  securityMaskerRegister(request: SecurityMaskerRegisterRequest = {}): SecurityMaskerRegisterResponse {
+  securityMaskerRegister(request: SecurityMaskerRegisterRequest): SecurityMaskerRegisterResponse {
     return this.call("security.masker.register", request) as SecurityMaskerRegisterResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerRegister`. */
-  async securityMaskerRegisterAsync(request: SecurityMaskerRegisterRequest = {}): Promise<SecurityMaskerRegisterResponse> {
+  async securityMaskerRegisterAsync(request: SecurityMaskerRegisterRequest): Promise<SecurityMaskerRegisterResponse> {
     return (await this.callAsync("security.masker.register", request)) as SecurityMaskerRegisterResponse;
   }
 
-  securityMaskerRegisterCapability(request: SecurityMaskerRegisterCapabilityRequest = {}): SecurityMaskerRegisterCapabilityResponse {
+  securityMaskerRegisterCapability(request: SecurityMaskerRegisterCapabilityRequest): SecurityMaskerRegisterCapabilityResponse {
     return this.call("security.masker.register_capability", request) as SecurityMaskerRegisterCapabilityResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerRegisterCapability`. */
-  async securityMaskerRegisterCapabilityAsync(request: SecurityMaskerRegisterCapabilityRequest = {}): Promise<SecurityMaskerRegisterCapabilityResponse> {
+  async securityMaskerRegisterCapabilityAsync(request: SecurityMaskerRegisterCapabilityRequest): Promise<SecurityMaskerRegisterCapabilityResponse> {
     return (await this.callAsync("security.masker.register_capability", request)) as SecurityMaskerRegisterCapabilityResponse;
   }
 
-  securityMaskerResolve(request: SecurityMaskerResolveRequest = {}): SecurityMaskerResolveResponse {
+  securityMaskerResolve(request: SecurityMaskerResolveRequest): SecurityMaskerResolveResponse {
     return this.call("security.masker.resolve", request) as SecurityMaskerResolveResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerResolve`. */
-  async securityMaskerResolveAsync(request: SecurityMaskerResolveRequest = {}): Promise<SecurityMaskerResolveResponse> {
+  async securityMaskerResolveAsync(request: SecurityMaskerResolveRequest): Promise<SecurityMaskerResolveResponse> {
     return (await this.callAsync("security.masker.resolve", request)) as SecurityMaskerResolveResponse;
   }
 
-  securityMaskerRevoke(request: SecurityMaskerRevokeRequest = {}): SecurityMaskerRevokeResponse {
+  securityMaskerRevoke(request: SecurityMaskerRevokeRequest): SecurityMaskerRevokeResponse {
     return this.call("security.masker.revoke", request) as SecurityMaskerRevokeResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerRevoke`. */
-  async securityMaskerRevokeAsync(request: SecurityMaskerRevokeRequest = {}): Promise<SecurityMaskerRevokeResponse> {
+  async securityMaskerRevokeAsync(request: SecurityMaskerRevokeRequest): Promise<SecurityMaskerRevokeResponse> {
     return (await this.callAsync("security.masker.revoke", request)) as SecurityMaskerRevokeResponse;
   }
 
-  securityMaskerUnmask(request: SecurityMaskerUnmaskRequest = {}): SecurityMaskerUnmaskResponse {
+  securityMaskerUnmask(request: SecurityMaskerUnmaskRequest): SecurityMaskerUnmaskResponse {
     return this.call("security.masker.unmask", request) as SecurityMaskerUnmaskResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerUnmask`. */
-  async securityMaskerUnmaskAsync(request: SecurityMaskerUnmaskRequest = {}): Promise<SecurityMaskerUnmaskResponse> {
+  async securityMaskerUnmaskAsync(request: SecurityMaskerUnmaskRequest): Promise<SecurityMaskerUnmaskResponse> {
     return (await this.callAsync("security.masker.unmask", request)) as SecurityMaskerUnmaskResponse;
   }
 
-  securityMaskerUnmaskNested(request: SecurityMaskerUnmaskNestedRequest = {}): unknown {
+  securityMaskerUnmaskNested(request: SecurityMaskerUnmaskNestedRequest): unknown {
     return this.call("security.masker.unmask_nested", request) as unknown;
   }
 
   /** The asynchronous counterpart of `securityMaskerUnmaskNested`. */
-  async securityMaskerUnmaskNestedAsync(request: SecurityMaskerUnmaskNestedRequest = {}): Promise<unknown> {
+  async securityMaskerUnmaskNestedAsync(request: SecurityMaskerUnmaskNestedRequest): Promise<unknown> {
     return (await this.callAsync("security.masker.unmask_nested", request)) as unknown;
   }
 
   /** security.masker.unmask_nested for a host whose policy has its own sanitizer */
-  securityMaskerUnmaskNestedHost(request: SecurityMaskerUnmaskNestedHostRequest = {}): SecurityMaskerUnmaskNestedHostResponse {
+  securityMaskerUnmaskNestedHost(request: SecurityMaskerUnmaskNestedHostRequest): SecurityMaskerUnmaskNestedHostResponse {
     return this.call("security.masker.unmask_nested_host", request) as SecurityMaskerUnmaskNestedHostResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerUnmaskNestedHost`. */
-  async securityMaskerUnmaskNestedHostAsync(request: SecurityMaskerUnmaskNestedHostRequest = {}): Promise<SecurityMaskerUnmaskNestedHostResponse> {
+  async securityMaskerUnmaskNestedHostAsync(request: SecurityMaskerUnmaskNestedHostRequest): Promise<SecurityMaskerUnmaskNestedHostResponse> {
     return (await this.callAsync("security.masker.unmask_nested_host", request)) as SecurityMaskerUnmaskNestedHostResponse;
   }
 
-  securityMaskerValid(request: SecurityMaskerValidRequest = {}): SecurityMaskerValidResponse {
+  securityMaskerValid(request: SecurityMaskerValidRequest): SecurityMaskerValidResponse {
     return this.call("security.masker.valid", request) as SecurityMaskerValidResponse;
   }
 
   /** The asynchronous counterpart of `securityMaskerValid`. */
-  async securityMaskerValidAsync(request: SecurityMaskerValidRequest = {}): Promise<SecurityMaskerValidResponse> {
+  async securityMaskerValidAsync(request: SecurityMaskerValidRequest): Promise<SecurityMaskerValidResponse> {
     return (await this.callAsync("security.masker.valid", request)) as SecurityMaskerValidResponse;
   }
 
-  securitySanitize(request: SecuritySanitizeRequest = {}): SecuritySanitizeResponse {
+  securitySanitize(request: SecuritySanitizeRequest): SecuritySanitizeResponse {
     return this.call("security.sanitize", request) as SecuritySanitizeResponse;
   }
 
   /** The asynchronous counterpart of `securitySanitize`. */
-  async securitySanitizeAsync(request: SecuritySanitizeRequest = {}): Promise<SecuritySanitizeResponse> {
+  async securitySanitizeAsync(request: SecuritySanitizeRequest): Promise<SecuritySanitizeResponse> {
     return (await this.callAsync("security.sanitize", request)) as SecuritySanitizeResponse;
   }
 
-  serverConfigureWebhooks(request: ServerConfigureWebhooksRequest = {}): ServerConfigureWebhooksResponse {
+  serverConfigureWebhooks(request: ServerConfigureWebhooksRequest): ServerConfigureWebhooksResponse {
     return this.call("server.configure_webhooks", request) as ServerConfigureWebhooksResponse;
   }
 
   /** The asynchronous counterpart of `serverConfigureWebhooks`. */
-  async serverConfigureWebhooksAsync(request: ServerConfigureWebhooksRequest = {}): Promise<ServerConfigureWebhooksResponse> {
+  async serverConfigureWebhooksAsync(request: ServerConfigureWebhooksRequest): Promise<ServerConfigureWebhooksResponse> {
     return (await this.callAsync("server.configure_webhooks", request)) as ServerConfigureWebhooksResponse;
   }
 
-  serverJsonBody(request: ServerJsonBodyRequest = {}): ServerJsonBodyResponse {
+  serverJsonBody(request: ServerJsonBodyRequest): ServerJsonBodyResponse {
     return this.call("server.json_body", request) as ServerJsonBodyResponse;
   }
 
   /** The asynchronous counterpart of `serverJsonBody`. */
-  async serverJsonBodyAsync(request: ServerJsonBodyRequest = {}): Promise<ServerJsonBodyResponse> {
+  async serverJsonBodyAsync(request: ServerJsonBodyRequest): Promise<ServerJsonBodyResponse> {
     return (await this.callAsync("server.json_body", request)) as ServerJsonBodyResponse;
   }
 
-  serverNotifyWebhook(request: ServerNotifyWebhookRequest = {}): ServerNotifyWebhookResponse {
+  serverNotifyWebhook(request: ServerNotifyWebhookRequest): ServerNotifyWebhookResponse {
     return this.call("server.notify_webhook", request) as ServerNotifyWebhookResponse;
   }
 
   /** The asynchronous counterpart of `serverNotifyWebhook`. */
-  async serverNotifyWebhookAsync(request: ServerNotifyWebhookRequest = {}): Promise<ServerNotifyWebhookResponse> {
+  async serverNotifyWebhookAsync(request: ServerNotifyWebhookRequest): Promise<ServerNotifyWebhookResponse> {
     return (await this.callAsync("server.notify_webhook", request)) as ServerNotifyWebhookResponse;
   }
 
-  serverResponsePlan(request: ServerResponsePlanRequest = {}): ServerResponsePlanResponse {
+  serverResponsePlan(request: ServerResponsePlanRequest): ServerResponsePlanResponse {
     return this.call("server.response_plan", request) as ServerResponsePlanResponse;
   }
 
   /** The asynchronous counterpart of `serverResponsePlan`. */
-  async serverResponsePlanAsync(request: ServerResponsePlanRequest = {}): Promise<ServerResponsePlanResponse> {
+  async serverResponsePlanAsync(request: ServerResponsePlanRequest): Promise<ServerResponsePlanResponse> {
     return (await this.callAsync("server.response_plan", request)) as ServerResponsePlanResponse;
   }
 
-  serverRoute(request: ServerRouteRequest = {}): HttpRoutePlan {
+  serverRoute(request: ServerRouteRequest): HttpRoutePlan {
     return this.call("server.route", request) as HttpRoutePlan;
   }
 
   /** The asynchronous counterpart of `serverRoute`. */
-  async serverRouteAsync(request: ServerRouteRequest = {}): Promise<HttpRoutePlan> {
+  async serverRouteAsync(request: ServerRouteRequest): Promise<HttpRoutePlan> {
     return (await this.callAsync("server.route", request)) as HttpRoutePlan;
   }
 
   /** Use either comment alone or event_type with data. Rust rejects mixed payloads. */
-  serverSseFrame(request: ServerSseFrameRequest = {}): ServerSseFrameResponse {
+  serverSseFrame(request: ServerSseFrameRequest): ServerSseFrameResponse {
     return this.call("server.sse_frame", request) as ServerSseFrameResponse;
   }
 
   /** The asynchronous counterpart of `serverSseFrame`. */
-  async serverSseFrameAsync(request: ServerSseFrameRequest = {}): Promise<ServerSseFrameResponse> {
+  async serverSseFrameAsync(request: ServerSseFrameRequest): Promise<ServerSseFrameResponse> {
     return (await this.callAsync("server.sse_frame", request)) as ServerSseFrameResponse;
   }
 
-  serverStreamPlan(request: ServerStreamPlanRequest = {}): ServerStreamPlanResponse {
+  serverStreamPlan(request: ServerStreamPlanRequest): ServerStreamPlanResponse {
     return this.call("server.stream_plan", request) as ServerStreamPlanResponse;
   }
 
   /** The asynchronous counterpart of `serverStreamPlan`. */
-  async serverStreamPlanAsync(request: ServerStreamPlanRequest = {}): Promise<ServerStreamPlanResponse> {
+  async serverStreamPlanAsync(request: ServerStreamPlanRequest): Promise<ServerStreamPlanResponse> {
     return (await this.callAsync("server.stream_plan", request)) as ServerStreamPlanResponse;
   }
 
-  serverStreamRecord(request: ServerStreamRecordRequest = {}): ServerStreamRecordResponse {
+  serverStreamRecord(request: ServerStreamRecordRequest): ServerStreamRecordResponse {
     return this.call("server.stream_record", request) as ServerStreamRecordResponse;
   }
 
   /** The asynchronous counterpart of `serverStreamRecord`. */
-  async serverStreamRecordAsync(request: ServerStreamRecordRequest = {}): Promise<ServerStreamRecordResponse> {
+  async serverStreamRecordAsync(request: ServerStreamRecordRequest): Promise<ServerStreamRecordResponse> {
     return (await this.callAsync("server.stream_record", request)) as ServerStreamRecordResponse;
   }
 
-  serverValidateBind(request: ServerValidateBindRequest = {}): ServerValidateBindResponse {
+  serverValidateBind(request: ServerValidateBindRequest): ServerValidateBindResponse {
     return this.call("server.validate_bind", request) as ServerValidateBindResponse;
   }
 
   /** The asynchronous counterpart of `serverValidateBind`. */
-  async serverValidateBindAsync(request: ServerValidateBindRequest = {}): Promise<ServerValidateBindResponse> {
+  async serverValidateBindAsync(request: ServerValidateBindRequest): Promise<ServerValidateBindResponse> {
     return (await this.callAsync("server.validate_bind", request)) as ServerValidateBindResponse;
   }
 
-  serverValidateRequest(request: ServerValidateRequestRequest = {}): ServerValidateRequestResponse {
+  serverValidateRequest(request: ServerValidateRequestRequest): ServerValidateRequestResponse {
     return this.call("server.validate_request", request) as ServerValidateRequestResponse;
   }
 
   /** The asynchronous counterpart of `serverValidateRequest`. */
-  async serverValidateRequestAsync(request: ServerValidateRequestRequest = {}): Promise<ServerValidateRequestResponse> {
+  async serverValidateRequestAsync(request: ServerValidateRequestRequest): Promise<ServerValidateRequestResponse> {
     return (await this.callAsync("server.validate_request", request)) as ServerValidateRequestResponse;
   }
 
-  skillsActivate(request: SkillsActivateRequest = {}): SkillActivation {
+  skillsActivate(request: SkillsActivateRequest): SkillActivation {
     return this.call("skills.activate", request) as SkillActivation;
   }
 
   /** The asynchronous counterpart of `skillsActivate`. */
-  async skillsActivateAsync(request: SkillsActivateRequest = {}): Promise<SkillActivation> {
+  async skillsActivateAsync(request: SkillsActivateRequest): Promise<SkillActivation> {
     return (await this.callAsync("skills.activate", request)) as SkillActivation;
   }
 
-  skillsActivateStateless(request: SkillsActivateStatelessRequest = {}): SkillsActivateStatelessResponse {
+  skillsActivateStateless(request: SkillsActivateStatelessRequest): SkillsActivateStatelessResponse {
     return this.call("skills.activate_stateless", request) as SkillsActivateStatelessResponse;
   }
 
   /** The asynchronous counterpart of `skillsActivateStateless`. */
-  async skillsActivateStatelessAsync(request: SkillsActivateStatelessRequest = {}): Promise<SkillsActivateStatelessResponse> {
+  async skillsActivateStatelessAsync(request: SkillsActivateStatelessRequest): Promise<SkillsActivateStatelessResponse> {
     return (await this.callAsync("skills.activate_stateless", request)) as SkillsActivateStatelessResponse;
   }
 
-  skillsActivationFormat(request: SkillsActivationFormatRequest = {}): SkillsActivationFormatResponse {
+  skillsActivationFormat(request: SkillsActivationFormatRequest): SkillsActivationFormatResponse {
     return this.call("skills.activation.format", request) as SkillsActivationFormatResponse;
   }
 
   /** The asynchronous counterpart of `skillsActivationFormat`. */
-  async skillsActivationFormatAsync(request: SkillsActivationFormatRequest = {}): Promise<SkillsActivationFormatResponse> {
+  async skillsActivationFormatAsync(request: SkillsActivationFormatRequest): Promise<SkillsActivationFormatResponse> {
     return (await this.callAsync("skills.activation.format", request)) as SkillsActivationFormatResponse;
   }
 
-  skillsActivationTransition(request: SkillsActivationTransitionRequest = {}): SkillsActivationTransitionResponse {
+  skillsActivationTransition(request: SkillsActivationTransitionRequest): SkillsActivationTransitionResponse {
     return this.call("skills.activation.transition", request) as SkillsActivationTransitionResponse;
   }
 
   /** The asynchronous counterpart of `skillsActivationTransition`. */
-  async skillsActivationTransitionAsync(request: SkillsActivationTransitionRequest = {}): Promise<SkillsActivationTransitionResponse> {
+  async skillsActivationTransitionAsync(request: SkillsActivationTransitionRequest): Promise<SkillsActivationTransitionResponse> {
     return (await this.callAsync("skills.activation.transition", request)) as SkillsActivationTransitionResponse;
   }
 
-  skillsActive(request: SkillsActiveRequest = {}): SkillsActiveResponse {
+  skillsActive(request: SkillsActiveRequest): SkillsActiveResponse {
     return this.call("skills.active", request) as SkillsActiveResponse;
   }
 
   /** The asynchronous counterpart of `skillsActive`. */
-  async skillsActiveAsync(request: SkillsActiveRequest = {}): Promise<SkillsActiveResponse> {
+  async skillsActiveAsync(request: SkillsActiveRequest): Promise<SkillsActiveResponse> {
     return (await this.callAsync("skills.active", request)) as SkillsActiveResponse;
   }
 
-  skillsAddSearchPath(request: SkillsAddSearchPathRequest = {}): SkillLoadResult {
+  skillsAddSearchPath(request: SkillsAddSearchPathRequest): SkillLoadResult {
     return this.call("skills.add_search_path", request) as SkillLoadResult;
   }
 
   /** The asynchronous counterpart of `skillsAddSearchPath`. */
-  async skillsAddSearchPathAsync(request: SkillsAddSearchPathRequest = {}): Promise<SkillLoadResult> {
+  async skillsAddSearchPathAsync(request: SkillsAddSearchPathRequest): Promise<SkillLoadResult> {
     return (await this.callAsync("skills.add_search_path", request)) as SkillLoadResult;
   }
 
-  skillsAgentTools(request: SkillsAgentToolsRequest = {}): SkillsAgentToolsResponse {
+  skillsAgentTools(request: SkillsAgentToolsRequest): SkillsAgentToolsResponse {
     return this.call("skills.agent_tools", request) as SkillsAgentToolsResponse;
   }
 
   /** The asynchronous counterpart of `skillsAgentTools`. */
-  async skillsAgentToolsAsync(request: SkillsAgentToolsRequest = {}): Promise<SkillsAgentToolsResponse> {
+  async skillsAgentToolsAsync(request: SkillsAgentToolsRequest): Promise<SkillsAgentToolsResponse> {
     return (await this.callAsync("skills.agent_tools", request)) as SkillsAgentToolsResponse;
   }
 
-  skillsAttachPrompt(request: SkillsAttachPromptRequest = {}): SkillsAttachPromptResponse {
+  skillsAttachPrompt(request: SkillsAttachPromptRequest): SkillsAttachPromptResponse {
     return this.call("skills.attach_prompt", request) as SkillsAttachPromptResponse;
   }
 
   /** The asynchronous counterpart of `skillsAttachPrompt`. */
-  async skillsAttachPromptAsync(request: SkillsAttachPromptRequest = {}): Promise<SkillsAttachPromptResponse> {
+  async skillsAttachPromptAsync(request: SkillsAttachPromptRequest): Promise<SkillsAttachPromptResponse> {
     return (await this.callAsync("skills.attach_prompt", request)) as SkillsAttachPromptResponse;
   }
 
   /** Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active. */
-  skillsBindTool(request: SkillsBindToolRequest = {}): SkillsBindToolResponse {
+  skillsBindTool(request: SkillsBindToolRequest): SkillsBindToolResponse {
     return this.call("skills.bind_tool", request) as SkillsBindToolResponse;
   }
 
   /** The asynchronous counterpart of `skillsBindTool`. */
-  async skillsBindToolAsync(request: SkillsBindToolRequest = {}): Promise<SkillsBindToolResponse> {
+  async skillsBindToolAsync(request: SkillsBindToolRequest): Promise<SkillsBindToolResponse> {
     return (await this.callAsync("skills.bind_tool", request)) as SkillsBindToolResponse;
   }
 
-  skillsCreate(request: SkillsCreateRequest = {}): SkillsCreateResponse {
+  skillsCreate(request: SkillsCreateRequest): SkillsCreateResponse {
     return this.call("skills.create", request) as SkillsCreateResponse;
   }
 
   /** The asynchronous counterpart of `skillsCreate`. */
-  async skillsCreateAsync(request: SkillsCreateRequest = {}): Promise<SkillsCreateResponse> {
+  async skillsCreateAsync(request: SkillsCreateRequest): Promise<SkillsCreateResponse> {
     return (await this.callAsync("skills.create", request)) as SkillsCreateResponse;
   }
 
-  skillsDeactivate(request: SkillsDeactivateRequest = {}): SkillsDeactivateResponse {
+  skillsDeactivate(request: SkillsDeactivateRequest): SkillsDeactivateResponse {
     return this.call("skills.deactivate", request) as SkillsDeactivateResponse;
   }
 
   /** The asynchronous counterpart of `skillsDeactivate`. */
-  async skillsDeactivateAsync(request: SkillsDeactivateRequest = {}): Promise<SkillsDeactivateResponse> {
+  async skillsDeactivateAsync(request: SkillsDeactivateRequest): Promise<SkillsDeactivateResponse> {
     return (await this.callAsync("skills.deactivate", request)) as SkillsDeactivateResponse;
   }
 
-  skillsGet(request: SkillsGetRequest = {}): SkillsGetResponse {
+  skillsGet(request: SkillsGetRequest): SkillsGetResponse {
     return this.call("skills.get", request) as SkillsGetResponse;
   }
 
   /** The asynchronous counterpart of `skillsGet`. */
-  async skillsGetAsync(request: SkillsGetRequest = {}): Promise<SkillsGetResponse> {
+  async skillsGetAsync(request: SkillsGetRequest): Promise<SkillsGetResponse> {
     return (await this.callAsync("skills.get", request)) as SkillsGetResponse;
   }
 
-  skillsList(request: SkillsListRequest = {}): SkillsListResponse {
+  skillsList(request: SkillsListRequest): SkillsListResponse {
     return this.call("skills.list", request) as SkillsListResponse;
   }
 
   /** The asynchronous counterpart of `skillsList`. */
-  async skillsListAsync(request: SkillsListRequest = {}): Promise<SkillsListResponse> {
+  async skillsListAsync(request: SkillsListRequest): Promise<SkillsListResponse> {
     return (await this.callAsync("skills.list", request)) as SkillsListResponse;
   }
 
-  skillsListFiles(request: SkillsListFilesRequest = {}): SkillsListFilesResponse {
+  skillsListFiles(request: SkillsListFilesRequest): SkillsListFilesResponse {
     return this.call("skills.list_files", request) as SkillsListFilesResponse;
   }
 
   /** The asynchronous counterpart of `skillsListFiles`. */
-  async skillsListFilesAsync(request: SkillsListFilesRequest = {}): Promise<SkillsListFilesResponse> {
+  async skillsListFilesAsync(request: SkillsListFilesRequest): Promise<SkillsListFilesResponse> {
     return (await this.callAsync("skills.list_files", request)) as SkillsListFilesResponse;
   }
 
-  skillsParseMarkdown(request: SkillsParseMarkdownRequest = {}): SkillsParseMarkdownResponse {
+  skillsParseMarkdown(request: SkillsParseMarkdownRequest): SkillsParseMarkdownResponse {
     return this.call("skills.parse_markdown", request) as SkillsParseMarkdownResponse;
   }
 
   /** The asynchronous counterpart of `skillsParseMarkdown`. */
-  async skillsParseMarkdownAsync(request: SkillsParseMarkdownRequest = {}): Promise<SkillsParseMarkdownResponse> {
+  async skillsParseMarkdownAsync(request: SkillsParseMarkdownRequest): Promise<SkillsParseMarkdownResponse> {
     return (await this.callAsync("skills.parse_markdown", request)) as SkillsParseMarkdownResponse;
   }
 
-  skillsPrompt(request: SkillsPromptRequest = {}): SkillsPromptResponse {
+  skillsPrompt(request: SkillsPromptRequest): SkillsPromptResponse {
     return this.call("skills.prompt", request) as SkillsPromptResponse;
   }
 
   /** The asynchronous counterpart of `skillsPrompt`. */
-  async skillsPromptAsync(request: SkillsPromptRequest = {}): Promise<SkillsPromptResponse> {
+  async skillsPromptAsync(request: SkillsPromptRequest): Promise<SkillsPromptResponse> {
     return (await this.callAsync("skills.prompt", request)) as SkillsPromptResponse;
   }
 
-  skillsReadReference(request: SkillsReadReferenceRequest = {}): SkillsReadReferenceResponse {
+  skillsReadReference(request: SkillsReadReferenceRequest): SkillsReadReferenceResponse {
     return this.call("skills.read_reference", request) as SkillsReadReferenceResponse;
   }
 
   /** The asynchronous counterpart of `skillsReadReference`. */
-  async skillsReadReferenceAsync(request: SkillsReadReferenceRequest = {}): Promise<SkillsReadReferenceResponse> {
+  async skillsReadReferenceAsync(request: SkillsReadReferenceRequest): Promise<SkillsReadReferenceResponse> {
     return (await this.callAsync("skills.read_reference", request)) as SkillsReadReferenceResponse;
   }
 
-  skillsRegister(request: SkillsRegisterRequest = {}): SkillsRegisterResponse {
+  skillsRegister(request: SkillsRegisterRequest): SkillsRegisterResponse {
     return this.call("skills.register", request) as SkillsRegisterResponse;
   }
 
   /** The asynchronous counterpart of `skillsRegister`. */
-  async skillsRegisterAsync(request: SkillsRegisterRequest = {}): Promise<SkillsRegisterResponse> {
+  async skillsRegisterAsync(request: SkillsRegisterRequest): Promise<SkillsRegisterResponse> {
     return (await this.callAsync("skills.register", request)) as SkillsRegisterResponse;
   }
 
-  skillsRemove(request: SkillsRemoveRequest = {}): SkillsRemoveResponse {
+  skillsRemove(request: SkillsRemoveRequest): SkillsRemoveResponse {
     return this.call("skills.remove", request) as SkillsRemoveResponse;
   }
 
   /** The asynchronous counterpart of `skillsRemove`. */
-  async skillsRemoveAsync(request: SkillsRemoveRequest = {}): Promise<SkillsRemoveResponse> {
+  async skillsRemoveAsync(request: SkillsRemoveRequest): Promise<SkillsRemoveResponse> {
     return (await this.callAsync("skills.remove", request)) as SkillsRemoveResponse;
   }
 
-  skillsSearch(request: SkillsSearchRequest = {}): SkillsSearchResponse {
+  skillsSearch(request: SkillsSearchRequest): SkillsSearchResponse {
     return this.call("skills.search", request) as SkillsSearchResponse;
   }
 
   /** The asynchronous counterpart of `skillsSearch`. */
-  async skillsSearchAsync(request: SkillsSearchRequest = {}): Promise<SkillsSearchResponse> {
+  async skillsSearchAsync(request: SkillsSearchRequest): Promise<SkillsSearchResponse> {
     return (await this.callAsync("skills.search", request)) as SkillsSearchResponse;
   }
 
-  sqliteDsnParse(request: SqliteDsnParseRequest = {}): SqliteDsnParseResponse {
+  sqliteDsnParse(request: SqliteDsnParseRequest): SqliteDsnParseResponse {
     return this.call("sqlite.dsn.parse", request) as SqliteDsnParseResponse;
   }
 
   /** The asynchronous counterpart of `sqliteDsnParse`. */
-  async sqliteDsnParseAsync(request: SqliteDsnParseRequest = {}): Promise<SqliteDsnParseResponse> {
+  async sqliteDsnParseAsync(request: SqliteDsnParseRequest): Promise<SqliteDsnParseResponse> {
     return (await this.callAsync("sqlite.dsn.parse", request)) as SqliteDsnParseResponse;
   }
 
-  sqlitePathIsMemory(request: SqlitePathIsMemoryRequest = {}): SqlitePathIsMemoryResponse {
+  sqlitePathIsMemory(request: SqlitePathIsMemoryRequest): SqlitePathIsMemoryResponse {
     return this.call("sqlite.path_is_memory", request) as SqlitePathIsMemoryResponse;
   }
 
   /** The asynchronous counterpart of `sqlitePathIsMemory`. */
-  async sqlitePathIsMemoryAsync(request: SqlitePathIsMemoryRequest = {}): Promise<SqlitePathIsMemoryResponse> {
+  async sqlitePathIsMemoryAsync(request: SqlitePathIsMemoryRequest): Promise<SqlitePathIsMemoryResponse> {
     return (await this.callAsync("sqlite.path_is_memory", request)) as SqlitePathIsMemoryResponse;
   }
 
-  storageCallbackPlan(request: StorageCallbackPlanRequest = {}): StorageCallbackPlanResponse {
+  storageCallbackPlan(request: StorageCallbackPlanRequest): StorageCallbackPlanResponse {
     return this.call("storage.callback.plan", request) as StorageCallbackPlanResponse;
   }
 
   /** The asynchronous counterpart of `storageCallbackPlan`. */
-  async storageCallbackPlanAsync(request: StorageCallbackPlanRequest = {}): Promise<StorageCallbackPlanResponse> {
+  async storageCallbackPlanAsync(request: StorageCallbackPlanRequest): Promise<StorageCallbackPlanResponse> {
     return (await this.callAsync("storage.callback.plan", request)) as StorageCallbackPlanResponse;
   }
 
   /** Rust decides whether a host stream consumer's demand is valid: a demand that is not positive fails with code invalid_argument and the message 'request must be positive', which every SDK reports as its stream's error. */
-  streamDemandValidate(request: StreamDemandValidateRequest = {}): StreamDemandValidateResponse {
+  streamDemandValidate(request: StreamDemandValidateRequest): StreamDemandValidateResponse {
     return this.call("stream.demand.validate", request) as StreamDemandValidateResponse;
   }
 
   /** The asynchronous counterpart of `streamDemandValidate`. */
-  async streamDemandValidateAsync(request: StreamDemandValidateRequest = {}): Promise<StreamDemandValidateResponse> {
+  async streamDemandValidateAsync(request: StreamDemandValidateRequest): Promise<StreamDemandValidateResponse> {
     return (await this.callAsync("stream.demand.validate", request)) as StreamDemandValidateResponse;
   }
 
   /** A portable subagent definition as an agent.run `subagents` item: unset (null) members, return_direct false and an empty subagents are left out; children are normalized the same way. */
-  subagentDefinitionNormalize(request: SubagentDefinitionNormalizeRequest = {}): SubagentDefinitionNormalizeResponse {
+  subagentDefinitionNormalize(request: SubagentDefinitionNormalizeRequest): SubagentDefinitionNormalizeResponse {
     return this.call("subagent.definition.normalize", request) as SubagentDefinitionNormalizeResponse;
   }
 
   /** The asynchronous counterpart of `subagentDefinitionNormalize`. */
-  async subagentDefinitionNormalizeAsync(request: SubagentDefinitionNormalizeRequest = {}): Promise<SubagentDefinitionNormalizeResponse> {
+  async subagentDefinitionNormalizeAsync(request: SubagentDefinitionNormalizeRequest): Promise<SubagentDefinitionNormalizeResponse> {
     return (await this.callAsync("subagent.definition.normalize", request)) as SubagentDefinitionNormalizeResponse;
   }
 
-  subagentGuardCheck(request: SubagentGuardCheckRequest = {}): SubagentGuardCheckResponse {
+  subagentGuardCheck(request: SubagentGuardCheckRequest): SubagentGuardCheckResponse {
     return this.call("subagent.guard.check", request) as SubagentGuardCheckResponse;
   }
 
   /** The asynchronous counterpart of `subagentGuardCheck`. */
-  async subagentGuardCheckAsync(request: SubagentGuardCheckRequest = {}): Promise<SubagentGuardCheckResponse> {
+  async subagentGuardCheckAsync(request: SubagentGuardCheckRequest): Promise<SubagentGuardCheckResponse> {
     return (await this.callAsync("subagent.guard.check", request)) as SubagentGuardCheckResponse;
   }
 
-  subagentTaskNormalize(request: SubagentTaskNormalizeRequest = {}): SubagentTaskNormalizeResponse {
+  subagentTaskNormalize(request: SubagentTaskNormalizeRequest): SubagentTaskNormalizeResponse {
     return this.call("subagent.task.normalize", request) as SubagentTaskNormalizeResponse;
   }
 
   /** The asynchronous counterpart of `subagentTaskNormalize`. */
-  async subagentTaskNormalizeAsync(request: SubagentTaskNormalizeRequest = {}): Promise<SubagentTaskNormalizeResponse> {
+  async subagentTaskNormalizeAsync(request: SubagentTaskNormalizeRequest): Promise<SubagentTaskNormalizeResponse> {
     return (await this.callAsync("subagent.task.normalize", request)) as SubagentTaskNormalizeResponse;
   }
 
-  subagentTaskPrepare(request: SubagentTaskPrepareRequest = {}): SubagentTaskPrepareResponse {
+  subagentTaskPrepare(request: SubagentTaskPrepareRequest): SubagentTaskPrepareResponse {
     return this.call("subagent.task.prepare", request) as SubagentTaskPrepareResponse;
   }
 
   /** The asynchronous counterpart of `subagentTaskPrepare`. */
-  async subagentTaskPrepareAsync(request: SubagentTaskPrepareRequest = {}): Promise<SubagentTaskPrepareResponse> {
+  async subagentTaskPrepareAsync(request: SubagentTaskPrepareRequest): Promise<SubagentTaskPrepareResponse> {
     return (await this.callAsync("subagent.task.prepare", request)) as SubagentTaskPrepareResponse;
   }
 
-  subagentTaskSchema(request: SubagentTaskSchemaRequest = {}): SubagentTaskSchemaResponse {
+  subagentTaskSchema(request: SubagentTaskSchemaRequest): SubagentTaskSchemaResponse {
     return this.call("subagent.task.schema", request) as SubagentTaskSchemaResponse;
   }
 
   /** The asynchronous counterpart of `subagentTaskSchema`. */
-  async subagentTaskSchemaAsync(request: SubagentTaskSchemaRequest = {}): Promise<SubagentTaskSchemaResponse> {
+  async subagentTaskSchemaAsync(request: SubagentTaskSchemaRequest): Promise<SubagentTaskSchemaResponse> {
     return (await this.callAsync("subagent.task.schema", request)) as SubagentTaskSchemaResponse;
   }
 
-  toolAcceptsSecretPath(request: ToolAcceptsSecretPathRequest = {}): ToolAcceptsSecretPathResponse {
+  toolAcceptsSecretPath(request: ToolAcceptsSecretPathRequest): ToolAcceptsSecretPathResponse {
     return this.call("tool.accepts_secret_path", request) as ToolAcceptsSecretPathResponse;
   }
 
   /** The asynchronous counterpart of `toolAcceptsSecretPath`. */
-  async toolAcceptsSecretPathAsync(request: ToolAcceptsSecretPathRequest = {}): Promise<ToolAcceptsSecretPathResponse> {
+  async toolAcceptsSecretPathAsync(request: ToolAcceptsSecretPathRequest): Promise<ToolAcceptsSecretPathResponse> {
     return (await this.callAsync("tool.accepts_secret_path", request)) as ToolAcceptsSecretPathResponse;
   }
 
-  toolExecutionMetadataNormalize(request: ToolExecutionMetadataNormalizeRequest = {}): ToolExecutionMetadataNormalizeResponse {
+  toolExecutionMetadataNormalize(request: ToolExecutionMetadataNormalizeRequest): ToolExecutionMetadataNormalizeResponse {
     return this.call("tool.execution_metadata.normalize", request) as ToolExecutionMetadataNormalizeResponse;
   }
 
   /** The asynchronous counterpart of `toolExecutionMetadataNormalize`. */
-  async toolExecutionMetadataNormalizeAsync(request: ToolExecutionMetadataNormalizeRequest = {}): Promise<ToolExecutionMetadataNormalizeResponse> {
+  async toolExecutionMetadataNormalizeAsync(request: ToolExecutionMetadataNormalizeRequest): Promise<ToolExecutionMetadataNormalizeResponse> {
     return (await this.callAsync("tool.execution_metadata.normalize", request)) as ToolExecutionMetadataNormalizeResponse;
   }
 
   /** Reads tool descriptors as the tools a host builds. */
-  toolFromDescriptors(request: ToolFromDescriptorsRequest = {}): ToolFromDescriptorsResponse {
+  toolFromDescriptors(request: ToolFromDescriptorsRequest): ToolFromDescriptorsResponse {
     return this.call("tool.from_descriptors", request) as ToolFromDescriptorsResponse;
   }
 
   /** The asynchronous counterpart of `toolFromDescriptors`. */
-  async toolFromDescriptorsAsync(request: ToolFromDescriptorsRequest = {}): Promise<ToolFromDescriptorsResponse> {
+  async toolFromDescriptorsAsync(request: ToolFromDescriptorsRequest): Promise<ToolFromDescriptorsResponse> {
     return (await this.callAsync("tool.from_descriptors", request)) as ToolFromDescriptorsResponse;
   }
 
-  toolNamesValidate(request: ToolNamesValidateRequest = {}): ToolNamesValidateResponse {
+  toolNamesValidate(request: ToolNamesValidateRequest): ToolNamesValidateResponse {
     return this.call("tool.names.validate", request) as ToolNamesValidateResponse;
   }
 
   /** The asynchronous counterpart of `toolNamesValidate`. */
-  async toolNamesValidateAsync(request: ToolNamesValidateRequest = {}): Promise<ToolNamesValidateResponse> {
+  async toolNamesValidateAsync(request: ToolNamesValidateRequest): Promise<ToolNamesValidateResponse> {
     return (await this.callAsync("tool.names.validate", request)) as ToolNamesValidateResponse;
   }
 
   /** A tool definition as an OpenAI function tool. */
-  toolOpenaiTool(request: ToolOpenaiToolRequest = {}): ToolOpenaiToolResponse {
+  toolOpenaiTool(request: ToolOpenaiToolRequest): ToolOpenaiToolResponse {
     return this.call("tool.openai_tool", request) as ToolOpenaiToolResponse;
   }
 
   /** The asynchronous counterpart of `toolOpenaiTool`. */
-  async toolOpenaiToolAsync(request: ToolOpenaiToolRequest = {}): Promise<ToolOpenaiToolResponse> {
+  async toolOpenaiToolAsync(request: ToolOpenaiToolRequest): Promise<ToolOpenaiToolResponse> {
     return (await this.callAsync("tool.openai_tool", request)) as ToolOpenaiToolResponse;
   }
 
   /** Plan one call of an operation-backed tool exactly as the shared Rust runner executes it: the operation (agent.run and workflow.run_step are rejected) and its payload, the object arguments with base_payload merged over them (or, with arguments_field, placed at that dotted path inside base_payload). */
-  toolOperationRequest(request: ToolOperationRequestRequest = {}): ToolOperationRequestResponse {
+  toolOperationRequest(request: ToolOperationRequestRequest): ToolOperationRequestResponse {
     return this.call("tool.operation.request", request) as ToolOperationRequestResponse;
   }
 
   /** The asynchronous counterpart of `toolOperationRequest`. */
-  async toolOperationRequestAsync(request: ToolOperationRequestRequest = {}): Promise<ToolOperationRequestResponse> {
+  async toolOperationRequestAsync(request: ToolOperationRequestRequest): Promise<ToolOperationRequestResponse> {
     return (await this.callAsync("tool.operation.request", request)) as ToolOperationRequestResponse;
   }
 
   /** The tool result text of an operation-backed tool call: the result_text_field string of data (an error when data lacks it), or null when the descriptor names no result_text_field (the host encodes data as JSON text). */
-  toolOperationResult(request: ToolOperationResultRequest = {}): ToolOperationResultResponse {
+  toolOperationResult(request: ToolOperationResultRequest): ToolOperationResultResponse {
     return this.call("tool.operation.result", request) as ToolOperationResultResponse;
   }
 
   /** The asynchronous counterpart of `toolOperationResult`. */
-  async toolOperationResultAsync(request: ToolOperationResultRequest = {}): Promise<ToolOperationResultResponse> {
+  async toolOperationResultAsync(request: ToolOperationResultRequest): Promise<ToolOperationResultResponse> {
     return (await this.callAsync("tool.operation.result", request)) as ToolOperationResultResponse;
   }
 
   /** Name, description and parameters JSON Schema of a host function tool from the facts a host reads off its function; explicit values always win. Defaults: the function name (else 'primitive'), the docstring (else '<entity_type>: <name>'). self/cls and variadic parameters are skipped; a parameter whose name contains token, secret, key, password, auth or credential is marked x-ish-secret-input; one without a default is required; a non-null default becomes the property default. */
-  toolSchemaFromSignature(request: ToolSchemaFromSignatureRequest = {}): ToolSchemaFromSignatureResponse {
+  toolSchemaFromSignature(request: ToolSchemaFromSignatureRequest): ToolSchemaFromSignatureResponse {
     return this.call("tool.schema_from_signature", request) as ToolSchemaFromSignatureResponse;
   }
 
   /** The asynchronous counterpart of `toolSchemaFromSignature`. */
-  async toolSchemaFromSignatureAsync(request: ToolSchemaFromSignatureRequest = {}): Promise<ToolSchemaFromSignatureResponse> {
+  async toolSchemaFromSignatureAsync(request: ToolSchemaFromSignatureRequest): Promise<ToolSchemaFromSignatureResponse> {
     return (await this.callAsync("tool.schema_from_signature", request)) as ToolSchemaFromSignatureResponse;
   }
 
-  traceContextChild(request: TraceContextChildRequest = {}): TraceContextChildResponse {
+  traceContextChild(request: TraceContextChildRequest): TraceContextChildResponse {
     return this.call("trace.context.child", request) as TraceContextChildResponse;
   }
 
   /** The asynchronous counterpart of `traceContextChild`. */
-  async traceContextChildAsync(request: TraceContextChildRequest = {}): Promise<TraceContextChildResponse> {
+  async traceContextChildAsync(request: TraceContextChildRequest): Promise<TraceContextChildResponse> {
     return (await this.callAsync("trace.context.child", request)) as TraceContextChildResponse;
   }
 
-  traceContextFormat(request: TraceContextFormatRequest = {}): TraceContextFormatResponse {
+  traceContextFormat(request: TraceContextFormatRequest): TraceContextFormatResponse {
     return this.call("trace.context.format", request) as TraceContextFormatResponse;
   }
 
   /** The asynchronous counterpart of `traceContextFormat`. */
-  async traceContextFormatAsync(request: TraceContextFormatRequest = {}): Promise<TraceContextFormatResponse> {
+  async traceContextFormatAsync(request: TraceContextFormatRequest): Promise<TraceContextFormatResponse> {
     return (await this.callAsync("trace.context.format", request)) as TraceContextFormatResponse;
   }
 
-  traceContextParse(request: TraceContextParseRequest = {}): TraceContextParseResponse {
+  traceContextParse(request: TraceContextParseRequest): TraceContextParseResponse {
     return this.call("trace.context.parse", request) as TraceContextParseResponse;
   }
 
   /** The asynchronous counterpart of `traceContextParse`. */
-  async traceContextParseAsync(request: TraceContextParseRequest = {}): Promise<TraceContextParseResponse> {
+  async traceContextParseAsync(request: TraceContextParseRequest): Promise<TraceContextParseResponse> {
     return (await this.callAsync("trace.context.parse", request)) as TraceContextParseResponse;
   }
 
-  traceContextParseHeaders(request: TraceContextParseHeadersRequest = {}): TraceContextParseHeadersResponse {
+  traceContextParseHeaders(request: TraceContextParseHeadersRequest): TraceContextParseHeadersResponse {
     return this.call("trace.context.parse_headers", request) as TraceContextParseHeadersResponse;
   }
 
   /** The asynchronous counterpart of `traceContextParseHeaders`. */
-  async traceContextParseHeadersAsync(request: TraceContextParseHeadersRequest = {}): Promise<TraceContextParseHeadersResponse> {
+  async traceContextParseHeadersAsync(request: TraceContextParseHeadersRequest): Promise<TraceContextParseHeadersResponse> {
     return (await this.callAsync("trace.context.parse_headers", request)) as TraceContextParseHeadersResponse;
   }
 
-  webFetchPage(request: WebFetchPageRequest = {}): WebFetchPageResponse {
+  webFetchPage(request: WebFetchPageRequest): WebFetchPageResponse {
     return this.call("web.fetch_page", request) as WebFetchPageResponse;
   }
 
   /** The asynchronous counterpart of `webFetchPage`. */
-  async webFetchPageAsync(request: WebFetchPageRequest = {}): Promise<WebFetchPageResponse> {
+  async webFetchPageAsync(request: WebFetchPageRequest): Promise<WebFetchPageResponse> {
     return (await this.callAsync("web.fetch_page", request)) as WebFetchPageResponse;
   }
 
-  webTools(request: WebToolsRequest = {}): WebToolsResponse {
+  webTools(request: WebToolsRequest): WebToolsResponse {
     return this.call("web.tools", request) as WebToolsResponse;
   }
 
   /** The asynchronous counterpart of `webTools`. */
-  async webToolsAsync(request: WebToolsRequest = {}): Promise<WebToolsResponse> {
+  async webToolsAsync(request: WebToolsRequest): Promise<WebToolsResponse> {
     return (await this.callAsync("web.tools", request)) as WebToolsResponse;
   }
 
-  workflowApprove(request: WorkflowApproveRequest = {}): WorkflowApproveResponse {
+  workflowApprove(request: WorkflowApproveRequest): WorkflowApproveResponse {
     return this.call("workflow.approve", request) as WorkflowApproveResponse;
   }
 
   /** The asynchronous counterpart of `workflowApprove`. */
-  async workflowApproveAsync(request: WorkflowApproveRequest = {}): Promise<WorkflowApproveResponse> {
+  async workflowApproveAsync(request: WorkflowApproveRequest): Promise<WorkflowApproveResponse> {
     return (await this.callAsync("workflow.approve", request)) as WorkflowApproveResponse;
   }
 
-  workflowCallbackStepFinish(request: WorkflowCallbackStepFinishRequest = {}): WorkflowCallbackStepFinishResponse {
+  workflowCallbackStepFinish(request: WorkflowCallbackStepFinishRequest): WorkflowCallbackStepFinishResponse {
     return this.call("workflow.callback_step.finish", request) as WorkflowCallbackStepFinishResponse;
   }
 
   /** The asynchronous counterpart of `workflowCallbackStepFinish`. */
-  async workflowCallbackStepFinishAsync(request: WorkflowCallbackStepFinishRequest = {}): Promise<WorkflowCallbackStepFinishResponse> {
+  async workflowCallbackStepFinishAsync(request: WorkflowCallbackStepFinishRequest): Promise<WorkflowCallbackStepFinishResponse> {
     return (await this.callAsync("workflow.callback_step.finish", request)) as WorkflowCallbackStepFinishResponse;
   }
 
-  workflowCallbackStepPrepare(request: WorkflowCallbackStepPrepareRequest = {}): WorkflowCallbackStepPrepareResponse {
+  workflowCallbackStepPrepare(request: WorkflowCallbackStepPrepareRequest): WorkflowCallbackStepPrepareResponse {
     return this.call("workflow.callback_step.prepare", request) as WorkflowCallbackStepPrepareResponse;
   }
 
   /** The asynchronous counterpart of `workflowCallbackStepPrepare`. */
-  async workflowCallbackStepPrepareAsync(request: WorkflowCallbackStepPrepareRequest = {}): Promise<WorkflowCallbackStepPrepareResponse> {
+  async workflowCallbackStepPrepareAsync(request: WorkflowCallbackStepPrepareRequest): Promise<WorkflowCallbackStepPrepareResponse> {
     return (await this.callAsync("workflow.callback_step.prepare", request)) as WorkflowCallbackStepPrepareResponse;
   }
 
-  workflowConditionBuild(request: WorkflowConditionBuildRequest = {}): WorkflowConditionBuildResponse {
+  workflowConditionBuild(request: WorkflowConditionBuildRequest): WorkflowConditionBuildResponse {
     return this.call("workflow.condition.build", request) as WorkflowConditionBuildResponse;
   }
 
   /** The asynchronous counterpart of `workflowConditionBuild`. */
-  async workflowConditionBuildAsync(request: WorkflowConditionBuildRequest = {}): Promise<WorkflowConditionBuildResponse> {
+  async workflowConditionBuildAsync(request: WorkflowConditionBuildRequest): Promise<WorkflowConditionBuildResponse> {
     return (await this.callAsync("workflow.condition.build", request)) as WorkflowConditionBuildResponse;
   }
 
-  workflowGraphAddConditional(request: WorkflowGraphAddConditionalRequest = {}): WorkflowGraphAddConditionalResponse {
+  workflowGraphAddConditional(request: WorkflowGraphAddConditionalRequest): WorkflowGraphAddConditionalResponse {
     return this.call("workflow.graph.add_conditional", request) as WorkflowGraphAddConditionalResponse;
   }
 
   /** The asynchronous counterpart of `workflowGraphAddConditional`. */
-  async workflowGraphAddConditionalAsync(request: WorkflowGraphAddConditionalRequest = {}): Promise<WorkflowGraphAddConditionalResponse> {
+  async workflowGraphAddConditionalAsync(request: WorkflowGraphAddConditionalRequest): Promise<WorkflowGraphAddConditionalResponse> {
     return (await this.callAsync("workflow.graph.add_conditional", request)) as WorkflowGraphAddConditionalResponse;
   }
 
-  workflowGraphAddEdge(request: WorkflowGraphAddEdgeRequest = {}): WorkflowGraphAddEdgeResponse {
+  workflowGraphAddEdge(request: WorkflowGraphAddEdgeRequest): WorkflowGraphAddEdgeResponse {
     return this.call("workflow.graph.add_edge", request) as WorkflowGraphAddEdgeResponse;
   }
 
   /** The asynchronous counterpart of `workflowGraphAddEdge`. */
-  async workflowGraphAddEdgeAsync(request: WorkflowGraphAddEdgeRequest = {}): Promise<WorkflowGraphAddEdgeResponse> {
+  async workflowGraphAddEdgeAsync(request: WorkflowGraphAddEdgeRequest): Promise<WorkflowGraphAddEdgeResponse> {
     return (await this.callAsync("workflow.graph.add_edge", request)) as WorkflowGraphAddEdgeResponse;
   }
 
-  workflowGraphAddNode(request: WorkflowGraphAddNodeRequest = {}): WorkflowGraphAddNodeResponse {
+  workflowGraphAddNode(request: WorkflowGraphAddNodeRequest): WorkflowGraphAddNodeResponse {
     return this.call("workflow.graph.add_node", request) as WorkflowGraphAddNodeResponse;
   }
 
   /** The asynchronous counterpart of `workflowGraphAddNode`. */
-  async workflowGraphAddNodeAsync(request: WorkflowGraphAddNodeRequest = {}): Promise<WorkflowGraphAddNodeResponse> {
+  async workflowGraphAddNodeAsync(request: WorkflowGraphAddNodeRequest): Promise<WorkflowGraphAddNodeResponse> {
     return (await this.callAsync("workflow.graph.add_node", request)) as WorkflowGraphAddNodeResponse;
   }
 
-  workflowGraphAddParallel(request: WorkflowGraphAddParallelRequest = {}): WorkflowGraphAddParallelResponse {
+  workflowGraphAddParallel(request: WorkflowGraphAddParallelRequest): WorkflowGraphAddParallelResponse {
     return this.call("workflow.graph.add_parallel", request) as WorkflowGraphAddParallelResponse;
   }
 
   /** The asynchronous counterpart of `workflowGraphAddParallel`. */
-  async workflowGraphAddParallelAsync(request: WorkflowGraphAddParallelRequest = {}): Promise<WorkflowGraphAddParallelResponse> {
+  async workflowGraphAddParallelAsync(request: WorkflowGraphAddParallelRequest): Promise<WorkflowGraphAddParallelResponse> {
     return (await this.callAsync("workflow.graph.add_parallel", request)) as WorkflowGraphAddParallelResponse;
   }
 
-  workflowGraphBuild(request: WorkflowGraphBuildRequest = {}): WorkflowGraphBuildResponse {
+  workflowGraphBuild(request: WorkflowGraphBuildRequest): WorkflowGraphBuildResponse {
     return this.call("workflow.graph.build", request) as WorkflowGraphBuildResponse;
   }
 
   /** The asynchronous counterpart of `workflowGraphBuild`. */
-  async workflowGraphBuildAsync(request: WorkflowGraphBuildRequest = {}): Promise<WorkflowGraphBuildResponse> {
+  async workflowGraphBuildAsync(request: WorkflowGraphBuildRequest): Promise<WorkflowGraphBuildResponse> {
     return (await this.callAsync("workflow.graph.build", request)) as WorkflowGraphBuildResponse;
   }
 
-  workflowGraphConfigure(request: WorkflowGraphConfigureRequest = {}): WorkflowGraphConfigureResponse {
+  workflowGraphConfigure(request: WorkflowGraphConfigureRequest): WorkflowGraphConfigureResponse {
     return this.call("workflow.graph.configure", request) as WorkflowGraphConfigureResponse;
   }
 
   /** The asynchronous counterpart of `workflowGraphConfigure`. */
-  async workflowGraphConfigureAsync(request: WorkflowGraphConfigureRequest = {}): Promise<WorkflowGraphConfigureResponse> {
+  async workflowGraphConfigureAsync(request: WorkflowGraphConfigureRequest): Promise<WorkflowGraphConfigureResponse> {
     return (await this.callAsync("workflow.graph.configure", request)) as WorkflowGraphConfigureResponse;
   }
 
-  workflowGraphCreate(request: WorkflowGraphCreateRequest = {}): WorkflowGraphCreateResponse {
+  workflowGraphCreate(request: WorkflowGraphCreateRequest): WorkflowGraphCreateResponse {
     return this.call("workflow.graph.create", request) as WorkflowGraphCreateResponse;
   }
 
   /** The asynchronous counterpart of `workflowGraphCreate`. */
-  async workflowGraphCreateAsync(request: WorkflowGraphCreateRequest = {}): Promise<WorkflowGraphCreateResponse> {
+  async workflowGraphCreateAsync(request: WorkflowGraphCreateRequest): Promise<WorkflowGraphCreateResponse> {
     return (await this.callAsync("workflow.graph.create", request)) as WorkflowGraphCreateResponse;
   }
 
-  workflowGraphSetReducer(request: WorkflowGraphSetReducerRequest = {}): WorkflowGraphSetReducerResponse {
+  workflowGraphSetReducer(request: WorkflowGraphSetReducerRequest): WorkflowGraphSetReducerResponse {
     return this.call("workflow.graph.set_reducer", request) as WorkflowGraphSetReducerResponse;
   }
 
   /** The asynchronous counterpart of `workflowGraphSetReducer`. */
-  async workflowGraphSetReducerAsync(request: WorkflowGraphSetReducerRequest = {}): Promise<WorkflowGraphSetReducerResponse> {
+  async workflowGraphSetReducerAsync(request: WorkflowGraphSetReducerRequest): Promise<WorkflowGraphSetReducerResponse> {
     return (await this.callAsync("workflow.graph.set_reducer", request)) as WorkflowGraphSetReducerResponse;
   }
 
   /** Give exactly one of graph and handle. */
-  workflowGraphValidate(request: WorkflowGraphValidateRequest = {}): WorkflowGraphValidateResponse {
+  workflowGraphValidate(request: WorkflowGraphValidateRequest): WorkflowGraphValidateResponse {
     return this.call("workflow.graph.validate", request) as WorkflowGraphValidateResponse;
   }
 
   /** The asynchronous counterpart of `workflowGraphValidate`. */
-  async workflowGraphValidateAsync(request: WorkflowGraphValidateRequest = {}): Promise<WorkflowGraphValidateResponse> {
+  async workflowGraphValidateAsync(request: WorkflowGraphValidateRequest): Promise<WorkflowGraphValidateResponse> {
     return (await this.callAsync("workflow.graph.validate", request)) as WorkflowGraphValidateResponse;
   }
 
-  workflowPositionsCreate(request: WorkflowPositionsCreateRequest = {}): WorkflowPositionsCreateResponse {
+  workflowPositionsCreate(request: WorkflowPositionsCreateRequest): WorkflowPositionsCreateResponse {
     return this.call("workflow.positions.create", request) as WorkflowPositionsCreateResponse;
   }
 
   /** The asynchronous counterpart of `workflowPositionsCreate`. */
-  async workflowPositionsCreateAsync(request: WorkflowPositionsCreateRequest = {}): Promise<WorkflowPositionsCreateResponse> {
+  async workflowPositionsCreateAsync(request: WorkflowPositionsCreateRequest): Promise<WorkflowPositionsCreateResponse> {
     return (await this.callAsync("workflow.positions.create", request)) as WorkflowPositionsCreateResponse;
   }
 
-  workflowPositionsNext(request: WorkflowPositionsNextRequest = {}): WorkflowPositionsNextResponse {
+  workflowPositionsNext(request: WorkflowPositionsNextRequest): WorkflowPositionsNextResponse {
     return this.call("workflow.positions.next", request) as WorkflowPositionsNextResponse;
   }
 
   /** The asynchronous counterpart of `workflowPositionsNext`. */
-  async workflowPositionsNextAsync(request: WorkflowPositionsNextRequest = {}): Promise<WorkflowPositionsNextResponse> {
+  async workflowPositionsNextAsync(request: WorkflowPositionsNextRequest): Promise<WorkflowPositionsNextResponse> {
     return (await this.callAsync("workflow.positions.next", request)) as WorkflowPositionsNextResponse;
   }
 
-  workflowReconcileClaim(request: WorkflowReconcileClaimRequest = {}): WorkflowReconcileClaimResponse {
+  workflowReconcileClaim(request: WorkflowReconcileClaimRequest): WorkflowReconcileClaimResponse {
     return this.call("workflow.reconcile_claim", request) as WorkflowReconcileClaimResponse;
   }
 
   /** The asynchronous counterpart of `workflowReconcileClaim`. */
-  async workflowReconcileClaimAsync(request: WorkflowReconcileClaimRequest = {}): Promise<WorkflowReconcileClaimResponse> {
+  async workflowReconcileClaimAsync(request: WorkflowReconcileClaimRequest): Promise<WorkflowReconcileClaimResponse> {
     return (await this.callAsync("workflow.reconcile_claim", request)) as WorkflowReconcileClaimResponse;
   }
 
-  workflowReject(request: WorkflowRejectRequest = {}): WorkflowRejectResponse {
+  workflowReject(request: WorkflowRejectRequest): WorkflowRejectResponse {
     return this.call("workflow.reject", request) as WorkflowRejectResponse;
   }
 
   /** The asynchronous counterpart of `workflowReject`. */
-  async workflowRejectAsync(request: WorkflowRejectRequest = {}): Promise<WorkflowRejectResponse> {
+  async workflowRejectAsync(request: WorkflowRejectRequest): Promise<WorkflowRejectResponse> {
     return (await this.callAsync("workflow.reject", request)) as WorkflowRejectResponse;
   }
 
-  workflowRetryPolicy(request: WorkflowRetryPolicyRequest = {}): WorkflowRetryPolicyResponse {
+  workflowRetryPolicy(request: WorkflowRetryPolicyRequest): WorkflowRetryPolicyResponse {
     return this.call("workflow.retry_policy", request) as WorkflowRetryPolicyResponse;
   }
 
   /** The asynchronous counterpart of `workflowRetryPolicy`. */
-  async workflowRetryPolicyAsync(request: WorkflowRetryPolicyRequest = {}): Promise<WorkflowRetryPolicyResponse> {
+  async workflowRetryPolicyAsync(request: WorkflowRetryPolicyRequest): Promise<WorkflowRetryPolicyResponse> {
     return (await this.callAsync("workflow.retry_policy", request)) as WorkflowRetryPolicyResponse;
   }
 
-  workflowRunStep(request: WorkflowRunStepRequest = {}): WorkflowRunStepResponse {
+  workflowRunStep(request: WorkflowRunStepRequest): WorkflowRunStepResponse {
     return this.call("workflow.run_step", request) as WorkflowRunStepResponse;
   }
 
   /** The asynchronous counterpart of `workflowRunStep`. */
-  async workflowRunStepAsync(request: WorkflowRunStepRequest = {}): Promise<WorkflowRunStepResponse> {
+  async workflowRunStepAsync(request: WorkflowRunStepRequest): Promise<WorkflowRunStepResponse> {
     return (await this.callAsync("workflow.run_step", request)) as WorkflowRunStepResponse;
   }
 
-  workflowStepCacheKey(request: WorkflowStepCacheKeyRequest = {}): WorkflowStepCacheKeyResponse {
+  workflowStepCacheKey(request: WorkflowStepCacheKeyRequest): WorkflowStepCacheKeyResponse {
     return this.call("workflow.step_cache_key", request) as WorkflowStepCacheKeyResponse;
   }
 
   /** The asynchronous counterpart of `workflowStepCacheKey`. */
-  async workflowStepCacheKeyAsync(request: WorkflowStepCacheKeyRequest = {}): Promise<WorkflowStepCacheKeyResponse> {
+  async workflowStepCacheKeyAsync(request: WorkflowStepCacheKeyRequest): Promise<WorkflowStepCacheKeyResponse> {
     return (await this.callAsync("workflow.step_cache_key", request)) as WorkflowStepCacheKeyResponse;
   }
 
-  workflowStepDecision(request: WorkflowStepDecisionRequest = {}): WorkflowStepDecisionResponse {
+  workflowStepDecision(request: WorkflowStepDecisionRequest): WorkflowStepDecisionResponse {
     return this.call("workflow.step_decision", request) as WorkflowStepDecisionResponse;
   }
 
   /** The asynchronous counterpart of `workflowStepDecision`. */
-  async workflowStepDecisionAsync(request: WorkflowStepDecisionRequest = {}): Promise<WorkflowStepDecisionResponse> {
+  async workflowStepDecisionAsync(request: WorkflowStepDecisionRequest): Promise<WorkflowStepDecisionResponse> {
     return (await this.callAsync("workflow.step_decision", request)) as WorkflowStepDecisionResponse;
   }
 
-  workflowStepInputMatches(request: WorkflowStepInputMatchesRequest = {}): WorkflowStepInputMatchesResponse {
+  workflowStepInputMatches(request: WorkflowStepInputMatchesRequest): WorkflowStepInputMatchesResponse {
     return this.call("workflow.step_input_matches", request) as WorkflowStepInputMatchesResponse;
   }
 
   /** The asynchronous counterpart of `workflowStepInputMatches`. */
-  async workflowStepInputMatchesAsync(request: WorkflowStepInputMatchesRequest = {}): Promise<WorkflowStepInputMatchesResponse> {
+  async workflowStepInputMatchesAsync(request: WorkflowStepInputMatchesRequest): Promise<WorkflowStepInputMatchesResponse> {
     return (await this.callAsync("workflow.step_input_matches", request)) as WorkflowStepInputMatchesResponse;
   }
 
-  workflowStepKey(request: WorkflowStepKeyRequest = {}): WorkflowStepKeyResponse {
+  workflowStepKey(request: WorkflowStepKeyRequest): WorkflowStepKeyResponse {
     return this.call("workflow.step_key", request) as WorkflowStepKeyResponse;
   }
 
   /** The asynchronous counterpart of `workflowStepKey`. */
-  async workflowStepKeyAsync(request: WorkflowStepKeyRequest = {}): Promise<WorkflowStepKeyResponse> {
+  async workflowStepKeyAsync(request: WorkflowStepKeyRequest): Promise<WorkflowStepKeyResponse> {
     return (await this.callAsync("workflow.step_key", request)) as WorkflowStepKeyResponse;
   }
 
   /** Runs the agent (`agent.run`): the request, the handlers and the cancellation signal. */
-  agentRun(request: AgentRunRequest = {}, handlers: AgentHandlers = {}, signal?: AbortSignal): AgentRunResponse {
+  agentRun(request: AgentRunRequest, handlers: AgentHandlers, signal?: AbortSignal): AgentRunResponse {
     this.requireOpen();
     const composed = composeAgent(this.call("agent.request.compose", composeInput(request, handlers)) as JsonObject, handlers);
     return this.core.runBlocking({ ...makeCall(this.core, "ish_ffi_agent_run_completion_v2", composed.request, composed.routes, undefined, composed.mask), routed: this.core.retainedFor(composed.request) }, signal) as AgentRunResponse;
   }
 
   /** The asynchronous counterpart of `agentRun`. */
-  async agentRunAsync(request: AgentRunRequest = {}, handlers: AgentHandlers = {}, signal?: AbortSignal): Promise<AgentRunResponse> {
+  async agentRunAsync(request: AgentRunRequest, handlers: AgentHandlers, signal?: AbortSignal): Promise<AgentRunResponse> {
     this.requireOpen();
     const composed = composeAgent((await this.callAsync("agent.request.compose", composeInput(request, handlers))) as JsonObject, handlers);
     return (await this.core.runAsync(makeCall(this.core, "ish_ffi_agent_run_completion_v2", composed.request, composed.routes, undefined, composed.mask), signal)) as AgentRunResponse;
   }
 
   /** Starts an agent stream (`agent.stream.open` and the run entry point); the run starts with the first pull. */
-  agentStream(request: AgentRunRequest = {}, handlers: AgentHandlers = {}, signal?: AbortSignal): AgentStream {
+  agentStream(request: AgentRunRequest, handlers: AgentHandlers, signal?: AbortSignal): AgentStream {
     this.requireOpen();
     const opened = this.call("agent.stream.open", {}) as AgentStreamOpenResponse;
     const composed = composeAgent(this.call("agent.request.compose", composeInput(request, handlers)) as JsonObject, handlers);
@@ -4391,7 +4391,7 @@ export class Client {
   }
 
   /** The asynchronous counterpart of `agentStream`. */
-  async agentStreamAsync(request: AgentRunRequest = {}, handlers: AgentHandlers = {}, signal?: AbortSignal): Promise<AgentStream> {
+  async agentStreamAsync(request: AgentRunRequest, handlers: AgentHandlers, signal?: AbortSignal): Promise<AgentStream> {
     this.requireOpen();
     const opened = (await this.callAsync("agent.stream.open", {})) as AgentStreamOpenResponse;
     const composed = composeAgent((await this.callAsync("agent.request.compose", composeInput(request, handlers))) as JsonObject, handlers);
@@ -4399,7 +4399,7 @@ export class Client {
   }
 
   /** A fleet of asynchronous subagent jobs run by host handlers. The handlers' names are the request's `subagents`. */
-  openAsyncFleet(request: AsyncJobsOpenFleetRequest = {}, handlers: { [name: string]: ToolHandler } = {}): AsyncDelegationFleet {
+  openAsyncFleet(request: AsyncJobsOpenFleetRequest, handlers: { [name: string]: ToolHandler }): AsyncDelegationFleet {
     this.requireOpen();
     const session = new Session(this.core, new Map(), tableRoute(handlers), ["__ish_fleet_closed"]);
     const response = this.retain("ish_ffi_async_jobs_open_fleet_completion", { ...request, subagents: namesOf(handlers, []) }, session) as unknown as AsyncJobsOpenFleetResponse;
@@ -4407,12 +4407,12 @@ export class Client {
   }
 
   /** The asynchronous counterpart of `openAsyncFleet`. */
-  async openAsyncFleetAsync(request: AsyncJobsOpenFleetRequest = {}, handlers: { [name: string]: ToolHandler } = {}): Promise<AsyncDelegationFleet> {
+  async openAsyncFleetAsync(request: AsyncJobsOpenFleetRequest, handlers: { [name: string]: ToolHandler }): Promise<AsyncDelegationFleet> {
     return this.openAsyncFleet(request, handlers);
   }
 
   /** The agent HTTP server: Rust owns the socket, the host serves the routes. The handlers' names are the request's `handlers`. */
-  openHttpServer(request: HttpServerOpenRequest = {}, handlers: { [name: string]: ToolHandler } = {}): AgentHttpServer {
+  openHttpServer(request: HttpServerOpenRequest, handlers: { [name: string]: ToolHandler }): AgentHttpServer {
     this.requireOpen();
     onlyNames(this.core, handlers, ["run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"]);
     const session = new Session(this.core, new Map(), tableRoute(handlers), ["__ish_http_server_closed"]);
@@ -4421,7 +4421,7 @@ export class Client {
   }
 
   /** The asynchronous counterpart of `openHttpServer`. */
-  async openHttpServerAsync(request: HttpServerOpenRequest = {}, handlers: { [name: string]: ToolHandler } = {}): Promise<AgentHttpServer> {
+  async openHttpServerAsync(request: HttpServerOpenRequest, handlers: { [name: string]: ToolHandler }): Promise<AgentHttpServer> {
     return this.openHttpServer(request, handlers);
   }
 

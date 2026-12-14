@@ -8,26 +8,16 @@ import java.util.*;
 /** A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth &lt;depth&gt; exceeded max_depth=&lt;max_depth&gt;. Delegation chain: &lt;a -&gt; b&gt;'. details: depth, max_depth, chain. */
 public final class RecursionDepthExceededException extends IshException {
   /** A RecursionDepthExceeded error (code subagent_depth_exceeded) with its details. */
-  public RecursionDepthExceededException(String message, JsonNode details) {
-    super(message, "subagent_depth_exceeded", details);
+  public RecursionDepthExceededException(String message, RecursionDepthExceededDetails details) {
+    super(message, "subagent_depth_exceeded", RecursionDepthExceededDetails.encode(details));
   }
 
   RecursionDepthExceededException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `depth` detail, when present and of its type. */
-  public Optional<Long> depth() {
-    return Json.opt(details, "depth", Json::asLong);
-  }
-
-  /** The `max_depth` detail, when present and of its type. */
-  public Optional<Long> maxDepth() {
-    return Json.opt(details, "max_depth", Json::asLong);
-  }
-
-  /** The `chain` detail, when present and of its type. */
-  public Optional<List<JsonNode>> chain() {
-    return Json.opt(details, "chain", Json.readList(Json::asJson));
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public RecursionDepthExceededDetails typedDetails() {
+    return RecursionDepthExceededDetails.decode(details);
   }
 }

@@ -4,13 +4,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._runtime import bind, created_handle, decode, filled, offload, registered, route_or_none, routes_of, run_call, run_handlers
-from .cancellation import Cancellation
+from ._kernel import Cancellation, bind, created_handle, decode, filled, in_thread, offload, registered, route_or_none, routes_of, run_call, run_handlers
 from .handlers import ToolHandler
 from .types import *
 
@@ -29,7 +27,7 @@ class PersistenceStore:
     @classmethod
     async def create_async(cls, client: Client, request: PersistenceCreateRequest) -> PersistenceStore:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> PersistenceStore:
@@ -46,7 +44,19 @@ class PersistenceStore:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> PersistenceStore:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> PersistenceStore:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     @property
     def db_path(self) -> str | None:
@@ -59,7 +69,7 @@ class PersistenceStore:
 
     async def await_durable_ack_async(self, request: PersistenceAwaitDurableAckRequest) -> PersistenceAwaitDurableAckResponse:
         """The async version of `await_durable_ack`."""
-        return await asyncio.to_thread(self.await_durable_ack, request)
+        return await in_thread(self.await_durable_ack, request)
 
     def flush(self, request: PersistenceFlushRequest) -> PersistenceFlushResponse:
         """Calls `persistence.flush`."""
@@ -67,7 +77,7 @@ class PersistenceStore:
 
     async def flush_async(self, request: PersistenceFlushRequest) -> PersistenceFlushResponse:
         """The async version of `flush`."""
-        return await asyncio.to_thread(self.flush, request)
+        return await in_thread(self.flush, request)
 
     def get_ring_buffer_stats(self, request: PersistenceRingBufferStatsRequest) -> PersistenceRingBufferStatsResponse:
         """Calls `persistence.ring_buffer_stats`."""
@@ -75,7 +85,7 @@ class PersistenceStore:
 
     async def get_ring_buffer_stats_async(self, request: PersistenceRingBufferStatsRequest) -> PersistenceRingBufferStatsResponse:
         """The async version of `get_ring_buffer_stats`."""
-        return await asyncio.to_thread(self.get_ring_buffer_stats, request)
+        return await in_thread(self.get_ring_buffer_stats, request)
 
     def start_trace(self, request: PersistenceTraceStartRequest) -> None:
         """Calls `persistence.trace.start`."""
@@ -84,7 +94,7 @@ class PersistenceStore:
 
     async def start_trace_async(self, request: PersistenceTraceStartRequest) -> None:
         """The async version of `start_trace`."""
-        return await asyncio.to_thread(self.start_trace, request)
+        return await in_thread(self.start_trace, request)
 
     def finish_trace(self, request: PersistenceTraceFinishRequest) -> None:
         """Calls `persistence.trace.finish`."""
@@ -93,7 +103,7 @@ class PersistenceStore:
 
     async def finish_trace_async(self, request: PersistenceTraceFinishRequest) -> None:
         """The async version of `finish_trace`."""
-        return await asyncio.to_thread(self.finish_trace, request)
+        return await in_thread(self.finish_trace, request)
 
     def list_traces(self, request: PersistenceTraceListRequest) -> PersistenceTraceListResponse:
         """Calls `persistence.trace.list`."""
@@ -101,7 +111,7 @@ class PersistenceStore:
 
     async def list_traces_async(self, request: PersistenceTraceListRequest) -> PersistenceTraceListResponse:
         """The async version of `list_traces`."""
-        return await asyncio.to_thread(self.list_traces, request)
+        return await in_thread(self.list_traces, request)
 
     def log_span(self, request: PersistenceSpanLogRequest) -> None:
         """Calls `persistence.span.log`."""
@@ -110,7 +120,7 @@ class PersistenceStore:
 
     async def log_span_async(self, request: PersistenceSpanLogRequest) -> None:
         """The async version of `log_span`."""
-        return await asyncio.to_thread(self.log_span, request)
+        return await in_thread(self.log_span, request)
 
     def list_spans(self, request: PersistenceSpanListRequest) -> PersistenceSpanListResponse:
         """Calls `persistence.span.list`."""
@@ -118,7 +128,7 @@ class PersistenceStore:
 
     async def list_spans_async(self, request: PersistenceSpanListRequest) -> PersistenceSpanListResponse:
         """The async version of `list_spans`."""
-        return await asyncio.to_thread(self.list_spans, request)
+        return await in_thread(self.list_spans, request)
 
     def save_session_message(self, request: PersistenceSessionSaveMessageRequest) -> None:
         """Calls `persistence.session.save_message`."""
@@ -127,7 +137,7 @@ class PersistenceStore:
 
     async def save_session_message_async(self, request: PersistenceSessionSaveMessageRequest) -> None:
         """The async version of `save_session_message`."""
-        return await asyncio.to_thread(self.save_session_message, request)
+        return await in_thread(self.save_session_message, request)
 
     def get_session_messages(self, request: PersistenceSessionGetMessagesRequest) -> PersistenceSessionGetMessagesResponse:
         """Calls `persistence.session.get_messages`."""
@@ -135,7 +145,7 @@ class PersistenceStore:
 
     async def get_session_messages_async(self, request: PersistenceSessionGetMessagesRequest) -> PersistenceSessionGetMessagesResponse:
         """The async version of `get_session_messages`."""
-        return await asyncio.to_thread(self.get_session_messages, request)
+        return await in_thread(self.get_session_messages, request)
 
     def save_step(self, request: PersistenceStepSaveRequest) -> PersistenceStepSaveResponse:
         """Calls `persistence.step.save`."""
@@ -143,7 +153,7 @@ class PersistenceStore:
 
     async def save_step_async(self, request: PersistenceStepSaveRequest) -> PersistenceStepSaveResponse:
         """The async version of `save_step`."""
-        return await asyncio.to_thread(self.save_step, request)
+        return await in_thread(self.save_step, request)
 
     def get_step(self, request: PersistenceStepGetRequest) -> PersistenceStepGetResponse:
         """Calls `persistence.step.get`."""
@@ -151,7 +161,7 @@ class PersistenceStore:
 
     async def get_step_async(self, request: PersistenceStepGetRequest) -> PersistenceStepGetResponse:
         """The async version of `get_step`."""
-        return await asyncio.to_thread(self.get_step, request)
+        return await in_thread(self.get_step, request)
 
     def get_workflow_steps(self, request: PersistenceWorkflowStepsRequest) -> PersistenceWorkflowStepsResponse:
         """Calls `persistence.workflow.steps`."""
@@ -159,7 +169,7 @@ class PersistenceStore:
 
     async def get_workflow_steps_async(self, request: PersistenceWorkflowStepsRequest) -> PersistenceWorkflowStepsResponse:
         """The async version of `get_workflow_steps`."""
-        return await asyncio.to_thread(self.get_workflow_steps, request)
+        return await in_thread(self.get_workflow_steps, request)
 
     def list_workflows(self, request: PersistenceWorkflowListRequest) -> PersistenceWorkflowListResponse:
         """Calls `persistence.workflow.list`."""
@@ -167,7 +177,7 @@ class PersistenceStore:
 
     async def list_workflows_async(self, request: PersistenceWorkflowListRequest) -> PersistenceWorkflowListResponse:
         """The async version of `list_workflows`."""
-        return await asyncio.to_thread(self.list_workflows, request)
+        return await in_thread(self.list_workflows, request)
 
     def save_intent(self, request: PersistenceIntentSaveRequest) -> PersistenceIntentSaveResponse:
         """Calls `persistence.intent.save`."""
@@ -175,7 +185,7 @@ class PersistenceStore:
 
     async def save_intent_async(self, request: PersistenceIntentSaveRequest) -> PersistenceIntentSaveResponse:
         """The async version of `save_intent`."""
-        return await asyncio.to_thread(self.save_intent, request)
+        return await in_thread(self.save_intent, request)
 
     def claim_irreversible_intent(self, request: PersistenceIntentClaimIrreversibleRequest) -> PersistenceIntentClaimIrreversibleResponse:
         """Calls `persistence.intent.claim_irreversible`."""
@@ -183,7 +193,7 @@ class PersistenceStore:
 
     async def claim_irreversible_intent_async(self, request: PersistenceIntentClaimIrreversibleRequest) -> PersistenceIntentClaimIrreversibleResponse:
         """The async version of `claim_irreversible_intent`."""
-        return await asyncio.to_thread(self.claim_irreversible_intent, request)
+        return await in_thread(self.claim_irreversible_intent, request)
 
     def get_intent(self, request: PersistenceIntentGetRequest) -> PersistenceIntentGetResponse:
         """Calls `persistence.intent.get`."""
@@ -191,7 +201,7 @@ class PersistenceStore:
 
     async def get_intent_async(self, request: PersistenceIntentGetRequest) -> PersistenceIntentGetResponse:
         """The async version of `get_intent`."""
-        return await asyncio.to_thread(self.get_intent, request)
+        return await in_thread(self.get_intent, request)
 
     def get_intent_by_idempotency_key(self, request: PersistenceIntentGetByKeyRequest) -> PersistenceIntentGetByKeyResponse:
         """Calls `persistence.intent.get_by_key`."""
@@ -199,7 +209,7 @@ class PersistenceStore:
 
     async def get_intent_by_idempotency_key_async(self, request: PersistenceIntentGetByKeyRequest) -> PersistenceIntentGetByKeyResponse:
         """The async version of `get_intent_by_idempotency_key`."""
-        return await asyncio.to_thread(self.get_intent_by_idempotency_key, request)
+        return await in_thread(self.get_intent_by_idempotency_key, request)
 
     def update_intent_status(self, request: PersistenceIntentUpdateRequest) -> PersistenceIntentUpdateResponse:
         """Calls `persistence.intent.update`."""
@@ -207,7 +217,7 @@ class PersistenceStore:
 
     async def update_intent_status_async(self, request: PersistenceIntentUpdateRequest) -> PersistenceIntentUpdateResponse:
         """The async version of `update_intent_status`."""
-        return await asyncio.to_thread(self.update_intent_status, request)
+        return await in_thread(self.update_intent_status, request)
 
     def save_snapshot(self, request: PersistenceSnapshotSaveRequest) -> None:
         """Calls `persistence.snapshot.save`."""
@@ -216,7 +226,7 @@ class PersistenceStore:
 
     async def save_snapshot_async(self, request: PersistenceSnapshotSaveRequest) -> None:
         """The async version of `save_snapshot`."""
-        return await asyncio.to_thread(self.save_snapshot, request)
+        return await in_thread(self.save_snapshot, request)
 
     def get_snapshot(self, request: PersistenceSnapshotGetRequest) -> PersistenceSnapshotGetResponse:
         """Calls `persistence.snapshot.get`."""
@@ -224,7 +234,7 @@ class PersistenceStore:
 
     async def get_snapshot_async(self, request: PersistenceSnapshotGetRequest) -> PersistenceSnapshotGetResponse:
         """The async version of `get_snapshot`."""
-        return await asyncio.to_thread(self.get_snapshot, request)
+        return await in_thread(self.get_snapshot, request)
 
     def save_snapshot_claimed(self, request: PersistenceSnapshotSaveClaimedRequest) -> PersistenceSnapshotSaveClaimedResponse:
         """Calls `persistence.snapshot.save_claimed`."""
@@ -232,7 +242,7 @@ class PersistenceStore:
 
     async def save_snapshot_claimed_async(self, request: PersistenceSnapshotSaveClaimedRequest) -> PersistenceSnapshotSaveClaimedResponse:
         """The async version of `save_snapshot_claimed`."""
-        return await asyncio.to_thread(self.save_snapshot_claimed, request)
+        return await in_thread(self.save_snapshot_claimed, request)
 
     def claim_resume(self, request: PersistenceSnapshotClaimResumeRequest) -> PersistenceSnapshotClaimResumeResponse:
         """Calls `persistence.snapshot.claim_resume`."""
@@ -240,7 +250,7 @@ class PersistenceStore:
 
     async def claim_resume_async(self, request: PersistenceSnapshotClaimResumeRequest) -> PersistenceSnapshotClaimResumeResponse:
         """The async version of `claim_resume`."""
-        return await asyncio.to_thread(self.claim_resume, request)
+        return await in_thread(self.claim_resume, request)
 
     def finish_resume(self, request: PersistenceSnapshotFinishResumeRequest) -> PersistenceSnapshotFinishResumeResponse:
         """Calls `persistence.snapshot.finish_resume`."""
@@ -248,7 +258,7 @@ class PersistenceStore:
 
     async def finish_resume_async(self, request: PersistenceSnapshotFinishResumeRequest) -> PersistenceSnapshotFinishResumeResponse:
         """The async version of `finish_resume`."""
-        return await asyncio.to_thread(self.finish_resume, request)
+        return await in_thread(self.finish_resume, request)
 
     def get_resume_claim(self, request: PersistenceSnapshotGetResumeClaimRequest) -> PersistenceSnapshotGetResumeClaimResponse:
         """Calls `persistence.snapshot.get_resume_claim`."""
@@ -256,7 +266,7 @@ class PersistenceStore:
 
     async def get_resume_claim_async(self, request: PersistenceSnapshotGetResumeClaimRequest) -> PersistenceSnapshotGetResumeClaimResponse:
         """The async version of `get_resume_claim`."""
-        return await asyncio.to_thread(self.get_resume_claim, request)
+        return await in_thread(self.get_resume_claim, request)
 
     def reconcile_resume(self, request: PersistenceSnapshotReconcileResumeRequest) -> PersistenceSnapshotReconcileResumeResponse:
         """Calls `persistence.snapshot.reconcile_resume`."""
@@ -264,7 +274,7 @@ class PersistenceStore:
 
     async def reconcile_resume_async(self, request: PersistenceSnapshotReconcileResumeRequest) -> PersistenceSnapshotReconcileResumeResponse:
         """The async version of `reconcile_resume`."""
-        return await asyncio.to_thread(self.reconcile_resume, request)
+        return await in_thread(self.reconcile_resume, request)
 
     def prepare_side_effect(self, request: PersistenceSideEffectPrepareRequest) -> PersistenceSideEffectPrepareResponse:
         """Calls `persistence.side_effect.prepare`."""
@@ -272,7 +282,7 @@ class PersistenceStore:
 
     async def prepare_side_effect_async(self, request: PersistenceSideEffectPrepareRequest) -> PersistenceSideEffectPrepareResponse:
         """The async version of `prepare_side_effect`."""
-        return await asyncio.to_thread(self.prepare_side_effect, request)
+        return await in_thread(self.prepare_side_effect, request)
 
     def finish_side_effect(self, request: PersistenceSideEffectFinishRequest) -> None:
         """Calls `persistence.side_effect.finish`."""
@@ -281,7 +291,7 @@ class PersistenceStore:
 
     async def finish_side_effect_async(self, request: PersistenceSideEffectFinishRequest) -> None:
         """The async version of `finish_side_effect`."""
-        return await asyncio.to_thread(self.finish_side_effect, request)
+        return await in_thread(self.finish_side_effect, request)
 
     def resolve_side_effect_status(self, request: PersistenceSideEffectResolveStatusRequest) -> PersistenceSideEffectResolveStatusResponse:
         """Calls `persistence.side_effect.resolve_status`."""
@@ -289,7 +299,7 @@ class PersistenceStore:
 
     async def resolve_side_effect_status_async(self, request: PersistenceSideEffectResolveStatusRequest) -> PersistenceSideEffectResolveStatusResponse:
         """The async version of `resolve_side_effect_status`."""
-        return await asyncio.to_thread(self.resolve_side_effect_status, request)
+        return await in_thread(self.resolve_side_effect_status, request)
 
     def set_diagnostic_capacity(self, request: PersistenceTelemetryRequest) -> None:
         """Calls `persistence.telemetry`."""
@@ -298,7 +308,7 @@ class PersistenceStore:
 
     async def set_diagnostic_capacity_async(self, request: PersistenceTelemetryRequest) -> None:
         """The async version of `set_diagnostic_capacity`."""
-        return await asyncio.to_thread(self.set_diagnostic_capacity, request)
+        return await in_thread(self.set_diagnostic_capacity, request)
 
     def diagnostics(self, request: PersistenceTelemetryRequest) -> PersistenceTelemetryResponse:
         """Calls `persistence.telemetry`."""
@@ -306,7 +316,7 @@ class PersistenceStore:
 
     async def diagnostics_async(self, request: PersistenceTelemetryRequest) -> PersistenceTelemetryResponse:
         """The async version of `diagnostics`."""
-        return await asyncio.to_thread(self.diagnostics, request)
+        return await in_thread(self.diagnostics, request)
 
     def clear_diagnostics(self, request: PersistenceTelemetryRequest) -> None:
         """Calls `persistence.telemetry`."""
@@ -315,7 +325,7 @@ class PersistenceStore:
 
     async def clear_diagnostics_async(self, request: PersistenceTelemetryRequest) -> None:
         """The async version of `clear_diagnostics`."""
-        return await asyncio.to_thread(self.clear_diagnostics, request)
+        return await in_thread(self.clear_diagnostics, request)
 
     def record_diagnostic(self, request: PersistenceTelemetryRequest) -> None:
         """Calls `persistence.telemetry`."""
@@ -324,7 +334,7 @@ class PersistenceStore:
 
     async def record_diagnostic_async(self, request: PersistenceTelemetryRequest) -> None:
         """The async version of `record_diagnostic`."""
-        return await asyncio.to_thread(self.record_diagnostic, request)
+        return await in_thread(self.record_diagnostic, request)
 
     def record_commit_latency(self, request: PersistenceTelemetryRequest) -> None:
         """Calls `persistence.telemetry`."""
@@ -333,7 +343,7 @@ class PersistenceStore:
 
     async def record_commit_latency_async(self, request: PersistenceTelemetryRequest) -> None:
         """The async version of `record_commit_latency`."""
-        return await asyncio.to_thread(self.record_commit_latency, request)
+        return await in_thread(self.record_commit_latency, request)
 
     def get_commit_latency_percentiles(self, request: PersistenceTelemetryRequest) -> PersistenceTelemetryResponse:
         """Calls `persistence.telemetry`."""
@@ -341,7 +351,7 @@ class PersistenceStore:
 
     async def get_commit_latency_percentiles_async(self, request: PersistenceTelemetryRequest) -> PersistenceTelemetryResponse:
         """The async version of `get_commit_latency_percentiles`."""
-        return await asyncio.to_thread(self.get_commit_latency_percentiles, request)
+        return await in_thread(self.get_commit_latency_percentiles, request)
 
     def wal_mode(self, request: PersistenceInfoRequest) -> PersistenceInfoResponse:
         """Calls `persistence.info`."""
@@ -349,7 +359,7 @@ class PersistenceStore:
 
     async def wal_mode_async(self, request: PersistenceInfoRequest) -> PersistenceInfoResponse:
         """The async version of `wal_mode`."""
-        return await asyncio.to_thread(self.wal_mode, request)
+        return await in_thread(self.wal_mode, request)
 
     def get_step_result(self, request: PersistenceStepResultRequest) -> PersistenceStepResultResponse:
         """Calls `persistence.step.result`."""
@@ -357,7 +367,7 @@ class PersistenceStore:
 
     async def get_step_result_async(self, request: PersistenceStepResultRequest) -> PersistenceStepResultResponse:
         """The async version of `get_step_result`."""
-        return await asyncio.to_thread(self.get_step_result, request)
+        return await in_thread(self.get_step_result, request)
 
     def list_spans_by_trace(self, request: PersistenceSpanListAllRequest) -> PersistenceSpanListAllResponse:
         """Calls `persistence.span.list_all`."""
@@ -365,7 +375,7 @@ class PersistenceStore:
 
     async def list_spans_by_trace_async(self, request: PersistenceSpanListAllRequest) -> PersistenceSpanListAllResponse:
         """The async version of `list_spans_by_trace`."""
-        return await asyncio.to_thread(self.list_spans_by_trace, request)
+        return await in_thread(self.list_spans_by_trace, request)
 
     def commit_latency_samples(self, request: PersistenceLatencySamplesRequest) -> PersistenceLatencySamplesResponse:
         """Calls `persistence.latency_samples`."""
@@ -373,7 +383,7 @@ class PersistenceStore:
 
     async def commit_latency_samples_async(self, request: PersistenceLatencySamplesRequest) -> PersistenceLatencySamplesResponse:
         """The async version of `commit_latency_samples`."""
-        return await asyncio.to_thread(self.commit_latency_samples, request)
+        return await in_thread(self.commit_latency_samples, request)
 
 
 class ContextStore:
@@ -387,7 +397,7 @@ class ContextStore:
     @classmethod
     async def create_async(cls, client: Client, request: ContextCreateRequest) -> ContextStore:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> ContextStore:
@@ -404,7 +414,19 @@ class ContextStore:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ContextStore:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ContextStore:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     @property
     def storage_directory(self) -> str | None:
@@ -417,7 +439,7 @@ class ContextStore:
 
     async def set_async(self, request: ContextSetRequest) -> ContextSetResponse:
         """The async version of `set`."""
-        return await asyncio.to_thread(self.set, request)
+        return await in_thread(self.set, request)
 
     def get(self, request: ContextGetRequest) -> ContextGetResponse:
         """Calls `context.get`."""
@@ -425,7 +447,7 @@ class ContextStore:
 
     async def get_async(self, request: ContextGetRequest) -> ContextGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def has(self, request: ContextHasRequest) -> ContextHasResponse:
         """Calls `context.has`."""
@@ -433,7 +455,7 @@ class ContextStore:
 
     async def has_async(self, request: ContextHasRequest) -> ContextHasResponse:
         """The async version of `has`."""
-        return await asyncio.to_thread(self.has, request)
+        return await in_thread(self.has, request)
 
     def delete(self, request: ContextDeleteRequest) -> ContextDeleteResponse:
         """Calls `context.delete`."""
@@ -441,7 +463,7 @@ class ContextStore:
 
     async def delete_async(self, request: ContextDeleteRequest) -> ContextDeleteResponse:
         """The async version of `delete`."""
-        return await asyncio.to_thread(self.delete, request)
+        return await in_thread(self.delete, request)
 
     def list(self, request: ContextListRequest) -> ContextListResponse:
         """Calls `context.list`."""
@@ -449,7 +471,7 @@ class ContextStore:
 
     async def list_async(self, request: ContextListRequest) -> ContextListResponse:
         """The async version of `list`."""
-        return await asyncio.to_thread(self.list, request)
+        return await in_thread(self.list, request)
 
     def prompt(self, request: ContextPromptRequest) -> ContextPromptResponse:
         """Calls `context.prompt`."""
@@ -457,7 +479,7 @@ class ContextStore:
 
     async def prompt_async(self, request: ContextPromptRequest) -> ContextPromptResponse:
         """The async version of `prompt`."""
-        return await asyncio.to_thread(self.prompt, request)
+        return await in_thread(self.prompt, request)
 
     def inspect_document(self, request: ContextDocumentInspectRequest) -> ContextDocumentInspectResponse:
         """Calls `context.document.inspect`."""
@@ -465,7 +487,7 @@ class ContextStore:
 
     async def inspect_document_async(self, request: ContextDocumentInspectRequest) -> ContextDocumentInspectResponse:
         """The async version of `inspect_document`."""
-        return await asyncio.to_thread(self.inspect_document, request)
+        return await in_thread(self.inspect_document, request)
 
     def search_document(self, request: ContextDocumentSearchRequest) -> ContextDocumentSearchResponse:
         """Calls `context.document.search`."""
@@ -473,7 +495,7 @@ class ContextStore:
 
     async def search_document_async(self, request: ContextDocumentSearchRequest) -> ContextDocumentSearchResponse:
         """The async version of `search_document`."""
-        return await asyncio.to_thread(self.search_document, request)
+        return await in_thread(self.search_document, request)
 
     def compare_document(self, request: ContextDocumentCompareRequest) -> ContextDocumentCompareResponse:
         """Calls `context.document.compare`."""
@@ -481,7 +503,7 @@ class ContextStore:
 
     async def compare_document_async(self, request: ContextDocumentCompareRequest) -> ContextDocumentCompareResponse:
         """The async version of `compare_document`."""
-        return await asyncio.to_thread(self.compare_document, request)
+        return await in_thread(self.compare_document, request)
 
     def read_document(self, request: ContextDocumentReadRequest) -> ContextDocumentReadResponse:
         """Calls `context.document.read`."""
@@ -489,7 +511,7 @@ class ContextStore:
 
     async def read_document_async(self, request: ContextDocumentReadRequest) -> ContextDocumentReadResponse:
         """The async version of `read_document`."""
-        return await asyncio.to_thread(self.read_document, request)
+        return await in_thread(self.read_document, request)
 
     def document_stats(self, request: ContextDocumentStatsRequest) -> ContextDocumentStatsResponse:
         """Calls `context.document.stats`."""
@@ -497,7 +519,7 @@ class ContextStore:
 
     async def document_stats_async(self, request: ContextDocumentStatsRequest) -> ContextDocumentStatsResponse:
         """The async version of `document_stats`."""
-        return await asyncio.to_thread(self.document_stats, request)
+        return await in_thread(self.document_stats, request)
 
     def read_lines(self, request: ContextReadLinesRequest) -> ContextReadLinesResponse:
         """Calls `context.read_lines`."""
@@ -505,7 +527,7 @@ class ContextStore:
 
     async def read_lines_async(self, request: ContextReadLinesRequest) -> ContextReadLinesResponse:
         """The async version of `read_lines`."""
-        return await asyncio.to_thread(self.read_lines, request)
+        return await in_thread(self.read_lines, request)
 
     def read_bytes(self, request: ContextReadBytesRequest) -> ContextReadBytesResponse:
         """Calls `context.read_bytes`."""
@@ -513,7 +535,7 @@ class ContextStore:
 
     async def read_bytes_async(self, request: ContextReadBytesRequest) -> ContextReadBytesResponse:
         """The async version of `read_bytes`."""
-        return await asyncio.to_thread(self.read_bytes, request)
+        return await in_thread(self.read_bytes, request)
 
     def read_formatted_slice(self, request: ContextReadFormattedRequest) -> ContextReadFormattedResponse:
         """Calls `context.read_formatted`."""
@@ -521,7 +543,7 @@ class ContextStore:
 
     async def read_formatted_slice_async(self, request: ContextReadFormattedRequest) -> ContextReadFormattedResponse:
         """The async version of `read_formatted_slice`."""
-        return await asyncio.to_thread(self.read_formatted_slice, request)
+        return await in_thread(self.read_formatted_slice, request)
 
     def search_formatted(self, request: ContextSearchFormattedRequest) -> ContextSearchFormattedResponse:
         """Calls `context.search_formatted`."""
@@ -529,7 +551,7 @@ class ContextStore:
 
     async def search_formatted_async(self, request: ContextSearchFormattedRequest) -> ContextSearchFormattedResponse:
         """The async version of `search_formatted`."""
-        return await asyncio.to_thread(self.search_formatted, request)
+        return await in_thread(self.search_formatted, request)
 
     def list_formatted(self, request: ContextListFormattedRequest) -> ContextListFormattedResponse:
         """Calls `context.list_formatted`."""
@@ -537,7 +559,7 @@ class ContextStore:
 
     async def list_formatted_async(self, request: ContextListFormattedRequest) -> ContextListFormattedResponse:
         """The async version of `list_formatted`."""
-        return await asyncio.to_thread(self.list_formatted, request)
+        return await in_thread(self.list_formatted, request)
 
     def grep(self, request: ContextGrepRequest) -> ContextGrepResponse:
         """Calls `context.grep`."""
@@ -545,7 +567,7 @@ class ContextStore:
 
     async def grep_async(self, request: ContextGrepRequest) -> ContextGrepResponse:
         """The async version of `grep`."""
-        return await asyncio.to_thread(self.grep, request)
+        return await in_thread(self.grep, request)
 
     def append(self, request: ContextAppendRequest) -> ContextAppendResponse:
         """Calls `context.append`."""
@@ -553,7 +575,7 @@ class ContextStore:
 
     async def append_async(self, request: ContextAppendRequest) -> ContextAppendResponse:
         """The async version of `append`."""
-        return await asyncio.to_thread(self.append, request)
+        return await in_thread(self.append, request)
 
     def replace_lines(self, request: ContextReplaceLinesRequest) -> ContextReplaceLinesResponse:
         """Calls `context.replace_lines`."""
@@ -561,7 +583,7 @@ class ContextStore:
 
     async def replace_lines_async(self, request: ContextReplaceLinesRequest) -> ContextReplaceLinesResponse:
         """The async version of `replace_lines`."""
-        return await asyncio.to_thread(self.replace_lines, request)
+        return await in_thread(self.replace_lines, request)
 
     def list_sections(self, request: ContextSectionsRequest) -> ContextSectionsResponse:
         """Calls `context.sections`."""
@@ -569,7 +591,7 @@ class ContextStore:
 
     async def list_sections_async(self, request: ContextSectionsRequest) -> ContextSectionsResponse:
         """The async version of `list_sections`."""
-        return await asyncio.to_thread(self.list_sections, request)
+        return await in_thread(self.list_sections, request)
 
     def section(self, request: ContextSectionRequest) -> ContextSectionResponse:
         """Calls `context.section`."""
@@ -577,7 +599,7 @@ class ContextStore:
 
     async def section_async(self, request: ContextSectionRequest) -> ContextSectionResponse:
         """The async version of `section`."""
-        return await asyncio.to_thread(self.section, request)
+        return await in_thread(self.section, request)
 
     def project(self, request: ContextProjectRequest) -> ContextProjectResponse:
         """Calls `context.project`."""
@@ -585,7 +607,7 @@ class ContextStore:
 
     async def project_async(self, request: ContextProjectRequest) -> ContextProjectResponse:
         """The async version of `project`."""
-        return await asyncio.to_thread(self.project, request)
+        return await in_thread(self.project, request)
 
     def patch(self, request: ContextPatchRequest) -> ContextPatchResponse:
         """Calls `context.patch`."""
@@ -593,7 +615,7 @@ class ContextStore:
 
     async def patch_async(self, request: ContextPatchRequest) -> ContextPatchResponse:
         """The async version of `patch`."""
-        return await asyncio.to_thread(self.patch, request)
+        return await in_thread(self.patch, request)
 
     def blackboard_action(self, request: ContextBlackboardActionRequest) -> ContextBlackboardActionResponse:
         """Calls `context.blackboard.action`."""
@@ -601,7 +623,7 @@ class ContextStore:
 
     async def blackboard_action_async(self, request: ContextBlackboardActionRequest) -> ContextBlackboardActionResponse:
         """The async version of `blackboard_action`."""
-        return await asyncio.to_thread(self.blackboard_action, request)
+        return await in_thread(self.blackboard_action, request)
 
     def tool_action(self, request: ContextToolActionRequest) -> ContextToolActionResponse:
         """Calls `context.tool_action`."""
@@ -609,7 +631,7 @@ class ContextStore:
 
     async def tool_action_async(self, request: ContextToolActionRequest) -> ContextToolActionResponse:
         """The async version of `tool_action`."""
-        return await asyncio.to_thread(self.tool_action, request)
+        return await in_thread(self.tool_action, request)
 
     def clear(self, request: ContextClearRequest) -> None:
         """Calls `context.clear`."""
@@ -618,7 +640,7 @@ class ContextStore:
 
     async def clear_async(self, request: ContextClearRequest) -> None:
         """The async version of `clear`."""
-        return await asyncio.to_thread(self.clear, request)
+        return await in_thread(self.clear, request)
 
     def agent_tools(self, request: ContextAgentToolsRequest) -> ContextAgentToolsResponse:
         """Calls `context.agent_tools`."""
@@ -626,7 +648,7 @@ class ContextStore:
 
     async def agent_tools_async(self, request: ContextAgentToolsRequest) -> ContextAgentToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
     def check_storage_path(self, request: ContextCheckStoragePathRequest) -> ContextCheckStoragePathResponse:
         """Calls `context.check_storage_path`."""
@@ -634,7 +656,7 @@ class ContextStore:
 
     async def check_storage_path_async(self, request: ContextCheckStoragePathRequest) -> ContextCheckStoragePathResponse:
         """The async version of `check_storage_path`."""
-        return await asyncio.to_thread(self.check_storage_path, request)
+        return await in_thread(self.check_storage_path, request)
 
     def read_file(self, request: ContextFileReadRequest) -> ContextFileReadResponse:
         """Calls `context.file.read`."""
@@ -642,7 +664,7 @@ class ContextStore:
 
     async def read_file_async(self, request: ContextFileReadRequest) -> ContextFileReadResponse:
         """The async version of `read_file`."""
-        return await asyncio.to_thread(self.read_file, request)
+        return await in_thread(self.read_file, request)
 
     def write_file(self, request: ContextFileWriteRequest) -> ContextFileWriteResponse:
         """Calls `context.file.write`."""
@@ -650,7 +672,7 @@ class ContextStore:
 
     async def write_file_async(self, request: ContextFileWriteRequest) -> ContextFileWriteResponse:
         """The async version of `write_file`."""
-        return await asyncio.to_thread(self.write_file, request)
+        return await in_thread(self.write_file, request)
 
 
 class MemoryStore:
@@ -664,7 +686,7 @@ class MemoryStore:
     @classmethod
     async def create_async(cls, client: Client, request: MemoryCreateRequest) -> MemoryStore:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> MemoryStore:
@@ -681,7 +703,19 @@ class MemoryStore:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> MemoryStore:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> MemoryStore:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def store(self, request: MemoryStoreRequest) -> None:
         """Calls `memory.store`."""
@@ -690,7 +724,7 @@ class MemoryStore:
 
     async def store_async(self, request: MemoryStoreRequest) -> None:
         """The async version of `store`."""
-        return await asyncio.to_thread(self.store, request)
+        return await in_thread(self.store, request)
 
     def get(self, request: MemoryGetRequest) -> MemoryGetResponse:
         """Calls `memory.get`."""
@@ -698,7 +732,7 @@ class MemoryStore:
 
     async def get_async(self, request: MemoryGetRequest) -> MemoryGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def search(self, request: MemorySearchRequest) -> MemorySearchResponse:
         """Calls `memory.search`."""
@@ -706,7 +740,7 @@ class MemoryStore:
 
     async def search_async(self, request: MemorySearchRequest) -> MemorySearchResponse:
         """The async version of `search`."""
-        return await asyncio.to_thread(self.search, request)
+        return await in_thread(self.search, request)
 
     def recall_formatted(self, request: MemoryRecallRequest) -> MemoryRecallResponse:
         """Calls `memory.recall`."""
@@ -714,7 +748,7 @@ class MemoryStore:
 
     async def recall_formatted_async(self, request: MemoryRecallRequest) -> MemoryRecallResponse:
         """The async version of `recall_formatted`."""
-        return await asyncio.to_thread(self.recall_formatted, request)
+        return await in_thread(self.recall_formatted, request)
 
     def get_system_prompt_block(self, request: MemoryPromptRequest) -> MemoryPromptResponse:
         """Calls `memory.prompt`."""
@@ -722,7 +756,7 @@ class MemoryStore:
 
     async def get_system_prompt_block_async(self, request: MemoryPromptRequest) -> MemoryPromptResponse:
         """The async version of `get_system_prompt_block`."""
-        return await asyncio.to_thread(self.get_system_prompt_block, request)
+        return await in_thread(self.get_system_prompt_block, request)
 
     def clear(self, request: MemoryClearRequest) -> None:
         """Calls `memory.clear`."""
@@ -731,7 +765,7 @@ class MemoryStore:
 
     async def clear_async(self, request: MemoryClearRequest) -> None:
         """The async version of `clear`."""
-        return await asyncio.to_thread(self.clear, request)
+        return await in_thread(self.clear, request)
 
     def agent_tools(self, request: MemoryAgentToolsRequest) -> MemoryAgentToolsResponse:
         """Calls `memory.agent_tools`."""
@@ -739,7 +773,7 @@ class MemoryStore:
 
     async def agent_tools_async(self, request: MemoryAgentToolsRequest) -> MemoryAgentToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
 
 class EvaluationClient:
@@ -759,7 +793,19 @@ class EvaluationClient:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> EvaluationClient:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> EvaluationClient:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def parse_jsonl(self, request: EvalParseJsonlRequest) -> EvalParseJsonlResponse:
         """Calls `eval.parse_jsonl`."""
@@ -767,7 +813,7 @@ class EvaluationClient:
 
     async def parse_jsonl_async(self, request: EvalParseJsonlRequest) -> EvalParseJsonlResponse:
         """The async version of `parse_jsonl`."""
-        return await asyncio.to_thread(self.parse_jsonl, request)
+        return await in_thread(self.parse_jsonl, request)
 
     def format_scoreboard(self, request: EvalFormatScoreboardRequest) -> EvalFormatScoreboardResponse:
         """Calls `eval.format_scoreboard`."""
@@ -775,7 +821,7 @@ class EvaluationClient:
 
     async def format_scoreboard_async(self, request: EvalFormatScoreboardRequest) -> EvalFormatScoreboardResponse:
         """The async version of `format_scoreboard`."""
-        return await asyncio.to_thread(self.format_scoreboard, request)
+        return await in_thread(self.format_scoreboard, request)
 
     def case_id(self, request: EvalCaseIdRequest) -> EvalCaseIdResponse:
         """Calls `eval.case_id`."""
@@ -783,7 +829,7 @@ class EvaluationClient:
 
     async def case_id_async(self, request: EvalCaseIdRequest) -> EvalCaseIdResponse:
         """The async version of `case_id`."""
-        return await asyncio.to_thread(self.case_id, request)
+        return await in_thread(self.case_id, request)
 
     def normalize_concurrency(self, request: EvalNormalizeConcurrencyRequest) -> EvalNormalizeConcurrencyResponse:
         """Calls `eval.normalize_concurrency`."""
@@ -791,7 +837,7 @@ class EvaluationClient:
 
     async def normalize_concurrency_async(self, request: EvalNormalizeConcurrencyRequest) -> EvalNormalizeConcurrencyResponse:
         """The async version of `normalize_concurrency`."""
-        return await asyncio.to_thread(self.normalize_concurrency, request)
+        return await in_thread(self.normalize_concurrency, request)
 
     def validate_cases(self, request: EvalValidateCasesRequest) -> EvalValidateCasesResponse:
         """Calls `eval.validate_cases`."""
@@ -799,7 +845,7 @@ class EvaluationClient:
 
     async def validate_cases_async(self, request: EvalValidateCasesRequest) -> EvalValidateCasesResponse:
         """The async version of `validate_cases`."""
-        return await asyncio.to_thread(self.validate_cases, request)
+        return await in_thread(self.validate_cases, request)
 
     def evaluate_case(self, request: EvalCaseRequest) -> EvalCaseResponse:
         """Calls `eval.case`."""
@@ -807,7 +853,7 @@ class EvaluationClient:
 
     async def evaluate_case_async(self, request: EvalCaseRequest) -> EvalCaseResponse:
         """The async version of `evaluate_case`."""
-        return await asyncio.to_thread(self.evaluate_case, request)
+        return await in_thread(self.evaluate_case, request)
 
     def assert_case(self, request: EvalAssertRequest) -> EvalAssertResponse:
         """Calls `eval.assert`."""
@@ -815,7 +861,7 @@ class EvaluationClient:
 
     async def assert_case_async(self, request: EvalAssertRequest) -> EvalAssertResponse:
         """The async version of `assert_case`."""
-        return await asyncio.to_thread(self.assert_case, request)
+        return await in_thread(self.assert_case, request)
 
     def aggregate(self, request: EvalAggregateRequest) -> EvalAggregateResponse:
         """Calls `eval.aggregate`."""
@@ -823,7 +869,7 @@ class EvaluationClient:
 
     async def aggregate_async(self, request: EvalAggregateRequest) -> EvalAggregateResponse:
         """The async version of `aggregate`."""
-        return await asyncio.to_thread(self.aggregate, request)
+        return await in_thread(self.aggregate, request)
 
     def build_suite(self, request: EvalSuiteRequest) -> EvalSuiteResponse:
         """Calls `eval.suite`."""
@@ -831,7 +877,7 @@ class EvaluationClient:
 
     async def build_suite_async(self, request: EvalSuiteRequest) -> EvalSuiteResponse:
         """The async version of `build_suite`."""
-        return await asyncio.to_thread(self.build_suite, request)
+        return await in_thread(self.build_suite, request)
 
     def prepare_run(self, request: EvalRunPrepareRequest) -> EvalRunPrepareResponse:
         """Calls `eval.run.prepare`."""
@@ -839,7 +885,7 @@ class EvaluationClient:
 
     async def prepare_run_async(self, request: EvalRunPrepareRequest) -> EvalRunPrepareResponse:
         """The async version of `prepare_run`."""
-        return await asyncio.to_thread(self.prepare_run, request)
+        return await in_thread(self.prepare_run, request)
 
     def record_run_case(self, request: EvalRunRecordCaseRequest) -> EvalRunRecordCaseResponse:
         """Calls `eval.run.record_case`."""
@@ -847,7 +893,7 @@ class EvaluationClient:
 
     async def record_run_case_async(self, request: EvalRunRecordCaseRequest) -> EvalRunRecordCaseResponse:
         """The async version of `record_run_case`."""
-        return await asyncio.to_thread(self.record_run_case, request)
+        return await in_thread(self.record_run_case, request)
 
     def finish_run(self, request: EvalRunFinishRequest) -> EvalRunFinishResponse:
         """Calls `eval.run.finish`."""
@@ -855,7 +901,7 @@ class EvaluationClient:
 
     async def finish_run_async(self, request: EvalRunFinishRequest) -> EvalRunFinishResponse:
         """The async version of `finish_run`."""
-        return await asyncio.to_thread(self.finish_run, request)
+        return await in_thread(self.finish_run, request)
 
     def replay_artifact(self, request: EvalReplayArtifactRequest) -> EvalReplayArtifactResponse:
         """Calls `eval.replay_artifact`."""
@@ -863,7 +909,7 @@ class EvaluationClient:
 
     async def replay_artifact_async(self, request: EvalReplayArtifactRequest) -> EvalReplayArtifactResponse:
         """The async version of `replay_artifact`."""
-        return await asyncio.to_thread(self.replay_artifact, request)
+        return await in_thread(self.replay_artifact, request)
 
     def aggregate_by_tag(self, request: EvalAggregateByTagRequest) -> EvalAggregateByTagResponse:
         """Calls `eval.aggregate_by_tag`."""
@@ -871,7 +917,7 @@ class EvaluationClient:
 
     async def aggregate_by_tag_async(self, request: EvalAggregateByTagRequest) -> EvalAggregateByTagResponse:
         """The async version of `aggregate_by_tag`."""
-        return await asyncio.to_thread(self.aggregate_by_tag, request)
+        return await in_thread(self.aggregate_by_tag, request)
 
     def quality_gate(self, request: EvalQualityGateRequest) -> EvalQualityGateResponse:
         """Calls `eval.quality_gate`."""
@@ -879,7 +925,7 @@ class EvaluationClient:
 
     async def quality_gate_async(self, request: EvalQualityGateRequest) -> EvalQualityGateResponse:
         """The async version of `quality_gate`."""
-        return await asyncio.to_thread(self.quality_gate, request)
+        return await in_thread(self.quality_gate, request)
 
     def diff(self, request: EvalDiffRequest) -> EvalDiffResponse:
         """Calls `eval.diff`."""
@@ -887,7 +933,7 @@ class EvaluationClient:
 
     async def diff_async(self, request: EvalDiffRequest) -> EvalDiffResponse:
         """The async version of `diff`."""
-        return await asyncio.to_thread(self.diff, request)
+        return await in_thread(self.diff, request)
 
     def save_run(self, request: EvalRunSaveRequest) -> EvalRunSaveResponse:
         """Calls `eval.run.save`."""
@@ -895,7 +941,7 @@ class EvaluationClient:
 
     async def save_run_async(self, request: EvalRunSaveRequest) -> EvalRunSaveResponse:
         """The async version of `save_run`."""
-        return await asyncio.to_thread(self.save_run, request)
+        return await in_thread(self.save_run, request)
 
     def claim_run(self, request: EvalRunClaimRequest) -> EvalRunClaimResponse:
         """Calls `eval.run.claim`."""
@@ -903,7 +949,7 @@ class EvaluationClient:
 
     async def claim_run_async(self, request: EvalRunClaimRequest) -> EvalRunClaimResponse:
         """The async version of `claim_run`."""
-        return await asyncio.to_thread(self.claim_run, request)
+        return await in_thread(self.claim_run, request)
 
     def release_run_claim(self, request: EvalRunReleaseRequest) -> EvalRunReleaseResponse:
         """Calls `eval.run.release`."""
@@ -911,7 +957,7 @@ class EvaluationClient:
 
     async def release_run_claim_async(self, request: EvalRunReleaseRequest) -> EvalRunReleaseResponse:
         """The async version of `release_run_claim`."""
-        return await asyncio.to_thread(self.release_run_claim, request)
+        return await in_thread(self.release_run_claim, request)
 
     def save_claimed_run(self, request: EvalRunSaveClaimedRequest) -> EvalRunSaveClaimedResponse:
         """Calls `eval.run.save_claimed`."""
@@ -919,7 +965,7 @@ class EvaluationClient:
 
     async def save_claimed_run_async(self, request: EvalRunSaveClaimedRequest) -> EvalRunSaveClaimedResponse:
         """The async version of `save_claimed_run`."""
-        return await asyncio.to_thread(self.save_claimed_run, request)
+        return await in_thread(self.save_claimed_run, request)
 
     def get_run(self, request: EvalRunGetRequest) -> EvalRunGetResponse:
         """Calls `eval.run.get`."""
@@ -927,7 +973,7 @@ class EvaluationClient:
 
     async def get_run_async(self, request: EvalRunGetRequest) -> EvalRunGetResponse:
         """The async version of `get_run`."""
-        return await asyncio.to_thread(self.get_run, request)
+        return await in_thread(self.get_run, request)
 
     def list_runs(self, request: EvalRunListRequest) -> EvalRunListResponse:
         """Calls `eval.run.list`."""
@@ -935,7 +981,7 @@ class EvaluationClient:
 
     async def list_runs_async(self, request: EvalRunListRequest) -> EvalRunListResponse:
         """The async version of `list_runs`."""
-        return await asyncio.to_thread(self.list_runs, request)
+        return await in_thread(self.list_runs, request)
 
 
 class Sandbox:
@@ -949,7 +995,7 @@ class Sandbox:
     @classmethod
     async def create_async(cls, client: Client, request: SandboxCreateRequest) -> Sandbox:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> Sandbox:
@@ -966,7 +1012,19 @@ class Sandbox:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> Sandbox:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> Sandbox:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     @property
     def kernel_isolation_backend(self) -> str | None:
@@ -984,7 +1042,7 @@ class Sandbox:
 
     async def read_file_async(self, request: SandboxReadFileRequest) -> SandboxReadFileResponse:
         """The async version of `read_file`."""
-        return await asyncio.to_thread(self.read_file, request)
+        return await in_thread(self.read_file, request)
 
     def write_file(self, request: SandboxWriteFileRequest) -> SandboxWriteFileResponse:
         """Calls `sandbox.write_file`."""
@@ -992,7 +1050,7 @@ class Sandbox:
 
     async def write_file_async(self, request: SandboxWriteFileRequest) -> SandboxWriteFileResponse:
         """The async version of `write_file`."""
-        return await asyncio.to_thread(self.write_file, request)
+        return await in_thread(self.write_file, request)
 
     def edit_file(self, request: SandboxEditFileRequest) -> SandboxEditFileResponse:
         """Calls `sandbox.edit_file`."""
@@ -1000,7 +1058,7 @@ class Sandbox:
 
     async def edit_file_async(self, request: SandboxEditFileRequest) -> SandboxEditFileResponse:
         """The async version of `edit_file`."""
-        return await asyncio.to_thread(self.edit_file, request)
+        return await in_thread(self.edit_file, request)
 
     def delete(self, request: SandboxDeleteRequest) -> SandboxDeleteResponse:
         """Calls `sandbox.delete`."""
@@ -1008,7 +1066,7 @@ class Sandbox:
 
     async def delete_async(self, request: SandboxDeleteRequest) -> SandboxDeleteResponse:
         """The async version of `delete`."""
-        return await asyncio.to_thread(self.delete, request)
+        return await in_thread(self.delete, request)
 
     def list(self, request: SandboxLsRequest) -> SandboxLsResponse:
         """Calls `sandbox.ls`."""
@@ -1016,7 +1074,7 @@ class Sandbox:
 
     async def list_async(self, request: SandboxLsRequest) -> SandboxLsResponse:
         """The async version of `list`."""
-        return await asyncio.to_thread(self.list, request)
+        return await in_thread(self.list, request)
 
     def glob(self, request: SandboxGlobRequest) -> SandboxGlobResponse:
         """Calls `sandbox.glob`."""
@@ -1024,7 +1082,7 @@ class Sandbox:
 
     async def glob_async(self, request: SandboxGlobRequest) -> SandboxGlobResponse:
         """The async version of `glob`."""
-        return await asyncio.to_thread(self.glob, request)
+        return await in_thread(self.glob, request)
 
     def grep(self, request: SandboxGrepRequest) -> SandboxGrepResponse:
         """Calls `sandbox.grep`."""
@@ -1032,7 +1090,7 @@ class Sandbox:
 
     async def grep_async(self, request: SandboxGrepRequest) -> SandboxGrepResponse:
         """The async version of `grep`."""
-        return await asyncio.to_thread(self.grep, request)
+        return await in_thread(self.grep, request)
 
     def execute(self, request: SandboxExecuteRequest) -> SandboxExecuteResponse:
         """Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout,
@@ -1043,7 +1101,7 @@ class Sandbox:
 
     async def execute_async(self, request: SandboxExecuteRequest) -> SandboxExecuteResponse:
         """The async version of `execute`."""
-        return await asyncio.to_thread(self.execute, request)
+        return await in_thread(self.execute, request)
 
     def evaluate_expression(self, request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse:
         """Calls `sandbox.eval_expression`."""
@@ -1051,7 +1109,7 @@ class Sandbox:
 
     async def evaluate_expression_async(self, request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse:
         """The async version of `evaluate_expression`."""
-        return await asyncio.to_thread(self.evaluate_expression, request)
+        return await in_thread(self.evaluate_expression, request)
 
     def process_options(self, request: SandboxProcessOptionsRequest) -> SandboxProcessOptionsResponse:
         """Calls `sandbox.process.options`."""
@@ -1059,7 +1117,7 @@ class Sandbox:
 
     async def process_options_async(self, request: SandboxProcessOptionsRequest) -> SandboxProcessOptionsResponse:
         """The async version of `process_options`."""
-        return await asyncio.to_thread(self.process_options, request)
+        return await in_thread(self.process_options, request)
 
     def format_process_output(self, request: SandboxProcessFormatRequest) -> SandboxProcessFormatResponse:
         """Calls `sandbox.process.format`."""
@@ -1067,7 +1125,7 @@ class Sandbox:
 
     async def format_process_output_async(self, request: SandboxProcessFormatRequest) -> SandboxProcessFormatResponse:
         """The async version of `format_process_output`."""
-        return await asyncio.to_thread(self.format_process_output, request)
+        return await in_thread(self.format_process_output, request)
 
     def execute_process(self, request: SandboxProcessExecuteRequest) -> ProcessExecution:
         """Calls `sandbox.process.execute`."""
@@ -1075,7 +1133,7 @@ class Sandbox:
 
     async def execute_process_async(self, request: SandboxProcessExecuteRequest) -> ProcessExecution:
         """The async version of `execute_process`."""
-        return await asyncio.to_thread(self.execute_process, request)
+        return await in_thread(self.execute_process, request)
 
     def assess_profile(self, request: SandboxAssessRequest) -> SandboxAssessResponse:
         """Calls `sandbox.assess`."""
@@ -1083,7 +1141,7 @@ class Sandbox:
 
     async def assess_profile_async(self, request: SandboxAssessRequest) -> SandboxAssessResponse:
         """The async version of `assess_profile`."""
-        return await asyncio.to_thread(self.assess_profile, request)
+        return await in_thread(self.assess_profile, request)
 
     def run_wasi_module(self, request: SandboxWasmExecuteRequest) -> SandboxWasmExecuteResponse:
         """Calls `sandbox.wasm.execute`."""
@@ -1091,7 +1149,7 @@ class Sandbox:
 
     async def run_wasi_module_async(self, request: SandboxWasmExecuteRequest) -> SandboxWasmExecuteResponse:
         """The async version of `run_wasi_module`."""
-        return await asyncio.to_thread(self.run_wasi_module, request)
+        return await in_thread(self.run_wasi_module, request)
 
     def agent_tools(self, request: SandboxToolsRequest) -> SandboxToolsResponse:
         """Calls `sandbox.tools`."""
@@ -1099,7 +1157,7 @@ class Sandbox:
 
     async def agent_tools_async(self, request: SandboxToolsRequest) -> SandboxToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
     def resolve(self, request: SandboxResolveRequest) -> SandboxResolveResponse:
         """Calls `sandbox.resolve`."""
@@ -1107,7 +1165,7 @@ class Sandbox:
 
     async def resolve_async(self, request: SandboxResolveRequest) -> SandboxResolveResponse:
         """The async version of `resolve`."""
-        return await asyncio.to_thread(self.resolve, request)
+        return await in_thread(self.resolve, request)
 
 
 class HttpServerPolicy:
@@ -1127,7 +1185,19 @@ class HttpServerPolicy:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> HttpServerPolicy:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> HttpServerPolicy:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def validate_bind(self, request: ServerValidateBindRequest) -> ServerValidateBindResponse:
         """Calls `server.validate_bind`."""
@@ -1135,7 +1205,7 @@ class HttpServerPolicy:
 
     async def validate_bind_async(self, request: ServerValidateBindRequest) -> ServerValidateBindResponse:
         """The async version of `validate_bind`."""
-        return await asyncio.to_thread(self.validate_bind, request)
+        return await in_thread(self.validate_bind, request)
 
     def validate_request(self, request: ServerValidateRequestRequest) -> ServerValidateRequestResponse:
         """Calls `server.validate_request`."""
@@ -1143,7 +1213,7 @@ class HttpServerPolicy:
 
     async def validate_request_async(self, request: ServerValidateRequestRequest) -> ServerValidateRequestResponse:
         """The async version of `validate_request`."""
-        return await asyncio.to_thread(self.validate_request, request)
+        return await in_thread(self.validate_request, request)
 
     def plan_route(self, request: ServerRouteRequest) -> HttpRoutePlan:
         """Calls `server.route`."""
@@ -1151,7 +1221,7 @@ class HttpServerPolicy:
 
     async def plan_route_async(self, request: ServerRouteRequest) -> HttpRoutePlan:
         """The async version of `plan_route`."""
-        return await asyncio.to_thread(self.plan_route, request)
+        return await in_thread(self.plan_route, request)
 
     def response_plan(self, request: ServerResponsePlanRequest) -> ServerResponsePlanResponse:
         """Calls `server.response_plan`."""
@@ -1159,7 +1229,7 @@ class HttpServerPolicy:
 
     async def response_plan_async(self, request: ServerResponsePlanRequest) -> ServerResponsePlanResponse:
         """The async version of `response_plan`."""
-        return await asyncio.to_thread(self.response_plan, request)
+        return await in_thread(self.response_plan, request)
 
     def stream_plan(self, request: ServerStreamPlanRequest) -> ServerStreamPlanResponse:
         """Calls `server.stream_plan`."""
@@ -1167,7 +1237,7 @@ class HttpServerPolicy:
 
     async def stream_plan_async(self, request: ServerStreamPlanRequest) -> ServerStreamPlanResponse:
         """The async version of `stream_plan`."""
-        return await asyncio.to_thread(self.stream_plan, request)
+        return await in_thread(self.stream_plan, request)
 
     def stream_record(self, request: ServerStreamRecordRequest) -> ServerStreamRecordResponse:
         """Calls `server.stream_record`."""
@@ -1175,7 +1245,7 @@ class HttpServerPolicy:
 
     async def stream_record_async(self, request: ServerStreamRecordRequest) -> ServerStreamRecordResponse:
         """The async version of `stream_record`."""
-        return await asyncio.to_thread(self.stream_record, request)
+        return await in_thread(self.stream_record, request)
 
     def sse_frame(self, request: ServerSseFrameRequest) -> ServerSseFrameResponse:
         """Use either comment alone or event_type with data. Rust rejects mixed payloads."""
@@ -1183,7 +1253,7 @@ class HttpServerPolicy:
 
     async def sse_frame_async(self, request: ServerSseFrameRequest) -> ServerSseFrameResponse:
         """The async version of `sse_frame`."""
-        return await asyncio.to_thread(self.sse_frame, request)
+        return await in_thread(self.sse_frame, request)
 
     def json_body(self, request: ServerJsonBodyRequest) -> ServerJsonBodyResponse:
         """Calls `server.json_body`."""
@@ -1191,7 +1261,7 @@ class HttpServerPolicy:
 
     async def json_body_async(self, request: ServerJsonBodyRequest) -> ServerJsonBodyResponse:
         """The async version of `json_body`."""
-        return await asyncio.to_thread(self.json_body, request)
+        return await in_thread(self.json_body, request)
 
     def notify_webhook(self, request: ServerNotifyWebhookRequest) -> ServerNotifyWebhookResponse:
         """Calls `server.notify_webhook`."""
@@ -1199,7 +1269,7 @@ class HttpServerPolicy:
 
     async def notify_webhook_async(self, request: ServerNotifyWebhookRequest) -> ServerNotifyWebhookResponse:
         """The async version of `notify_webhook`."""
-        return await asyncio.to_thread(self.notify_webhook, request)
+        return await in_thread(self.notify_webhook, request)
 
     def configure_webhooks(self, request: ServerConfigureWebhooksRequest) -> ServerConfigureWebhooksResponse:
         """Calls `server.configure_webhooks`."""
@@ -1207,7 +1277,7 @@ class HttpServerPolicy:
 
     async def configure_webhooks_async(self, request: ServerConfigureWebhooksRequest) -> ServerConfigureWebhooksResponse:
         """The async version of `configure_webhooks`."""
-        return await asyncio.to_thread(self.configure_webhooks, request)
+        return await in_thread(self.configure_webhooks, request)
 
 
 class DataPlanePolicy:
@@ -1221,7 +1291,7 @@ class DataPlanePolicy:
     @classmethod
     async def create_async(cls, client: Client, request: DataPolicyCreateRequest) -> DataPlanePolicy:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> DataPlanePolicy:
@@ -1238,7 +1308,19 @@ class DataPlanePolicy:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> DataPlanePolicy:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> DataPlanePolicy:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def with_engine(self, engine: ToolHandler) -> DataPlanePolicy:
         """Installs the `policy_engine` handler the methods that take one use when given none."""
@@ -1251,7 +1333,7 @@ class DataPlanePolicy:
 
     async def check_async(self, request: DataPolicyCheckRequest) -> DataPolicyCheckResponse:
         """The async version of `check`."""
-        return await asyncio.to_thread(self.check, request)
+        return await in_thread(self.check, request)
 
     def sanitize(self, request: DataPolicySanitizeRequest) -> DataPolicySanitizeResponse:
         """Calls `data_policy.sanitize`."""
@@ -1259,7 +1341,7 @@ class DataPlanePolicy:
 
     async def sanitize_async(self, request: DataPolicySanitizeRequest) -> DataPolicySanitizeResponse:
         """The async version of `sanitize`."""
-        return await asyncio.to_thread(self.sanitize, request)
+        return await in_thread(self.sanitize, request)
 
     def sanitize_nested(self, request: DataPolicySanitizeNestedRequest) -> DataPolicySanitizeNestedResponse:
         """Calls `data_policy.sanitize_nested`."""
@@ -1267,7 +1349,7 @@ class DataPlanePolicy:
 
     async def sanitize_nested_async(self, request: DataPolicySanitizeNestedRequest) -> DataPolicySanitizeNestedResponse:
         """The async version of `sanitize_nested`."""
-        return await asyncio.to_thread(self.sanitize_nested, request)
+        return await in_thread(self.sanitize_nested, request)
 
     def normalize_callback_result(self, request: DataPolicyNormalizeCallbackResultRequest) -> PolicyDecision:
         """Calls `data_policy.normalize_callback_result`."""
@@ -1275,7 +1357,7 @@ class DataPlanePolicy:
 
     async def normalize_callback_result_async(self, request: DataPolicyNormalizeCallbackResultRequest) -> PolicyDecision:
         """The async version of `normalize_callback_result`."""
-        return await asyncio.to_thread(self.normalize_callback_result, request)
+        return await in_thread(self.normalize_callback_result, request)
 
     def payload_length(self, request: DataPolicyPayloadLengthRequest) -> DataPolicyPayloadLengthResponse:
         """Calls `data_policy.payload_length`."""
@@ -1283,7 +1365,7 @@ class DataPlanePolicy:
 
     async def payload_length_async(self, request: DataPolicyPayloadLengthRequest) -> DataPolicyPayloadLengthResponse:
         """The async version of `payload_length`."""
-        return await asyncio.to_thread(self.payload_length, request)
+        return await in_thread(self.payload_length, request)
 
     def describe(self, request: DataPolicyDescribeRequest) -> DataPolicyDescribeResponse:
         """Calls `data_policy.describe`."""
@@ -1291,7 +1373,7 @@ class DataPlanePolicy:
 
     async def describe_async(self, request: DataPolicyDescribeRequest) -> DataPolicyDescribeResponse:
         """The async version of `describe`."""
-        return await asyncio.to_thread(self.describe, request)
+        return await in_thread(self.describe, request)
 
     def _check_with_engine_impl(self, request: DataPolicyEngineCheckRequest, policy_engine: ToolHandler | None, cancellation: Cancellation | None, loop: Any) -> DataPolicyEngineCheckResponse:
         response = decode(DataPolicyEngineCheckResponse, run_handlers(self._client, "data_policy.engine.check", filled(request, {"handle": self.handle_id()}), {"policy_engine": policy_engine or self._engine}, cancellation, loop))
@@ -1350,7 +1432,7 @@ class PermissionsManager:
     @classmethod
     async def create_async(cls, client: Client, request: PermissionsCreateRequest) -> PermissionsManager:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> PermissionsManager:
@@ -1367,7 +1449,19 @@ class PermissionsManager:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> PermissionsManager:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> PermissionsManager:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def explain(self, request: PermissionsCheckRequest) -> PermissionsCheckResponse:
         """Calls `permissions.check`."""
@@ -1375,7 +1469,7 @@ class PermissionsManager:
 
     async def explain_async(self, request: PermissionsCheckRequest) -> PermissionsCheckResponse:
         """The async version of `explain`."""
-        return await asyncio.to_thread(self.explain, request)
+        return await in_thread(self.explain, request)
 
     def check_file_tool(self, request: PermissionsCheckFileToolRequest) -> PermissionsCheckFileToolResponse:
         """Calls `permissions.check_file_tool`."""
@@ -1383,7 +1477,7 @@ class PermissionsManager:
 
     async def check_file_tool_async(self, request: PermissionsCheckFileToolRequest) -> PermissionsCheckFileToolResponse:
         """The async version of `check_file_tool`."""
-        return await asyncio.to_thread(self.check_file_tool, request)
+        return await in_thread(self.check_file_tool, request)
 
     def explain_file_tool(self, request: PermissionsExplainFileToolRequest) -> PermissionsExplainFileToolResponse:
         """Calls `permissions.explain_file_tool`."""
@@ -1391,7 +1485,7 @@ class PermissionsManager:
 
     async def explain_file_tool_async(self, request: PermissionsExplainFileToolRequest) -> PermissionsExplainFileToolResponse:
         """The async version of `explain_file_tool`."""
-        return await asyncio.to_thread(self.explain_file_tool, request)
+        return await in_thread(self.explain_file_tool, request)
 
     def check_tool_call(self, request: PermissionsCheckToolCallRequest) -> PermissionsCheckToolCallResponse:
         """Calls `permissions.check_tool_call`."""
@@ -1399,7 +1493,7 @@ class PermissionsManager:
 
     async def check_tool_call_async(self, request: PermissionsCheckToolCallRequest) -> PermissionsCheckToolCallResponse:
         """The async version of `check_tool_call`."""
-        return await asyncio.to_thread(self.check_tool_call, request)
+        return await in_thread(self.check_tool_call, request)
 
     def describe(self, request: PermissionsDescribeRequest) -> PermissionsDescribeResponse:
         """Calls `permissions.describe`."""
@@ -1407,7 +1501,7 @@ class PermissionsManager:
 
     async def describe_async(self, request: PermissionsDescribeRequest) -> PermissionsDescribeResponse:
         """The async version of `describe`."""
-        return await asyncio.to_thread(self.describe, request)
+        return await in_thread(self.describe, request)
 
 
 class DocumentIndex:
@@ -1421,7 +1515,7 @@ class DocumentIndex:
     @classmethod
     async def create_async(cls, client: Client, request: DocumentIndexCreateRequest) -> DocumentIndex:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> DocumentIndex:
@@ -1438,7 +1532,19 @@ class DocumentIndex:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> DocumentIndex:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> DocumentIndex:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def inspect(self, request: DocumentIndexInspectRequest) -> DocumentIndexInspectResponse:
         """Calls `document_index.inspect`."""
@@ -1446,7 +1552,7 @@ class DocumentIndex:
 
     async def inspect_async(self, request: DocumentIndexInspectRequest) -> DocumentIndexInspectResponse:
         """The async version of `inspect`."""
-        return await asyncio.to_thread(self.inspect, request)
+        return await in_thread(self.inspect, request)
 
     def search(self, request: DocumentIndexSearchRequest) -> DocumentIndexSearchResponse:
         """Calls `document_index.search`."""
@@ -1454,7 +1560,7 @@ class DocumentIndex:
 
     async def search_async(self, request: DocumentIndexSearchRequest) -> DocumentIndexSearchResponse:
         """The async version of `search`."""
-        return await asyncio.to_thread(self.search, request)
+        return await in_thread(self.search, request)
 
     def compare(self, request: DocumentIndexCompareRequest) -> DocumentIndexCompareResponse:
         """Calls `document_index.compare`."""
@@ -1462,7 +1568,7 @@ class DocumentIndex:
 
     async def compare_async(self, request: DocumentIndexCompareRequest) -> DocumentIndexCompareResponse:
         """The async version of `compare`."""
-        return await asyncio.to_thread(self.compare, request)
+        return await in_thread(self.compare, request)
 
     def read(self, request: DocumentIndexReadRequest) -> DocumentIndexReadResponse:
         """Calls `document_index.read`."""
@@ -1470,7 +1576,7 @@ class DocumentIndex:
 
     async def read_async(self, request: DocumentIndexReadRequest) -> DocumentIndexReadResponse:
         """The async version of `read`."""
-        return await asyncio.to_thread(self.read, request)
+        return await in_thread(self.read, request)
 
     def stats(self, request: DocumentIndexStatsRequest) -> DocumentIndexStatsResponse:
         """Calls `document_index.stats`."""
@@ -1478,7 +1584,7 @@ class DocumentIndex:
 
     async def stats_async(self, request: DocumentIndexStatsRequest) -> DocumentIndexStatsResponse:
         """The async version of `stats`."""
-        return await asyncio.to_thread(self.stats, request)
+        return await in_thread(self.stats, request)
 
 
 class SkillCatalog:
@@ -1492,7 +1598,7 @@ class SkillCatalog:
     @classmethod
     async def create_async(cls, client: Client, request: SkillsCreateRequest) -> SkillCatalog:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> SkillCatalog:
@@ -1509,7 +1615,19 @@ class SkillCatalog:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> SkillCatalog:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> SkillCatalog:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def register(self, request: SkillsRegisterRequest) -> None:
         """Calls `skills.register`."""
@@ -1518,7 +1636,7 @@ class SkillCatalog:
 
     async def register_async(self, request: SkillsRegisterRequest) -> None:
         """The async version of `register`."""
-        return await asyncio.to_thread(self.register, request)
+        return await in_thread(self.register, request)
 
     def add_search_path(self, request: SkillsAddSearchPathRequest) -> SkillLoadResult:
         """Calls `skills.add_search_path`."""
@@ -1526,7 +1644,7 @@ class SkillCatalog:
 
     async def add_search_path_async(self, request: SkillsAddSearchPathRequest) -> SkillLoadResult:
         """The async version of `add_search_path`."""
-        return await asyncio.to_thread(self.add_search_path, request)
+        return await in_thread(self.add_search_path, request)
 
     def remove(self, request: SkillsRemoveRequest) -> SkillsRemoveResponse:
         """Calls `skills.remove`."""
@@ -1534,7 +1652,7 @@ class SkillCatalog:
 
     async def remove_async(self, request: SkillsRemoveRequest) -> SkillsRemoveResponse:
         """The async version of `remove`."""
-        return await asyncio.to_thread(self.remove, request)
+        return await in_thread(self.remove, request)
 
     def get(self, request: SkillsGetRequest) -> SkillsGetResponse:
         """Calls `skills.get`."""
@@ -1542,7 +1660,7 @@ class SkillCatalog:
 
     async def get_async(self, request: SkillsGetRequest) -> SkillsGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def list(self, request: SkillsListRequest) -> SkillsListResponse:
         """Calls `skills.list`."""
@@ -1550,7 +1668,7 @@ class SkillCatalog:
 
     async def list_async(self, request: SkillsListRequest) -> SkillsListResponse:
         """The async version of `list`."""
-        return await asyncio.to_thread(self.list, request)
+        return await in_thread(self.list, request)
 
     def search(self, request: SkillsSearchRequest) -> SkillsSearchResponse:
         """Calls `skills.search`."""
@@ -1558,7 +1676,7 @@ class SkillCatalog:
 
     async def search_async(self, request: SkillsSearchRequest) -> SkillsSearchResponse:
         """The async version of `search`."""
-        return await asyncio.to_thread(self.search, request)
+        return await in_thread(self.search, request)
 
     def get_catalog_prompt(self, request: SkillsPromptRequest) -> SkillsPromptResponse:
         """Calls `skills.prompt`."""
@@ -1566,7 +1684,7 @@ class SkillCatalog:
 
     async def get_catalog_prompt_async(self, request: SkillsPromptRequest) -> SkillsPromptResponse:
         """The async version of `get_catalog_prompt`."""
-        return await asyncio.to_thread(self.get_catalog_prompt, request)
+        return await in_thread(self.get_catalog_prompt, request)
 
     def activate_stateless(self, request: SkillsActivateStatelessRequest) -> SkillsActivateStatelessResponse:
         """Calls `skills.activate_stateless`."""
@@ -1574,7 +1692,7 @@ class SkillCatalog:
 
     async def activate_stateless_async(self, request: SkillsActivateStatelessRequest) -> SkillsActivateStatelessResponse:
         """The async version of `activate_stateless`."""
-        return await asyncio.to_thread(self.activate_stateless, request)
+        return await in_thread(self.activate_stateless, request)
 
     def format_activation(self, request: SkillsActivationFormatRequest) -> SkillsActivationFormatResponse:
         """Calls `skills.activation.format`."""
@@ -1582,7 +1700,7 @@ class SkillCatalog:
 
     async def format_activation_async(self, request: SkillsActivationFormatRequest) -> SkillsActivationFormatResponse:
         """The async version of `format_activation`."""
-        return await asyncio.to_thread(self.format_activation, request)
+        return await in_thread(self.format_activation, request)
 
     def activate(self, request: SkillsActivateRequest) -> SkillActivation:
         """Calls `skills.activate`."""
@@ -1590,7 +1708,7 @@ class SkillCatalog:
 
     async def activate_async(self, request: SkillsActivateRequest) -> SkillActivation:
         """The async version of `activate`."""
-        return await asyncio.to_thread(self.activate, request)
+        return await in_thread(self.activate, request)
 
     def active_skills(self, request: SkillsActiveRequest) -> SkillsActiveResponse:
         """Calls `skills.active`."""
@@ -1598,7 +1716,7 @@ class SkillCatalog:
 
     async def active_skills_async(self, request: SkillsActiveRequest) -> SkillsActiveResponse:
         """The async version of `active_skills`."""
-        return await asyncio.to_thread(self.active_skills, request)
+        return await in_thread(self.active_skills, request)
 
     def deactivate(self, request: SkillsDeactivateRequest) -> SkillsDeactivateResponse:
         """Calls `skills.deactivate`."""
@@ -1606,7 +1724,7 @@ class SkillCatalog:
 
     async def deactivate_async(self, request: SkillsDeactivateRequest) -> SkillsDeactivateResponse:
         """The async version of `deactivate`."""
-        return await asyncio.to_thread(self.deactivate, request)
+        return await in_thread(self.deactivate, request)
 
     def activation_transition(self, request: SkillsActivationTransitionRequest) -> SkillsActivationTransitionResponse:
         """Calls `skills.activation.transition`."""
@@ -1614,7 +1732,7 @@ class SkillCatalog:
 
     async def activation_transition_async(self, request: SkillsActivationTransitionRequest) -> SkillsActivationTransitionResponse:
         """The async version of `activation_transition`."""
-        return await asyncio.to_thread(self.activation_transition, request)
+        return await in_thread(self.activation_transition, request)
 
     def list_files(self, request: SkillsListFilesRequest) -> SkillsListFilesResponse:
         """Calls `skills.list_files`."""
@@ -1622,7 +1740,7 @@ class SkillCatalog:
 
     async def list_files_async(self, request: SkillsListFilesRequest) -> SkillsListFilesResponse:
         """The async version of `list_files`."""
-        return await asyncio.to_thread(self.list_files, request)
+        return await in_thread(self.list_files, request)
 
     def read_reference(self, request: SkillsReadReferenceRequest) -> SkillsReadReferenceResponse:
         """Calls `skills.read_reference`."""
@@ -1630,7 +1748,7 @@ class SkillCatalog:
 
     async def read_reference_async(self, request: SkillsReadReferenceRequest) -> SkillsReadReferenceResponse:
         """The async version of `read_reference`."""
-        return await asyncio.to_thread(self.read_reference, request)
+        return await in_thread(self.read_reference, request)
 
     def parse_markdown(self, request: SkillsParseMarkdownRequest) -> SkillsParseMarkdownResponse:
         """Calls `skills.parse_markdown`."""
@@ -1638,7 +1756,7 @@ class SkillCatalog:
 
     async def parse_markdown_async(self, request: SkillsParseMarkdownRequest) -> SkillsParseMarkdownResponse:
         """The async version of `parse_markdown`."""
-        return await asyncio.to_thread(self.parse_markdown, request)
+        return await in_thread(self.parse_markdown, request)
 
     def attach_prompt(self, request: SkillsAttachPromptRequest) -> SkillsAttachPromptResponse:
         """Calls `skills.attach_prompt`."""
@@ -1646,7 +1764,7 @@ class SkillCatalog:
 
     async def attach_prompt_async(self, request: SkillsAttachPromptRequest) -> SkillsAttachPromptResponse:
         """The async version of `attach_prompt`."""
-        return await asyncio.to_thread(self.attach_prompt, request)
+        return await in_thread(self.attach_prompt, request)
 
     def agent_tools(self, request: SkillsAgentToolsRequest) -> SkillsAgentToolsResponse:
         """Calls `skills.agent_tools`."""
@@ -1654,7 +1772,7 @@ class SkillCatalog:
 
     async def agent_tools_async(self, request: SkillsAgentToolsRequest) -> SkillsAgentToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
     def bind_tool(self, request: SkillsBindToolRequest) -> SkillsBindToolResponse:
         """Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active."""
@@ -1662,7 +1780,7 @@ class SkillCatalog:
 
     async def bind_tool_async(self, request: SkillsBindToolRequest) -> SkillsBindToolResponse:
         """The async version of `bind_tool`."""
-        return await asyncio.to_thread(self.bind_tool, request)
+        return await in_thread(self.bind_tool, request)
 
 
 @dataclass(kw_only=True)
@@ -1692,7 +1810,19 @@ class DecisionsClient:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> DecisionsClient:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> DecisionsClient:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def decide(self, request: ModelDecideRequest) -> ModelDecideResponse:
         """Calls `model.decide`."""
@@ -1700,7 +1830,7 @@ class DecisionsClient:
 
     async def decide_async(self, request: ModelDecideRequest) -> ModelDecideResponse:
         """The async version of `decide`."""
-        return await asyncio.to_thread(self.decide, request)
+        return await in_thread(self.decide, request)
 
 
 class ApprovalResumeSession:
@@ -1714,7 +1844,7 @@ class ApprovalResumeSession:
     @classmethod
     async def create_async(cls, client: Client, request: ApprovalResumeSessionBeginRequest) -> ApprovalResumeSession:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> ApprovalResumeSession:
@@ -1731,7 +1861,19 @@ class ApprovalResumeSession:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ApprovalResumeSession:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ApprovalResumeSession:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def state(self, request: ApprovalResumeSessionStateRequest) -> ApprovalResumeSessionStateResponse:
         """Calls `approval.resume.session.state`."""
@@ -1739,7 +1881,7 @@ class ApprovalResumeSession:
 
     async def state_async(self, request: ApprovalResumeSessionStateRequest) -> ApprovalResumeSessionStateResponse:
         """The async version of `state`."""
-        return await asyncio.to_thread(self.state, request)
+        return await in_thread(self.state, request)
 
     def save_progress(self, request: ApprovalResumeSessionSaveProgressRequest) -> ApprovalResumeSessionSaveProgressResponse:
         """Calls `approval.resume.session.save_progress`."""
@@ -1747,7 +1889,7 @@ class ApprovalResumeSession:
 
     async def save_progress_async(self, request: ApprovalResumeSessionSaveProgressRequest) -> ApprovalResumeSessionSaveProgressResponse:
         """The async version of `save_progress`."""
-        return await asyncio.to_thread(self.save_progress, request)
+        return await in_thread(self.save_progress, request)
 
     def finish(self, request: ApprovalResumeSessionFinishRequest) -> ApprovalResumeSessionFinishResponse:
         """Calls `approval.resume.session.finish`."""
@@ -1755,7 +1897,7 @@ class ApprovalResumeSession:
 
     async def finish_async(self, request: ApprovalResumeSessionFinishRequest) -> ApprovalResumeSessionFinishResponse:
         """The async version of `finish`."""
-        return await asyncio.to_thread(self.finish, request)
+        return await in_thread(self.finish, request)
 
     def inspect(self, request: ApprovalResumeSessionInspectRequest) -> ApprovalResumeSessionInspectResponse:
         """approval.resume.inspect for the session's claimed snapshot."""
@@ -1763,7 +1905,7 @@ class ApprovalResumeSession:
 
     async def inspect_async(self, request: ApprovalResumeSessionInspectRequest) -> ApprovalResumeSessionInspectResponse:
         """The async version of `inspect`."""
-        return await asyncio.to_thread(self.inspect, request)
+        return await in_thread(self.inspect, request)
 
     def settle(self, request: ApprovalResumeSessionSettleRequest) -> ApprovalResumeSessionSettleResponse:
         """approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed
@@ -1773,7 +1915,7 @@ class ApprovalResumeSession:
 
     async def settle_async(self, request: ApprovalResumeSessionSettleRequest) -> ApprovalResumeSessionSettleResponse:
         """The async version of `settle`."""
-        return await asyncio.to_thread(self.settle, request)
+        return await in_thread(self.settle, request)
 
     def history(self, request: ApprovalResumeHistoryRequest) -> ApprovalResumeHistoryResponse:
         """Calls `approval.resume.history`."""
@@ -1781,7 +1923,7 @@ class ApprovalResumeSession:
 
     async def history_async(self, request: ApprovalResumeHistoryRequest) -> ApprovalResumeHistoryResponse:
         """The async version of `history`."""
-        return await asyncio.to_thread(self.history, request)
+        return await in_thread(self.history, request)
 
 
 class ControlPlaneServer:
@@ -1795,7 +1937,7 @@ class ControlPlaneServer:
     @classmethod
     async def create_async(cls, client: Client, request: ControlPlaneStartRequest) -> ControlPlaneServer:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> ControlPlaneServer:
@@ -1812,7 +1954,19 @@ class ControlPlaneServer:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ControlPlaneServer:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ControlPlaneServer:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     @property
     def url(self) -> str | None:
@@ -1855,7 +2009,7 @@ class ControlPlaneServer:
 
     async def status_async(self, request: ControlPlaneStatusRequest) -> ControlPlaneStatus:
         """The async version of `status`."""
-        return await asyncio.to_thread(self.status, request)
+        return await in_thread(self.status, request)
 
     def stop(self, request: ControlPlaneStopRequest) -> ControlPlaneStopResult:
         """Stop accepting connections, drain open connections for up to timeout_ms and release the handle.
@@ -1865,7 +2019,7 @@ class ControlPlaneServer:
 
     async def stop_async(self, request: ControlPlaneStopRequest) -> ControlPlaneStopResult:
         """The async version of `stop`."""
-        return await asyncio.to_thread(self.stop, request)
+        return await in_thread(self.stop, request)
 
 
 @dataclass(kw_only=True)
@@ -1886,7 +2040,7 @@ class DurableWorkflow:
     @classmethod
     async def create_async(cls, client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions) -> DurableWorkflow:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request, options)
+        return await in_thread(cls.create, client, request, options)
 
     @classmethod
     def borrow(cls, client: Client, handle: str, options: DurableWorkflowOptions) -> DurableWorkflow:
@@ -1903,7 +2057,19 @@ class DurableWorkflow:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> DurableWorkflow:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> DurableWorkflow:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def run_step(self, request: WorkflowRunStepRequest) -> WorkflowRunStepResponse:
         """Calls `workflow.run_step`."""
@@ -1911,7 +2077,7 @@ class DurableWorkflow:
 
     async def run_step_async(self, request: WorkflowRunStepRequest) -> WorkflowRunStepResponse:
         """The async version of `run_step`."""
-        return await asyncio.to_thread(self.run_step, request)
+        return await in_thread(self.run_step, request)
 
     def step_key(self, request: WorkflowStepKeyRequest) -> WorkflowStepKeyResponse:
         """Calls `workflow.step_key`."""
@@ -1919,7 +2085,7 @@ class DurableWorkflow:
 
     async def step_key_async(self, request: WorkflowStepKeyRequest) -> WorkflowStepKeyResponse:
         """The async version of `step_key`."""
-        return await asyncio.to_thread(self.step_key, request)
+        return await in_thread(self.step_key, request)
 
     def decide_step(self, request: WorkflowStepDecisionRequest) -> WorkflowStepDecisionResponse:
         """Calls `workflow.step_decision`."""
@@ -1927,7 +2093,7 @@ class DurableWorkflow:
 
     async def decide_step_async(self, request: WorkflowStepDecisionRequest) -> WorkflowStepDecisionResponse:
         """The async version of `decide_step`."""
-        return await asyncio.to_thread(self.decide_step, request)
+        return await in_thread(self.decide_step, request)
 
     def retry_policy(self, request: WorkflowRetryPolicyRequest) -> WorkflowRetryPolicyResponse:
         """Calls `workflow.retry_policy`."""
@@ -1935,7 +2101,7 @@ class DurableWorkflow:
 
     async def retry_policy_async(self, request: WorkflowRetryPolicyRequest) -> WorkflowRetryPolicyResponse:
         """The async version of `retry_policy`."""
-        return await asyncio.to_thread(self.retry_policy, request)
+        return await in_thread(self.retry_policy, request)
 
     def approve(self, request: WorkflowApproveRequest) -> None:
         """Calls `workflow.approve`."""
@@ -1944,7 +2110,7 @@ class DurableWorkflow:
 
     async def approve_async(self, request: WorkflowApproveRequest) -> None:
         """The async version of `approve`."""
-        return await asyncio.to_thread(self.approve, request)
+        return await in_thread(self.approve, request)
 
     def reject(self, request: WorkflowRejectRequest) -> None:
         """Calls `workflow.reject`."""
@@ -1953,7 +2119,7 @@ class DurableWorkflow:
 
     async def reject_async(self, request: WorkflowRejectRequest) -> None:
         """The async version of `reject`."""
-        return await asyncio.to_thread(self.reject, request)
+        return await in_thread(self.reject, request)
 
     def reconcile_claim(self, request: WorkflowReconcileClaimRequest) -> WorkflowReconcileClaimResponse:
         """Calls `workflow.reconcile_claim`."""
@@ -1961,7 +2127,7 @@ class DurableWorkflow:
 
     async def reconcile_claim_async(self, request: WorkflowReconcileClaimRequest) -> WorkflowReconcileClaimResponse:
         """The async version of `reconcile_claim`."""
-        return await asyncio.to_thread(self.reconcile_claim, request)
+        return await in_thread(self.reconcile_claim, request)
 
     def steps(self, request: PersistenceWorkflowStepsRequest) -> PersistenceWorkflowStepsResponse:
         """Calls `persistence.workflow.steps`."""
@@ -1969,7 +2135,7 @@ class DurableWorkflow:
 
     async def steps_async(self, request: PersistenceWorkflowStepsRequest) -> PersistenceWorkflowStepsResponse:
         """The async version of `steps`."""
-        return await asyncio.to_thread(self.steps, request)
+        return await in_thread(self.steps, request)
 
     def _run_host_step_impl(self, request: WorkflowCallbackStepRunRequest, handler: ToolHandler, cancellation: Cancellation | None, loop: Any) -> WorkflowCallbackStepRunResponse:
         request = filled(request, {"handle": self.handle_id()}, self._options, (("workflow_id", "workflow_id"),))
@@ -1993,7 +2159,7 @@ class DurableWorkflow:
 
     async def validate_graph_async(self, request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse:
         """The async version of `validate_graph`."""
-        return await asyncio.to_thread(self.validate_graph, request)
+        return await in_thread(self.validate_graph, request)
 
     def _run_graph_impl(self, request: WorkflowGraphRunRequest, handlers: dict[str, ToolHandler], fallback: ToolHandler | None, cancellation: Cancellation | None, loop: Any) -> WorkflowGraphRunResponse:
         request = dataclasses.replace(filled(request, {"handle": self.handle_id()}, self._options, (("workflow_id", "workflow_id"),)), registered_handlers=None if fallback is not None else list(handlers))
@@ -2020,7 +2186,7 @@ class RunnerCheckpointStore:
     @classmethod
     async def create_async(cls, client: Client, request: PersistenceCreateRequest) -> RunnerCheckpointStore:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def borrow(cls, client: Client, handle: str) -> RunnerCheckpointStore:
@@ -2037,7 +2203,19 @@ class RunnerCheckpointStore:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> RunnerCheckpointStore:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> RunnerCheckpointStore:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def get(self, request: RunnerCheckpointGetRequest) -> RunnerCheckpointGetResponse:
         """Calls `runner.checkpoint.get`."""
@@ -2045,7 +2223,7 @@ class RunnerCheckpointStore:
 
     async def get_async(self, request: RunnerCheckpointGetRequest) -> RunnerCheckpointGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def reconcile(self, request: RunnerCheckpointReconcileRequest) -> RunnerCheckpointReconcileResponse:
         """Calls `runner.checkpoint.reconcile`."""
@@ -2053,7 +2231,7 @@ class RunnerCheckpointStore:
 
     async def reconcile_async(self, request: RunnerCheckpointReconcileRequest) -> RunnerCheckpointReconcileResponse:
         """The async version of `reconcile`."""
-        return await asyncio.to_thread(self.reconcile, request)
+        return await in_thread(self.reconcile, request)
 
     def flush(self, request: PersistenceFlushRequest) -> None:
         """Calls `persistence.flush`."""
@@ -2062,7 +2240,7 @@ class RunnerCheckpointStore:
 
     async def flush_async(self, request: PersistenceFlushRequest) -> None:
         """The async version of `flush`."""
-        return await asyncio.to_thread(self.flush, request)
+        return await in_thread(self.flush, request)
 
 
 @dataclass(kw_only=True)
@@ -2089,7 +2267,19 @@ class ProgressiveContext:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ProgressiveContext:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ProgressiveContext:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def agent_tools(self, request: ContextAgentToolsRequest) -> ContextAgentToolsResponse:
         """Calls `context.agent_tools`."""
@@ -2097,7 +2287,7 @@ class ProgressiveContext:
 
     async def agent_tools_async(self, request: ContextAgentToolsRequest) -> ContextAgentToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
 
 class BoundedMailbox:
@@ -2111,7 +2301,7 @@ class BoundedMailbox:
     @classmethod
     async def create_async(cls, client: Client, request: EventsMailboxCreateRequest) -> BoundedMailbox:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> BoundedMailbox:
@@ -2128,7 +2318,19 @@ class BoundedMailbox:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> BoundedMailbox:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> BoundedMailbox:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def send(self, request: EventsMailboxSendRequest) -> EventsMailboxSendResponse:
         """Calls `events.mailbox.send`."""
@@ -2136,7 +2338,7 @@ class BoundedMailbox:
 
     async def send_async(self, request: EventsMailboxSendRequest) -> EventsMailboxSendResponse:
         """The async version of `send`."""
-        return await asyncio.to_thread(self.send, request)
+        return await in_thread(self.send, request)
 
     def pop(self, request: EventsMailboxPopRequest) -> EventsMailboxPopResponse:
         """Calls `events.mailbox.pop`."""
@@ -2144,7 +2346,7 @@ class BoundedMailbox:
 
     async def pop_async(self, request: EventsMailboxPopRequest) -> EventsMailboxPopResponse:
         """The async version of `pop`."""
-        return await asyncio.to_thread(self.pop, request)
+        return await in_thread(self.pop, request)
 
     def stats(self, request: EventsMailboxStatsRequest) -> EventsMailboxStatsResponse:
         """Calls `events.mailbox.stats`."""
@@ -2152,7 +2354,7 @@ class BoundedMailbox:
 
     async def stats_async(self, request: EventsMailboxStatsRequest) -> EventsMailboxStatsResponse:
         """The async version of `stats`."""
-        return await asyncio.to_thread(self.stats, request)
+        return await in_thread(self.stats, request)
 
     def drain_delivery_gaps(self, request: EventsMailboxDeliveryGapsRequest) -> EventsMailboxDeliveryGapsResponse:
         """Calls `events.mailbox.delivery_gaps`."""
@@ -2160,7 +2362,7 @@ class BoundedMailbox:
 
     async def drain_delivery_gaps_async(self, request: EventsMailboxDeliveryGapsRequest) -> EventsMailboxDeliveryGapsResponse:
         """The async version of `drain_delivery_gaps`."""
-        return await asyncio.to_thread(self.drain_delivery_gaps, request)
+        return await in_thread(self.drain_delivery_gaps, request)
 
     def static_telemetry_tags(self, request: EventsMailboxTelemetryTagsRequest) -> EventsMailboxTelemetryTagsResponse:
         """Calls `events.mailbox.telemetry_tags`."""
@@ -2168,7 +2370,7 @@ class BoundedMailbox:
 
     async def static_telemetry_tags_async(self, request: EventsMailboxTelemetryTagsRequest) -> EventsMailboxTelemetryTagsResponse:
         """The async version of `static_telemetry_tags`."""
-        return await asyncio.to_thread(self.static_telemetry_tags, request)
+        return await in_thread(self.static_telemetry_tags, request)
 
 
 class ContextOffloader:
@@ -2188,7 +2390,19 @@ class ContextOffloader:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ContextOffloader:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ContextOffloader:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def offload(self, request: ContextOffloadOutputRequest) -> ContextOffloadOutputResponse:
         """Calls `context.offload_output`."""
@@ -2196,7 +2410,7 @@ class ContextOffloader:
 
     async def offload_async(self, request: ContextOffloadOutputRequest) -> ContextOffloadOutputResponse:
         """The async version of `offload`."""
-        return await asyncio.to_thread(self.offload, request)
+        return await in_thread(self.offload, request)
 
 
 class PromptCache:
@@ -2216,7 +2430,19 @@ class PromptCache:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> PromptCache:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> PromptCache:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def mark_cacheable_text(self, request: ModelCacheableTextRequest) -> ModelCacheableTextResponse:
         """Calls `model.cacheable_text`."""
@@ -2224,7 +2450,7 @@ class PromptCache:
 
     async def mark_cacheable_text_async(self, request: ModelCacheableTextRequest) -> ModelCacheableTextResponse:
         """The async version of `mark_cacheable_text`."""
-        return await asyncio.to_thread(self.mark_cacheable_text, request)
+        return await in_thread(self.mark_cacheable_text, request)
 
 
 @dataclass(kw_only=True)
@@ -2253,7 +2479,19 @@ class RemoteAgent:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> RemoteAgent:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> RemoteAgent:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def run(self, request: RemoteAgentRunRequest) -> RemoteAgentRunResponse:
         """Calls `remote_agent.run`."""
@@ -2261,7 +2499,7 @@ class RemoteAgent:
 
     async def run_async(self, request: RemoteAgentRunRequest) -> RemoteAgentRunResponse:
         """The async version of `run`."""
-        return await asyncio.to_thread(self.run, request)
+        return await in_thread(self.run, request)
 
 
 class ToolDefinitions:
@@ -2281,7 +2519,19 @@ class ToolDefinitions:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ToolDefinitions:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ToolDefinitions:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def to_openai_tool(self, request: ToolOpenaiToolRequest) -> ToolOpenaiToolResponse:
         """A tool definition as an OpenAI function tool."""
@@ -2289,7 +2539,7 @@ class ToolDefinitions:
 
     async def to_openai_tool_async(self, request: ToolOpenaiToolRequest) -> ToolOpenaiToolResponse:
         """The async version of `to_openai_tool`."""
-        return await asyncio.to_thread(self.to_openai_tool, request)
+        return await in_thread(self.to_openai_tool, request)
 
 
 class GuardrailChecker:
@@ -2303,7 +2553,7 @@ class GuardrailChecker:
     @classmethod
     async def create_async(cls, client: Client, request: GuardrailCreateRequest) -> GuardrailChecker:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> GuardrailChecker:
@@ -2320,7 +2570,19 @@ class GuardrailChecker:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> GuardrailChecker:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> GuardrailChecker:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def check(self, request: GuardrailCheckRequest) -> GuardrailCheckResponse:
         """Calls `guardrail.check`."""
@@ -2328,7 +2590,7 @@ class GuardrailChecker:
 
     async def check_async(self, request: GuardrailCheckRequest) -> GuardrailCheckResponse:
         """The async version of `check`."""
-        return await asyncio.to_thread(self.check, request)
+        return await in_thread(self.check, request)
 
     def check_all(self, request: GuardrailCheckAllRequest) -> GuardrailCheckAllResponse:
         """Calls `guardrail.check_all`."""
@@ -2336,7 +2598,7 @@ class GuardrailChecker:
 
     async def check_all_async(self, request: GuardrailCheckAllRequest) -> GuardrailCheckAllResponse:
         """The async version of `check_all`."""
-        return await asyncio.to_thread(self.check_all, request)
+        return await in_thread(self.check_all, request)
 
 
 class CycleDetector:
@@ -2350,7 +2612,7 @@ class CycleDetector:
     @classmethod
     async def create_async(cls, client: Client, request: CycleDetectorCreateRequest) -> CycleDetector:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> CycleDetector:
@@ -2367,7 +2629,19 @@ class CycleDetector:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> CycleDetector:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> CycleDetector:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def record(self, request: CycleDetectorRecordRequest) -> CycleDetectorRecordResponse:
         """Calls `cycle_detector.record`."""
@@ -2375,7 +2649,7 @@ class CycleDetector:
 
     async def record_async(self, request: CycleDetectorRecordRequest) -> CycleDetectorRecordResponse:
         """The async version of `record`."""
-        return await asyncio.to_thread(self.record, request)
+        return await in_thread(self.record, request)
 
     def record_event(self, request: CycleDetectorRecordEventRequest) -> CycleDetectorRecordEventResponse:
         """Calls `cycle_detector.record_event`."""
@@ -2383,7 +2657,7 @@ class CycleDetector:
 
     async def record_event_async(self, request: CycleDetectorRecordEventRequest) -> CycleDetectorRecordEventResponse:
         """The async version of `record_event`."""
-        return await asyncio.to_thread(self.record_event, request)
+        return await in_thread(self.record_event, request)
 
     def before_tool(self, request: CycleDetectorBeforeToolRequest) -> CycleDetectorBeforeToolResponse:
         """Calls `cycle_detector.before_tool`."""
@@ -2391,7 +2665,7 @@ class CycleDetector:
 
     async def before_tool_async(self, request: CycleDetectorBeforeToolRequest) -> CycleDetectorBeforeToolResponse:
         """The async version of `before_tool`."""
-        return await asyncio.to_thread(self.before_tool, request)
+        return await in_thread(self.before_tool, request)
 
     def history(self, request: CycleDetectorHistoryRequest) -> CycleDetectorHistoryResponse:
         """Calls `cycle_detector.history`."""
@@ -2399,7 +2673,7 @@ class CycleDetector:
 
     async def history_async(self, request: CycleDetectorHistoryRequest) -> CycleDetectorHistoryResponse:
         """The async version of `history`."""
-        return await asyncio.to_thread(self.history, request)
+        return await in_thread(self.history, request)
 
 
 class ObjectTable:
@@ -2413,7 +2687,7 @@ class ObjectTable:
     @classmethod
     async def create_async(cls, client: Client, request: DataObjectCreateRequest) -> ObjectTable:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> ObjectTable:
@@ -2430,7 +2704,19 @@ class ObjectTable:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ObjectTable:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ObjectTable:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def store(self, request: DataObjectStoreRequest) -> DataObjectStoreResponse:
         """Calls `data.object.store`."""
@@ -2438,7 +2724,7 @@ class ObjectTable:
 
     async def store_async(self, request: DataObjectStoreRequest) -> DataObjectStoreResponse:
         """The async version of `store`."""
-        return await asyncio.to_thread(self.store, request)
+        return await in_thread(self.store, request)
 
     def get(self, request: DataObjectGetRequest) -> DataObjectGetResponse:
         """Calls `data.object.get`."""
@@ -2446,7 +2732,7 @@ class ObjectTable:
 
     async def get_async(self, request: DataObjectGetRequest) -> DataObjectGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def get_string(self, request: DataObjectGetStrRequest) -> DataObjectGetStrResponse:
         """Calls `data.object.get_str`."""
@@ -2454,7 +2740,7 @@ class ObjectTable:
 
     async def get_string_async(self, request: DataObjectGetStrRequest) -> DataObjectGetStrResponse:
         """The async version of `get_string`."""
-        return await asyncio.to_thread(self.get_string, request)
+        return await in_thread(self.get_string, request)
 
     def contains(self, request: DataObjectContainsRequest) -> DataObjectContainsResponse:
         """Calls `data.object.contains`."""
@@ -2462,7 +2748,7 @@ class ObjectTable:
 
     async def contains_async(self, request: DataObjectContainsRequest) -> DataObjectContainsResponse:
         """The async version of `contains`."""
-        return await asyncio.to_thread(self.contains, request)
+        return await in_thread(self.contains, request)
 
     def delete(self, request: DataObjectDeleteRequest) -> DataObjectDeleteResponse:
         """Calls `data.object.delete`."""
@@ -2470,7 +2756,7 @@ class ObjectTable:
 
     async def delete_async(self, request: DataObjectDeleteRequest) -> DataObjectDeleteResponse:
         """The async version of `delete`."""
-        return await asyncio.to_thread(self.delete, request)
+        return await in_thread(self.delete, request)
 
     def clear(self, request: DataObjectClearRequest) -> None:
         """Calls `data.object.clear`."""
@@ -2479,7 +2765,7 @@ class ObjectTable:
 
     async def clear_async(self, request: DataObjectClearRequest) -> None:
         """The async version of `clear`."""
-        return await asyncio.to_thread(self.clear, request)
+        return await in_thread(self.clear, request)
 
     def len(self, request: DataObjectLenRequest) -> DataObjectLenResponse:
         """Calls `data.object.len`."""
@@ -2487,7 +2773,7 @@ class ObjectTable:
 
     async def len_async(self, request: DataObjectLenRequest) -> DataObjectLenResponse:
         """The async version of `len`."""
-        return await asyncio.to_thread(self.len, request)
+        return await in_thread(self.len, request)
 
 
 class BlobTable:
@@ -2501,7 +2787,7 @@ class BlobTable:
     @classmethod
     async def create_async(cls, client: Client, request: DataBlobCreateRequest) -> BlobTable:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> BlobTable:
@@ -2518,7 +2804,19 @@ class BlobTable:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> BlobTable:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> BlobTable:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def store(self, request: DataBlobStoreRequest) -> DataBlobStoreResponse:
         """Calls `data.blob.store`."""
@@ -2526,7 +2824,7 @@ class BlobTable:
 
     async def store_async(self, request: DataBlobStoreRequest) -> DataBlobStoreResponse:
         """The async version of `store`."""
-        return await asyncio.to_thread(self.store, request)
+        return await in_thread(self.store, request)
 
     def get(self, request: DataBlobGetRequest) -> DataBlobGetResponse:
         """Calls `data.blob.get`."""
@@ -2534,7 +2832,7 @@ class BlobTable:
 
     async def get_async(self, request: DataBlobGetRequest) -> DataBlobGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def metadata(self, request: DataBlobMetadataRequest) -> DataBlobMetadataResponse:
         """Calls `data.blob.metadata`."""
@@ -2542,7 +2840,7 @@ class BlobTable:
 
     async def metadata_async(self, request: DataBlobMetadataRequest) -> DataBlobMetadataResponse:
         """The async version of `metadata`."""
-        return await asyncio.to_thread(self.metadata, request)
+        return await in_thread(self.metadata, request)
 
     def contains(self, request: DataBlobContainsRequest) -> DataBlobContainsResponse:
         """Calls `data.blob.contains`."""
@@ -2550,7 +2848,7 @@ class BlobTable:
 
     async def contains_async(self, request: DataBlobContainsRequest) -> DataBlobContainsResponse:
         """The async version of `contains`."""
-        return await asyncio.to_thread(self.contains, request)
+        return await in_thread(self.contains, request)
 
     def get_path(self, request: DataBlobPathRequest) -> DataBlobPathResponse:
         """Calls `data.blob.path`."""
@@ -2558,7 +2856,7 @@ class BlobTable:
 
     async def get_path_async(self, request: DataBlobPathRequest) -> DataBlobPathResponse:
         """The async version of `get_path`."""
-        return await asyncio.to_thread(self.get_path, request)
+        return await in_thread(self.get_path, request)
 
     def delete(self, request: DataBlobDeleteRequest) -> DataBlobDeleteResponse:
         """Calls `data.blob.delete`."""
@@ -2566,7 +2864,7 @@ class BlobTable:
 
     async def delete_async(self, request: DataBlobDeleteRequest) -> DataBlobDeleteResponse:
         """The async version of `delete`."""
-        return await asyncio.to_thread(self.delete, request)
+        return await in_thread(self.delete, request)
 
     def clear(self, request: DataBlobClearRequest) -> None:
         """Calls `data.blob.clear`."""
@@ -2575,7 +2873,7 @@ class BlobTable:
 
     async def clear_async(self, request: DataBlobClearRequest) -> None:
         """The async version of `clear`."""
-        return await asyncio.to_thread(self.clear, request)
+        return await in_thread(self.clear, request)
 
     def clear_cache(self, request: DataBlobClearCacheRequest) -> None:
         """Calls `data.blob.clear_cache`."""
@@ -2584,7 +2882,7 @@ class BlobTable:
 
     async def clear_cache_async(self, request: DataBlobClearCacheRequest) -> None:
         """The async version of `clear_cache`."""
-        return await asyncio.to_thread(self.clear_cache, request)
+        return await in_thread(self.clear_cache, request)
 
     def purge(self, request: DataBlobPurgeRequest) -> None:
         """Calls `data.blob.purge`."""
@@ -2593,7 +2891,7 @@ class BlobTable:
 
     async def purge_async(self, request: DataBlobPurgeRequest) -> None:
         """The async version of `purge`."""
-        return await asyncio.to_thread(self.purge, request)
+        return await in_thread(self.purge, request)
 
     def cache_stats(self, request: DataBlobCacheStatsRequest) -> DataBlobCacheStatsResponse:
         """Calls `data.blob.cache_stats`."""
@@ -2601,7 +2899,7 @@ class BlobTable:
 
     async def cache_stats_async(self, request: DataBlobCacheStatsRequest) -> DataBlobCacheStatsResponse:
         """The async version of `cache_stats`."""
-        return await asyncio.to_thread(self.cache_stats, request)
+        return await in_thread(self.cache_stats, request)
 
     def len(self, request: DataBlobLenRequest) -> DataBlobLenResponse:
         """Calls `data.blob.len`."""
@@ -2609,7 +2907,7 @@ class BlobTable:
 
     async def len_async(self, request: DataBlobLenRequest) -> DataBlobLenResponse:
         """The async version of `len`."""
-        return await asyncio.to_thread(self.len, request)
+        return await in_thread(self.len, request)
 
 
 class Scratchpad:
@@ -2623,7 +2921,7 @@ class Scratchpad:
     @classmethod
     async def create_async(cls, client: Client, request: ScratchpadCreateRequest) -> Scratchpad:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> Scratchpad:
@@ -2640,7 +2938,19 @@ class Scratchpad:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> Scratchpad:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> Scratchpad:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     @property
     def node_id(self) -> str | None:
@@ -2654,7 +2964,7 @@ class Scratchpad:
 
     async def set_async(self, request: ScratchpadSetRequest) -> None:
         """The async version of `set`."""
-        return await asyncio.to_thread(self.set, request)
+        return await in_thread(self.set, request)
 
     def get(self, request: ScratchpadGetRequest) -> ScratchpadGetResponse:
         """Calls `scratchpad.get`."""
@@ -2662,7 +2972,7 @@ class Scratchpad:
 
     async def get_async(self, request: ScratchpadGetRequest) -> ScratchpadGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def export(self, request: ScratchpadExportRequest) -> ScratchpadExportResponse:
         """Calls `scratchpad.export`."""
@@ -2670,7 +2980,7 @@ class Scratchpad:
 
     async def export_async(self, request: ScratchpadExportRequest) -> ScratchpadExportResponse:
         """The async version of `export`."""
-        return await asyncio.to_thread(self.export, request)
+        return await in_thread(self.export, request)
 
     def merge(self, request: ScratchpadMergeRequest) -> ScratchpadMergeResponse:
         """Calls `scratchpad.merge`."""
@@ -2678,7 +2988,7 @@ class Scratchpad:
 
     async def merge_async(self, request: ScratchpadMergeRequest) -> ScratchpadMergeResponse:
         """The async version of `merge`."""
-        return await asyncio.to_thread(self.merge, request)
+        return await in_thread(self.merge, request)
 
     def normalize_entries(self, request: ScratchpadNormalizeEntriesRequest) -> ScratchpadNormalizeEntriesResponse:
         """Calls `scratchpad.normalize_entries`."""
@@ -2686,7 +2996,7 @@ class Scratchpad:
 
     async def normalize_entries_async(self, request: ScratchpadNormalizeEntriesRequest) -> ScratchpadNormalizeEntriesResponse:
         """The async version of `normalize_entries`."""
-        return await asyncio.to_thread(self.normalize_entries, request)
+        return await in_thread(self.normalize_entries, request)
 
 
 class SecretMasker:
@@ -2700,7 +3010,7 @@ class SecretMasker:
     @classmethod
     async def create_async(cls, client: Client, request: SecurityMaskerCreateRequest) -> SecretMasker:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> SecretMasker:
@@ -2717,7 +3027,19 @@ class SecretMasker:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> SecretMasker:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> SecretMasker:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def info(self, request: SecurityMaskerInfoRequest) -> SecurityMaskerInfoResponse:
         """Calls `security.masker.info`."""
@@ -2725,7 +3047,7 @@ class SecretMasker:
 
     async def info_async(self, request: SecurityMaskerInfoRequest) -> SecurityMaskerInfoResponse:
         """The async version of `info`."""
-        return await asyncio.to_thread(self.info, request)
+        return await in_thread(self.info, request)
 
     def has_token(self, request: SecurityMaskerHasRequest) -> SecurityMaskerHasResponse:
         """Calls `security.masker.has`."""
@@ -2733,7 +3055,7 @@ class SecretMasker:
 
     async def has_token_async(self, request: SecurityMaskerHasRequest) -> SecurityMaskerHasResponse:
         """The async version of `has_token`."""
-        return await asyncio.to_thread(self.has_token, request)
+        return await in_thread(self.has_token, request)
 
     def is_valid_token(self, request: SecurityMaskerValidRequest) -> SecurityMaskerValidResponse:
         """Calls `security.masker.valid`."""
@@ -2741,7 +3063,7 @@ class SecretMasker:
 
     async def is_valid_token_async(self, request: SecurityMaskerValidRequest) -> SecurityMaskerValidResponse:
         """The async version of `is_valid_token`."""
-        return await asyncio.to_thread(self.is_valid_token, request)
+        return await in_thread(self.is_valid_token, request)
 
     def revoke_token(self, request: SecurityMaskerRevokeRequest) -> SecurityMaskerRevokeResponse:
         """Calls `security.masker.revoke`."""
@@ -2749,7 +3071,7 @@ class SecretMasker:
 
     async def revoke_token_async(self, request: SecurityMaskerRevokeRequest) -> SecurityMaskerRevokeResponse:
         """The async version of `revoke_token`."""
-        return await asyncio.to_thread(self.revoke_token, request)
+        return await in_thread(self.revoke_token, request)
 
     def register(self, request: SecurityMaskerRegisterRequest) -> SecurityMaskerRegisterResponse:
         """Calls `security.masker.register`."""
@@ -2757,7 +3079,7 @@ class SecretMasker:
 
     async def register_async(self, request: SecurityMaskerRegisterRequest) -> SecurityMaskerRegisterResponse:
         """The async version of `register`."""
-        return await asyncio.to_thread(self.register, request)
+        return await in_thread(self.register, request)
 
     def register_capability(self, request: SecurityMaskerRegisterCapabilityRequest) -> SecurityMaskerRegisterCapabilityResponse:
         """Calls `security.masker.register_capability`."""
@@ -2765,7 +3087,7 @@ class SecretMasker:
 
     async def register_capability_async(self, request: SecurityMaskerRegisterCapabilityRequest) -> SecurityMaskerRegisterCapabilityResponse:
         """The async version of `register_capability`."""
-        return await asyncio.to_thread(self.register_capability, request)
+        return await in_thread(self.register_capability, request)
 
     def mask(self, request: SecurityMaskerMaskRequest) -> SecurityMaskerMaskResponse:
         """Calls `security.masker.mask`."""
@@ -2773,7 +3095,7 @@ class SecretMasker:
 
     async def mask_async(self, request: SecurityMaskerMaskRequest) -> SecurityMaskerMaskResponse:
         """The async version of `mask`."""
-        return await asyncio.to_thread(self.mask, request)
+        return await in_thread(self.mask, request)
 
     def unmask_text(self, request: SecurityMaskerUnmaskRequest) -> SecurityMaskerUnmaskResponse:
         """Calls `security.masker.unmask`."""
@@ -2781,7 +3103,7 @@ class SecretMasker:
 
     async def unmask_text_async(self, request: SecurityMaskerUnmaskRequest) -> SecurityMaskerUnmaskResponse:
         """The async version of `unmask_text`."""
-        return await asyncio.to_thread(self.unmask_text, request)
+        return await in_thread(self.unmask_text, request)
 
     def unmask_nested(self, request: SecurityMaskerUnmaskNestedRequest) -> Any:
         """Calls `security.masker.unmask_nested`."""
@@ -2789,7 +3111,7 @@ class SecretMasker:
 
     async def unmask_nested_async(self, request: SecurityMaskerUnmaskNestedRequest) -> Any:
         """The async version of `unmask_nested`."""
-        return await asyncio.to_thread(self.unmask_nested, request)
+        return await in_thread(self.unmask_nested, request)
 
     def unmask_nested_host(self, request: SecurityMaskerUnmaskNestedHostRequest) -> SecurityMaskerUnmaskNestedHostResponse:
         """security.masker.unmask_nested for a host whose policy has its own sanitizer"""
@@ -2797,7 +3119,7 @@ class SecretMasker:
 
     async def unmask_nested_host_async(self, request: SecurityMaskerUnmaskNestedHostRequest) -> SecurityMaskerUnmaskNestedHostResponse:
         """The async version of `unmask_nested_host`."""
-        return await asyncio.to_thread(self.unmask_nested_host, request)
+        return await in_thread(self.unmask_nested_host, request)
 
     def resolve_secret_reference(self, request: SecurityMaskerResolveRequest) -> SecurityMaskerResolveResponse:
         """Calls `security.masker.resolve`."""
@@ -2805,7 +3127,7 @@ class SecretMasker:
 
     async def resolve_secret_reference_async(self, request: SecurityMaskerResolveRequest) -> SecurityMaskerResolveResponse:
         """The async version of `resolve_secret_reference`."""
-        return await asyncio.to_thread(self.resolve_secret_reference, request)
+        return await in_thread(self.resolve_secret_reference, request)
 
 
 class SecurityClient:
@@ -2825,7 +3147,19 @@ class SecurityClient:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> SecurityClient:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> SecurityClient:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def sanitize(self, request: SecuritySanitizeRequest) -> SecuritySanitizeResponse:
         """Calls `security.sanitize`."""
@@ -2833,7 +3167,7 @@ class SecurityClient:
 
     async def sanitize_async(self, request: SecuritySanitizeRequest) -> SecuritySanitizeResponse:
         """The async version of `sanitize`."""
-        return await asyncio.to_thread(self.sanitize, request)
+        return await in_thread(self.sanitize, request)
 
     def check_domain(self, request: SecurityCheckDomainRequest) -> SecurityCheckDomainResponse:
         """Calls `security.check_domain`."""
@@ -2841,7 +3175,7 @@ class SecurityClient:
 
     async def check_domain_async(self, request: SecurityCheckDomainRequest) -> SecurityCheckDomainResponse:
         """The async version of `check_domain`."""
-        return await asyncio.to_thread(self.check_domain, request)
+        return await in_thread(self.check_domain, request)
 
     def find_forged_secret(self, request: SecurityFindForgedSecretRequest) -> SecurityFindForgedSecretResponse:
         """Calls `security.find_forged_secret`."""
@@ -2849,7 +3183,7 @@ class SecurityClient:
 
     async def find_forged_secret_async(self, request: SecurityFindForgedSecretRequest) -> SecurityFindForgedSecretResponse:
         """The async version of `find_forged_secret`."""
-        return await asyncio.to_thread(self.find_forged_secret, request)
+        return await in_thread(self.find_forged_secret, request)
 
 
 class EventBus:
@@ -2863,7 +3197,7 @@ class EventBus:
     @classmethod
     async def create_async(cls, client: Client, request: EventsCreateRequest) -> EventBus:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> EventBus:
@@ -2880,7 +3214,19 @@ class EventBus:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> EventBus:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> EventBus:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     @property
     def topic_grammar(self) -> EventsCreateResponseGrammar | None:
@@ -2893,7 +3239,7 @@ class EventBus:
 
     async def publish_async(self, request: EventsPublishRequest) -> EventsPublishResponse:
         """The async version of `publish`."""
-        return await asyncio.to_thread(self.publish, request)
+        return await in_thread(self.publish, request)
 
     def publish_batch(self, request: EventsPublishBatchRequest) -> EventsPublishBatchResponse:
         """Calls `events.publish_batch`."""
@@ -2901,7 +3247,7 @@ class EventBus:
 
     async def publish_batch_async(self, request: EventsPublishBatchRequest) -> EventsPublishBatchResponse:
         """The async version of `publish_batch`."""
-        return await asyncio.to_thread(self.publish_batch, request)
+        return await in_thread(self.publish_batch, request)
 
     def subscribe(self, request: EventsSubscribeRequest) -> EventsSubscribeResponse:
         """Calls `events.subscribe`."""
@@ -2909,7 +3255,7 @@ class EventBus:
 
     async def subscribe_async(self, request: EventsSubscribeRequest) -> EventsSubscribeResponse:
         """The async version of `subscribe`."""
-        return await asyncio.to_thread(self.subscribe, request)
+        return await in_thread(self.subscribe, request)
 
     def unsubscribe(self, request: EventsUnsubscribeRequest) -> EventsUnsubscribeResponse:
         """Calls `events.unsubscribe`."""
@@ -2917,7 +3263,7 @@ class EventBus:
 
     async def unsubscribe_async(self, request: EventsUnsubscribeRequest) -> EventsUnsubscribeResponse:
         """The async version of `unsubscribe`."""
-        return await asyncio.to_thread(self.unsubscribe, request)
+        return await in_thread(self.unsubscribe, request)
 
     def poll(self, request: EventsPollRequest) -> EventsPollResponse:
         """Calls `events.poll`."""
@@ -2925,7 +3271,7 @@ class EventBus:
 
     async def poll_async(self, request: EventsPollRequest) -> EventsPollResponse:
         """The async version of `poll`."""
-        return await asyncio.to_thread(self.poll, request)
+        return await in_thread(self.poll, request)
 
     def history(self, request: EventsHistoryRequest) -> EventsHistoryResponse:
         """Calls `events.history`."""
@@ -2933,7 +3279,7 @@ class EventBus:
 
     async def history_async(self, request: EventsHistoryRequest) -> EventsHistoryResponse:
         """The async version of `history`."""
-        return await asyncio.to_thread(self.history, request)
+        return await in_thread(self.history, request)
 
     def clear_history(self, request: EventsClearHistoryRequest) -> None:
         """Calls `events.clear_history`."""
@@ -2942,7 +3288,7 @@ class EventBus:
 
     async def clear_history_async(self, request: EventsClearHistoryRequest) -> None:
         """The async version of `clear_history`."""
-        return await asyncio.to_thread(self.clear_history, request)
+        return await in_thread(self.clear_history, request)
 
     def inbox(self, request: EventsInboxRequest) -> EventsInboxResponse:
         """Calls `events.inbox`."""
@@ -2950,7 +3296,7 @@ class EventBus:
 
     async def inbox_async(self, request: EventsInboxRequest) -> EventsInboxResponse:
         """The async version of `inbox`."""
-        return await asyncio.to_thread(self.inbox, request)
+        return await in_thread(self.inbox, request)
 
     def matches_topic(self, request: EventsMatchesTopicRequest) -> EventsMatchesTopicResponse:
         """Calls `events.matches_topic`."""
@@ -2958,7 +3304,7 @@ class EventBus:
 
     async def matches_topic_async(self, request: EventsMatchesTopicRequest) -> EventsMatchesTopicResponse:
         """The async version of `matches_topic`."""
-        return await asyncio.to_thread(self.matches_topic, request)
+        return await in_thread(self.matches_topic, request)
 
     def delivery_failures(self, request: EventsFailuresRequest) -> EventsFailuresResponse:
         """ISH events.failures request/response"""
@@ -2966,7 +3312,7 @@ class EventBus:
 
     async def delivery_failures_async(self, request: EventsFailuresRequest) -> EventsFailuresResponse:
         """The async version of `delivery_failures`."""
-        return await asyncio.to_thread(self.delivery_failures, request)
+        return await in_thread(self.delivery_failures, request)
 
     def clear_delivery_failures(self, request: EventsClearFailuresRequest) -> None:
         """ISH events.clear_failures request/response"""
@@ -2975,7 +3321,7 @@ class EventBus:
 
     async def clear_delivery_failures_async(self, request: EventsClearFailuresRequest) -> None:
         """The async version of `clear_delivery_failures`."""
-        return await asyncio.to_thread(self.clear_delivery_failures, request)
+        return await in_thread(self.clear_delivery_failures, request)
 
     def record_failure(self, request: EventsRecordFailureRequest) -> None:
         """ISH events.record_failure request/response"""
@@ -2984,7 +3330,7 @@ class EventBus:
 
     async def record_failure_async(self, request: EventsRecordFailureRequest) -> None:
         """The async version of `record_failure`."""
-        return await asyncio.to_thread(self.record_failure, request)
+        return await in_thread(self.record_failure, request)
 
     def register_callback(self, request: EventsCallbackRegisterRequest) -> EventsCallbackRegisterResponse:
         """Calls `events.callback.register`."""
@@ -2992,7 +3338,7 @@ class EventBus:
 
     async def register_callback_async(self, request: EventsCallbackRegisterRequest) -> EventsCallbackRegisterResponse:
         """The async version of `register_callback`."""
-        return await asyncio.to_thread(self.register_callback, request)
+        return await in_thread(self.register_callback, request)
 
     def unregister_callback(self, request: EventsCallbackUnregisterRequest) -> EventsCallbackUnregisterResponse:
         """Calls `events.callback.unregister`."""
@@ -3000,7 +3346,7 @@ class EventBus:
 
     async def unregister_callback_async(self, request: EventsCallbackUnregisterRequest) -> EventsCallbackUnregisterResponse:
         """The async version of `unregister_callback`."""
-        return await asyncio.to_thread(self.unregister_callback, request)
+        return await in_thread(self.unregister_callback, request)
 
     def callback_plan(self, request: EventsCallbackPlanRequest) -> EventsCallbackPlanResponse:
         """Calls `events.callback.plan`."""
@@ -3008,7 +3354,7 @@ class EventBus:
 
     async def callback_plan_async(self, request: EventsCallbackPlanRequest) -> EventsCallbackPlanResponse:
         """The async version of `callback_plan`."""
-        return await asyncio.to_thread(self.callback_plan, request)
+        return await in_thread(self.callback_plan, request)
 
     def record_callback_failure(self, request: EventsCallbackFailureRequest) -> None:
         """Calls `events.callback.failure`."""
@@ -3017,7 +3363,7 @@ class EventBus:
 
     async def record_callback_failure_async(self, request: EventsCallbackFailureRequest) -> None:
         """The async version of `record_callback_failure`."""
-        return await asyncio.to_thread(self.record_callback_failure, request)
+        return await in_thread(self.record_callback_failure, request)
 
     def agent_tools(self, request: EventsAgentToolsRequest) -> EventsAgentToolsResponse:
         """Calls `events.agent_tools`."""
@@ -3025,7 +3371,7 @@ class EventBus:
 
     async def agent_tools_async(self, request: EventsAgentToolsRequest) -> EventsAgentToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
     def run_tool(self, request: EventsToolActionRequest) -> EventsToolActionResponse:
         """Calls `events.tool_action`."""
@@ -3033,7 +3379,7 @@ class EventBus:
 
     async def run_tool_async(self, request: EventsToolActionRequest) -> EventsToolActionResponse:
         """The async version of `run_tool`."""
-        return await asyncio.to_thread(self.run_tool, request)
+        return await in_thread(self.run_tool, request)
 
 
 class DurableMailbox:
@@ -3047,7 +3393,7 @@ class DurableMailbox:
     @classmethod
     async def create_async(cls, client: Client, request: EventsDurableMailboxOpenRequest) -> DurableMailbox:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> DurableMailbox:
@@ -3064,7 +3410,19 @@ class DurableMailbox:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> DurableMailbox:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> DurableMailbox:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def send(self, request: EventsDurableMailboxSendRequest) -> EventsDurableMailboxSendResponse:
         """Calls `events.durable_mailbox.send`."""
@@ -3072,7 +3430,7 @@ class DurableMailbox:
 
     async def send_async(self, request: EventsDurableMailboxSendRequest) -> EventsDurableMailboxSendResponse:
         """The async version of `send`."""
-        return await asyncio.to_thread(self.send, request)
+        return await in_thread(self.send, request)
 
     def pop(self, request: EventsDurableMailboxPopRequest) -> EventsDurableMailboxPopResponse:
         """Calls `events.durable_mailbox.pop`."""
@@ -3080,7 +3438,7 @@ class DurableMailbox:
 
     async def pop_async(self, request: EventsDurableMailboxPopRequest) -> EventsDurableMailboxPopResponse:
         """The async version of `pop`."""
-        return await asyncio.to_thread(self.pop, request)
+        return await in_thread(self.pop, request)
 
     def claim(self, request: EventsDurableMailboxClaimRequest) -> EventsDurableMailboxClaimResponse:
         """Calls `events.durable_mailbox.claim`."""
@@ -3088,7 +3446,7 @@ class DurableMailbox:
 
     async def claim_async(self, request: EventsDurableMailboxClaimRequest) -> EventsDurableMailboxClaimResponse:
         """The async version of `claim`."""
-        return await asyncio.to_thread(self.claim, request)
+        return await in_thread(self.claim, request)
 
     def ack(self, request: EventsDurableMailboxAckRequest) -> EventsDurableMailboxAckResponse:
         """Calls `events.durable_mailbox.ack`."""
@@ -3096,7 +3454,7 @@ class DurableMailbox:
 
     async def ack_async(self, request: EventsDurableMailboxAckRequest) -> EventsDurableMailboxAckResponse:
         """The async version of `ack`."""
-        return await asyncio.to_thread(self.ack, request)
+        return await in_thread(self.ack, request)
 
     def stats(self, request: EventsDurableMailboxStatsRequest) -> EventsDurableMailboxStatsResponse:
         """Calls `events.durable_mailbox.stats`."""
@@ -3104,7 +3462,7 @@ class DurableMailbox:
 
     async def stats_async(self, request: EventsDurableMailboxStatsRequest) -> EventsDurableMailboxStatsResponse:
         """The async version of `stats`."""
-        return await asyncio.to_thread(self.stats, request)
+        return await in_thread(self.stats, request)
 
 
 class AGUIStream:
@@ -3118,7 +3476,7 @@ class AGUIStream:
     @classmethod
     async def create_async(cls, client: Client, request: AguiStreamCreateRequest) -> AGUIStream:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> AGUIStream:
@@ -3135,7 +3493,19 @@ class AGUIStream:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> AGUIStream:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> AGUIStream:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def emit(self, request: AguiStreamEmitRequest) -> AguiStreamEmitResponse:
         """Calls `agui.stream.emit`."""
@@ -3143,7 +3513,7 @@ class AGUIStream:
 
     async def emit_async(self, request: AguiStreamEmitRequest) -> AguiStreamEmitResponse:
         """The async version of `emit`."""
-        return await asyncio.to_thread(self.emit, request)
+        return await in_thread(self.emit, request)
 
     def receive(self, request: AguiStreamReceiveRequest) -> AguiStreamReceiveResponse:
         """Calls `agui.stream.receive`."""
@@ -3151,7 +3521,7 @@ class AGUIStream:
 
     async def receive_async(self, request: AguiStreamReceiveRequest) -> AguiStreamReceiveResponse:
         """The async version of `receive`."""
-        return await asyncio.to_thread(self.receive, request)
+        return await in_thread(self.receive, request)
 
     def close_stream(self, request: AguiStreamCloseRequest) -> AguiStreamCloseResponse:
         """Calls `agui.stream.close`."""
@@ -3159,7 +3529,7 @@ class AGUIStream:
 
     async def close_stream_async(self, request: AguiStreamCloseRequest) -> AguiStreamCloseResponse:
         """The async version of `close_stream`."""
-        return await asyncio.to_thread(self.close_stream, request)
+        return await in_thread(self.close_stream, request)
 
 
 @dataclass(kw_only=True)
@@ -3188,7 +3558,19 @@ class AGUIEvent:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> AGUIEvent:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> AGUIEvent:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def validate(self, request: AguiEventValidateRequest) -> AguiEventValidateResponse:
         """Calls `agui.event.validate`."""
@@ -3196,7 +3578,7 @@ class AGUIEvent:
 
     async def validate_async(self, request: AguiEventValidateRequest) -> AguiEventValidateResponse:
         """The async version of `validate`."""
-        return await asyncio.to_thread(self.validate, request)
+        return await in_thread(self.validate, request)
 
     def to_sse(self, request: AguiEventSseRequest) -> AguiEventSseResponse:
         """Calls `agui.event.sse`."""
@@ -3204,7 +3586,7 @@ class AGUIEvent:
 
     async def to_sse_async(self, request: AguiEventSseRequest) -> AguiEventSseResponse:
         """The async version of `to_sse`."""
-        return await asyncio.to_thread(self.to_sse, request)
+        return await in_thread(self.to_sse, request)
 
 
 class AgentsMdMemory:
@@ -3218,7 +3600,7 @@ class AgentsMdMemory:
     @classmethod
     async def create_async(cls, client: Client, request: AgentsMdCreateRequest) -> AgentsMdMemory:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> AgentsMdMemory:
@@ -3235,7 +3617,19 @@ class AgentsMdMemory:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> AgentsMdMemory:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> AgentsMdMemory:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     @property
     def path(self) -> str | None:
@@ -3248,7 +3642,7 @@ class AgentsMdMemory:
 
     async def load_async(self, request: AgentsMdLoadRequest) -> AgentsMdLoadResponse:
         """The async version of `load`."""
-        return await asyncio.to_thread(self.load, request)
+        return await in_thread(self.load, request)
 
     def append(self, request: AgentsMdAppendRequest) -> None:
         """Calls `agents_md.append`."""
@@ -3257,7 +3651,7 @@ class AgentsMdMemory:
 
     async def append_async(self, request: AgentsMdAppendRequest) -> None:
         """The async version of `append`."""
-        return await asyncio.to_thread(self.append, request)
+        return await in_thread(self.append, request)
 
     def append_pitfall(self, request: AgentsMdAppendPitfallRequest) -> None:
         """Calls `agents_md.append_pitfall`."""
@@ -3266,7 +3660,7 @@ class AgentsMdMemory:
 
     async def append_pitfall_async(self, request: AgentsMdAppendPitfallRequest) -> None:
         """The async version of `append_pitfall`."""
-        return await asyncio.to_thread(self.append_pitfall, request)
+        return await in_thread(self.append_pitfall, request)
 
 
 class BM25Index:
@@ -3280,7 +3674,7 @@ class BM25Index:
     @classmethod
     async def create_async(cls, client: Client, request: Bm25CreateRequest) -> BM25Index:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> BM25Index:
@@ -3297,7 +3691,19 @@ class BM25Index:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> BM25Index:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> BM25Index:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def add_document(self, request: Bm25AddRequest) -> Bm25AddResponse:
         """Calls `bm25.add`."""
@@ -3305,7 +3711,7 @@ class BM25Index:
 
     async def add_document_async(self, request: Bm25AddRequest) -> Bm25AddResponse:
         """The async version of `add_document`."""
-        return await asyncio.to_thread(self.add_document, request)
+        return await in_thread(self.add_document, request)
 
     def num_docs(self, request: Bm25NumDocsRequest) -> Bm25NumDocsResponse:
         """Calls `bm25.num_docs`."""
@@ -3313,7 +3719,7 @@ class BM25Index:
 
     async def num_docs_async(self, request: Bm25NumDocsRequest) -> Bm25NumDocsResponse:
         """The async version of `num_docs`."""
-        return await asyncio.to_thread(self.num_docs, request)
+        return await in_thread(self.num_docs, request)
 
     def search(self, request: Bm25SearchRequest) -> Bm25SearchResponse:
         """Calls `bm25.search`."""
@@ -3321,7 +3727,7 @@ class BM25Index:
 
     async def search_async(self, request: Bm25SearchRequest) -> Bm25SearchResponse:
         """The async version of `search`."""
-        return await asyncio.to_thread(self.search, request)
+        return await in_thread(self.search, request)
 
     def tokenize(self, request: Bm25TokenizeRequest) -> Bm25TokenizeResponse:
         """Calls `bm25.tokenize`."""
@@ -3329,7 +3735,7 @@ class BM25Index:
 
     async def tokenize_async(self, request: Bm25TokenizeRequest) -> Bm25TokenizeResponse:
         """The async version of `tokenize`."""
-        return await asyncio.to_thread(self.tokenize, request)
+        return await in_thread(self.tokenize, request)
 
 
 class Plan:
@@ -3343,7 +3749,7 @@ class Plan:
     @classmethod
     async def create_async(cls, client: Client, request: PlanCreateRequest) -> Plan:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> Plan:
@@ -3360,7 +3766,19 @@ class Plan:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> Plan:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> Plan:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def update_steps(self, request: PlanUpdateRequest) -> PlanUpdateResponse:
         """Calls `plan.update`."""
@@ -3368,7 +3786,7 @@ class Plan:
 
     async def update_steps_async(self, request: PlanUpdateRequest) -> PlanUpdateResponse:
         """The async version of `update_steps`."""
-        return await asyncio.to_thread(self.update_steps, request)
+        return await in_thread(self.update_steps, request)
 
     def steps(self, request: PlanStepsRequest) -> PlanStepsResponse:
         """Calls `plan.steps`."""
@@ -3376,7 +3794,7 @@ class Plan:
 
     async def steps_async(self, request: PlanStepsRequest) -> PlanStepsResponse:
         """The async version of `steps`."""
-        return await asyncio.to_thread(self.steps, request)
+        return await in_thread(self.steps, request)
 
     def to_markdown(self, request: PlanMarkdownRequest) -> PlanMarkdownResponse:
         """Calls `plan.markdown`."""
@@ -3384,7 +3802,7 @@ class Plan:
 
     async def to_markdown_async(self, request: PlanMarkdownRequest) -> PlanMarkdownResponse:
         """The async version of `to_markdown`."""
-        return await asyncio.to_thread(self.to_markdown, request)
+        return await in_thread(self.to_markdown, request)
 
     def agent_tools(self, request: PlanAgentToolsRequest) -> PlanAgentToolsResponse:
         """Calls `plan.agent_tools`."""
@@ -3392,7 +3810,7 @@ class Plan:
 
     async def agent_tools_async(self, request: PlanAgentToolsRequest) -> PlanAgentToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
 
 class ContextCompactor:
@@ -3412,7 +3830,19 @@ class ContextCompactor:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ContextCompactor:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ContextCompactor:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def compact(self, request: ContextCompactMessagesRequest) -> Any:
         """Calls `context.compact_messages`."""
@@ -3420,7 +3850,7 @@ class ContextCompactor:
 
     async def compact_async(self, request: ContextCompactMessagesRequest) -> Any:
         """The async version of `compact`."""
-        return await asyncio.to_thread(self.compact, request)
+        return await in_thread(self.compact, request)
 
 
 class AsyncJobStore:
@@ -3434,7 +3864,7 @@ class AsyncJobStore:
     @classmethod
     async def create_async(cls, client: Client, request: AsyncJobsCreateRequest) -> AsyncJobStore:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> AsyncJobStore:
@@ -3451,7 +3881,19 @@ class AsyncJobStore:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> AsyncJobStore:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> AsyncJobStore:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def launch(self, request: AsyncJobsLaunchRequest) -> AsyncJobsLaunchResponse:
         """Calls `async_jobs.launch`."""
@@ -3459,7 +3901,7 @@ class AsyncJobStore:
 
     async def launch_async(self, request: AsyncJobsLaunchRequest) -> AsyncJobsLaunchResponse:
         """The async version of `launch`."""
-        return await asyncio.to_thread(self.launch, request)
+        return await in_thread(self.launch, request)
 
     def get(self, request: AsyncJobsGetRequest) -> AsyncJobsGetResponse:
         """Calls `async_jobs.get`."""
@@ -3467,7 +3909,7 @@ class AsyncJobStore:
 
     async def get_async(self, request: AsyncJobsGetRequest) -> AsyncJobsGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def list(self, request: AsyncJobsListRequest) -> AsyncJobsListResponse:
         """Calls `async_jobs.list`."""
@@ -3475,7 +3917,7 @@ class AsyncJobStore:
 
     async def list_async(self, request: AsyncJobsListRequest) -> AsyncJobsListResponse:
         """The async version of `list`."""
-        return await asyncio.to_thread(self.list, request)
+        return await in_thread(self.list, request)
 
     def update(self, request: AsyncJobsUpdateRequest) -> AsyncJobsUpdateResponse:
         """Calls `async_jobs.update`."""
@@ -3483,7 +3925,7 @@ class AsyncJobStore:
 
     async def update_async(self, request: AsyncJobsUpdateRequest) -> AsyncJobsUpdateResponse:
         """The async version of `update`."""
-        return await asyncio.to_thread(self.update, request)
+        return await in_thread(self.update, request)
 
     def complete(self, request: AsyncJobsCompleteRequest) -> AsyncJobsCompleteResponse:
         """Calls `async_jobs.complete`."""
@@ -3491,7 +3933,7 @@ class AsyncJobStore:
 
     async def complete_async(self, request: AsyncJobsCompleteRequest) -> AsyncJobsCompleteResponse:
         """The async version of `complete`."""
-        return await asyncio.to_thread(self.complete, request)
+        return await in_thread(self.complete, request)
 
     def fail(self, request: AsyncJobsFailRequest) -> AsyncJobsFailResponse:
         """Calls `async_jobs.fail`."""
@@ -3499,7 +3941,7 @@ class AsyncJobStore:
 
     async def fail_async(self, request: AsyncJobsFailRequest) -> AsyncJobsFailResponse:
         """The async version of `fail`."""
-        return await asyncio.to_thread(self.fail, request)
+        return await in_thread(self.fail, request)
 
     def cancel(self, request: AsyncJobsCancelRequest) -> AsyncJobsCancelResponse:
         """Calls `async_jobs.cancel`."""
@@ -3507,7 +3949,7 @@ class AsyncJobStore:
 
     async def cancel_async(self, request: AsyncJobsCancelRequest) -> AsyncJobsCancelResponse:
         """The async version of `cancel`."""
-        return await asyncio.to_thread(self.cancel, request)
+        return await in_thread(self.cancel, request)
 
     def reconcile(self, request: AsyncJobsReconcileRequest) -> AsyncJobsReconcileResponse:
         """Calls `async_jobs.reconcile`."""
@@ -3515,7 +3957,7 @@ class AsyncJobStore:
 
     async def reconcile_async(self, request: AsyncJobsReconcileRequest) -> AsyncJobsReconcileResponse:
         """The async version of `reconcile`."""
-        return await asyncio.to_thread(self.reconcile, request)
+        return await in_thread(self.reconcile, request)
 
     def claim(self, request: AsyncJobsClaimRequest) -> AsyncJobsClaimResponse:
         """Calls `async_jobs.claim`."""
@@ -3523,7 +3965,7 @@ class AsyncJobStore:
 
     async def claim_async(self, request: AsyncJobsClaimRequest) -> AsyncJobsClaimResponse:
         """The async version of `claim`."""
-        return await asyncio.to_thread(self.claim, request)
+        return await in_thread(self.claim, request)
 
     def renew(self, request: AsyncJobsRenewRequest) -> AsyncJobsRenewResponse:
         """Calls `async_jobs.renew`."""
@@ -3531,7 +3973,7 @@ class AsyncJobStore:
 
     async def renew_async(self, request: AsyncJobsRenewRequest) -> AsyncJobsRenewResponse:
         """The async version of `renew`."""
-        return await asyncio.to_thread(self.renew, request)
+        return await in_thread(self.renew, request)
 
     def release_claim(self, request: AsyncJobsReleaseRequest) -> AsyncJobsReleaseResponse:
         """Calls `async_jobs.release`."""
@@ -3539,7 +3981,7 @@ class AsyncJobStore:
 
     async def release_claim_async(self, request: AsyncJobsReleaseRequest) -> AsyncJobsReleaseResponse:
         """The async version of `release_claim`."""
-        return await asyncio.to_thread(self.release_claim, request)
+        return await in_thread(self.release_claim, request)
 
     def complete_claimed(self, request: AsyncJobsCompleteClaimedRequest) -> AsyncJobsCompleteClaimedResponse:
         """Calls `async_jobs.complete_claimed`."""
@@ -3547,7 +3989,7 @@ class AsyncJobStore:
 
     async def complete_claimed_async(self, request: AsyncJobsCompleteClaimedRequest) -> AsyncJobsCompleteClaimedResponse:
         """The async version of `complete_claimed`."""
-        return await asyncio.to_thread(self.complete_claimed, request)
+        return await in_thread(self.complete_claimed, request)
 
     def fail_claimed(self, request: AsyncJobsFailClaimedRequest) -> AsyncJobsFailClaimedResponse:
         """Calls `async_jobs.fail_claimed`."""
@@ -3555,7 +3997,7 @@ class AsyncJobStore:
 
     async def fail_claimed_async(self, request: AsyncJobsFailClaimedRequest) -> AsyncJobsFailClaimedResponse:
         """The async version of `fail_claimed`."""
-        return await asyncio.to_thread(self.fail_claimed, request)
+        return await in_thread(self.fail_claimed, request)
 
     def cancel_claimed(self, request: AsyncJobsCancelClaimedRequest) -> AsyncJobsCancelClaimedResponse:
         """Calls `async_jobs.cancel_claimed`."""
@@ -3563,7 +4005,7 @@ class AsyncJobStore:
 
     async def cancel_claimed_async(self, request: AsyncJobsCancelClaimedRequest) -> AsyncJobsCancelClaimedResponse:
         """The async version of `cancel_claimed`."""
-        return await asyncio.to_thread(self.cancel_claimed, request)
+        return await in_thread(self.cancel_claimed, request)
 
     def update_claimed(self, request: AsyncJobsUpdateClaimedRequest) -> AsyncJobsUpdateClaimedResponse:
         """Calls `async_jobs.update_claimed`."""
@@ -3571,7 +4013,7 @@ class AsyncJobStore:
 
     async def update_claimed_async(self, request: AsyncJobsUpdateClaimedRequest) -> AsyncJobsUpdateClaimedResponse:
         """The async version of `update_claimed`."""
-        return await asyncio.to_thread(self.update_claimed, request)
+        return await in_thread(self.update_claimed, request)
 
     def callback_result(self, request: AsyncJobsCallbackResultRequest) -> AsyncJobsCallbackResultResponse:
         """Calls `async_jobs.callback_result`."""
@@ -3579,7 +4021,7 @@ class AsyncJobStore:
 
     async def callback_result_async(self, request: AsyncJobsCallbackResultRequest) -> AsyncJobsCallbackResultResponse:
         """The async version of `callback_result`."""
-        return await asyncio.to_thread(self.callback_result, request)
+        return await in_thread(self.callback_result, request)
 
     def tool_action(self, request: AsyncJobsToolActionRequest) -> AsyncJobsToolActionResponse:
         """Calls `async_jobs.tool_action`."""
@@ -3587,7 +4029,7 @@ class AsyncJobStore:
 
     async def tool_action_async(self, request: AsyncJobsToolActionRequest) -> AsyncJobsToolActionResponse:
         """The async version of `tool_action`."""
-        return await asyncio.to_thread(self.tool_action, request)
+        return await in_thread(self.tool_action, request)
 
 
 class PromptAssembler:
@@ -3607,7 +4049,19 @@ class PromptAssembler:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> PromptAssembler:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> PromptAssembler:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def assemble(self, request: PromptAssembleRequest) -> PromptAssembleResponse:
         """Calls `prompt.assemble`."""
@@ -3615,7 +4069,7 @@ class PromptAssembler:
 
     async def assemble_async(self, request: PromptAssembleRequest) -> PromptAssembleResponse:
         """The async version of `assemble`."""
-        return await asyncio.to_thread(self.assemble, request)
+        return await in_thread(self.assemble, request)
 
 
 class SubagentSupport:
@@ -3635,7 +4089,19 @@ class SubagentSupport:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> SubagentSupport:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> SubagentSupport:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def task_schema(self, request: SubagentTaskSchemaRequest) -> SubagentTaskSchemaResponse:
         """Calls `subagent.task.schema`."""
@@ -3643,7 +4109,7 @@ class SubagentSupport:
 
     async def task_schema_async(self, request: SubagentTaskSchemaRequest) -> SubagentTaskSchemaResponse:
         """The async version of `task_schema`."""
-        return await asyncio.to_thread(self.task_schema, request)
+        return await in_thread(self.task_schema, request)
 
     def normalize_task(self, request: SubagentTaskNormalizeRequest) -> SubagentTaskNormalizeResponse:
         """Calls `subagent.task.normalize`."""
@@ -3651,7 +4117,7 @@ class SubagentSupport:
 
     async def normalize_task_async(self, request: SubagentTaskNormalizeRequest) -> SubagentTaskNormalizeResponse:
         """The async version of `normalize_task`."""
-        return await asyncio.to_thread(self.normalize_task, request)
+        return await in_thread(self.normalize_task, request)
 
     def check_recursion(self, request: SubagentGuardCheckRequest) -> SubagentGuardCheckResponse:
         """Calls `subagent.guard.check`."""
@@ -3659,7 +4125,7 @@ class SubagentSupport:
 
     async def check_recursion_async(self, request: SubagentGuardCheckRequest) -> SubagentGuardCheckResponse:
         """The async version of `check_recursion`."""
-        return await asyncio.to_thread(self.check_recursion, request)
+        return await in_thread(self.check_recursion, request)
 
     def prepare_task(self, request: SubagentTaskPrepareRequest) -> SubagentTaskPrepareResponse:
         """Calls `subagent.task.prepare`."""
@@ -3667,7 +4133,7 @@ class SubagentSupport:
 
     async def prepare_task_async(self, request: SubagentTaskPrepareRequest) -> SubagentTaskPrepareResponse:
         """The async version of `prepare_task`."""
-        return await asyncio.to_thread(self.prepare_task, request)
+        return await in_thread(self.prepare_task, request)
 
     def format_report(self, request: SubagentTaskFormatReportRequest) -> SubagentTaskFormatReportResponse:
         """Calls `subagent.task.format_report`."""
@@ -3675,7 +4141,7 @@ class SubagentSupport:
 
     async def format_report_async(self, request: SubagentTaskFormatReportRequest) -> SubagentTaskFormatReportResponse:
         """The async version of `format_report`."""
-        return await asyncio.to_thread(self.format_report, request)
+        return await in_thread(self.format_report, request)
 
     def virtualization_plan(self, request: SubagentTaskVirtualizationPlanRequest) -> SubagentTaskVirtualizationPlanResponse:
         """Calls `subagent.task.virtualization_plan`."""
@@ -3683,7 +4149,7 @@ class SubagentSupport:
 
     async def virtualization_plan_async(self, request: SubagentTaskVirtualizationPlanRequest) -> SubagentTaskVirtualizationPlanResponse:
         """The async version of `virtualization_plan`."""
-        return await asyncio.to_thread(self.virtualization_plan, request)
+        return await in_thread(self.virtualization_plan, request)
 
     def virtualized_reference(self, request: SubagentTaskVirtualizedReferenceRequest) -> SubagentTaskVirtualizedReferenceResponse:
         """Calls `subagent.task.virtualized_reference`."""
@@ -3691,7 +4157,7 @@ class SubagentSupport:
 
     async def virtualized_reference_async(self, request: SubagentTaskVirtualizedReferenceRequest) -> SubagentTaskVirtualizedReferenceResponse:
         """The async version of `virtualized_reference`."""
-        return await asyncio.to_thread(self.virtualized_reference, request)
+        return await in_thread(self.virtualized_reference, request)
 
 
 class WebTools:
@@ -3711,7 +4177,19 @@ class WebTools:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> WebTools:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> WebTools:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def fetch_page(self, request: WebFetchPageRequest) -> WebFetchPageResponse:
         """Calls `web.fetch_page`."""
@@ -3719,7 +4197,7 @@ class WebTools:
 
     async def fetch_page_async(self, request: WebFetchPageRequest) -> WebFetchPageResponse:
         """The async version of `fetch_page`."""
-        return await asyncio.to_thread(self.fetch_page, request)
+        return await in_thread(self.fetch_page, request)
 
     def agent_tools(self, request: WebToolsRequest) -> WebToolsResponse:
         """Calls `web.tools`."""
@@ -3727,7 +4205,7 @@ class WebTools:
 
     async def agent_tools_async(self, request: WebToolsRequest) -> WebToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
 
 class CodeEvaluator:
@@ -3747,7 +4225,19 @@ class CodeEvaluator:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> CodeEvaluator:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> CodeEvaluator:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def eval_code(self, request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse:
         """Calls `sandbox.eval_expression`."""
@@ -3755,7 +4245,7 @@ class CodeEvaluator:
 
     async def eval_code_async(self, request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse:
         """The async version of `eval_code`."""
-        return await asyncio.to_thread(self.eval_code, request)
+        return await in_thread(self.eval_code, request)
 
     def agent_tools(self, request: SandboxToolsRequest) -> SandboxToolsResponse:
         """Calls `sandbox.tools`."""
@@ -3763,7 +4253,7 @@ class CodeEvaluator:
 
     async def agent_tools_async(self, request: SandboxToolsRequest) -> SandboxToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
 
 class TransactionalSideEffect:
@@ -3783,7 +4273,19 @@ class TransactionalSideEffect:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> TransactionalSideEffect:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> TransactionalSideEffect:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def _execute_impl(self, request: TransactionalSideEffectRunRequest, handler: ToolHandler, status_lookup: ToolHandler | None, cancellation: Cancellation | None, loop: Any) -> Any:
         request = filled(request, {"handle": self.handle_id()})
@@ -3814,7 +4316,7 @@ class MetricsInterceptor:
     @classmethod
     async def create_async(cls, client: Client, request: MetricsCreateRequest) -> MetricsInterceptor:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> MetricsInterceptor:
@@ -3831,7 +4333,19 @@ class MetricsInterceptor:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> MetricsInterceptor:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> MetricsInterceptor:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def on_lifecycle(self, request: MetricsOnLifecycleRequest) -> None:
         """Calls `metrics.on_lifecycle`."""
@@ -3840,7 +4354,7 @@ class MetricsInterceptor:
 
     async def on_lifecycle_async(self, request: MetricsOnLifecycleRequest) -> None:
         """The async version of `on_lifecycle`."""
-        return await asyncio.to_thread(self.on_lifecycle, request)
+        return await in_thread(self.on_lifecycle, request)
 
     def record_call(self, request: MetricsRecordCallRequest) -> None:
         """Calls `metrics.record_call`."""
@@ -3849,7 +4363,7 @@ class MetricsInterceptor:
 
     async def record_call_async(self, request: MetricsRecordCallRequest) -> None:
         """The async version of `record_call`."""
-        return await asyncio.to_thread(self.record_call, request)
+        return await in_thread(self.record_call, request)
 
     def record_error(self, request: MetricsRecordErrorRequest) -> None:
         """Calls `metrics.record_error`."""
@@ -3858,7 +4372,7 @@ class MetricsInterceptor:
 
     async def record_error_async(self, request: MetricsRecordErrorRequest) -> None:
         """The async version of `record_error`."""
-        return await asyncio.to_thread(self.record_error, request)
+        return await in_thread(self.record_error, request)
 
     def snapshot(self, request: MetricsSnapshotRequest) -> MetricsSnapshotResponse:
         """Calls `metrics.snapshot`."""
@@ -3866,7 +4380,7 @@ class MetricsInterceptor:
 
     async def snapshot_async(self, request: MetricsSnapshotRequest) -> MetricsSnapshotResponse:
         """The async version of `snapshot`."""
-        return await asyncio.to_thread(self.snapshot, request)
+        return await in_thread(self.snapshot, request)
 
     def observer(self, request: MetricsObserverRequest) -> MetricsObserverResponse:
         """The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this
@@ -3877,7 +4391,7 @@ class MetricsInterceptor:
 
     async def observer_async(self, request: MetricsObserverRequest) -> MetricsObserverResponse:
         """The async version of `observer`."""
-        return await asyncio.to_thread(self.observer, request)
+        return await in_thread(self.observer, request)
 
 
 class OTelInterceptor:
@@ -3891,7 +4405,7 @@ class OTelInterceptor:
     @classmethod
     async def create_async(cls, client: Client, request: OtelExporterCreateRequest) -> OTelInterceptor:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> OTelInterceptor:
@@ -3908,7 +4422,19 @@ class OTelInterceptor:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> OTelInterceptor:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> OTelInterceptor:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     @property
     def endpoint(self) -> str | None:
@@ -3952,7 +4478,7 @@ class OTelInterceptor:
 
     async def on_lifecycle_async(self, request: OtelExporterOnLifecycleRequest) -> None:
         """The async version of `on_lifecycle`."""
-        return await asyncio.to_thread(self.on_lifecycle, request)
+        return await in_thread(self.on_lifecycle, request)
 
     def exported_spans(self, request: OtelExporterSpansRequest) -> OtelExporterSpansResponse:
         """Calls `otel.exporter.spans`."""
@@ -3960,7 +4486,7 @@ class OTelInterceptor:
 
     async def exported_spans_async(self, request: OtelExporterSpansRequest) -> OtelExporterSpansResponse:
         """The async version of `exported_spans`."""
-        return await asyncio.to_thread(self.exported_spans, request)
+        return await in_thread(self.exported_spans, request)
 
     def observer(self, request: OtelExporterObserverRequest) -> OtelExporterObserverResponse:
         """The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel
@@ -3971,7 +4497,7 @@ class OTelInterceptor:
 
     async def observer_async(self, request: OtelExporterObserverRequest) -> OtelExporterObserverResponse:
         """The async version of `observer`."""
-        return await asyncio.to_thread(self.observer, request)
+        return await in_thread(self.observer, request)
 
     def describe(self, request: OtelExporterDescribeRequest) -> OtelExporterDescribeResponse:
         """The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data
@@ -3981,7 +4507,7 @@ class OTelInterceptor:
 
     async def describe_async(self, request: OtelExporterDescribeRequest) -> OtelExporterDescribeResponse:
         """The async version of `describe`."""
-        return await asyncio.to_thread(self.describe, request)
+        return await in_thread(self.describe, request)
 
 
 class McpClient:
@@ -3995,7 +4521,7 @@ class McpClient:
     @classmethod
     async def create_async(cls, client: Client, request: McpTransportStartRequest) -> McpClient:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> McpClient:
@@ -4012,7 +4538,19 @@ class McpClient:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> McpClient:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> McpClient:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     @property
     def transport(self) -> McpTransportStartResponseTransport | None:
@@ -4025,7 +4563,7 @@ class McpClient:
 
     async def list_tools_async(self, request: McpTransportListToolsRequest) -> McpTransportListToolsResponse:
         """The async version of `list_tools`."""
-        return await asyncio.to_thread(self.list_tools, request)
+        return await in_thread(self.list_tools, request)
 
     def call_tool(self, request: McpTransportCallToolRequest) -> McpTransportCallToolResponse:
         """Call one tool (tools/call); returns its text result (an error result's text included)."""
@@ -4033,7 +4571,7 @@ class McpClient:
 
     async def call_tool_async(self, request: McpTransportCallToolRequest) -> McpTransportCallToolResponse:
         """The async version of `call_tool`."""
-        return await asyncio.to_thread(self.call_tool, request)
+        return await in_thread(self.call_tool, request)
 
     def list_resources(self, request: McpTransportListResourcesRequest) -> McpTransportListResourcesResponse:
         """The server's resources (resources/list, every page)."""
@@ -4041,7 +4579,7 @@ class McpClient:
 
     async def list_resources_async(self, request: McpTransportListResourcesRequest) -> McpTransportListResourcesResponse:
         """The async version of `list_resources`."""
-        return await asyncio.to_thread(self.list_resources, request)
+        return await in_thread(self.list_resources, request)
 
     def read_resource(self, request: McpTransportReadResourceRequest) -> McpTransportReadResourceResponse:
         """Read one resource (resources/read)."""
@@ -4049,7 +4587,7 @@ class McpClient:
 
     async def read_resource_async(self, request: McpTransportReadResourceRequest) -> McpTransportReadResourceResponse:
         """The async version of `read_resource`."""
-        return await asyncio.to_thread(self.read_resource, request)
+        return await in_thread(self.read_resource, request)
 
     def list_prompts(self, request: McpTransportListPromptsRequest) -> McpTransportListPromptsResponse:
         """The server's prompts (prompts/list, every page)."""
@@ -4057,7 +4595,7 @@ class McpClient:
 
     async def list_prompts_async(self, request: McpTransportListPromptsRequest) -> McpTransportListPromptsResponse:
         """The async version of `list_prompts`."""
-        return await asyncio.to_thread(self.list_prompts, request)
+        return await in_thread(self.list_prompts, request)
 
     def get_prompt(self, request: McpTransportGetPromptRequest) -> McpTransportGetPromptResponse:
         """Get one prompt (prompts/get)."""
@@ -4065,7 +4603,7 @@ class McpClient:
 
     async def get_prompt_async(self, request: McpTransportGetPromptRequest) -> McpTransportGetPromptResponse:
         """The async version of `get_prompt`."""
-        return await asyncio.to_thread(self.get_prompt, request)
+        return await in_thread(self.get_prompt, request)
 
     def request(self, request: McpTransportRequestRequest) -> McpTransportRequestResponse:
         """Send any MCP request method; returns its result."""
@@ -4073,7 +4611,7 @@ class McpClient:
 
     async def request_async(self, request: McpTransportRequestRequest) -> McpTransportRequestResponse:
         """The async version of `request`."""
-        return await asyncio.to_thread(self.request, request)
+        return await in_thread(self.request, request)
 
     def notify(self, request: McpTransportNotifyRequest) -> None:
         """Calls `mcp.transport.notify`."""
@@ -4082,7 +4620,7 @@ class McpClient:
 
     async def notify_async(self, request: McpTransportNotifyRequest) -> None:
         """The async version of `notify`."""
-        return await asyncio.to_thread(self.notify, request)
+        return await in_thread(self.notify, request)
 
     def agent_tools(self, request: McpTransportAgentToolsRequest) -> McpTransportAgentToolsResponse:
         """List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass
@@ -4093,7 +4631,7 @@ class McpClient:
 
     async def agent_tools_async(self, request: McpTransportAgentToolsRequest) -> McpTransportAgentToolsResponse:
         """The async version of `agent_tools`."""
-        return await asyncio.to_thread(self.agent_tools, request)
+        return await in_thread(self.agent_tools, request)
 
 
 class McpToolSet:
@@ -4107,7 +4645,7 @@ class McpToolSet:
     @classmethod
     async def create_async(cls, client: Client, request: McpTransportStartRequest) -> McpToolSet:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def borrow(cls, client: Client, handle: str) -> McpToolSet:
@@ -4124,7 +4662,19 @@ class McpToolSet:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> McpToolSet:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> McpToolSet:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def tools(self, request: McpTransportAgentToolsRequest) -> McpTransportAgentToolsResponse:
         """List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass
@@ -4135,7 +4685,7 @@ class McpToolSet:
 
     async def tools_async(self, request: McpTransportAgentToolsRequest) -> McpTransportAgentToolsResponse:
         """The async version of `tools`."""
-        return await asyncio.to_thread(self.tools, request)
+        return await in_thread(self.tools, request)
 
 
 class ModelProviders:
@@ -4155,7 +4705,19 @@ class ModelProviders:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ModelProviders:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ModelProviders:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def anthropic(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a
@@ -4166,7 +4728,7 @@ class ModelProviders:
 
     async def anthropic_async(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """The async version of `anthropic`."""
-        return await asyncio.to_thread(self.anthropic, request)
+        return await in_thread(self.anthropic, request)
 
     def gemini(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a
@@ -4177,7 +4739,7 @@ class ModelProviders:
 
     async def gemini_async(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """The async version of `gemini`."""
-        return await asyncio.to_thread(self.gemini, request)
+        return await in_thread(self.gemini, request)
 
     def openai_chat(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a
@@ -4188,7 +4750,7 @@ class ModelProviders:
 
     async def openai_chat_async(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """The async version of `openai_chat`."""
-        return await asyncio.to_thread(self.openai_chat, request)
+        return await in_thread(self.openai_chat, request)
 
     def openai_responses(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a
@@ -4199,7 +4761,7 @@ class ModelProviders:
 
     async def openai_responses_async(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """The async version of `openai_responses`."""
-        return await asyncio.to_thread(self.openai_responses, request)
+        return await in_thread(self.openai_responses, request)
 
     def openai_compatible(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a
@@ -4210,7 +4772,7 @@ class ModelProviders:
 
     async def openai_compatible_async(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """The async version of `openai_compatible`."""
-        return await asyncio.to_thread(self.openai_compatible, request)
+        return await in_thread(self.openai_compatible, request)
 
     def resolve(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a
@@ -4221,7 +4783,7 @@ class ModelProviders:
 
     async def resolve_async(self, request: ModelConfigRequest) -> ModelConfigResponse:
         """The async version of `resolve`."""
-        return await asyncio.to_thread(self.resolve, request)
+        return await in_thread(self.resolve, request)
 
 
 class RunnerRegisters:
@@ -4235,7 +4797,7 @@ class RunnerRegisters:
     @classmethod
     async def create_async(cls, client: Client, request: RunnerRegistersCreateRequest) -> RunnerRegisters:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> RunnerRegisters:
@@ -4252,7 +4814,19 @@ class RunnerRegisters:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> RunnerRegisters:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> RunnerRegisters:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def get(self, request: RunnerRegistersGetRequest) -> RunnerRegistersGetResponse:
         """Calls `runner.registers.get`."""
@@ -4260,7 +4834,7 @@ class RunnerRegisters:
 
     async def get_async(self, request: RunnerRegistersGetRequest) -> RunnerRegistersGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def set(self, request: RunnerRegistersSetRequest) -> None:
         """Calls `runner.registers.set`."""
@@ -4269,7 +4843,7 @@ class RunnerRegisters:
 
     async def set_async(self, request: RunnerRegistersSetRequest) -> None:
         """The async version of `set`."""
-        return await asyncio.to_thread(self.set, request)
+        return await in_thread(self.set, request)
 
     def publish(self, request: RunnerRegistersPublishRequest) -> RunnerRegistersPublishResponse:
         """Calls `runner.registers.publish`."""
@@ -4277,7 +4851,7 @@ class RunnerRegisters:
 
     async def publish_async(self, request: RunnerRegistersPublishRequest) -> RunnerRegistersPublishResponse:
         """The async version of `publish`."""
-        return await asyncio.to_thread(self.publish, request)
+        return await in_thread(self.publish, request)
 
     def defer(self, request: RunnerRegistersDeferRequest) -> RunnerRegistersDeferResponse:
         """Calls `runner.registers.defer`."""
@@ -4285,7 +4859,7 @@ class RunnerRegisters:
 
     async def defer_async(self, request: RunnerRegistersDeferRequest) -> RunnerRegistersDeferResponse:
         """The async version of `defer`."""
-        return await asyncio.to_thread(self.defer, request)
+        return await in_thread(self.defer, request)
 
     def finish(self, request: RunnerRegistersFinishRequest) -> RunnerRegistersFinishResponse:
         """Calls `runner.registers.finish`."""
@@ -4293,7 +4867,7 @@ class RunnerRegisters:
 
     async def finish_async(self, request: RunnerRegistersFinishRequest) -> RunnerRegistersFinishResponse:
         """The async version of `finish`."""
-        return await asyncio.to_thread(self.finish, request)
+        return await in_thread(self.finish, request)
 
     def copy(self, request: RunnerRegistersCloneRequest) -> RunnerRegistersCloneResponse:
         """Calls `runner.registers.clone`."""
@@ -4301,7 +4875,7 @@ class RunnerRegisters:
 
     async def copy_async(self, request: RunnerRegistersCloneRequest) -> RunnerRegistersCloneResponse:
         """The async version of `copy`."""
-        return await asyncio.to_thread(self.copy, request)
+        return await in_thread(self.copy, request)
 
 
 class McpServer:
@@ -4315,7 +4889,7 @@ class McpServer:
     @classmethod
     async def create_async(cls, client: Client, request: McpServerCreateRequest) -> McpServer:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> McpServer:
@@ -4332,7 +4906,19 @@ class McpServer:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> McpServer:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> McpServer:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def configure(self, request: McpServerConfigureRequest) -> None:
         """Calls `mcp.server.configure`."""
@@ -4341,7 +4927,7 @@ class McpServer:
 
     async def configure_async(self, request: McpServerConfigureRequest) -> None:
         """The async version of `configure`."""
-        return await asyncio.to_thread(self.configure, request)
+        return await in_thread(self.configure, request)
 
     def register(self, request: McpServerRegisterRequest) -> McpServerRegisterResponse:
         """Calls `mcp.server.register`."""
@@ -4349,7 +4935,7 @@ class McpServer:
 
     async def register_async(self, request: McpServerRegisterRequest) -> McpServerRegisterResponse:
         """The async version of `register`."""
-        return await asyncio.to_thread(self.register, request)
+        return await in_thread(self.register, request)
 
     def _handle_impl(self, request: McpServerHandleRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None, loop: Any) -> McpServerHandleResponse:
         response = decode(McpServerHandleResponse, run_handlers(self._client, "mcp.server.handle", filled(request, {"handle": self.handle_id()}), handlers, cancellation, loop))
@@ -4389,7 +4975,7 @@ class WorkflowGraphBuilder:
     @classmethod
     async def create_async(cls, client: Client, request: WorkflowGraphCreateRequest) -> WorkflowGraphBuilder:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> WorkflowGraphBuilder:
@@ -4406,7 +4992,19 @@ class WorkflowGraphBuilder:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> WorkflowGraphBuilder:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> WorkflowGraphBuilder:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def configure(self, request: WorkflowGraphConfigureRequest) -> None:
         """Calls `workflow.graph.configure`."""
@@ -4415,7 +5013,7 @@ class WorkflowGraphBuilder:
 
     async def configure_async(self, request: WorkflowGraphConfigureRequest) -> None:
         """The async version of `configure`."""
-        return await asyncio.to_thread(self.configure, request)
+        return await in_thread(self.configure, request)
 
     def add_node(self, request: WorkflowGraphAddNodeRequest) -> WorkflowGraphAddNodeResponse:
         """Calls `workflow.graph.add_node`."""
@@ -4423,7 +5021,7 @@ class WorkflowGraphBuilder:
 
     async def add_node_async(self, request: WorkflowGraphAddNodeRequest) -> WorkflowGraphAddNodeResponse:
         """The async version of `add_node`."""
-        return await asyncio.to_thread(self.add_node, request)
+        return await in_thread(self.add_node, request)
 
     def add_edge(self, request: WorkflowGraphAddEdgeRequest) -> WorkflowGraphAddEdgeResponse:
         """Calls `workflow.graph.add_edge`."""
@@ -4431,7 +5029,7 @@ class WorkflowGraphBuilder:
 
     async def add_edge_async(self, request: WorkflowGraphAddEdgeRequest) -> WorkflowGraphAddEdgeResponse:
         """The async version of `add_edge`."""
-        return await asyncio.to_thread(self.add_edge, request)
+        return await in_thread(self.add_edge, request)
 
     def add_parallel(self, request: WorkflowGraphAddParallelRequest) -> None:
         """Calls `workflow.graph.add_parallel`."""
@@ -4440,7 +5038,7 @@ class WorkflowGraphBuilder:
 
     async def add_parallel_async(self, request: WorkflowGraphAddParallelRequest) -> None:
         """The async version of `add_parallel`."""
-        return await asyncio.to_thread(self.add_parallel, request)
+        return await in_thread(self.add_parallel, request)
 
     def add_conditional(self, request: WorkflowGraphAddConditionalRequest) -> WorkflowGraphAddConditionalResponse:
         """Calls `workflow.graph.add_conditional`."""
@@ -4448,7 +5046,7 @@ class WorkflowGraphBuilder:
 
     async def add_conditional_async(self, request: WorkflowGraphAddConditionalRequest) -> WorkflowGraphAddConditionalResponse:
         """The async version of `add_conditional`."""
-        return await asyncio.to_thread(self.add_conditional, request)
+        return await in_thread(self.add_conditional, request)
 
     def set_reducer(self, request: WorkflowGraphSetReducerRequest) -> None:
         """Calls `workflow.graph.set_reducer`."""
@@ -4457,7 +5055,7 @@ class WorkflowGraphBuilder:
 
     async def set_reducer_async(self, request: WorkflowGraphSetReducerRequest) -> None:
         """The async version of `set_reducer`."""
-        return await asyncio.to_thread(self.set_reducer, request)
+        return await in_thread(self.set_reducer, request)
 
     def build(self, request: WorkflowGraphBuildRequest) -> WorkflowGraphBuildResponse:
         """Calls `workflow.graph.build`."""
@@ -4465,7 +5063,7 @@ class WorkflowGraphBuilder:
 
     async def build_async(self, request: WorkflowGraphBuildRequest) -> WorkflowGraphBuildResponse:
         """The async version of `build`."""
-        return await asyncio.to_thread(self.build, request)
+        return await in_thread(self.build, request)
 
     def validate(self, request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse:
         """Give exactly one of graph and handle."""
@@ -4473,7 +5071,7 @@ class WorkflowGraphBuilder:
 
     async def validate_async(self, request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse:
         """The async version of `validate`."""
-        return await asyncio.to_thread(self.validate, request)
+        return await in_thread(self.validate, request)
 
 
 class A2ARouter:
@@ -4487,7 +5085,7 @@ class A2ARouter:
     @classmethod
     async def create_async(cls, client: Client, request: A2aCreateRequest) -> A2ARouter:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> A2ARouter:
@@ -4504,7 +5102,19 @@ class A2ARouter:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> A2ARouter:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> A2ARouter:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def register_endpoint(self, request: A2aEndpointRegisterRequest) -> A2aEndpointRegisterResponse:
         """Calls `a2a.endpoint.register`."""
@@ -4512,7 +5122,7 @@ class A2ARouter:
 
     async def register_endpoint_async(self, request: A2aEndpointRegisterRequest) -> A2aEndpointRegisterResponse:
         """The async version of `register_endpoint`."""
-        return await asyncio.to_thread(self.register_endpoint, request)
+        return await in_thread(self.register_endpoint, request)
 
     def unregister_endpoint(self, request: A2aEndpointUnregisterRequest) -> A2aEndpointUnregisterResponse:
         """Calls `a2a.endpoint.unregister`."""
@@ -4520,7 +5130,7 @@ class A2ARouter:
 
     async def unregister_endpoint_async(self, request: A2aEndpointUnregisterRequest) -> A2aEndpointUnregisterResponse:
         """The async version of `unregister_endpoint`."""
-        return await asyncio.to_thread(self.unregister_endpoint, request)
+        return await in_thread(self.unregister_endpoint, request)
 
     def create_message(self, request: A2aMessageCreateRequest) -> A2aMessageCreateResponse:
         """Calls `a2a.message.create`."""
@@ -4528,7 +5138,7 @@ class A2ARouter:
 
     async def create_message_async(self, request: A2aMessageCreateRequest) -> A2aMessageCreateResponse:
         """The async version of `create_message`."""
-        return await asyncio.to_thread(self.create_message, request)
+        return await in_thread(self.create_message, request)
 
     def append_message(self, request: A2aMessageAppendRequest) -> A2aMessageAppendResponse:
         """Calls `a2a.message.append`."""
@@ -4536,7 +5146,7 @@ class A2ARouter:
 
     async def append_message_async(self, request: A2aMessageAppendRequest) -> A2aMessageAppendResponse:
         """The async version of `append_message`."""
-        return await asyncio.to_thread(self.append_message, request)
+        return await in_thread(self.append_message, request)
 
     def route_message(self, request: A2aMessageRouteRequest) -> A2aMessageRouteResponse:
         """Calls `a2a.message.route`."""
@@ -4544,7 +5154,7 @@ class A2ARouter:
 
     async def route_message_async(self, request: A2aMessageRouteRequest) -> A2aMessageRouteResponse:
         """The async version of `route_message`."""
-        return await asyncio.to_thread(self.route_message, request)
+        return await in_thread(self.route_message, request)
 
     def history(self, request: A2aHistoryRequest) -> A2aHistoryResponse:
         """Calls `a2a.history`."""
@@ -4552,7 +5162,7 @@ class A2ARouter:
 
     async def history_async(self, request: A2aHistoryRequest) -> A2aHistoryResponse:
         """The async version of `history`."""
-        return await asyncio.to_thread(self.history, request)
+        return await in_thread(self.history, request)
 
     def stats(self, request: A2aStatsRequest) -> A2aStatsResponse:
         """Calls `a2a.stats`."""
@@ -4560,7 +5170,7 @@ class A2ARouter:
 
     async def stats_async(self, request: A2aStatsRequest) -> A2aStatsResponse:
         """The async version of `stats`."""
-        return await asyncio.to_thread(self.stats, request)
+        return await in_thread(self.stats, request)
 
     def limits(self, request: A2aLimitsRequest) -> A2aLimitsResponse:
         """Calls `a2a.limits`."""
@@ -4568,7 +5178,7 @@ class A2ARouter:
 
     async def limits_async(self, request: A2aLimitsRequest) -> A2aLimitsResponse:
         """The async version of `limits`."""
-        return await asyncio.to_thread(self.limits, request)
+        return await in_thread(self.limits, request)
 
     def clear(self, request: A2aClearRequest) -> A2aClearResponse:
         """Calls `a2a.clear`."""
@@ -4576,7 +5186,7 @@ class A2ARouter:
 
     async def clear_async(self, request: A2aClearRequest) -> A2aClearResponse:
         """The async version of `clear`."""
-        return await asyncio.to_thread(self.clear, request)
+        return await in_thread(self.clear, request)
 
     def _send_impl(self, request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None, loop: Any) -> A2aMessageSendResponse:
         response = decode(A2aMessageSendResponse, run_handlers(self._client, "a2a.message.send", filled(request, {"handle": self.handle_id()}), handlers, cancellation, loop))
@@ -4602,7 +5212,7 @@ class ACPServer:
     @classmethod
     async def create_async(cls, client: Client, request: AcpCreateRequest) -> ACPServer:
         """The async version of `create`."""
-        return await asyncio.to_thread(cls.create, client, request)
+        return await in_thread(cls.create, client, request)
 
     @classmethod
     def attach(cls, client: Client, handle: str) -> ACPServer:
@@ -4619,7 +5229,19 @@ class ACPServer:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> ACPServer:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> ACPServer:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def handle_rpc(self, request: AcpHandleRpcRequest) -> AcpHandleRpcResponse:
         """Calls `acp.handle_rpc`."""
@@ -4627,7 +5249,7 @@ class ACPServer:
 
     async def handle_rpc_async(self, request: AcpHandleRpcRequest) -> AcpHandleRpcResponse:
         """The async version of `handle_rpc`."""
-        return await asyncio.to_thread(self.handle_rpc, request)
+        return await in_thread(self.handle_rpc, request)
 
     def complete_turn(self, request: AcpCompleteTurnRequest) -> AcpCompleteTurnResponse:
         """Calls `acp.complete_turn`."""
@@ -4635,7 +5257,7 @@ class ACPServer:
 
     async def complete_turn_async(self, request: AcpCompleteTurnRequest) -> AcpCompleteTurnResponse:
         """The async version of `complete_turn`."""
-        return await asyncio.to_thread(self.complete_turn, request)
+        return await in_thread(self.complete_turn, request)
 
     def session_status(self, request: AcpSessionStatusRequest) -> AcpSessionStatusResponse:
         """Calls `acp.session_status`."""
@@ -4643,7 +5265,7 @@ class ACPServer:
 
     async def session_status_async(self, request: AcpSessionStatusRequest) -> AcpSessionStatusResponse:
         """The async version of `session_status`."""
-        return await asyncio.to_thread(self.session_status, request)
+        return await in_thread(self.session_status, request)
 
     def _serve_rpc_impl(self, request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None, loop: Any) -> AcpServeRpcResponse:
         response = decode(AcpServeRpcResponse, run_handlers(self._client, "acp.serve_rpc", filled(request, {"handle": self.handle_id()}), handlers, cancellation, loop))

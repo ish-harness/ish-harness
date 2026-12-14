@@ -11,10 +11,10 @@ final class NativeToken implements AutoCloseable {
 
   private final Native lib;
 
-  NativeToken(Native lib, CompletableFuture<Void> cancel, Session session) {
+  NativeToken(Native lib, Cancellation cancel, Session session) {
     this.lib = lib;
     this.id = lib.tokenCreate();
-    Optional.ofNullable(cancel).ifPresent(primitive -> primitive.whenComplete((value, error) -> fire(session)));
+    Optional.ofNullable(cancel).ifPresent(primitive -> primitive.onCancel(() -> fire(session)));
   }
 
   private void fire(Session session) {

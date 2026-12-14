@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The BoundedMailbox class: mailbox. */
 public final class BoundedMailbox implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private BoundedMailbox(IshClient client, HandleCell handle) {
+  private BoundedMailbox(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`events.mailbox.create`) and owns it. */
-  public static BoundedMailbox create(IshClient client, EventsMailboxCreateRequest request) {
+  public static BoundedMailbox create(Client client, EventsMailboxCreateRequest request) {
     EventsMailboxCreateResponse response = client.call("events.mailbox.create", Json.enc(request, EventsMailboxCreateRequest::encode), EventsMailboxCreateResponse::decode);
     return new BoundedMailbox(client, new HandleCell(client, response.handle(), true, "BoundedMailbox"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<BoundedMailbox> createAsync(IshClient client, EventsMailboxCreateRequest request) {
+  public static CompletableFuture<BoundedMailbox> createAsync(Client client, EventsMailboxCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static BoundedMailbox attach(IshClient client, String handle) {
+  public static BoundedMailbox attach(Client client, String handle) {
     return new BoundedMailbox(client, new HandleCell(client, handle, true, "BoundedMailbox"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

@@ -235,6 +235,7 @@ impl Client {
             _token: Arc::new(token),
             _done: Arc::new(Mutex::new(Some(receiver))),
             ended: Arc::new(AtomicBool::new(false)),
+            pending: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -307,11 +308,13 @@ pub struct AgentStream {
     _token: Arc<NativeToken>,
     _done: Arc<Mutex<Option<std::sync::mpsc::Receiver<String>>>>,
     ended: Arc<AtomicBool>,
+    pending: Arc<Mutex<Option<Pending>>>,
 }
 
 impl AgentStream {
     /// Takes the next event; None at the end (`agent.stream.advance`).
-    pub fn next_event(&self) -> Result<Option<BTreeMap<String, Json>>, Error> {
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&self) -> Result<Option<BTreeMap<String, Json>>, Error> {
         let response: AgentStreamAdvanceResponse = self.client.call(
             "agent.stream.advance",
             &AgentStreamAdvanceRequest {
@@ -325,10 +328,10 @@ impl AgentStream {
         Ok(response.event)
     }
 
-    /// The asynchronous variant of `next_event`.
+    /// The asynchronous variant of `next`.
     pub async fn next_async(&self) -> Result<Option<BTreeMap<String, Json>>, Error> {
         let this = self.clone();
-        blocking(move || this.next_event()).await
+        blocking(move || this.next()).await
     }
 
     /// Adds `n` to the outstanding demand (`agent.stream.demand`).
@@ -398,9 +401,41 @@ impl Iterator for AgentStream {
         if self.ended.load(Ordering::SeqCst) {
             return None;
         }
-        self.next_event().transpose()
+        AgentStream::next(self).transpose()
     }
 }
+
+/// Asynchronous iteration: the stream is a `futures::Stream` of the same events.
+impl futures::Stream for AgentStream {
+    type Item = Result<BTreeMap<String, Json>, Error>;
+
+    fn poll_next(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let this = self.get_mut();
+        if this.ended.load(Ordering::SeqCst) {
+            return std::task::Poll::Ready(None);
+        }
+        let mut slot = this
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let pull = slot.get_or_insert_with(|| {
+            let stream = this.clone();
+            Box::pin(async move { stream.next_async().await.transpose() })
+        });
+        let polled = pull.as_mut().poll(cx);
+        if polled.is_ready() {
+            *slot = None;
+        }
+        polled
+    }
+}
+
+type Pending = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Option<Result<BTreeMap<String, Json>, Error>>> + Send>,
+>;
 
 #[doc = "A fleet of asynchronous subagent jobs run by host handlers."]
 #[derive(Clone)]
@@ -417,7 +452,7 @@ impl AsyncDelegationFleet {
     }
 
     /// The handle of the opened object.
-    pub fn handle(&self) -> Result<&str, Error> {
+    pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -645,7 +680,7 @@ impl AgentHttpServer {
     }
 
     /// The handle of the opened object.
-    pub fn handle(&self) -> Result<&str, Error> {
+    pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 

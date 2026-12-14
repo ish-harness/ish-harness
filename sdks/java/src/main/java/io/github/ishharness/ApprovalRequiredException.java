@@ -8,56 +8,16 @@ import java.util.*;
 /** The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: &lt;reason&gt;'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state. */
 public final class ApprovalRequiredException extends IshException {
   /** A ApprovalRequired error (code approval_required) with its details. */
-  public ApprovalRequiredException(String message, JsonNode details) {
-    super(message, "approval_required", details);
+  public ApprovalRequiredException(String message, ApprovalRequiredDetails details) {
+    super(message, "approval_required", ApprovalRequiredDetails.encode(details));
   }
 
   ApprovalRequiredException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `reason` detail, when present and of its type. */
-  public Optional<String> reason() {
-    return Json.opt(details, "reason", Json::asString);
-  }
-
-  /** The `snapshot_id` detail, when present and of its type. */
-  public Optional<String> snapshotId() {
-    return Json.opt(details, "snapshot_id", Json::asString);
-  }
-
-  /** The `action` detail, when present and of its type. */
-  public Optional<Map<String, JsonNode>> action() {
-    return Json.opt(details, "action", Json.readMap(Json::asJson));
-  }
-
-  /** The `history` detail, when present and of its type. */
-  public Optional<List<JsonNode>> history() {
-    return Json.opt(details, "history", Json.readList(Json::asJson));
-  }
-
-  /** The `source_data` detail, when present and of its type. */
-  public Optional<Map<String, JsonNode>> sourceData() {
-    return Json.opt(details, "source_data", Json.readMap(Json::asJson));
-  }
-
-  /** The `inherited_source_data` detail, when present and of its type. */
-  public Optional<Map<String, JsonNode>> inheritedSourceData() {
-    return Json.opt(details, "inherited_source_data", Json.readMap(Json::asJson));
-  }
-
-  /** The `step_name` detail, when present and of its type. */
-  public Optional<String> stepName() {
-    return Json.opt(details, "step_name", Json::asString);
-  }
-
-  /** The `state` detail, when present and of its type. */
-  public Optional<JsonNode> state() {
-    return Json.opt(details, "state", Json::asJson);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ApprovalRequiredDetails typedDetails() {
+    return ApprovalRequiredDetails.decode(details);
   }
 }

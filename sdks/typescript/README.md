@@ -28,7 +28,7 @@ client.close();
 Run an agent with a TypeScript tool. This needs a configured model provider (here OpenAI):
 
 ```typescript
-import { Client, ToolHandler } from "ish-harness";
+import { AgentHandlers, Client, ToolHandler } from "ish-harness";
 
 const client = Client.open();
 const double = {
@@ -37,14 +37,14 @@ const double = {
     description: "Double an integer",
     parameters: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
   },
-  handler: ToolHandler.asynchronous(async (_name, args) => String((args as { value: number }).value * 2)),
+  handler: ToolHandler.asynchronous(async (_name: string, args) => String((args as { value: number }).value * 2)),
 };
 const request = { model: { provider: "openai_chat", name: "gpt-4o-mini" }, user_prompt: "Double 21" };
 
-const result = await client.agentRunAsync(request, { tools: [double] }, AbortSignal.timeout(30_000));
+const result = await client.agentRunAsync(request, new AgentHandlers({ tools: [double] }), AbortSignal.timeout(30_000));
 console.log(result.content);
 
-for await (const event of await client.agentStreamAsync(request, { tools: [double] })) {
+for await (const event of await client.agentStreamAsync(request, new AgentHandlers({ tools: [double] }))) {
   console.log(event);
 }
 client.close();

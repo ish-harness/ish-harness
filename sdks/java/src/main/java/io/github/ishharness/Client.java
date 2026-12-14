@@ -15,23 +15,23 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** The explicit client every class and call belongs to. `close` ends it: every later call fails with Rust's `client_closed` error. */
-public final class IshClient implements AutoCloseable {
+public final class Client implements AutoCloseable {
   private static final ExecutorService WORKERS = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory());
 
   private final Native lib;
   private final AtomicBoolean closed = new AtomicBoolean();
 
-  private IshClient(Native lib) {
+  private Client(Native lib) {
     this.lib = lib;
   }
 
   /** Opens a client: loads the native library (the process's one library) and checks its ABI version. */
-  public static IshClient open(ClientOptions options) {
-    return new IshClient(Kernel.load(Optional.ofNullable(options).flatMap(ClientOptions::nativeLibrary).orElse(null)));
+  public static Client open(ClientOptions options) {
+    return new Client(Kernel.load(Optional.ofNullable(options).flatMap(ClientOptions::nativeLibrary).orElse(null)));
   }
 
   /** The async counterpart of `open`. */
-  public static CompletableFuture<IshClient> openAsync(ClientOptions options) {
+  public static CompletableFuture<Client> openAsync(ClientOptions options) {
     return CompletableFuture.supplyAsync(() -> open(options), WORKERS);
   }
 
@@ -109,7 +109,7 @@ public final class IshClient implements AutoCloseable {
   }
 
   /** Runs an operation through the completion call with the named handlers. */
-  JsonNode runHandlers(String operation, JsonNode request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  JsonNode runHandlers(String operation, JsonNode request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {
     requireOpen();
     ObjectNode payload = Json.object();
     payload.put("operation", operation);
@@ -129,13 +129,13 @@ public final class IshClient implements AutoCloseable {
     return names;
   }
 
-  static Map<String, Session.Route> routes(IshClient client, Map<String, ToolHandler> handlers) {
+  static Map<String, Session.Route> routes(Client client, Map<String, ToolHandler> handlers) {
     Map<String, Session.Route> routes = new HashMap<>();
     handlers.forEach((name, handler) -> routes.put(name, handler.route(client)));
     return routes;
   }
 
-  static Session.Route fallback(IshClient client, ToolHandler fallback) {
+  static Session.Route fallback(Client client, ToolHandler fallback) {
     return Optional.ofNullable(fallback).map(handler -> handler.route(client)).orElse(null);
   }
 
@@ -147,7 +147,7 @@ public final class IshClient implements AutoCloseable {
     Optional.ofNullable(handler).ifPresent(given -> handlers.put(name, given));
   }
 
-  static void put(Map<String, Session.Route> routes, String name, ToolHandler handler, IshClient client) {
+  static void put(Map<String, Session.Route> routes, String name, ToolHandler handler, Client client) {
     Optional.ofNullable(handler).ifPresent(given -> routes.put(name, given.route(client)));
   }
 
@@ -155,25 +155,25 @@ public final class IshClient implements AutoCloseable {
     return handler.isPresent() ? mask : 0;
   }
 
-  static void putIfAny(Map<String, Session.Route> routes, String callback, Map<String, ToolHandler> handlers, String field, String subject, IshClient client) {
+  static void putIfAny(Map<String, Session.Route> routes, String callback, Map<String, ToolHandler> handlers, String field, String subject, Client client) {
     Optional.of(handlers).filter(given -> !given.isEmpty()).ifPresent(given -> routes.put(callback, ToolHandler.selected(client, given, field, subject)));
   }
 
-  static void only(IshClient client, Map<String, ToolHandler> handlers, List<String> fixed) {
+  static void only(Client client, Map<String, ToolHandler> handlers, List<String> fixed) {
     handlers.keySet().stream().filter(name -> !fixed.contains(name)).findFirst().ifPresent(name -> {
       throw client.require("handler", "not_registered", name);
     });
   }
 
-  static void closeStorage(IshClient client, StorageCloseHandler close) {
+  static void closeStorage(Client client, StorageCloseHandler close) {
     try {
-      close.route(client).serve("", NullNode.getInstance(), new CompletableFuture<>(), 0).join();
+      close.route(client).serve("", NullNode.getInstance(), new Cancellation(), 0).join();
     } catch (Exception ignored) {
       // a storage close hook never raises
     }
   }
 
-  private AgentRunResponse agentRunImpl(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private AgentRunResponse agentRunImpl(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel, boolean allowAsync) {
     requireOpen();
     Agents.Composed composed = Agents.compose(this, request, handlers);
     Session session = new Session(this, composed.routes(), null, allowAsync, List.of());
@@ -181,16 +181,16 @@ public final class IshClient implements AutoCloseable {
   }
 
   /** Runs the agent (`agent.run`): the request, the handlers and the cancellation primitive. */
-  public AgentRunResponse agentRun(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel) {
+  public AgentRunResponse agentRun(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {
     return agentRunImpl(request, handlers, cancel, false);
   }
 
   /** The async counterpart of `agentRun`. */
-  public CompletableFuture<AgentRunResponse> agentRunAsync(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel) {
+  public CompletableFuture<AgentRunResponse> agentRunAsync(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {
     return async(() -> agentRunImpl(request, handlers, cancel, true));
   }
 
-  private AgentStream agentStreamImpl(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private AgentStream agentStreamImpl(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel, boolean allowAsync) {
     requireOpen();
     AgentStreamOpenResponse opened = agentStreamOpen(AgentStreamOpenRequest.builder().build());
     String id = opened.stream();
@@ -203,12 +203,12 @@ public final class IshClient implements AutoCloseable {
   }
 
   /** Starts an agent stream (`agent.stream.open` and the run entry point); the run starts with the first pull. */
-  public AgentStream agentStream(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel) {
+  public AgentStream agentStream(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {
     return agentStreamImpl(request, handlers, cancel, false);
   }
 
   /** The async counterpart of `agentStream`. */
-  public CompletableFuture<AgentStream> agentStreamAsync(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel) {
+  public CompletableFuture<AgentStream> agentStreamAsync(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {
     return async(() -> agentStreamImpl(request, handlers, cancel, true));
   }
 
@@ -229,7 +229,7 @@ public final class IshClient implements AutoCloseable {
   /** The agent HTTP server: Rust owns the socket, the host serves the routes. The handlers' names are the request's `handlers`. */
   public AgentHttpServer openHttpServer(HttpServerOpenRequest request, Map<String, ToolHandler> handlers) {
     requireOpen();
-    IshClient.only(this, handlers, List.of("run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"));
+    Client.only(this, handlers, List.of("run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"));
     HttpServerOpenRequest named = Optional.ofNullable(request).orElseGet(() -> HttpServerOpenRequest.builder().build()).toBuilder().handlers(handlers.keySet().stream().filter(name -> !List.of("stream_next", "stream_close").contains(name)).map(HttpServerOpenRequestHandlersItem::new).toList()).build();
     Session session = new Session(this, Map.of(), ToolHandler.table(this, handlers), true, List.of("__ish_http_server_closed"));
     HttpServerOpenResponse response = HttpServerOpenResponse.decode(Calls.open(this, "ish_ffi_http_server_open_completion", Json.enc(named, HttpServerOpenRequest::encode), session));
@@ -245,14 +245,24 @@ public final class IshClient implements AutoCloseable {
   public PersistenceStore openPersistenceConnector(PersistenceOpenConnectorRequest request, StorageHandler storage, StorageCloseHandler storageClose) {
     requireOpen();
     Session session = new Session(this, Map.of("__ish_storage", storage.route(this)), null, true, List.of("__ish_storage_closed"));
-    Optional.ofNullable(storageClose).ifPresent(close -> session.onClosed(() -> IshClient.closeStorage(this, close)));
+    Optional.ofNullable(storageClose).ifPresent(close -> session.onClosed(() -> Client.closeStorage(this, close)));
     PersistenceOpenConnectorResponse response = PersistenceOpenConnectorResponse.decode(Calls.open(this, "ish_ffi_persistence_open_connector_completion", Json.enc(request, PersistenceOpenConnectorRequest::encode), session));
     return PersistenceStore.attach(this, response.handle());
+  }
+
+  /** `openPersistenceConnector` without a storage close handler. */
+  public PersistenceStore openPersistenceConnector(PersistenceOpenConnectorRequest request, StorageHandler storage) {
+    return openPersistenceConnector(request, storage, null);
   }
 
   /** The async counterpart of `openPersistenceConnector`. */
   public CompletableFuture<PersistenceStore> openPersistenceConnectorAsync(PersistenceOpenConnectorRequest request, StorageHandler storage, StorageCloseHandler storageClose) {
     return async(() -> openPersistenceConnector(request, storage, storageClose));
+  }
+
+  /** The async counterpart of `openPersistenceConnector`, without a storage close handler. */
+  public CompletableFuture<PersistenceStore> openPersistenceConnectorAsync(PersistenceOpenConnectorRequest request, StorageHandler storage) {
+    return openPersistenceConnectorAsync(request, storage, null);
   }
 
   public A2aClearResponse a2aClear(A2aClearRequest request) {

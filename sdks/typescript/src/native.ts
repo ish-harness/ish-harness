@@ -118,9 +118,17 @@ function notFile(configured: string): never {
   throw fromEnvelope({ error: `${LIBRARY_ENV}=${configured} is not a file` });
 }
 
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function configuredLibrary(): string | undefined {
   const configured = process.env[LIBRARY_ENV]?.trim();
-  return configured !== undefined && configured !== "" && !(existsSync(configured) && statSync(configured).isFile()) ? notFile(configured) : configured;
+  return configured && !isFile(configured) ? notFile(configured) : configured;
 }
 
 /** The library to load for `explicit` (empty: none); the bundled library is native/<platform>-<arch>/ of the package. */
@@ -167,13 +175,16 @@ function alreadyLoaded(current: Loaded, explicit: string | undefined): Native {
   return asked && !sameFile(asked, current.path) ? alreadyFailed(current, asked) : current.native;
 }
 
+function checkAbi(version: number): void {
+  if (version >>> 16 !== ABI_MAJOR || (version & 0xffff) < ABI_MINOR) abiFailure(version);
+}
+
 /** The process's library, loaded and ABI-checked on first use. */
 export function loadNative(explicit?: string): Native {
   if (loaded) return alreadyLoaded(loaded, explicit);
   const path = locateLibrary(explicit);
   const lib = open(path);
-  const version = lib.func("uint32_t ish_ffi_abi_version()")() as number;
-  if (version >>> 16 !== ABI_MAJOR || (version & 0xffff) < ABI_MINOR) abiFailure(version);
+  checkAbi(lib.func("uint32_t ish_ffi_abi_version()")() as number);
   koffi.disposable("IshText", "str", lib.func("void ish_ffi_free(void *p)"));
   for (const proto of CALLBACKS) koffi.proto(proto);
   const native = new Proxy({} as Native, { get: (cache, name: string) => (cache[name] ??= bind(lib, name)) });

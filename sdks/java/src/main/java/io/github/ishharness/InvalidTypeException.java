@@ -8,16 +8,16 @@ import java.util.*;
 /** A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message. */
 public final class InvalidTypeException extends IshException {
   /** A InvalidType error (code invalid_type) with its details. */
-  public InvalidTypeException(String message, JsonNode details) {
-    super(message, "invalid_type", details);
+  public InvalidTypeException(String message, InvalidTypeDetails details) {
+    super(message, "invalid_type", InvalidTypeDetails.encode(details));
   }
 
   InvalidTypeException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public InvalidTypeDetails typedDetails() {
+    return InvalidTypeDetails.decode(details);
   }
 }

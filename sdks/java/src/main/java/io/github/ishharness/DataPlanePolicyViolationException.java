@@ -8,51 +8,16 @@ import java.util.*;
 /** agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. */
 public final class DataPlanePolicyViolationException extends IshException {
   /** A DataPlanePolicyViolation error (code host_handle_access_denied) with its details. */
-  public DataPlanePolicyViolationException(String message, JsonNode details) {
-    super(message, "host_handle_access_denied", details);
+  public DataPlanePolicyViolationException(String message, DataPlanePolicyViolationDetails details) {
+    super(message, "host_handle_access_denied", DataPlanePolicyViolationDetails.encode(details));
   }
 
   DataPlanePolicyViolationException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `access` detail, when present and of its type. */
-  public Optional<String> access() {
-    return Json.opt(details, "access", Json::asString);
-  }
-
-  /** The `calling_agent` detail, when present and of its type. */
-  public Optional<String> callingAgent() {
-    return Json.opt(details, "calling_agent", Json::asString);
-  }
-
-  /** The `target_tool` detail, when present and of its type. */
-  public Optional<String> targetTool() {
-    return Json.opt(details, "target_tool", Json::asString);
-  }
-
-  /** The `resource` detail, when present and of its type. */
-  public Optional<String> resource() {
-    return Json.opt(details, "resource", Json::asString);
-  }
-
-  /** The `handle` detail, when present and of its type. */
-  public Optional<String> handle() {
-    return Json.opt(details, "handle", Json::asString);
-  }
-
-  /** The `error_class` detail, when present and of its type. */
-  public Optional<String> errorClass() {
-    return Json.opt(details, "error_class", Json::asString);
-  }
-
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public DataPlanePolicyViolationDetails typedDetails() {
+    return DataPlanePolicyViolationDetails.decode(details);
   }
 }

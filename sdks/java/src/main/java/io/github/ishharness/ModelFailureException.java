@@ -8,21 +8,16 @@ import java.util.*;
 /** agent.run: the model backend failed. details: kind, message. */
 public final class ModelFailureException extends IshException {
   /** A ModelFailure error (code model_failure) with its details. */
-  public ModelFailureException(String message, JsonNode details) {
-    super(message, "model_failure", details);
+  public ModelFailureException(String message, ModelFailureDetails details) {
+    super(message, "model_failure", ModelFailureDetails.encode(details));
   }
 
   ModelFailureException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ModelFailureDetails typedDetails() {
+    return ModelFailureDetails.decode(details);
   }
 }

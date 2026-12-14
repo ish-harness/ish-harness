@@ -345,9 +345,9 @@ def invoke_with_engine(policy: DataPlanePolicy, op: str, payload: Any, engine: E
         if op == "data_policy.engine.check":
             return to_json(policy.check_with_engine(typed(DataPolicyEngineCheckRequest, payload), handler, None))
         if op == "data_policy.engine.sanitize":
-            return {"sanitized": policy.sanitize_with_engine(typed(DataPolicyEngineSanitizeRequest, payload), handler, None)}
+            return to_json(policy.sanitize_with_engine(typed(DataPolicyEngineSanitizeRequest, payload), handler, None))
         if op == "data_policy.engine.unmask":
-            return {"value": policy.unmask_with_engine(typed(DataPolicyEngineUnmaskRequest, payload), handler, None)}
+            return to_json(policy.unmask_with_engine(typed(DataPolicyEngineUnmaskRequest, payload), handler, None))
         raise IshError(f"not a policy engine operation: {op}")
     except IshError as error:
         raise InvokeError.from_error(error) from error

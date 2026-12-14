@@ -59,15 +59,17 @@ func (f *PersistenceStore) DbPath() *string {
 }
 
 // AwaitDurableAck runs `persistence.await_durable_ack`.
-func (f *PersistenceStore) AwaitDurableAck(request PersistenceAwaitDurableAckRequest) (result PersistenceAwaitDurableAckResponse, err error) {
+func (f *PersistenceStore) AwaitDurableAck(request PersistenceAwaitDurableAckRequest) (PersistenceAwaitDurableAckResponse, error) {
+	var result PersistenceAwaitDurableAckResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceAwaitDurableAckResponse
 	if response, err = callOp[PersistenceAwaitDurableAckResponse](f.client, "persistence.await_durable_ack", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -78,15 +80,17 @@ func (f *PersistenceStore) AwaitDurableAckAsync(request PersistenceAwaitDurableA
 }
 
 // Flush runs `persistence.flush`.
-func (f *PersistenceStore) Flush(request PersistenceFlushRequest) (result PersistenceFlushResponse, err error) {
+func (f *PersistenceStore) Flush(request PersistenceFlushRequest) (PersistenceFlushResponse, error) {
+	var result PersistenceFlushResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceFlushResponse
 	if response, err = callOp[PersistenceFlushResponse](f.client, "persistence.flush", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -97,15 +101,17 @@ func (f *PersistenceStore) FlushAsync(request PersistenceFlushRequest) *Future[P
 }
 
 // GetRingBufferStats runs `persistence.ring_buffer_stats`.
-func (f *PersistenceStore) GetRingBufferStats(request PersistenceRingBufferStatsRequest) (result PersistenceRingBufferStatsResponse, err error) {
+func (f *PersistenceStore) GetRingBufferStats(request PersistenceRingBufferStatsRequest) (PersistenceRingBufferStatsResponse, error) {
+	var result PersistenceRingBufferStatsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceRingBufferStatsResponse
 	if response, err = callOp[PersistenceRingBufferStatsResponse](f.client, "persistence.ring_buffer_stats", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -116,14 +122,15 @@ func (f *PersistenceStore) GetRingBufferStatsAsync(request PersistenceRingBuffer
 }
 
 // StartTrace runs `persistence.trace.start`.
-func (f *PersistenceStore) StartTrace(request PersistenceTraceStartRequest) (err error) {
+func (f *PersistenceStore) StartTrace(request PersistenceTraceStartRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[PersistenceTraceStartResponse](f.client, "persistence.trace.start", request)
-	return
+	return err
 }
 
 // StartTraceAsync is the async form of StartTrace.
@@ -132,14 +139,15 @@ func (f *PersistenceStore) StartTraceAsync(request PersistenceTraceStartRequest)
 }
 
 // FinishTrace runs `persistence.trace.finish`.
-func (f *PersistenceStore) FinishTrace(request PersistenceTraceFinishRequest) (err error) {
+func (f *PersistenceStore) FinishTrace(request PersistenceTraceFinishRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[PersistenceTraceFinishResponse](f.client, "persistence.trace.finish", request)
-	return
+	return err
 }
 
 // FinishTraceAsync is the async form of FinishTrace.
@@ -148,15 +156,17 @@ func (f *PersistenceStore) FinishTraceAsync(request PersistenceTraceFinishReques
 }
 
 // ListTraces runs `persistence.trace.list`.
-func (f *PersistenceStore) ListTraces(request PersistenceTraceListRequest) (result PersistenceTraceListResponse, err error) {
+func (f *PersistenceStore) ListTraces(request PersistenceTraceListRequest) (PersistenceTraceListResponse, error) {
+	var result PersistenceTraceListResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceTraceListResponse
 	if response, err = callOp[PersistenceTraceListResponse](f.client, "persistence.trace.list", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -167,14 +177,15 @@ func (f *PersistenceStore) ListTracesAsync(request PersistenceTraceListRequest) 
 }
 
 // LogSpan runs `persistence.span.log`.
-func (f *PersistenceStore) LogSpan(request PersistenceSpanLogRequest) (err error) {
+func (f *PersistenceStore) LogSpan(request PersistenceSpanLogRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[PersistenceSpanLogResponse](f.client, "persistence.span.log", request)
-	return
+	return err
 }
 
 // LogSpanAsync is the async form of LogSpan.
@@ -183,15 +194,17 @@ func (f *PersistenceStore) LogSpanAsync(request PersistenceSpanLogRequest) *Futu
 }
 
 // ListSpans runs `persistence.span.list`.
-func (f *PersistenceStore) ListSpans(request PersistenceSpanListRequest) (result PersistenceSpanListResponse, err error) {
+func (f *PersistenceStore) ListSpans(request PersistenceSpanListRequest) (PersistenceSpanListResponse, error) {
+	var result PersistenceSpanListResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSpanListResponse
 	if response, err = callOp[PersistenceSpanListResponse](f.client, "persistence.span.list", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -202,14 +215,15 @@ func (f *PersistenceStore) ListSpansAsync(request PersistenceSpanListRequest) *F
 }
 
 // SaveSessionMessage runs `persistence.session.save_message`.
-func (f *PersistenceStore) SaveSessionMessage(request PersistenceSessionSaveMessageRequest) (err error) {
+func (f *PersistenceStore) SaveSessionMessage(request PersistenceSessionSaveMessageRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[PersistenceSessionSaveMessageResponse](f.client, "persistence.session.save_message", request)
-	return
+	return err
 }
 
 // SaveSessionMessageAsync is the async form of SaveSessionMessage.
@@ -218,15 +232,17 @@ func (f *PersistenceStore) SaveSessionMessageAsync(request PersistenceSessionSav
 }
 
 // GetSessionMessages runs `persistence.session.get_messages`.
-func (f *PersistenceStore) GetSessionMessages(request PersistenceSessionGetMessagesRequest) (result PersistenceSessionGetMessagesResponse, err error) {
+func (f *PersistenceStore) GetSessionMessages(request PersistenceSessionGetMessagesRequest) (PersistenceSessionGetMessagesResponse, error) {
+	var result PersistenceSessionGetMessagesResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSessionGetMessagesResponse
 	if response, err = callOp[PersistenceSessionGetMessagesResponse](f.client, "persistence.session.get_messages", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -237,15 +253,17 @@ func (f *PersistenceStore) GetSessionMessagesAsync(request PersistenceSessionGet
 }
 
 // SaveStep runs `persistence.step.save`.
-func (f *PersistenceStore) SaveStep(request PersistenceStepSaveRequest) (result PersistenceStepSaveResponse, err error) {
+func (f *PersistenceStore) SaveStep(request PersistenceStepSaveRequest) (PersistenceStepSaveResponse, error) {
+	var result PersistenceStepSaveResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceStepSaveResponse
 	if response, err = callOp[PersistenceStepSaveResponse](f.client, "persistence.step.save", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -256,15 +274,17 @@ func (f *PersistenceStore) SaveStepAsync(request PersistenceStepSaveRequest) *Fu
 }
 
 // GetStep runs `persistence.step.get`.
-func (f *PersistenceStore) GetStep(request PersistenceStepGetRequest) (result PersistenceStepGetResponse, err error) {
+func (f *PersistenceStore) GetStep(request PersistenceStepGetRequest) (PersistenceStepGetResponse, error) {
+	var result PersistenceStepGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceStepGetResponse
 	if response, err = callOp[PersistenceStepGetResponse](f.client, "persistence.step.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -275,15 +295,17 @@ func (f *PersistenceStore) GetStepAsync(request PersistenceStepGetRequest) *Futu
 }
 
 // GetWorkflowSteps runs `persistence.workflow.steps`.
-func (f *PersistenceStore) GetWorkflowSteps(request PersistenceWorkflowStepsRequest) (result PersistenceWorkflowStepsResponse, err error) {
+func (f *PersistenceStore) GetWorkflowSteps(request PersistenceWorkflowStepsRequest) (PersistenceWorkflowStepsResponse, error) {
+	var result PersistenceWorkflowStepsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceWorkflowStepsResponse
 	if response, err = callOp[PersistenceWorkflowStepsResponse](f.client, "persistence.workflow.steps", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -294,15 +316,17 @@ func (f *PersistenceStore) GetWorkflowStepsAsync(request PersistenceWorkflowStep
 }
 
 // ListWorkflows runs `persistence.workflow.list`.
-func (f *PersistenceStore) ListWorkflows(request PersistenceWorkflowListRequest) (result PersistenceWorkflowListResponse, err error) {
+func (f *PersistenceStore) ListWorkflows(request PersistenceWorkflowListRequest) (PersistenceWorkflowListResponse, error) {
+	var result PersistenceWorkflowListResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceWorkflowListResponse
 	if response, err = callOp[PersistenceWorkflowListResponse](f.client, "persistence.workflow.list", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -313,15 +337,17 @@ func (f *PersistenceStore) ListWorkflowsAsync(request PersistenceWorkflowListReq
 }
 
 // SaveIntent runs `persistence.intent.save`.
-func (f *PersistenceStore) SaveIntent(request PersistenceIntentSaveRequest) (result PersistenceIntentSaveResponse, err error) {
+func (f *PersistenceStore) SaveIntent(request PersistenceIntentSaveRequest) (PersistenceIntentSaveResponse, error) {
+	var result PersistenceIntentSaveResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceIntentSaveResponse
 	if response, err = callOp[PersistenceIntentSaveResponse](f.client, "persistence.intent.save", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -332,15 +358,17 @@ func (f *PersistenceStore) SaveIntentAsync(request PersistenceIntentSaveRequest)
 }
 
 // ClaimIrreversibleIntent runs `persistence.intent.claim_irreversible`.
-func (f *PersistenceStore) ClaimIrreversibleIntent(request PersistenceIntentClaimIrreversibleRequest) (result PersistenceIntentClaimIrreversibleResponse, err error) {
+func (f *PersistenceStore) ClaimIrreversibleIntent(request PersistenceIntentClaimIrreversibleRequest) (PersistenceIntentClaimIrreversibleResponse, error) {
+	var result PersistenceIntentClaimIrreversibleResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceIntentClaimIrreversibleResponse
 	if response, err = callOp[PersistenceIntentClaimIrreversibleResponse](f.client, "persistence.intent.claim_irreversible", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -351,15 +379,17 @@ func (f *PersistenceStore) ClaimIrreversibleIntentAsync(request PersistenceInten
 }
 
 // GetIntent runs `persistence.intent.get`.
-func (f *PersistenceStore) GetIntent(request PersistenceIntentGetRequest) (result PersistenceIntentGetResponse, err error) {
+func (f *PersistenceStore) GetIntent(request PersistenceIntentGetRequest) (PersistenceIntentGetResponse, error) {
+	var result PersistenceIntentGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceIntentGetResponse
 	if response, err = callOp[PersistenceIntentGetResponse](f.client, "persistence.intent.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -370,15 +400,17 @@ func (f *PersistenceStore) GetIntentAsync(request PersistenceIntentGetRequest) *
 }
 
 // GetIntentByIdempotencyKey runs `persistence.intent.get_by_key`.
-func (f *PersistenceStore) GetIntentByIdempotencyKey(request PersistenceIntentGetByKeyRequest) (result PersistenceIntentGetByKeyResponse, err error) {
+func (f *PersistenceStore) GetIntentByIdempotencyKey(request PersistenceIntentGetByKeyRequest) (PersistenceIntentGetByKeyResponse, error) {
+	var result PersistenceIntentGetByKeyResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceIntentGetByKeyResponse
 	if response, err = callOp[PersistenceIntentGetByKeyResponse](f.client, "persistence.intent.get_by_key", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -389,15 +421,17 @@ func (f *PersistenceStore) GetIntentByIdempotencyKeyAsync(request PersistenceInt
 }
 
 // UpdateIntentStatus runs `persistence.intent.update`.
-func (f *PersistenceStore) UpdateIntentStatus(request PersistenceIntentUpdateRequest) (result PersistenceIntentUpdateResponse, err error) {
+func (f *PersistenceStore) UpdateIntentStatus(request PersistenceIntentUpdateRequest) (PersistenceIntentUpdateResponse, error) {
+	var result PersistenceIntentUpdateResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceIntentUpdateResponse
 	if response, err = callOp[PersistenceIntentUpdateResponse](f.client, "persistence.intent.update", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -408,14 +442,15 @@ func (f *PersistenceStore) UpdateIntentStatusAsync(request PersistenceIntentUpda
 }
 
 // SaveSnapshot runs `persistence.snapshot.save`.
-func (f *PersistenceStore) SaveSnapshot(request PersistenceSnapshotSaveRequest) (err error) {
+func (f *PersistenceStore) SaveSnapshot(request PersistenceSnapshotSaveRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[PersistenceSnapshotSaveResponse](f.client, "persistence.snapshot.save", request)
-	return
+	return err
 }
 
 // SaveSnapshotAsync is the async form of SaveSnapshot.
@@ -424,15 +459,17 @@ func (f *PersistenceStore) SaveSnapshotAsync(request PersistenceSnapshotSaveRequ
 }
 
 // GetSnapshot runs `persistence.snapshot.get`.
-func (f *PersistenceStore) GetSnapshot(request PersistenceSnapshotGetRequest) (result PersistenceSnapshotGetResponse, err error) {
+func (f *PersistenceStore) GetSnapshot(request PersistenceSnapshotGetRequest) (PersistenceSnapshotGetResponse, error) {
+	var result PersistenceSnapshotGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSnapshotGetResponse
 	if response, err = callOp[PersistenceSnapshotGetResponse](f.client, "persistence.snapshot.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -443,15 +480,17 @@ func (f *PersistenceStore) GetSnapshotAsync(request PersistenceSnapshotGetReques
 }
 
 // SaveSnapshotClaimed runs `persistence.snapshot.save_claimed`.
-func (f *PersistenceStore) SaveSnapshotClaimed(request PersistenceSnapshotSaveClaimedRequest) (result PersistenceSnapshotSaveClaimedResponse, err error) {
+func (f *PersistenceStore) SaveSnapshotClaimed(request PersistenceSnapshotSaveClaimedRequest) (PersistenceSnapshotSaveClaimedResponse, error) {
+	var result PersistenceSnapshotSaveClaimedResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSnapshotSaveClaimedResponse
 	if response, err = callOp[PersistenceSnapshotSaveClaimedResponse](f.client, "persistence.snapshot.save_claimed", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -462,15 +501,17 @@ func (f *PersistenceStore) SaveSnapshotClaimedAsync(request PersistenceSnapshotS
 }
 
 // ClaimResume runs `persistence.snapshot.claim_resume`.
-func (f *PersistenceStore) ClaimResume(request PersistenceSnapshotClaimResumeRequest) (result PersistenceSnapshotClaimResumeResponse, err error) {
+func (f *PersistenceStore) ClaimResume(request PersistenceSnapshotClaimResumeRequest) (PersistenceSnapshotClaimResumeResponse, error) {
+	var result PersistenceSnapshotClaimResumeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSnapshotClaimResumeResponse
 	if response, err = callOp[PersistenceSnapshotClaimResumeResponse](f.client, "persistence.snapshot.claim_resume", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -481,15 +522,17 @@ func (f *PersistenceStore) ClaimResumeAsync(request PersistenceSnapshotClaimResu
 }
 
 // FinishResume runs `persistence.snapshot.finish_resume`.
-func (f *PersistenceStore) FinishResume(request PersistenceSnapshotFinishResumeRequest) (result PersistenceSnapshotFinishResumeResponse, err error) {
+func (f *PersistenceStore) FinishResume(request PersistenceSnapshotFinishResumeRequest) (PersistenceSnapshotFinishResumeResponse, error) {
+	var result PersistenceSnapshotFinishResumeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSnapshotFinishResumeResponse
 	if response, err = callOp[PersistenceSnapshotFinishResumeResponse](f.client, "persistence.snapshot.finish_resume", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -500,15 +543,17 @@ func (f *PersistenceStore) FinishResumeAsync(request PersistenceSnapshotFinishRe
 }
 
 // GetResumeClaim runs `persistence.snapshot.get_resume_claim`.
-func (f *PersistenceStore) GetResumeClaim(request PersistenceSnapshotGetResumeClaimRequest) (result PersistenceSnapshotGetResumeClaimResponse, err error) {
+func (f *PersistenceStore) GetResumeClaim(request PersistenceSnapshotGetResumeClaimRequest) (PersistenceSnapshotGetResumeClaimResponse, error) {
+	var result PersistenceSnapshotGetResumeClaimResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSnapshotGetResumeClaimResponse
 	if response, err = callOp[PersistenceSnapshotGetResumeClaimResponse](f.client, "persistence.snapshot.get_resume_claim", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -519,15 +564,17 @@ func (f *PersistenceStore) GetResumeClaimAsync(request PersistenceSnapshotGetRes
 }
 
 // ReconcileResume runs `persistence.snapshot.reconcile_resume`.
-func (f *PersistenceStore) ReconcileResume(request PersistenceSnapshotReconcileResumeRequest) (result PersistenceSnapshotReconcileResumeResponse, err error) {
+func (f *PersistenceStore) ReconcileResume(request PersistenceSnapshotReconcileResumeRequest) (PersistenceSnapshotReconcileResumeResponse, error) {
+	var result PersistenceSnapshotReconcileResumeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSnapshotReconcileResumeResponse
 	if response, err = callOp[PersistenceSnapshotReconcileResumeResponse](f.client, "persistence.snapshot.reconcile_resume", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -538,15 +585,17 @@ func (f *PersistenceStore) ReconcileResumeAsync(request PersistenceSnapshotRecon
 }
 
 // PrepareSideEffect runs `persistence.side_effect.prepare`.
-func (f *PersistenceStore) PrepareSideEffect(request PersistenceSideEffectPrepareRequest) (result PersistenceSideEffectPrepareResponse, err error) {
+func (f *PersistenceStore) PrepareSideEffect(request PersistenceSideEffectPrepareRequest) (PersistenceSideEffectPrepareResponse, error) {
+	var result PersistenceSideEffectPrepareResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSideEffectPrepareResponse
 	if response, err = callOp[PersistenceSideEffectPrepareResponse](f.client, "persistence.side_effect.prepare", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -557,14 +606,15 @@ func (f *PersistenceStore) PrepareSideEffectAsync(request PersistenceSideEffectP
 }
 
 // FinishSideEffect runs `persistence.side_effect.finish`.
-func (f *PersistenceStore) FinishSideEffect(request PersistenceSideEffectFinishRequest) (err error) {
+func (f *PersistenceStore) FinishSideEffect(request PersistenceSideEffectFinishRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[PersistenceSideEffectFinishResponse](f.client, "persistence.side_effect.finish", request)
-	return
+	return err
 }
 
 // FinishSideEffectAsync is the async form of FinishSideEffect.
@@ -573,15 +623,17 @@ func (f *PersistenceStore) FinishSideEffectAsync(request PersistenceSideEffectFi
 }
 
 // ResolveSideEffectStatus runs `persistence.side_effect.resolve_status`.
-func (f *PersistenceStore) ResolveSideEffectStatus(request PersistenceSideEffectResolveStatusRequest) (result PersistenceSideEffectResolveStatusResponse, err error) {
+func (f *PersistenceStore) ResolveSideEffectStatus(request PersistenceSideEffectResolveStatusRequest) (PersistenceSideEffectResolveStatusResponse, error) {
+	var result PersistenceSideEffectResolveStatusResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSideEffectResolveStatusResponse
 	if response, err = callOp[PersistenceSideEffectResolveStatusResponse](f.client, "persistence.side_effect.resolve_status", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -592,15 +644,16 @@ func (f *PersistenceStore) ResolveSideEffectStatusAsync(request PersistenceSideE
 }
 
 // SetDiagnosticCapacity runs `persistence.telemetry`.
-func (f *PersistenceStore) SetDiagnosticCapacity(request PersistenceTelemetryRequest) (err error) {
+func (f *PersistenceStore) SetDiagnosticCapacity(request PersistenceTelemetryRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	request.Action = ptr(PersistenceTelemetryRequestAction("configure"))
 	_, err = callOp[PersistenceTelemetryResponse](f.client, "persistence.telemetry", request)
-	return
+	return err
 }
 
 // SetDiagnosticCapacityAsync is the async form of SetDiagnosticCapacity.
@@ -609,16 +662,18 @@ func (f *PersistenceStore) SetDiagnosticCapacityAsync(request PersistenceTelemet
 }
 
 // Diagnostics runs `persistence.telemetry`.
-func (f *PersistenceStore) Diagnostics(request PersistenceTelemetryRequest) (result PersistenceTelemetryResponse, err error) {
+func (f *PersistenceStore) Diagnostics(request PersistenceTelemetryRequest) (PersistenceTelemetryResponse, error) {
+	var result PersistenceTelemetryResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.Action = ptr(PersistenceTelemetryRequestAction("diagnostics"))
 	var response PersistenceTelemetryResponse
 	if response, err = callOp[PersistenceTelemetryResponse](f.client, "persistence.telemetry", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -629,15 +684,16 @@ func (f *PersistenceStore) DiagnosticsAsync(request PersistenceTelemetryRequest)
 }
 
 // ClearDiagnostics runs `persistence.telemetry`.
-func (f *PersistenceStore) ClearDiagnostics(request PersistenceTelemetryRequest) (err error) {
+func (f *PersistenceStore) ClearDiagnostics(request PersistenceTelemetryRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	request.Action = ptr(PersistenceTelemetryRequestAction("clear_diagnostics"))
 	_, err = callOp[PersistenceTelemetryResponse](f.client, "persistence.telemetry", request)
-	return
+	return err
 }
 
 // ClearDiagnosticsAsync is the async form of ClearDiagnostics.
@@ -646,15 +702,16 @@ func (f *PersistenceStore) ClearDiagnosticsAsync(request PersistenceTelemetryReq
 }
 
 // RecordDiagnostic runs `persistence.telemetry`.
-func (f *PersistenceStore) RecordDiagnostic(request PersistenceTelemetryRequest) (err error) {
+func (f *PersistenceStore) RecordDiagnostic(request PersistenceTelemetryRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	request.Action = ptr(PersistenceTelemetryRequestAction("record_diagnostic"))
 	_, err = callOp[PersistenceTelemetryResponse](f.client, "persistence.telemetry", request)
-	return
+	return err
 }
 
 // RecordDiagnosticAsync is the async form of RecordDiagnostic.
@@ -663,15 +720,16 @@ func (f *PersistenceStore) RecordDiagnosticAsync(request PersistenceTelemetryReq
 }
 
 // RecordCommitLatency runs `persistence.telemetry`.
-func (f *PersistenceStore) RecordCommitLatency(request PersistenceTelemetryRequest) (err error) {
+func (f *PersistenceStore) RecordCommitLatency(request PersistenceTelemetryRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	request.Action = ptr(PersistenceTelemetryRequestAction("record_latency"))
 	_, err = callOp[PersistenceTelemetryResponse](f.client, "persistence.telemetry", request)
-	return
+	return err
 }
 
 // RecordCommitLatencyAsync is the async form of RecordCommitLatency.
@@ -680,16 +738,18 @@ func (f *PersistenceStore) RecordCommitLatencyAsync(request PersistenceTelemetry
 }
 
 // GetCommitLatencyPercentiles runs `persistence.telemetry`.
-func (f *PersistenceStore) GetCommitLatencyPercentiles(request PersistenceTelemetryRequest) (result PersistenceTelemetryResponse, err error) {
+func (f *PersistenceStore) GetCommitLatencyPercentiles(request PersistenceTelemetryRequest) (PersistenceTelemetryResponse, error) {
+	var result PersistenceTelemetryResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.Action = ptr(PersistenceTelemetryRequestAction("latency_percentiles"))
 	var response PersistenceTelemetryResponse
 	if response, err = callOp[PersistenceTelemetryResponse](f.client, "persistence.telemetry", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -700,15 +760,17 @@ func (f *PersistenceStore) GetCommitLatencyPercentilesAsync(request PersistenceT
 }
 
 // WalMode runs `persistence.info`.
-func (f *PersistenceStore) WalMode(request PersistenceInfoRequest) (result PersistenceInfoResponse, err error) {
+func (f *PersistenceStore) WalMode(request PersistenceInfoRequest) (PersistenceInfoResponse, error) {
+	var result PersistenceInfoResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceInfoResponse
 	if response, err = callOp[PersistenceInfoResponse](f.client, "persistence.info", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -719,15 +781,17 @@ func (f *PersistenceStore) WalModeAsync(request PersistenceInfoRequest) *Future[
 }
 
 // GetStepResult runs `persistence.step.result`.
-func (f *PersistenceStore) GetStepResult(request PersistenceStepResultRequest) (result PersistenceStepResultResponse, err error) {
+func (f *PersistenceStore) GetStepResult(request PersistenceStepResultRequest) (PersistenceStepResultResponse, error) {
+	var result PersistenceStepResultResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceStepResultResponse
 	if response, err = callOp[PersistenceStepResultResponse](f.client, "persistence.step.result", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -738,15 +802,17 @@ func (f *PersistenceStore) GetStepResultAsync(request PersistenceStepResultReque
 }
 
 // ListSpansByTrace runs `persistence.span.list_all`.
-func (f *PersistenceStore) ListSpansByTrace(request PersistenceSpanListAllRequest) (result PersistenceSpanListAllResponse, err error) {
+func (f *PersistenceStore) ListSpansByTrace(request PersistenceSpanListAllRequest) (PersistenceSpanListAllResponse, error) {
+	var result PersistenceSpanListAllResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceSpanListAllResponse
 	if response, err = callOp[PersistenceSpanListAllResponse](f.client, "persistence.span.list_all", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -757,15 +823,17 @@ func (f *PersistenceStore) ListSpansByTraceAsync(request PersistenceSpanListAllR
 }
 
 // CommitLatencySamples runs `persistence.latency_samples`.
-func (f *PersistenceStore) CommitLatencySamples(request PersistenceLatencySamplesRequest) (result PersistenceLatencySamplesResponse, err error) {
+func (f *PersistenceStore) CommitLatencySamples(request PersistenceLatencySamplesRequest) (PersistenceLatencySamplesResponse, error) {
+	var result PersistenceLatencySamplesResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PersistenceLatencySamplesResponse
 	if response, err = callOp[PersistenceLatencySamplesResponse](f.client, "persistence.latency_samples", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -826,15 +894,17 @@ func (f *ContextStore) StorageDirectory() *string {
 }
 
 // Set runs `context.set`.
-func (f *ContextStore) Set(request ContextSetRequest) (result ContextSetResponse, err error) {
+func (f *ContextStore) Set(request ContextSetRequest) (ContextSetResponse, error) {
+	var result ContextSetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextSetResponse
 	if response, err = callOp[ContextSetResponse](f.client, "context.set", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -845,15 +915,17 @@ func (f *ContextStore) SetAsync(request ContextSetRequest) *Future[ContextSetRes
 }
 
 // Get runs `context.get`.
-func (f *ContextStore) Get(request ContextGetRequest) (result ContextGetResponse, err error) {
+func (f *ContextStore) Get(request ContextGetRequest) (ContextGetResponse, error) {
+	var result ContextGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextGetResponse
 	if response, err = callOp[ContextGetResponse](f.client, "context.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -864,15 +936,17 @@ func (f *ContextStore) GetAsync(request ContextGetRequest) *Future[ContextGetRes
 }
 
 // Has runs `context.has`.
-func (f *ContextStore) Has(request ContextHasRequest) (result ContextHasResponse, err error) {
+func (f *ContextStore) Has(request ContextHasRequest) (ContextHasResponse, error) {
+	var result ContextHasResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextHasResponse
 	if response, err = callOp[ContextHasResponse](f.client, "context.has", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -883,15 +957,17 @@ func (f *ContextStore) HasAsync(request ContextHasRequest) *Future[ContextHasRes
 }
 
 // Delete runs `context.delete`.
-func (f *ContextStore) Delete(request ContextDeleteRequest) (result ContextDeleteResponse, err error) {
+func (f *ContextStore) Delete(request ContextDeleteRequest) (ContextDeleteResponse, error) {
+	var result ContextDeleteResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextDeleteResponse
 	if response, err = callOp[ContextDeleteResponse](f.client, "context.delete", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -902,15 +978,17 @@ func (f *ContextStore) DeleteAsync(request ContextDeleteRequest) *Future[Context
 }
 
 // List runs `context.list`.
-func (f *ContextStore) List(request ContextListRequest) (result ContextListResponse, err error) {
+func (f *ContextStore) List(request ContextListRequest) (ContextListResponse, error) {
+	var result ContextListResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextListResponse
 	if response, err = callOp[ContextListResponse](f.client, "context.list", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -921,15 +999,17 @@ func (f *ContextStore) ListAsync(request ContextListRequest) *Future[ContextList
 }
 
 // Prompt runs `context.prompt`.
-func (f *ContextStore) Prompt(request ContextPromptRequest) (result ContextPromptResponse, err error) {
+func (f *ContextStore) Prompt(request ContextPromptRequest) (ContextPromptResponse, error) {
+	var result ContextPromptResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextPromptResponse
 	if response, err = callOp[ContextPromptResponse](f.client, "context.prompt", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -940,15 +1020,17 @@ func (f *ContextStore) PromptAsync(request ContextPromptRequest) *Future[Context
 }
 
 // InspectDocument runs `context.document.inspect`.
-func (f *ContextStore) InspectDocument(request ContextDocumentInspectRequest) (result ContextDocumentInspectResponse, err error) {
+func (f *ContextStore) InspectDocument(request ContextDocumentInspectRequest) (ContextDocumentInspectResponse, error) {
+	var result ContextDocumentInspectResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextDocumentInspectResponse
 	if response, err = callOp[ContextDocumentInspectResponse](f.client, "context.document.inspect", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -959,15 +1041,17 @@ func (f *ContextStore) InspectDocumentAsync(request ContextDocumentInspectReques
 }
 
 // SearchDocument runs `context.document.search`.
-func (f *ContextStore) SearchDocument(request ContextDocumentSearchRequest) (result ContextDocumentSearchResponse, err error) {
+func (f *ContextStore) SearchDocument(request ContextDocumentSearchRequest) (ContextDocumentSearchResponse, error) {
+	var result ContextDocumentSearchResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextDocumentSearchResponse
 	if response, err = callOp[ContextDocumentSearchResponse](f.client, "context.document.search", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -978,15 +1062,17 @@ func (f *ContextStore) SearchDocumentAsync(request ContextDocumentSearchRequest)
 }
 
 // CompareDocument runs `context.document.compare`.
-func (f *ContextStore) CompareDocument(request ContextDocumentCompareRequest) (result ContextDocumentCompareResponse, err error) {
+func (f *ContextStore) CompareDocument(request ContextDocumentCompareRequest) (ContextDocumentCompareResponse, error) {
+	var result ContextDocumentCompareResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextDocumentCompareResponse
 	if response, err = callOp[ContextDocumentCompareResponse](f.client, "context.document.compare", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -997,15 +1083,17 @@ func (f *ContextStore) CompareDocumentAsync(request ContextDocumentCompareReques
 }
 
 // ReadDocument runs `context.document.read`.
-func (f *ContextStore) ReadDocument(request ContextDocumentReadRequest) (result ContextDocumentReadResponse, err error) {
+func (f *ContextStore) ReadDocument(request ContextDocumentReadRequest) (ContextDocumentReadResponse, error) {
+	var result ContextDocumentReadResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextDocumentReadResponse
 	if response, err = callOp[ContextDocumentReadResponse](f.client, "context.document.read", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1016,15 +1104,17 @@ func (f *ContextStore) ReadDocumentAsync(request ContextDocumentReadRequest) *Fu
 }
 
 // DocumentStats runs `context.document.stats`.
-func (f *ContextStore) DocumentStats(request ContextDocumentStatsRequest) (result ContextDocumentStatsResponse, err error) {
+func (f *ContextStore) DocumentStats(request ContextDocumentStatsRequest) (ContextDocumentStatsResponse, error) {
+	var result ContextDocumentStatsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextDocumentStatsResponse
 	if response, err = callOp[ContextDocumentStatsResponse](f.client, "context.document.stats", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1035,15 +1125,17 @@ func (f *ContextStore) DocumentStatsAsync(request ContextDocumentStatsRequest) *
 }
 
 // ReadLines runs `context.read_lines`.
-func (f *ContextStore) ReadLines(request ContextReadLinesRequest) (result ContextReadLinesResponse, err error) {
+func (f *ContextStore) ReadLines(request ContextReadLinesRequest) (ContextReadLinesResponse, error) {
+	var result ContextReadLinesResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextReadLinesResponse
 	if response, err = callOp[ContextReadLinesResponse](f.client, "context.read_lines", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1054,15 +1146,17 @@ func (f *ContextStore) ReadLinesAsync(request ContextReadLinesRequest) *Future[C
 }
 
 // ReadBytes runs `context.read_bytes`.
-func (f *ContextStore) ReadBytes(request ContextReadBytesRequest) (result ContextReadBytesResponse, err error) {
+func (f *ContextStore) ReadBytes(request ContextReadBytesRequest) (ContextReadBytesResponse, error) {
+	var result ContextReadBytesResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextReadBytesResponse
 	if response, err = callOp[ContextReadBytesResponse](f.client, "context.read_bytes", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1073,15 +1167,17 @@ func (f *ContextStore) ReadBytesAsync(request ContextReadBytesRequest) *Future[C
 }
 
 // ReadFormattedSlice runs `context.read_formatted`.
-func (f *ContextStore) ReadFormattedSlice(request ContextReadFormattedRequest) (result ContextReadFormattedResponse, err error) {
+func (f *ContextStore) ReadFormattedSlice(request ContextReadFormattedRequest) (ContextReadFormattedResponse, error) {
+	var result ContextReadFormattedResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextReadFormattedResponse
 	if response, err = callOp[ContextReadFormattedResponse](f.client, "context.read_formatted", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1092,15 +1188,17 @@ func (f *ContextStore) ReadFormattedSliceAsync(request ContextReadFormattedReque
 }
 
 // SearchFormatted runs `context.search_formatted`.
-func (f *ContextStore) SearchFormatted(request ContextSearchFormattedRequest) (result ContextSearchFormattedResponse, err error) {
+func (f *ContextStore) SearchFormatted(request ContextSearchFormattedRequest) (ContextSearchFormattedResponse, error) {
+	var result ContextSearchFormattedResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextSearchFormattedResponse
 	if response, err = callOp[ContextSearchFormattedResponse](f.client, "context.search_formatted", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1111,15 +1209,17 @@ func (f *ContextStore) SearchFormattedAsync(request ContextSearchFormattedReques
 }
 
 // ListFormatted runs `context.list_formatted`.
-func (f *ContextStore) ListFormatted(request ContextListFormattedRequest) (result ContextListFormattedResponse, err error) {
+func (f *ContextStore) ListFormatted(request ContextListFormattedRequest) (ContextListFormattedResponse, error) {
+	var result ContextListFormattedResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextListFormattedResponse
 	if response, err = callOp[ContextListFormattedResponse](f.client, "context.list_formatted", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1130,15 +1230,17 @@ func (f *ContextStore) ListFormattedAsync(request ContextListFormattedRequest) *
 }
 
 // Grep runs `context.grep`.
-func (f *ContextStore) Grep(request ContextGrepRequest) (result ContextGrepResponse, err error) {
+func (f *ContextStore) Grep(request ContextGrepRequest) (ContextGrepResponse, error) {
+	var result ContextGrepResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextGrepResponse
 	if response, err = callOp[ContextGrepResponse](f.client, "context.grep", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1149,15 +1251,17 @@ func (f *ContextStore) GrepAsync(request ContextGrepRequest) *Future[ContextGrep
 }
 
 // Append runs `context.append`.
-func (f *ContextStore) Append(request ContextAppendRequest) (result ContextAppendResponse, err error) {
+func (f *ContextStore) Append(request ContextAppendRequest) (ContextAppendResponse, error) {
+	var result ContextAppendResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextAppendResponse
 	if response, err = callOp[ContextAppendResponse](f.client, "context.append", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1168,15 +1272,17 @@ func (f *ContextStore) AppendAsync(request ContextAppendRequest) *Future[Context
 }
 
 // ReplaceLines runs `context.replace_lines`.
-func (f *ContextStore) ReplaceLines(request ContextReplaceLinesRequest) (result ContextReplaceLinesResponse, err error) {
+func (f *ContextStore) ReplaceLines(request ContextReplaceLinesRequest) (ContextReplaceLinesResponse, error) {
+	var result ContextReplaceLinesResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextReplaceLinesResponse
 	if response, err = callOp[ContextReplaceLinesResponse](f.client, "context.replace_lines", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1187,15 +1293,17 @@ func (f *ContextStore) ReplaceLinesAsync(request ContextReplaceLinesRequest) *Fu
 }
 
 // ListSections runs `context.sections`.
-func (f *ContextStore) ListSections(request ContextSectionsRequest) (result ContextSectionsResponse, err error) {
+func (f *ContextStore) ListSections(request ContextSectionsRequest) (ContextSectionsResponse, error) {
+	var result ContextSectionsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextSectionsResponse
 	if response, err = callOp[ContextSectionsResponse](f.client, "context.sections", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1206,15 +1314,17 @@ func (f *ContextStore) ListSectionsAsync(request ContextSectionsRequest) *Future
 }
 
 // Section runs `context.section`.
-func (f *ContextStore) Section(request ContextSectionRequest) (result ContextSectionResponse, err error) {
+func (f *ContextStore) Section(request ContextSectionRequest) (ContextSectionResponse, error) {
+	var result ContextSectionResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextSectionResponse
 	if response, err = callOp[ContextSectionResponse](f.client, "context.section", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1225,15 +1335,17 @@ func (f *ContextStore) SectionAsync(request ContextSectionRequest) *Future[Conte
 }
 
 // Project runs `context.project`.
-func (f *ContextStore) Project(request ContextProjectRequest) (result ContextProjectResponse, err error) {
+func (f *ContextStore) Project(request ContextProjectRequest) (ContextProjectResponse, error) {
+	var result ContextProjectResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextProjectResponse
 	if response, err = callOp[ContextProjectResponse](f.client, "context.project", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1244,15 +1356,17 @@ func (f *ContextStore) ProjectAsync(request ContextProjectRequest) *Future[Conte
 }
 
 // Patch runs `context.patch`.
-func (f *ContextStore) Patch(request ContextPatchRequest) (result ContextPatchResponse, err error) {
+func (f *ContextStore) Patch(request ContextPatchRequest) (ContextPatchResponse, error) {
+	var result ContextPatchResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextPatchResponse
 	if response, err = callOp[ContextPatchResponse](f.client, "context.patch", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1263,15 +1377,17 @@ func (f *ContextStore) PatchAsync(request ContextPatchRequest) *Future[ContextPa
 }
 
 // BlackboardAction runs `context.blackboard.action`.
-func (f *ContextStore) BlackboardAction(request ContextBlackboardActionRequest) (result ContextBlackboardActionResponse, err error) {
+func (f *ContextStore) BlackboardAction(request ContextBlackboardActionRequest) (ContextBlackboardActionResponse, error) {
+	var result ContextBlackboardActionResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextBlackboardActionResponse
 	if response, err = callOp[ContextBlackboardActionResponse](f.client, "context.blackboard.action", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1282,15 +1398,17 @@ func (f *ContextStore) BlackboardActionAsync(request ContextBlackboardActionRequ
 }
 
 // ToolAction runs `context.tool_action`.
-func (f *ContextStore) ToolAction(request ContextToolActionRequest) (result ContextToolActionResponse, err error) {
+func (f *ContextStore) ToolAction(request ContextToolActionRequest) (ContextToolActionResponse, error) {
+	var result ContextToolActionResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextToolActionResponse
 	if response, err = callOp[ContextToolActionResponse](f.client, "context.tool_action", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1301,14 +1419,15 @@ func (f *ContextStore) ToolActionAsync(request ContextToolActionRequest) *Future
 }
 
 // Clear runs `context.clear`.
-func (f *ContextStore) Clear(request ContextClearRequest) (err error) {
+func (f *ContextStore) Clear(request ContextClearRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[ContextClearResponse](f.client, "context.clear", request)
-	return
+	return err
 }
 
 // ClearAsync is the async form of Clear.
@@ -1317,15 +1436,17 @@ func (f *ContextStore) ClearAsync(request ContextClearRequest) *Future[struct{}]
 }
 
 // AgentTools runs `context.agent_tools`.
-func (f *ContextStore) AgentTools(request ContextAgentToolsRequest) (result ContextAgentToolsResponse, err error) {
+func (f *ContextStore) AgentTools(request ContextAgentToolsRequest) (ContextAgentToolsResponse, error) {
+	var result ContextAgentToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextAgentToolsResponse
 	if response, err = callOp[ContextAgentToolsResponse](f.client, "context.agent_tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1336,15 +1457,17 @@ func (f *ContextStore) AgentToolsAsync(request ContextAgentToolsRequest) *Future
 }
 
 // CheckStoragePath runs `context.check_storage_path`.
-func (f *ContextStore) CheckStoragePath(request ContextCheckStoragePathRequest) (result ContextCheckStoragePathResponse, err error) {
+func (f *ContextStore) CheckStoragePath(request ContextCheckStoragePathRequest) (ContextCheckStoragePathResponse, error) {
+	var result ContextCheckStoragePathResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextCheckStoragePathResponse
 	if response, err = callOp[ContextCheckStoragePathResponse](f.client, "context.check_storage_path", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1355,15 +1478,17 @@ func (f *ContextStore) CheckStoragePathAsync(request ContextCheckStoragePathRequ
 }
 
 // ReadFile runs `context.file.read`.
-func (f *ContextStore) ReadFile(request ContextFileReadRequest) (result ContextFileReadResponse, err error) {
+func (f *ContextStore) ReadFile(request ContextFileReadRequest) (ContextFileReadResponse, error) {
+	var result ContextFileReadResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextFileReadResponse
 	if response, err = callOp[ContextFileReadResponse](f.client, "context.file.read", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1374,15 +1499,17 @@ func (f *ContextStore) ReadFileAsync(request ContextFileReadRequest) *Future[Con
 }
 
 // WriteFile runs `context.file.write`.
-func (f *ContextStore) WriteFile(request ContextFileWriteRequest) (result ContextFileWriteResponse, err error) {
+func (f *ContextStore) WriteFile(request ContextFileWriteRequest) (ContextFileWriteResponse, error) {
+	var result ContextFileWriteResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ContextFileWriteResponse
 	if response, err = callOp[ContextFileWriteResponse](f.client, "context.file.write", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1434,14 +1561,15 @@ func (f *MemoryStore) CloseAsync() *Future[struct{}] {
 }
 
 // Store runs `memory.store`.
-func (f *MemoryStore) Store(request MemoryStoreRequest) (err error) {
+func (f *MemoryStore) Store(request MemoryStoreRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[MemoryStoreResponse](f.client, "memory.store", request)
-	return
+	return err
 }
 
 // StoreAsync is the async form of Store.
@@ -1450,15 +1578,17 @@ func (f *MemoryStore) StoreAsync(request MemoryStoreRequest) *Future[struct{}] {
 }
 
 // Get runs `memory.get`.
-func (f *MemoryStore) Get(request MemoryGetRequest) (result MemoryGetResponse, err error) {
+func (f *MemoryStore) Get(request MemoryGetRequest) (MemoryGetResponse, error) {
+	var result MemoryGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response MemoryGetResponse
 	if response, err = callOp[MemoryGetResponse](f.client, "memory.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1469,15 +1599,17 @@ func (f *MemoryStore) GetAsync(request MemoryGetRequest) *Future[MemoryGetRespon
 }
 
 // Search runs `memory.search`.
-func (f *MemoryStore) Search(request MemorySearchRequest) (result MemorySearchResponse, err error) {
+func (f *MemoryStore) Search(request MemorySearchRequest) (MemorySearchResponse, error) {
+	var result MemorySearchResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response MemorySearchResponse
 	if response, err = callOp[MemorySearchResponse](f.client, "memory.search", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1488,15 +1620,17 @@ func (f *MemoryStore) SearchAsync(request MemorySearchRequest) *Future[MemorySea
 }
 
 // RecallFormatted runs `memory.recall`.
-func (f *MemoryStore) RecallFormatted(request MemoryRecallRequest) (result MemoryRecallResponse, err error) {
+func (f *MemoryStore) RecallFormatted(request MemoryRecallRequest) (MemoryRecallResponse, error) {
+	var result MemoryRecallResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response MemoryRecallResponse
 	if response, err = callOp[MemoryRecallResponse](f.client, "memory.recall", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1507,15 +1641,17 @@ func (f *MemoryStore) RecallFormattedAsync(request MemoryRecallRequest) *Future[
 }
 
 // GetSystemPromptBlock runs `memory.prompt`.
-func (f *MemoryStore) GetSystemPromptBlock(request MemoryPromptRequest) (result MemoryPromptResponse, err error) {
+func (f *MemoryStore) GetSystemPromptBlock(request MemoryPromptRequest) (MemoryPromptResponse, error) {
+	var result MemoryPromptResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response MemoryPromptResponse
 	if response, err = callOp[MemoryPromptResponse](f.client, "memory.prompt", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1526,14 +1662,15 @@ func (f *MemoryStore) GetSystemPromptBlockAsync(request MemoryPromptRequest) *Fu
 }
 
 // Clear runs `memory.clear`.
-func (f *MemoryStore) Clear(request MemoryClearRequest) (err error) {
+func (f *MemoryStore) Clear(request MemoryClearRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[MemoryClearResponse](f.client, "memory.clear", request)
-	return
+	return err
 }
 
 // ClearAsync is the async form of Clear.
@@ -1542,15 +1679,17 @@ func (f *MemoryStore) ClearAsync(request MemoryClearRequest) *Future[struct{}] {
 }
 
 // AgentTools runs `memory.agent_tools`.
-func (f *MemoryStore) AgentTools(request MemoryAgentToolsRequest) (result MemoryAgentToolsResponse, err error) {
+func (f *MemoryStore) AgentTools(request MemoryAgentToolsRequest) (MemoryAgentToolsResponse, error) {
+	var result MemoryAgentToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response MemoryAgentToolsResponse
 	if response, err = callOp[MemoryAgentToolsResponse](f.client, "memory.agent_tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1588,10 +1727,12 @@ func (f *EvaluationClient) CloseAsync() *Future[struct{}] {
 }
 
 // ParseJsonl runs `eval.parse_jsonl`.
-func (f *EvaluationClient) ParseJsonl(request EvalParseJsonlRequest) (result EvalParseJsonlResponse, err error) {
+func (f *EvaluationClient) ParseJsonl(request EvalParseJsonlRequest) (EvalParseJsonlResponse, error) {
+	var result EvalParseJsonlResponse
+	var err error
 	var response EvalParseJsonlResponse
 	if response, err = callOp[EvalParseJsonlResponse](f.client, "eval.parse_jsonl", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1602,10 +1743,12 @@ func (f *EvaluationClient) ParseJsonlAsync(request EvalParseJsonlRequest) *Futur
 }
 
 // FormatScoreboard runs `eval.format_scoreboard`.
-func (f *EvaluationClient) FormatScoreboard(request EvalFormatScoreboardRequest) (result EvalFormatScoreboardResponse, err error) {
+func (f *EvaluationClient) FormatScoreboard(request EvalFormatScoreboardRequest) (EvalFormatScoreboardResponse, error) {
+	var result EvalFormatScoreboardResponse
+	var err error
 	var response EvalFormatScoreboardResponse
 	if response, err = callOp[EvalFormatScoreboardResponse](f.client, "eval.format_scoreboard", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1616,10 +1759,12 @@ func (f *EvaluationClient) FormatScoreboardAsync(request EvalFormatScoreboardReq
 }
 
 // CaseId runs `eval.case_id`.
-func (f *EvaluationClient) CaseId(request EvalCaseIdRequest) (result EvalCaseIdResponse, err error) {
+func (f *EvaluationClient) CaseId(request EvalCaseIdRequest) (EvalCaseIdResponse, error) {
+	var result EvalCaseIdResponse
+	var err error
 	var response EvalCaseIdResponse
 	if response, err = callOp[EvalCaseIdResponse](f.client, "eval.case_id", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1630,10 +1775,12 @@ func (f *EvaluationClient) CaseIdAsync(request EvalCaseIdRequest) *Future[EvalCa
 }
 
 // NormalizeConcurrency runs `eval.normalize_concurrency`.
-func (f *EvaluationClient) NormalizeConcurrency(request EvalNormalizeConcurrencyRequest) (result EvalNormalizeConcurrencyResponse, err error) {
+func (f *EvaluationClient) NormalizeConcurrency(request EvalNormalizeConcurrencyRequest) (EvalNormalizeConcurrencyResponse, error) {
+	var result EvalNormalizeConcurrencyResponse
+	var err error
 	var response EvalNormalizeConcurrencyResponse
 	if response, err = callOp[EvalNormalizeConcurrencyResponse](f.client, "eval.normalize_concurrency", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1644,10 +1791,12 @@ func (f *EvaluationClient) NormalizeConcurrencyAsync(request EvalNormalizeConcur
 }
 
 // ValidateCases runs `eval.validate_cases`.
-func (f *EvaluationClient) ValidateCases(request EvalValidateCasesRequest) (result EvalValidateCasesResponse, err error) {
+func (f *EvaluationClient) ValidateCases(request EvalValidateCasesRequest) (EvalValidateCasesResponse, error) {
+	var result EvalValidateCasesResponse
+	var err error
 	var response EvalValidateCasesResponse
 	if response, err = callOp[EvalValidateCasesResponse](f.client, "eval.validate_cases", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1658,10 +1807,12 @@ func (f *EvaluationClient) ValidateCasesAsync(request EvalValidateCasesRequest) 
 }
 
 // EvaluateCase runs `eval.case`.
-func (f *EvaluationClient) EvaluateCase(request EvalCaseRequest) (result EvalCaseResponse, err error) {
+func (f *EvaluationClient) EvaluateCase(request EvalCaseRequest) (EvalCaseResponse, error) {
+	var result EvalCaseResponse
+	var err error
 	var response EvalCaseResponse
 	if response, err = callOp[EvalCaseResponse](f.client, "eval.case", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1672,10 +1823,12 @@ func (f *EvaluationClient) EvaluateCaseAsync(request EvalCaseRequest) *Future[Ev
 }
 
 // AssertCase runs `eval.assert`.
-func (f *EvaluationClient) AssertCase(request EvalAssertRequest) (result EvalAssertResponse, err error) {
+func (f *EvaluationClient) AssertCase(request EvalAssertRequest) (EvalAssertResponse, error) {
+	var result EvalAssertResponse
+	var err error
 	var response EvalAssertResponse
 	if response, err = callOp[EvalAssertResponse](f.client, "eval.assert", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1686,10 +1839,12 @@ func (f *EvaluationClient) AssertCaseAsync(request EvalAssertRequest) *Future[Ev
 }
 
 // Aggregate runs `eval.aggregate`.
-func (f *EvaluationClient) Aggregate(request EvalAggregateRequest) (result EvalAggregateResponse, err error) {
+func (f *EvaluationClient) Aggregate(request EvalAggregateRequest) (EvalAggregateResponse, error) {
+	var result EvalAggregateResponse
+	var err error
 	var response EvalAggregateResponse
 	if response, err = callOp[EvalAggregateResponse](f.client, "eval.aggregate", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1700,10 +1855,12 @@ func (f *EvaluationClient) AggregateAsync(request EvalAggregateRequest) *Future[
 }
 
 // BuildSuite runs `eval.suite`.
-func (f *EvaluationClient) BuildSuite(request EvalSuiteRequest) (result EvalSuiteResponse, err error) {
+func (f *EvaluationClient) BuildSuite(request EvalSuiteRequest) (EvalSuiteResponse, error) {
+	var result EvalSuiteResponse
+	var err error
 	var response EvalSuiteResponse
 	if response, err = callOp[EvalSuiteResponse](f.client, "eval.suite", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1714,10 +1871,12 @@ func (f *EvaluationClient) BuildSuiteAsync(request EvalSuiteRequest) *Future[Eva
 }
 
 // PrepareRun runs `eval.run.prepare`.
-func (f *EvaluationClient) PrepareRun(request EvalRunPrepareRequest) (result EvalRunPrepareResponse, err error) {
+func (f *EvaluationClient) PrepareRun(request EvalRunPrepareRequest) (EvalRunPrepareResponse, error) {
+	var result EvalRunPrepareResponse
+	var err error
 	var response EvalRunPrepareResponse
 	if response, err = callOp[EvalRunPrepareResponse](f.client, "eval.run.prepare", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1728,10 +1887,12 @@ func (f *EvaluationClient) PrepareRunAsync(request EvalRunPrepareRequest) *Futur
 }
 
 // RecordRunCase runs `eval.run.record_case`.
-func (f *EvaluationClient) RecordRunCase(request EvalRunRecordCaseRequest) (result EvalRunRecordCaseResponse, err error) {
+func (f *EvaluationClient) RecordRunCase(request EvalRunRecordCaseRequest) (EvalRunRecordCaseResponse, error) {
+	var result EvalRunRecordCaseResponse
+	var err error
 	var response EvalRunRecordCaseResponse
 	if response, err = callOp[EvalRunRecordCaseResponse](f.client, "eval.run.record_case", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1742,10 +1903,12 @@ func (f *EvaluationClient) RecordRunCaseAsync(request EvalRunRecordCaseRequest) 
 }
 
 // FinishRun runs `eval.run.finish`.
-func (f *EvaluationClient) FinishRun(request EvalRunFinishRequest) (result EvalRunFinishResponse, err error) {
+func (f *EvaluationClient) FinishRun(request EvalRunFinishRequest) (EvalRunFinishResponse, error) {
+	var result EvalRunFinishResponse
+	var err error
 	var response EvalRunFinishResponse
 	if response, err = callOp[EvalRunFinishResponse](f.client, "eval.run.finish", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1756,10 +1919,12 @@ func (f *EvaluationClient) FinishRunAsync(request EvalRunFinishRequest) *Future[
 }
 
 // ReplayArtifact runs `eval.replay_artifact`.
-func (f *EvaluationClient) ReplayArtifact(request EvalReplayArtifactRequest) (result EvalReplayArtifactResponse, err error) {
+func (f *EvaluationClient) ReplayArtifact(request EvalReplayArtifactRequest) (EvalReplayArtifactResponse, error) {
+	var result EvalReplayArtifactResponse
+	var err error
 	var response EvalReplayArtifactResponse
 	if response, err = callOp[EvalReplayArtifactResponse](f.client, "eval.replay_artifact", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1770,10 +1935,12 @@ func (f *EvaluationClient) ReplayArtifactAsync(request EvalReplayArtifactRequest
 }
 
 // AggregateByTag runs `eval.aggregate_by_tag`.
-func (f *EvaluationClient) AggregateByTag(request EvalAggregateByTagRequest) (result EvalAggregateByTagResponse, err error) {
+func (f *EvaluationClient) AggregateByTag(request EvalAggregateByTagRequest) (EvalAggregateByTagResponse, error) {
+	var result EvalAggregateByTagResponse
+	var err error
 	var response EvalAggregateByTagResponse
 	if response, err = callOp[EvalAggregateByTagResponse](f.client, "eval.aggregate_by_tag", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1784,10 +1951,12 @@ func (f *EvaluationClient) AggregateByTagAsync(request EvalAggregateByTagRequest
 }
 
 // QualityGate runs `eval.quality_gate`.
-func (f *EvaluationClient) QualityGate(request EvalQualityGateRequest) (result EvalQualityGateResponse, err error) {
+func (f *EvaluationClient) QualityGate(request EvalQualityGateRequest) (EvalQualityGateResponse, error) {
+	var result EvalQualityGateResponse
+	var err error
 	var response EvalQualityGateResponse
 	if response, err = callOp[EvalQualityGateResponse](f.client, "eval.quality_gate", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1798,10 +1967,12 @@ func (f *EvaluationClient) QualityGateAsync(request EvalQualityGateRequest) *Fut
 }
 
 // Diff runs `eval.diff`.
-func (f *EvaluationClient) Diff(request EvalDiffRequest) (result EvalDiffResponse, err error) {
+func (f *EvaluationClient) Diff(request EvalDiffRequest) (EvalDiffResponse, error) {
+	var result EvalDiffResponse
+	var err error
 	var response EvalDiffResponse
 	if response, err = callOp[EvalDiffResponse](f.client, "eval.diff", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1812,10 +1983,12 @@ func (f *EvaluationClient) DiffAsync(request EvalDiffRequest) *Future[EvalDiffRe
 }
 
 // SaveRun runs `eval.run.save`.
-func (f *EvaluationClient) SaveRun(request EvalRunSaveRequest) (result EvalRunSaveResponse, err error) {
+func (f *EvaluationClient) SaveRun(request EvalRunSaveRequest) (EvalRunSaveResponse, error) {
+	var result EvalRunSaveResponse
+	var err error
 	var response EvalRunSaveResponse
 	if response, err = callOp[EvalRunSaveResponse](f.client, "eval.run.save", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1826,10 +1999,12 @@ func (f *EvaluationClient) SaveRunAsync(request EvalRunSaveRequest) *Future[Eval
 }
 
 // ClaimRun runs `eval.run.claim`.
-func (f *EvaluationClient) ClaimRun(request EvalRunClaimRequest) (result EvalRunClaimResponse, err error) {
+func (f *EvaluationClient) ClaimRun(request EvalRunClaimRequest) (EvalRunClaimResponse, error) {
+	var result EvalRunClaimResponse
+	var err error
 	var response EvalRunClaimResponse
 	if response, err = callOp[EvalRunClaimResponse](f.client, "eval.run.claim", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1840,10 +2015,12 @@ func (f *EvaluationClient) ClaimRunAsync(request EvalRunClaimRequest) *Future[Ev
 }
 
 // ReleaseRunClaim runs `eval.run.release`.
-func (f *EvaluationClient) ReleaseRunClaim(request EvalRunReleaseRequest) (result EvalRunReleaseResponse, err error) {
+func (f *EvaluationClient) ReleaseRunClaim(request EvalRunReleaseRequest) (EvalRunReleaseResponse, error) {
+	var result EvalRunReleaseResponse
+	var err error
 	var response EvalRunReleaseResponse
 	if response, err = callOp[EvalRunReleaseResponse](f.client, "eval.run.release", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1854,10 +2031,12 @@ func (f *EvaluationClient) ReleaseRunClaimAsync(request EvalRunReleaseRequest) *
 }
 
 // SaveClaimedRun runs `eval.run.save_claimed`.
-func (f *EvaluationClient) SaveClaimedRun(request EvalRunSaveClaimedRequest) (result EvalRunSaveClaimedResponse, err error) {
+func (f *EvaluationClient) SaveClaimedRun(request EvalRunSaveClaimedRequest) (EvalRunSaveClaimedResponse, error) {
+	var result EvalRunSaveClaimedResponse
+	var err error
 	var response EvalRunSaveClaimedResponse
 	if response, err = callOp[EvalRunSaveClaimedResponse](f.client, "eval.run.save_claimed", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1868,10 +2047,12 @@ func (f *EvaluationClient) SaveClaimedRunAsync(request EvalRunSaveClaimedRequest
 }
 
 // GetRun runs `eval.run.get`.
-func (f *EvaluationClient) GetRun(request EvalRunGetRequest) (result EvalRunGetResponse, err error) {
+func (f *EvaluationClient) GetRun(request EvalRunGetRequest) (EvalRunGetResponse, error) {
+	var result EvalRunGetResponse
+	var err error
 	var response EvalRunGetResponse
 	if response, err = callOp[EvalRunGetResponse](f.client, "eval.run.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1882,10 +2063,12 @@ func (f *EvaluationClient) GetRunAsync(request EvalRunGetRequest) *Future[EvalRu
 }
 
 // ListRuns runs `eval.run.list`.
-func (f *EvaluationClient) ListRuns(request EvalRunListRequest) (result EvalRunListResponse, err error) {
+func (f *EvaluationClient) ListRuns(request EvalRunListRequest) (EvalRunListResponse, error) {
+	var result EvalRunListResponse
+	var err error
 	var response EvalRunListResponse
 	if response, err = callOp[EvalRunListResponse](f.client, "eval.run.list", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1954,15 +2137,17 @@ func (f *Sandbox) RootDir() *string {
 }
 
 // ReadFile runs `sandbox.read_file`.
-func (f *Sandbox) ReadFile(request SandboxReadFileRequest) (result SandboxReadFileResponse, err error) {
+func (f *Sandbox) ReadFile(request SandboxReadFileRequest) (SandboxReadFileResponse, error) {
+	var result SandboxReadFileResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxReadFileResponse
 	if response, err = callOp[SandboxReadFileResponse](f.client, "sandbox.read_file", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1973,15 +2158,17 @@ func (f *Sandbox) ReadFileAsync(request SandboxReadFileRequest) *Future[SandboxR
 }
 
 // WriteFile runs `sandbox.write_file`.
-func (f *Sandbox) WriteFile(request SandboxWriteFileRequest) (result SandboxWriteFileResponse, err error) {
+func (f *Sandbox) WriteFile(request SandboxWriteFileRequest) (SandboxWriteFileResponse, error) {
+	var result SandboxWriteFileResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxWriteFileResponse
 	if response, err = callOp[SandboxWriteFileResponse](f.client, "sandbox.write_file", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -1992,15 +2179,17 @@ func (f *Sandbox) WriteFileAsync(request SandboxWriteFileRequest) *Future[Sandbo
 }
 
 // EditFile runs `sandbox.edit_file`.
-func (f *Sandbox) EditFile(request SandboxEditFileRequest) (result SandboxEditFileResponse, err error) {
+func (f *Sandbox) EditFile(request SandboxEditFileRequest) (SandboxEditFileResponse, error) {
+	var result SandboxEditFileResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxEditFileResponse
 	if response, err = callOp[SandboxEditFileResponse](f.client, "sandbox.edit_file", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2011,15 +2200,17 @@ func (f *Sandbox) EditFileAsync(request SandboxEditFileRequest) *Future[SandboxE
 }
 
 // Delete runs `sandbox.delete`.
-func (f *Sandbox) Delete(request SandboxDeleteRequest) (result SandboxDeleteResponse, err error) {
+func (f *Sandbox) Delete(request SandboxDeleteRequest) (SandboxDeleteResponse, error) {
+	var result SandboxDeleteResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxDeleteResponse
 	if response, err = callOp[SandboxDeleteResponse](f.client, "sandbox.delete", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2030,15 +2221,17 @@ func (f *Sandbox) DeleteAsync(request SandboxDeleteRequest) *Future[SandboxDelet
 }
 
 // List runs `sandbox.ls`.
-func (f *Sandbox) List(request SandboxLsRequest) (result SandboxLsResponse, err error) {
+func (f *Sandbox) List(request SandboxLsRequest) (SandboxLsResponse, error) {
+	var result SandboxLsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxLsResponse
 	if response, err = callOp[SandboxLsResponse](f.client, "sandbox.ls", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2049,15 +2242,17 @@ func (f *Sandbox) ListAsync(request SandboxLsRequest) *Future[SandboxLsResponse]
 }
 
 // Glob runs `sandbox.glob`.
-func (f *Sandbox) Glob(request SandboxGlobRequest) (result SandboxGlobResponse, err error) {
+func (f *Sandbox) Glob(request SandboxGlobRequest) (SandboxGlobResponse, error) {
+	var result SandboxGlobResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxGlobResponse
 	if response, err = callOp[SandboxGlobResponse](f.client, "sandbox.glob", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2068,15 +2263,17 @@ func (f *Sandbox) GlobAsync(request SandboxGlobRequest) *Future[SandboxGlobRespo
 }
 
 // Grep runs `sandbox.grep`.
-func (f *Sandbox) Grep(request SandboxGrepRequest) (result SandboxGrepResponse, err error) {
+func (f *Sandbox) Grep(request SandboxGrepRequest) (SandboxGrepResponse, error) {
+	var result SandboxGrepResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxGrepResponse
 	if response, err = callOp[SandboxGrepResponse](f.client, "sandbox.grep", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2087,15 +2284,17 @@ func (f *Sandbox) GrepAsync(request SandboxGrepRequest) *Future[SandboxGrepRespo
 }
 
 // Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message.
-func (f *Sandbox) Execute(request SandboxExecuteRequest) (result SandboxExecuteResponse, err error) {
+func (f *Sandbox) Execute(request SandboxExecuteRequest) (SandboxExecuteResponse, error) {
+	var result SandboxExecuteResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxExecuteResponse
 	if response, err = callOp[SandboxExecuteResponse](f.client, "sandbox.execute", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2106,10 +2305,12 @@ func (f *Sandbox) ExecuteAsync(request SandboxExecuteRequest) *Future[SandboxExe
 }
 
 // EvaluateExpression runs `sandbox.eval_expression`.
-func (f *Sandbox) EvaluateExpression(request SandboxEvalExpressionRequest) (result SandboxEvalExpressionResponse, err error) {
+func (f *Sandbox) EvaluateExpression(request SandboxEvalExpressionRequest) (SandboxEvalExpressionResponse, error) {
+	var result SandboxEvalExpressionResponse
+	var err error
 	var response SandboxEvalExpressionResponse
 	if response, err = callOp[SandboxEvalExpressionResponse](f.client, "sandbox.eval_expression", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2120,10 +2321,12 @@ func (f *Sandbox) EvaluateExpressionAsync(request SandboxEvalExpressionRequest) 
 }
 
 // ProcessOptions runs `sandbox.process.options`.
-func (f *Sandbox) ProcessOptions(request SandboxProcessOptionsRequest) (result SandboxProcessOptionsResponse, err error) {
+func (f *Sandbox) ProcessOptions(request SandboxProcessOptionsRequest) (SandboxProcessOptionsResponse, error) {
+	var result SandboxProcessOptionsResponse
+	var err error
 	var response SandboxProcessOptionsResponse
 	if response, err = callOp[SandboxProcessOptionsResponse](f.client, "sandbox.process.options", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2134,10 +2337,12 @@ func (f *Sandbox) ProcessOptionsAsync(request SandboxProcessOptionsRequest) *Fut
 }
 
 // FormatProcessOutput runs `sandbox.process.format`.
-func (f *Sandbox) FormatProcessOutput(request SandboxProcessFormatRequest) (result SandboxProcessFormatResponse, err error) {
+func (f *Sandbox) FormatProcessOutput(request SandboxProcessFormatRequest) (SandboxProcessFormatResponse, error) {
+	var result SandboxProcessFormatResponse
+	var err error
 	var response SandboxProcessFormatResponse
 	if response, err = callOp[SandboxProcessFormatResponse](f.client, "sandbox.process.format", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2148,15 +2353,17 @@ func (f *Sandbox) FormatProcessOutputAsync(request SandboxProcessFormatRequest) 
 }
 
 // ExecuteProcess runs `sandbox.process.execute`.
-func (f *Sandbox) ExecuteProcess(request SandboxProcessExecuteRequest) (result ProcessExecution, err error) {
+func (f *Sandbox) ExecuteProcess(request SandboxProcessExecuteRequest) (ProcessExecution, error) {
+	var result ProcessExecution
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ProcessExecution
 	if response, err = callOp[ProcessExecution](f.client, "sandbox.process.execute", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2167,10 +2374,12 @@ func (f *Sandbox) ExecuteProcessAsync(request SandboxProcessExecuteRequest) *Fut
 }
 
 // AssessProfile runs `sandbox.assess`.
-func (f *Sandbox) AssessProfile(request SandboxAssessRequest) (result SandboxAssessResponse, err error) {
+func (f *Sandbox) AssessProfile(request SandboxAssessRequest) (SandboxAssessResponse, error) {
+	var result SandboxAssessResponse
+	var err error
 	var response SandboxAssessResponse
 	if response, err = callOp[SandboxAssessResponse](f.client, "sandbox.assess", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2181,10 +2390,12 @@ func (f *Sandbox) AssessProfileAsync(request SandboxAssessRequest) *Future[Sandb
 }
 
 // RunWasiModule runs `sandbox.wasm.execute`.
-func (f *Sandbox) RunWasiModule(request SandboxWasmExecuteRequest) (result SandboxWasmExecuteResponse, err error) {
+func (f *Sandbox) RunWasiModule(request SandboxWasmExecuteRequest) (SandboxWasmExecuteResponse, error) {
+	var result SandboxWasmExecuteResponse
+	var err error
 	var response SandboxWasmExecuteResponse
 	if response, err = callOp[SandboxWasmExecuteResponse](f.client, "sandbox.wasm.execute", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2195,15 +2406,17 @@ func (f *Sandbox) RunWasiModuleAsync(request SandboxWasmExecuteRequest) *Future[
 }
 
 // AgentTools runs `sandbox.tools`.
-func (f *Sandbox) AgentTools(request SandboxToolsRequest) (result SandboxToolsResponse, err error) {
+func (f *Sandbox) AgentTools(request SandboxToolsRequest) (SandboxToolsResponse, error) {
+	var result SandboxToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxToolsResponse
 	if response, err = callOp[SandboxToolsResponse](f.client, "sandbox.tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2214,15 +2427,17 @@ func (f *Sandbox) AgentToolsAsync(request SandboxToolsRequest) *Future[SandboxTo
 }
 
 // Resolve runs `sandbox.resolve`.
-func (f *Sandbox) Resolve(request SandboxResolveRequest) (result SandboxResolveResponse, err error) {
+func (f *Sandbox) Resolve(request SandboxResolveRequest) (SandboxResolveResponse, error) {
+	var result SandboxResolveResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SandboxResolveResponse
 	if response, err = callOp[SandboxResolveResponse](f.client, "sandbox.resolve", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2260,10 +2475,12 @@ func (f *HttpServerPolicy) CloseAsync() *Future[struct{}] {
 }
 
 // ValidateBind runs `server.validate_bind`.
-func (f *HttpServerPolicy) ValidateBind(request ServerValidateBindRequest) (result ServerValidateBindResponse, err error) {
+func (f *HttpServerPolicy) ValidateBind(request ServerValidateBindRequest) (ServerValidateBindResponse, error) {
+	var result ServerValidateBindResponse
+	var err error
 	var response ServerValidateBindResponse
 	if response, err = callOp[ServerValidateBindResponse](f.client, "server.validate_bind", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2274,10 +2491,12 @@ func (f *HttpServerPolicy) ValidateBindAsync(request ServerValidateBindRequest) 
 }
 
 // ValidateRequest runs `server.validate_request`.
-func (f *HttpServerPolicy) ValidateRequest(request ServerValidateRequestRequest) (result ServerValidateRequestResponse, err error) {
+func (f *HttpServerPolicy) ValidateRequest(request ServerValidateRequestRequest) (ServerValidateRequestResponse, error) {
+	var result ServerValidateRequestResponse
+	var err error
 	var response ServerValidateRequestResponse
 	if response, err = callOp[ServerValidateRequestResponse](f.client, "server.validate_request", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2288,10 +2507,12 @@ func (f *HttpServerPolicy) ValidateRequestAsync(request ServerValidateRequestReq
 }
 
 // PlanRoute runs `server.route`.
-func (f *HttpServerPolicy) PlanRoute(request ServerRouteRequest) (result HttpRoutePlan, err error) {
+func (f *HttpServerPolicy) PlanRoute(request ServerRouteRequest) (HttpRoutePlan, error) {
+	var result HttpRoutePlan
+	var err error
 	var response HttpRoutePlan
 	if response, err = callOp[HttpRoutePlan](f.client, "server.route", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2302,10 +2523,12 @@ func (f *HttpServerPolicy) PlanRouteAsync(request ServerRouteRequest) *Future[Ht
 }
 
 // ResponsePlan runs `server.response_plan`.
-func (f *HttpServerPolicy) ResponsePlan(request ServerResponsePlanRequest) (result ServerResponsePlanResponse, err error) {
+func (f *HttpServerPolicy) ResponsePlan(request ServerResponsePlanRequest) (ServerResponsePlanResponse, error) {
+	var result ServerResponsePlanResponse
+	var err error
 	var response ServerResponsePlanResponse
 	if response, err = callOp[ServerResponsePlanResponse](f.client, "server.response_plan", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2316,10 +2539,12 @@ func (f *HttpServerPolicy) ResponsePlanAsync(request ServerResponsePlanRequest) 
 }
 
 // StreamPlan runs `server.stream_plan`.
-func (f *HttpServerPolicy) StreamPlan(request ServerStreamPlanRequest) (result ServerStreamPlanResponse, err error) {
+func (f *HttpServerPolicy) StreamPlan(request ServerStreamPlanRequest) (ServerStreamPlanResponse, error) {
+	var result ServerStreamPlanResponse
+	var err error
 	var response ServerStreamPlanResponse
 	if response, err = callOp[ServerStreamPlanResponse](f.client, "server.stream_plan", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2330,10 +2555,12 @@ func (f *HttpServerPolicy) StreamPlanAsync(request ServerStreamPlanRequest) *Fut
 }
 
 // StreamRecord runs `server.stream_record`.
-func (f *HttpServerPolicy) StreamRecord(request ServerStreamRecordRequest) (result ServerStreamRecordResponse, err error) {
+func (f *HttpServerPolicy) StreamRecord(request ServerStreamRecordRequest) (ServerStreamRecordResponse, error) {
+	var result ServerStreamRecordResponse
+	var err error
 	var response ServerStreamRecordResponse
 	if response, err = callOp[ServerStreamRecordResponse](f.client, "server.stream_record", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2344,10 +2571,12 @@ func (f *HttpServerPolicy) StreamRecordAsync(request ServerStreamRecordRequest) 
 }
 
 // Use either comment alone or event_type with data. Rust rejects mixed payloads.
-func (f *HttpServerPolicy) SseFrame(request ServerSseFrameRequest) (result ServerSseFrameResponse, err error) {
+func (f *HttpServerPolicy) SseFrame(request ServerSseFrameRequest) (ServerSseFrameResponse, error) {
+	var result ServerSseFrameResponse
+	var err error
 	var response ServerSseFrameResponse
 	if response, err = callOp[ServerSseFrameResponse](f.client, "server.sse_frame", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2358,10 +2587,12 @@ func (f *HttpServerPolicy) SseFrameAsync(request ServerSseFrameRequest) *Future[
 }
 
 // JsonBody runs `server.json_body`.
-func (f *HttpServerPolicy) JsonBody(request ServerJsonBodyRequest) (result ServerJsonBodyResponse, err error) {
+func (f *HttpServerPolicy) JsonBody(request ServerJsonBodyRequest) (ServerJsonBodyResponse, error) {
+	var result ServerJsonBodyResponse
+	var err error
 	var response ServerJsonBodyResponse
 	if response, err = callOp[ServerJsonBodyResponse](f.client, "server.json_body", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2372,10 +2603,12 @@ func (f *HttpServerPolicy) JsonBodyAsync(request ServerJsonBodyRequest) *Future[
 }
 
 // NotifyWebhook runs `server.notify_webhook`.
-func (f *HttpServerPolicy) NotifyWebhook(request ServerNotifyWebhookRequest) (result ServerNotifyWebhookResponse, err error) {
+func (f *HttpServerPolicy) NotifyWebhook(request ServerNotifyWebhookRequest) (ServerNotifyWebhookResponse, error) {
+	var result ServerNotifyWebhookResponse
+	var err error
 	var response ServerNotifyWebhookResponse
 	if response, err = callOp[ServerNotifyWebhookResponse](f.client, "server.notify_webhook", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2386,10 +2619,12 @@ func (f *HttpServerPolicy) NotifyWebhookAsync(request ServerNotifyWebhookRequest
 }
 
 // ConfigureWebhooks runs `server.configure_webhooks`.
-func (f *HttpServerPolicy) ConfigureWebhooks(request ServerConfigureWebhooksRequest) (result ServerConfigureWebhooksResponse, err error) {
+func (f *HttpServerPolicy) ConfigureWebhooks(request ServerConfigureWebhooksRequest) (ServerConfigureWebhooksResponse, error) {
+	var result ServerConfigureWebhooksResponse
+	var err error
 	var response ServerConfigureWebhooksResponse
 	if response, err = callOp[ServerConfigureWebhooksResponse](f.client, "server.configure_webhooks", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2448,15 +2683,17 @@ func (f *DataPlanePolicy) WithEngine(engine ToolHandler) *DataPlanePolicy {
 }
 
 // Check runs `data_policy.check`.
-func (f *DataPlanePolicy) Check(request DataPolicyCheckRequest) (result DataPolicyCheckResponse, err error) {
+func (f *DataPlanePolicy) Check(request DataPolicyCheckRequest) (DataPolicyCheckResponse, error) {
+	var result DataPolicyCheckResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataPolicyCheckResponse
 	if response, err = callOp[DataPolicyCheckResponse](f.client, "data_policy.check", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2467,15 +2704,17 @@ func (f *DataPlanePolicy) CheckAsync(request DataPolicyCheckRequest) *Future[Dat
 }
 
 // Sanitize runs `data_policy.sanitize`.
-func (f *DataPlanePolicy) Sanitize(request DataPolicySanitizeRequest) (result DataPolicySanitizeResponse, err error) {
+func (f *DataPlanePolicy) Sanitize(request DataPolicySanitizeRequest) (DataPolicySanitizeResponse, error) {
+	var result DataPolicySanitizeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataPolicySanitizeResponse
 	if response, err = callOp[DataPolicySanitizeResponse](f.client, "data_policy.sanitize", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2486,15 +2725,17 @@ func (f *DataPlanePolicy) SanitizeAsync(request DataPolicySanitizeRequest) *Futu
 }
 
 // SanitizeNested runs `data_policy.sanitize_nested`.
-func (f *DataPlanePolicy) SanitizeNested(request DataPolicySanitizeNestedRequest) (result DataPolicySanitizeNestedResponse, err error) {
+func (f *DataPlanePolicy) SanitizeNested(request DataPolicySanitizeNestedRequest) (DataPolicySanitizeNestedResponse, error) {
+	var result DataPolicySanitizeNestedResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataPolicySanitizeNestedResponse
 	if response, err = callOp[DataPolicySanitizeNestedResponse](f.client, "data_policy.sanitize_nested", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2505,10 +2746,12 @@ func (f *DataPlanePolicy) SanitizeNestedAsync(request DataPolicySanitizeNestedRe
 }
 
 // NormalizeCallbackResult runs `data_policy.normalize_callback_result`.
-func (f *DataPlanePolicy) NormalizeCallbackResult(request DataPolicyNormalizeCallbackResultRequest) (result PolicyDecision, err error) {
+func (f *DataPlanePolicy) NormalizeCallbackResult(request DataPolicyNormalizeCallbackResultRequest) (PolicyDecision, error) {
+	var result PolicyDecision
+	var err error
 	var response PolicyDecision
 	if response, err = callOp[PolicyDecision](f.client, "data_policy.normalize_callback_result", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2519,10 +2762,12 @@ func (f *DataPlanePolicy) NormalizeCallbackResultAsync(request DataPolicyNormali
 }
 
 // PayloadLength runs `data_policy.payload_length`.
-func (f *DataPlanePolicy) PayloadLength(request DataPolicyPayloadLengthRequest) (result DataPolicyPayloadLengthResponse, err error) {
+func (f *DataPlanePolicy) PayloadLength(request DataPolicyPayloadLengthRequest) (DataPolicyPayloadLengthResponse, error) {
+	var result DataPolicyPayloadLengthResponse
+	var err error
 	var response DataPolicyPayloadLengthResponse
 	if response, err = callOp[DataPolicyPayloadLengthResponse](f.client, "data_policy.payload_length", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2533,15 +2778,17 @@ func (f *DataPlanePolicy) PayloadLengthAsync(request DataPolicyPayloadLengthRequ
 }
 
 // Describe runs `data_policy.describe`.
-func (f *DataPlanePolicy) Describe(request DataPolicyDescribeRequest) (result DataPolicyDescribeResponse, err error) {
+func (f *DataPlanePolicy) Describe(request DataPolicyDescribeRequest) (DataPolicyDescribeResponse, error) {
+	var result DataPolicyDescribeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataPolicyDescribeResponse
 	if response, err = callOp[DataPolicyDescribeResponse](f.client, "data_policy.describe", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2551,21 +2798,23 @@ func (f *DataPlanePolicy) DescribeAsync(request DataPolicyDescribeRequest) *Futu
 	return spawn(func() (DataPolicyDescribeResponse, error) { return f.Describe(request) })
 }
 
-func (f *DataPlanePolicy) checkWithEngineImpl(ctx context.Context, request DataPolicyEngineCheckRequest, policyEngine *ToolHandler, allowAsync bool) (result DataPolicyEngineCheckResponse, err error) {
+func (f *DataPlanePolicy) checkWithEngineImpl(ctx context.Context, request DataPolicyEngineCheckRequest, policyEngine *ToolHandler, allowAsync bool) (DataPolicyEngineCheckResponse, error) {
+	var result DataPolicyEngineCheckResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataPolicyEngineCheckResponse
 	if response, err = runHandlersAs[DataPolicyEngineCheckResponse](ctx, f.client, "data_policy.engine.check", request, map[string]*ToolHandler{"policy_engine": orElse(policyEngine, f.engine)}, allowAsync); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
 
 // data_policy.check decided by the host policy engine when it is registered (request {action:'authorize', calling_agent, source_tool, target_tool, payload_length}; Rust normalizes the answer as data_policy.normalize_callback_result does).
-func (f *DataPlanePolicy) CheckWithEngine(ctx context.Context, request DataPolicyEngineCheckRequest, policyEngine *ToolHandler) (result DataPolicyEngineCheckResponse, err error) {
+func (f *DataPlanePolicy) CheckWithEngine(ctx context.Context, request DataPolicyEngineCheckRequest, policyEngine *ToolHandler) (DataPolicyEngineCheckResponse, error) {
 	return f.checkWithEngineImpl(ctx, request, policyEngine, false)
 }
 
@@ -2576,21 +2825,23 @@ func (f *DataPlanePolicy) CheckWithEngineAsync(ctx context.Context, request Data
 	})
 }
 
-func (f *DataPlanePolicy) sanitizeWithEngineImpl(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler, allowAsync bool) (result DataPolicyEngineSanitizeResponse, err error) {
+func (f *DataPlanePolicy) sanitizeWithEngineImpl(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler, allowAsync bool) (DataPolicyEngineSanitizeResponse, error) {
+	var result DataPolicyEngineSanitizeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataPolicyEngineSanitizeResponse
 	if response, err = runHandlersAs[DataPolicyEngineSanitizeResponse](ctx, f.client, "data_policy.engine.sanitize", request, map[string]*ToolHandler{"policy_engine": orElse(policyEngine, f.engine)}, allowAsync); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
 
 // data_policy.sanitize with the host policy engine first when it is registered (request {action:'sanitize', calling_agent, source_tool, target_tool, payload}): a denial fails with permission_denied (its reason), a sanitized_payload is returned as it is, otherwise the data policy sanitizes.
-func (f *DataPlanePolicy) SanitizeWithEngine(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler) (result DataPolicyEngineSanitizeResponse, err error) {
+func (f *DataPlanePolicy) SanitizeWithEngine(ctx context.Context, request DataPolicyEngineSanitizeRequest, policyEngine *ToolHandler) (DataPolicyEngineSanitizeResponse, error) {
 	return f.sanitizeWithEngineImpl(ctx, request, policyEngine, false)
 }
 
@@ -2601,21 +2852,23 @@ func (f *DataPlanePolicy) SanitizeWithEngineAsync(ctx context.Context, request D
 	})
 }
 
-func (f *DataPlanePolicy) unmaskWithEngineImpl(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler, allowAsync bool) (result DataPolicyEngineUnmaskResponse, err error) {
+func (f *DataPlanePolicy) unmaskWithEngineImpl(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler, allowAsync bool) (DataPolicyEngineUnmaskResponse, error) {
+	var result DataPolicyEngineUnmaskResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataPolicyEngineUnmaskResponse
 	if response, err = runHandlersAs[DataPolicyEngineUnmaskResponse](ctx, f.client, "data_policy.engine.unmask", request, map[string]*ToolHandler{"policy_engine": orElse(policyEngine, f.engine)}, allowAsync); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
 
 // security.masker.unmask_nested under this data policy: every unmasked string is sanitized as data_policy.engine.sanitize does (source_tool 'unknown').
-func (f *DataPlanePolicy) UnmaskWithEngine(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler) (result DataPolicyEngineUnmaskResponse, err error) {
+func (f *DataPlanePolicy) UnmaskWithEngine(ctx context.Context, request DataPolicyEngineUnmaskRequest, policyEngine *ToolHandler) (DataPolicyEngineUnmaskResponse, error) {
 	return f.unmaskWithEngineImpl(ctx, request, policyEngine, false)
 }
 
@@ -2668,15 +2921,17 @@ func (f *PermissionsManager) CloseAsync() *Future[struct{}] {
 }
 
 // Explain runs `permissions.check`.
-func (f *PermissionsManager) Explain(request PermissionsCheckRequest) (result PermissionsCheckResponse, err error) {
+func (f *PermissionsManager) Explain(request PermissionsCheckRequest) (PermissionsCheckResponse, error) {
+	var result PermissionsCheckResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PermissionsCheckResponse
 	if response, err = callOp[PermissionsCheckResponse](f.client, "permissions.check", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2687,15 +2942,17 @@ func (f *PermissionsManager) ExplainAsync(request PermissionsCheckRequest) *Futu
 }
 
 // CheckFileTool runs `permissions.check_file_tool`.
-func (f *PermissionsManager) CheckFileTool(request PermissionsCheckFileToolRequest) (result PermissionsCheckFileToolResponse, err error) {
+func (f *PermissionsManager) CheckFileTool(request PermissionsCheckFileToolRequest) (PermissionsCheckFileToolResponse, error) {
+	var result PermissionsCheckFileToolResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PermissionsCheckFileToolResponse
 	if response, err = callOp[PermissionsCheckFileToolResponse](f.client, "permissions.check_file_tool", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2706,15 +2963,17 @@ func (f *PermissionsManager) CheckFileToolAsync(request PermissionsCheckFileTool
 }
 
 // ExplainFileTool runs `permissions.explain_file_tool`.
-func (f *PermissionsManager) ExplainFileTool(request PermissionsExplainFileToolRequest) (result PermissionsExplainFileToolResponse, err error) {
+func (f *PermissionsManager) ExplainFileTool(request PermissionsExplainFileToolRequest) (PermissionsExplainFileToolResponse, error) {
+	var result PermissionsExplainFileToolResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PermissionsExplainFileToolResponse
 	if response, err = callOp[PermissionsExplainFileToolResponse](f.client, "permissions.explain_file_tool", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2725,15 +2984,17 @@ func (f *PermissionsManager) ExplainFileToolAsync(request PermissionsExplainFile
 }
 
 // CheckToolCall runs `permissions.check_tool_call`.
-func (f *PermissionsManager) CheckToolCall(request PermissionsCheckToolCallRequest) (result PermissionsCheckToolCallResponse, err error) {
+func (f *PermissionsManager) CheckToolCall(request PermissionsCheckToolCallRequest) (PermissionsCheckToolCallResponse, error) {
+	var result PermissionsCheckToolCallResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PermissionsCheckToolCallResponse
 	if response, err = callOp[PermissionsCheckToolCallResponse](f.client, "permissions.check_tool_call", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2744,15 +3005,17 @@ func (f *PermissionsManager) CheckToolCallAsync(request PermissionsCheckToolCall
 }
 
 // Describe runs `permissions.describe`.
-func (f *PermissionsManager) Describe(request PermissionsDescribeRequest) (result PermissionsDescribeResponse, err error) {
+func (f *PermissionsManager) Describe(request PermissionsDescribeRequest) (PermissionsDescribeResponse, error) {
+	var result PermissionsDescribeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PermissionsDescribeResponse
 	if response, err = callOp[PermissionsDescribeResponse](f.client, "permissions.describe", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2804,15 +3067,17 @@ func (f *DocumentIndex) CloseAsync() *Future[struct{}] {
 }
 
 // Inspect runs `document_index.inspect`.
-func (f *DocumentIndex) Inspect(request DocumentIndexInspectRequest) (result DocumentIndexInspectResponse, err error) {
+func (f *DocumentIndex) Inspect(request DocumentIndexInspectRequest) (DocumentIndexInspectResponse, error) {
+	var result DocumentIndexInspectResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DocumentIndexInspectResponse
 	if response, err = callOp[DocumentIndexInspectResponse](f.client, "document_index.inspect", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2823,15 +3088,17 @@ func (f *DocumentIndex) InspectAsync(request DocumentIndexInspectRequest) *Futur
 }
 
 // Search runs `document_index.search`.
-func (f *DocumentIndex) Search(request DocumentIndexSearchRequest) (result DocumentIndexSearchResponse, err error) {
+func (f *DocumentIndex) Search(request DocumentIndexSearchRequest) (DocumentIndexSearchResponse, error) {
+	var result DocumentIndexSearchResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DocumentIndexSearchResponse
 	if response, err = callOp[DocumentIndexSearchResponse](f.client, "document_index.search", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2842,15 +3109,17 @@ func (f *DocumentIndex) SearchAsync(request DocumentIndexSearchRequest) *Future[
 }
 
 // Compare runs `document_index.compare`.
-func (f *DocumentIndex) Compare(request DocumentIndexCompareRequest) (result DocumentIndexCompareResponse, err error) {
+func (f *DocumentIndex) Compare(request DocumentIndexCompareRequest) (DocumentIndexCompareResponse, error) {
+	var result DocumentIndexCompareResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DocumentIndexCompareResponse
 	if response, err = callOp[DocumentIndexCompareResponse](f.client, "document_index.compare", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2861,15 +3130,17 @@ func (f *DocumentIndex) CompareAsync(request DocumentIndexCompareRequest) *Futur
 }
 
 // Read runs `document_index.read`.
-func (f *DocumentIndex) Read(request DocumentIndexReadRequest) (result DocumentIndexReadResponse, err error) {
+func (f *DocumentIndex) Read(request DocumentIndexReadRequest) (DocumentIndexReadResponse, error) {
+	var result DocumentIndexReadResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DocumentIndexReadResponse
 	if response, err = callOp[DocumentIndexReadResponse](f.client, "document_index.read", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2880,15 +3151,17 @@ func (f *DocumentIndex) ReadAsync(request DocumentIndexReadRequest) *Future[Docu
 }
 
 // Stats runs `document_index.stats`.
-func (f *DocumentIndex) Stats(request DocumentIndexStatsRequest) (result DocumentIndexStatsResponse, err error) {
+func (f *DocumentIndex) Stats(request DocumentIndexStatsRequest) (DocumentIndexStatsResponse, error) {
+	var result DocumentIndexStatsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DocumentIndexStatsResponse
 	if response, err = callOp[DocumentIndexStatsResponse](f.client, "document_index.stats", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2940,14 +3213,15 @@ func (f *SkillCatalog) CloseAsync() *Future[struct{}] {
 }
 
 // Register runs `skills.register`.
-func (f *SkillCatalog) Register(request SkillsRegisterRequest) (err error) {
+func (f *SkillCatalog) Register(request SkillsRegisterRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[SkillsRegisterResponse](f.client, "skills.register", request)
-	return
+	return err
 }
 
 // RegisterAsync is the async form of Register.
@@ -2956,15 +3230,17 @@ func (f *SkillCatalog) RegisterAsync(request SkillsRegisterRequest) *Future[stru
 }
 
 // AddSearchPath runs `skills.add_search_path`.
-func (f *SkillCatalog) AddSearchPath(request SkillsAddSearchPathRequest) (result SkillLoadResult, err error) {
+func (f *SkillCatalog) AddSearchPath(request SkillsAddSearchPathRequest) (SkillLoadResult, error) {
+	var result SkillLoadResult
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillLoadResult
 	if response, err = callOp[SkillLoadResult](f.client, "skills.add_search_path", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2975,15 +3251,17 @@ func (f *SkillCatalog) AddSearchPathAsync(request SkillsAddSearchPathRequest) *F
 }
 
 // Remove runs `skills.remove`.
-func (f *SkillCatalog) Remove(request SkillsRemoveRequest) (result SkillsRemoveResponse, err error) {
+func (f *SkillCatalog) Remove(request SkillsRemoveRequest) (SkillsRemoveResponse, error) {
+	var result SkillsRemoveResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillsRemoveResponse
 	if response, err = callOp[SkillsRemoveResponse](f.client, "skills.remove", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -2994,15 +3272,17 @@ func (f *SkillCatalog) RemoveAsync(request SkillsRemoveRequest) *Future[SkillsRe
 }
 
 // Get runs `skills.get`.
-func (f *SkillCatalog) Get(request SkillsGetRequest) (result SkillsGetResponse, err error) {
+func (f *SkillCatalog) Get(request SkillsGetRequest) (SkillsGetResponse, error) {
+	var result SkillsGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillsGetResponse
 	if response, err = callOp[SkillsGetResponse](f.client, "skills.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3013,16 +3293,18 @@ func (f *SkillCatalog) GetAsync(request SkillsGetRequest) *Future[SkillsGetRespo
 }
 
 // List runs `skills.list`.
-func (f *SkillCatalog) List(request SkillsListRequest) (result SkillsListResponse, err error) {
+func (f *SkillCatalog) List(request SkillsListRequest) (SkillsListResponse, error) {
+	var result SkillsListResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.Records = ptr(false)
 	var response SkillsListResponse
 	if response, err = callOp[SkillsListResponse](f.client, "skills.list", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3033,15 +3315,17 @@ func (f *SkillCatalog) ListAsync(request SkillsListRequest) *Future[SkillsListRe
 }
 
 // Search runs `skills.search`.
-func (f *SkillCatalog) Search(request SkillsSearchRequest) (result SkillsSearchResponse, err error) {
+func (f *SkillCatalog) Search(request SkillsSearchRequest) (SkillsSearchResponse, error) {
+	var result SkillsSearchResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillsSearchResponse
 	if response, err = callOp[SkillsSearchResponse](f.client, "skills.search", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3052,15 +3336,17 @@ func (f *SkillCatalog) SearchAsync(request SkillsSearchRequest) *Future[SkillsSe
 }
 
 // GetCatalogPrompt runs `skills.prompt`.
-func (f *SkillCatalog) GetCatalogPrompt(request SkillsPromptRequest) (result SkillsPromptResponse, err error) {
+func (f *SkillCatalog) GetCatalogPrompt(request SkillsPromptRequest) (SkillsPromptResponse, error) {
+	var result SkillsPromptResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillsPromptResponse
 	if response, err = callOp[SkillsPromptResponse](f.client, "skills.prompt", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3071,15 +3357,17 @@ func (f *SkillCatalog) GetCatalogPromptAsync(request SkillsPromptRequest) *Futur
 }
 
 // ActivateStateless runs `skills.activate_stateless`.
-func (f *SkillCatalog) ActivateStateless(request SkillsActivateStatelessRequest) (result SkillsActivateStatelessResponse, err error) {
+func (f *SkillCatalog) ActivateStateless(request SkillsActivateStatelessRequest) (SkillsActivateStatelessResponse, error) {
+	var result SkillsActivateStatelessResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillsActivateStatelessResponse
 	if response, err = callOp[SkillsActivateStatelessResponse](f.client, "skills.activate_stateless", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3090,10 +3378,12 @@ func (f *SkillCatalog) ActivateStatelessAsync(request SkillsActivateStatelessReq
 }
 
 // FormatActivation runs `skills.activation.format`.
-func (f *SkillCatalog) FormatActivation(request SkillsActivationFormatRequest) (result SkillsActivationFormatResponse, err error) {
+func (f *SkillCatalog) FormatActivation(request SkillsActivationFormatRequest) (SkillsActivationFormatResponse, error) {
+	var result SkillsActivationFormatResponse
+	var err error
 	var response SkillsActivationFormatResponse
 	if response, err = callOp[SkillsActivationFormatResponse](f.client, "skills.activation.format", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3104,15 +3394,17 @@ func (f *SkillCatalog) FormatActivationAsync(request SkillsActivationFormatReque
 }
 
 // Activate runs `skills.activate`.
-func (f *SkillCatalog) Activate(request SkillsActivateRequest) (result SkillActivation, err error) {
+func (f *SkillCatalog) Activate(request SkillsActivateRequest) (SkillActivation, error) {
+	var result SkillActivation
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillActivation
 	if response, err = callOp[SkillActivation](f.client, "skills.activate", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3123,15 +3415,17 @@ func (f *SkillCatalog) ActivateAsync(request SkillsActivateRequest) *Future[Skil
 }
 
 // ActiveSkills runs `skills.active`.
-func (f *SkillCatalog) ActiveSkills(request SkillsActiveRequest) (result SkillsActiveResponse, err error) {
+func (f *SkillCatalog) ActiveSkills(request SkillsActiveRequest) (SkillsActiveResponse, error) {
+	var result SkillsActiveResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillsActiveResponse
 	if response, err = callOp[SkillsActiveResponse](f.client, "skills.active", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3142,15 +3436,17 @@ func (f *SkillCatalog) ActiveSkillsAsync(request SkillsActiveRequest) *Future[Sk
 }
 
 // Deactivate runs `skills.deactivate`.
-func (f *SkillCatalog) Deactivate(request SkillsDeactivateRequest) (result SkillsDeactivateResponse, err error) {
+func (f *SkillCatalog) Deactivate(request SkillsDeactivateRequest) (SkillsDeactivateResponse, error) {
+	var result SkillsDeactivateResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillsDeactivateResponse
 	if response, err = callOp[SkillsDeactivateResponse](f.client, "skills.deactivate", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3161,10 +3457,12 @@ func (f *SkillCatalog) DeactivateAsync(request SkillsDeactivateRequest) *Future[
 }
 
 // ActivationTransition runs `skills.activation.transition`.
-func (f *SkillCatalog) ActivationTransition(request SkillsActivationTransitionRequest) (result SkillsActivationTransitionResponse, err error) {
+func (f *SkillCatalog) ActivationTransition(request SkillsActivationTransitionRequest) (SkillsActivationTransitionResponse, error) {
+	var result SkillsActivationTransitionResponse
+	var err error
 	var response SkillsActivationTransitionResponse
 	if response, err = callOp[SkillsActivationTransitionResponse](f.client, "skills.activation.transition", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3175,10 +3473,12 @@ func (f *SkillCatalog) ActivationTransitionAsync(request SkillsActivationTransit
 }
 
 // ListFiles runs `skills.list_files`.
-func (f *SkillCatalog) ListFiles(request SkillsListFilesRequest) (result SkillsListFilesResponse, err error) {
+func (f *SkillCatalog) ListFiles(request SkillsListFilesRequest) (SkillsListFilesResponse, error) {
+	var result SkillsListFilesResponse
+	var err error
 	var response SkillsListFilesResponse
 	if response, err = callOp[SkillsListFilesResponse](f.client, "skills.list_files", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3189,10 +3489,12 @@ func (f *SkillCatalog) ListFilesAsync(request SkillsListFilesRequest) *Future[Sk
 }
 
 // ReadReference runs `skills.read_reference`.
-func (f *SkillCatalog) ReadReference(request SkillsReadReferenceRequest) (result SkillsReadReferenceResponse, err error) {
+func (f *SkillCatalog) ReadReference(request SkillsReadReferenceRequest) (SkillsReadReferenceResponse, error) {
+	var result SkillsReadReferenceResponse
+	var err error
 	var response SkillsReadReferenceResponse
 	if response, err = callOp[SkillsReadReferenceResponse](f.client, "skills.read_reference", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3203,10 +3505,12 @@ func (f *SkillCatalog) ReadReferenceAsync(request SkillsReadReferenceRequest) *F
 }
 
 // ParseMarkdown runs `skills.parse_markdown`.
-func (f *SkillCatalog) ParseMarkdown(request SkillsParseMarkdownRequest) (result SkillsParseMarkdownResponse, err error) {
+func (f *SkillCatalog) ParseMarkdown(request SkillsParseMarkdownRequest) (SkillsParseMarkdownResponse, error) {
+	var result SkillsParseMarkdownResponse
+	var err error
 	var response SkillsParseMarkdownResponse
 	if response, err = callOp[SkillsParseMarkdownResponse](f.client, "skills.parse_markdown", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3217,10 +3521,12 @@ func (f *SkillCatalog) ParseMarkdownAsync(request SkillsParseMarkdownRequest) *F
 }
 
 // AttachPrompt runs `skills.attach_prompt`.
-func (f *SkillCatalog) AttachPrompt(request SkillsAttachPromptRequest) (result SkillsAttachPromptResponse, err error) {
+func (f *SkillCatalog) AttachPrompt(request SkillsAttachPromptRequest) (SkillsAttachPromptResponse, error) {
+	var result SkillsAttachPromptResponse
+	var err error
 	var response SkillsAttachPromptResponse
 	if response, err = callOp[SkillsAttachPromptResponse](f.client, "skills.attach_prompt", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3231,15 +3537,17 @@ func (f *SkillCatalog) AttachPromptAsync(request SkillsAttachPromptRequest) *Fut
 }
 
 // AgentTools runs `skills.agent_tools`.
-func (f *SkillCatalog) AgentTools(request SkillsAgentToolsRequest) (result SkillsAgentToolsResponse, err error) {
+func (f *SkillCatalog) AgentTools(request SkillsAgentToolsRequest) (SkillsAgentToolsResponse, error) {
+	var result SkillsAgentToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillsAgentToolsResponse
 	if response, err = callOp[SkillsAgentToolsResponse](f.client, "skills.agent_tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3250,15 +3558,17 @@ func (f *SkillCatalog) AgentToolsAsync(request SkillsAgentToolsRequest) *Future[
 }
 
 // Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active.
-func (f *SkillCatalog) BindTool(request SkillsBindToolRequest) (result SkillsBindToolResponse, err error) {
+func (f *SkillCatalog) BindTool(request SkillsBindToolRequest) (SkillsBindToolResponse, error) {
+	var result SkillsBindToolResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SkillsBindToolResponse
 	if response, err = callOp[SkillsBindToolResponse](f.client, "skills.bind_tool", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3270,10 +3580,10 @@ func (f *SkillCatalog) BindToolAsync(request SkillsBindToolRequest) *Future[Skil
 
 // DecisionsClientOptions are the values the constructor of DecisionsClient carries and a request that leaves them unset gets.
 type DecisionsClientOptions struct {
-	Provider *string
-	Model    *string
-	BaseUrl  *string
-	ApiKey   *string
+	Provider *string `json:"provider,omitzero"`
+	Model    *string `json:"model,omitzero"`
+	BaseUrl  *string `json:"base_url,omitzero"`
+	ApiKey   *string `json:"api_key,omitzero"`
 }
 
 // DecisionsClient is the DecisionsClient class: uses the handle of None.
@@ -3305,14 +3615,16 @@ func (f *DecisionsClient) CloseAsync() *Future[struct{}] {
 }
 
 // Decide runs `model.decide`.
-func (f *DecisionsClient) Decide(request ModelDecideRequest) (result ModelDecideResponse, err error) {
+func (f *DecisionsClient) Decide(request ModelDecideRequest) (ModelDecideResponse, error) {
+	var result ModelDecideResponse
+	var err error
 	request.Provider = orElse(request.Provider, f.options.Provider)
 	request.Model = orElse(request.Model, f.options.Model)
 	request.BaseUrl = orElse(request.BaseUrl, f.options.BaseUrl)
 	request.ApiKey = orElse(request.ApiKey, f.options.ApiKey)
 	var response ModelDecideResponse
 	if response, err = callOp[ModelDecideResponse](f.client, "model.decide", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3364,15 +3676,17 @@ func (f *ApprovalResumeSession) CloseAsync() *Future[struct{}] {
 }
 
 // State runs `approval.resume.session.state`.
-func (f *ApprovalResumeSession) State(request ApprovalResumeSessionStateRequest) (result ApprovalResumeSessionStateResponse, err error) {
+func (f *ApprovalResumeSession) State(request ApprovalResumeSessionStateRequest) (ApprovalResumeSessionStateResponse, error) {
+	var result ApprovalResumeSessionStateResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ApprovalResumeSessionStateResponse
 	if response, err = callOp[ApprovalResumeSessionStateResponse](f.client, "approval.resume.session.state", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3383,15 +3697,17 @@ func (f *ApprovalResumeSession) StateAsync(request ApprovalResumeSessionStateReq
 }
 
 // SaveProgress runs `approval.resume.session.save_progress`.
-func (f *ApprovalResumeSession) SaveProgress(request ApprovalResumeSessionSaveProgressRequest) (result ApprovalResumeSessionSaveProgressResponse, err error) {
+func (f *ApprovalResumeSession) SaveProgress(request ApprovalResumeSessionSaveProgressRequest) (ApprovalResumeSessionSaveProgressResponse, error) {
+	var result ApprovalResumeSessionSaveProgressResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ApprovalResumeSessionSaveProgressResponse
 	if response, err = callOp[ApprovalResumeSessionSaveProgressResponse](f.client, "approval.resume.session.save_progress", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3402,15 +3718,17 @@ func (f *ApprovalResumeSession) SaveProgressAsync(request ApprovalResumeSessionS
 }
 
 // Finish runs `approval.resume.session.finish`.
-func (f *ApprovalResumeSession) Finish(request ApprovalResumeSessionFinishRequest) (result ApprovalResumeSessionFinishResponse, err error) {
+func (f *ApprovalResumeSession) Finish(request ApprovalResumeSessionFinishRequest) (ApprovalResumeSessionFinishResponse, error) {
+	var result ApprovalResumeSessionFinishResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ApprovalResumeSessionFinishResponse
 	if response, err = callOp[ApprovalResumeSessionFinishResponse](f.client, "approval.resume.session.finish", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3421,15 +3739,17 @@ func (f *ApprovalResumeSession) FinishAsync(request ApprovalResumeSessionFinishR
 }
 
 // approval.resume.inspect for the session's claimed snapshot.
-func (f *ApprovalResumeSession) Inspect(request ApprovalResumeSessionInspectRequest) (result ApprovalResumeSessionInspectResponse, err error) {
+func (f *ApprovalResumeSession) Inspect(request ApprovalResumeSessionInspectRequest) (ApprovalResumeSessionInspectResponse, error) {
+	var result ApprovalResumeSessionInspectResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ApprovalResumeSessionInspectResponse
 	if response, err = callOp[ApprovalResumeSessionInspectResponse](f.client, "approval.resume.session.inspect", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3440,15 +3760,17 @@ func (f *ApprovalResumeSession) InspectAsync(request ApprovalResumeSessionInspec
 }
 
 // approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished.
-func (f *ApprovalResumeSession) Settle(request ApprovalResumeSessionSettleRequest) (result ApprovalResumeSessionSettleResponse, err error) {
+func (f *ApprovalResumeSession) Settle(request ApprovalResumeSessionSettleRequest) (ApprovalResumeSessionSettleResponse, error) {
+	var result ApprovalResumeSessionSettleResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ApprovalResumeSessionSettleResponse
 	if response, err = callOp[ApprovalResumeSessionSettleResponse](f.client, "approval.resume.session.settle", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3459,10 +3781,12 @@ func (f *ApprovalResumeSession) SettleAsync(request ApprovalResumeSessionSettleR
 }
 
 // History runs `approval.resume.history`.
-func (f *ApprovalResumeSession) History(request ApprovalResumeHistoryRequest) (result ApprovalResumeHistoryResponse, err error) {
+func (f *ApprovalResumeSession) History(request ApprovalResumeHistoryRequest) (ApprovalResumeHistoryResponse, error) {
+	var result ApprovalResumeHistoryResponse
+	var err error
 	var response ApprovalResumeHistoryResponse
 	if response, err = callOp[ApprovalResumeHistoryResponse](f.client, "approval.resume.history", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3571,15 +3895,17 @@ func (f *ControlPlaneServer) AdminApiKey() *string {
 }
 
 // Report a running control plane. An unknown or stopped handle fails with code invalid_argument.
-func (f *ControlPlaneServer) Status(request ControlPlaneStatusRequest) (result ControlPlaneStatus, err error) {
+func (f *ControlPlaneServer) Status(request ControlPlaneStatusRequest) (ControlPlaneStatus, error) {
+	var result ControlPlaneStatus
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ControlPlaneStatus
 	if response, err = callOp[ControlPlaneStatus](f.client, "control_plane.status", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3590,15 +3916,17 @@ func (f *ControlPlaneServer) StatusAsync(request ControlPlaneStatusRequest) *Fut
 }
 
 // Stop accepting connections, drain open connections for up to timeout_ms and release the handle. Stopping an unknown or already stopped handle returns stopped=false.
-func (f *ControlPlaneServer) Stop(request ControlPlaneStopRequest) (result ControlPlaneStopResult, err error) {
+func (f *ControlPlaneServer) Stop(request ControlPlaneStopRequest) (ControlPlaneStopResult, error) {
+	var result ControlPlaneStopResult
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ControlPlaneStopResult
 	if response, err = callOp[ControlPlaneStopResult](f.client, "control_plane.stop", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3610,7 +3938,7 @@ func (f *ControlPlaneServer) StopAsync(request ControlPlaneStopRequest) *Future[
 
 // DurableWorkflowOptions are the values the constructor of DurableWorkflow carries and a request that leaves them unset gets.
 type DurableWorkflowOptions struct {
-	WorkflowId *string
+	WorkflowId *string `json:"workflow_id,omitzero"`
 }
 
 // DurableWorkflow is the DurableWorkflow class: uses the handle of persistence.
@@ -3656,16 +3984,18 @@ func (f *DurableWorkflow) CloseAsync() *Future[struct{}] {
 }
 
 // RunStep runs `workflow.run_step`.
-func (f *DurableWorkflow) RunStep(request WorkflowRunStepRequest) (result WorkflowRunStepResponse, err error) {
+func (f *DurableWorkflow) RunStep(request WorkflowRunStepRequest) (WorkflowRunStepResponse, error) {
+	var result WorkflowRunStepResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.WorkflowId = orElse(request.WorkflowId, f.options.WorkflowId)
 	var response WorkflowRunStepResponse
 	if response, err = callOp[WorkflowRunStepResponse](f.client, "workflow.run_step", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3676,10 +4006,12 @@ func (f *DurableWorkflow) RunStepAsync(request WorkflowRunStepRequest) *Future[W
 }
 
 // StepKey runs `workflow.step_key`.
-func (f *DurableWorkflow) StepKey(request WorkflowStepKeyRequest) (result WorkflowStepKeyResponse, err error) {
+func (f *DurableWorkflow) StepKey(request WorkflowStepKeyRequest) (WorkflowStepKeyResponse, error) {
+	var result WorkflowStepKeyResponse
+	var err error
 	var response WorkflowStepKeyResponse
 	if response, err = callOp[WorkflowStepKeyResponse](f.client, "workflow.step_key", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3690,10 +4022,12 @@ func (f *DurableWorkflow) StepKeyAsync(request WorkflowStepKeyRequest) *Future[W
 }
 
 // DecideStep runs `workflow.step_decision`.
-func (f *DurableWorkflow) DecideStep(request WorkflowStepDecisionRequest) (result WorkflowStepDecisionResponse, err error) {
+func (f *DurableWorkflow) DecideStep(request WorkflowStepDecisionRequest) (WorkflowStepDecisionResponse, error) {
+	var result WorkflowStepDecisionResponse
+	var err error
 	var response WorkflowStepDecisionResponse
 	if response, err = callOp[WorkflowStepDecisionResponse](f.client, "workflow.step_decision", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3704,10 +4038,12 @@ func (f *DurableWorkflow) DecideStepAsync(request WorkflowStepDecisionRequest) *
 }
 
 // RetryPolicy runs `workflow.retry_policy`.
-func (f *DurableWorkflow) RetryPolicy(request WorkflowRetryPolicyRequest) (result WorkflowRetryPolicyResponse, err error) {
+func (f *DurableWorkflow) RetryPolicy(request WorkflowRetryPolicyRequest) (WorkflowRetryPolicyResponse, error) {
+	var result WorkflowRetryPolicyResponse
+	var err error
 	var response WorkflowRetryPolicyResponse
 	if response, err = callOp[WorkflowRetryPolicyResponse](f.client, "workflow.retry_policy", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3718,14 +4054,15 @@ func (f *DurableWorkflow) RetryPolicyAsync(request WorkflowRetryPolicyRequest) *
 }
 
 // Approve runs `workflow.approve`.
-func (f *DurableWorkflow) Approve(request WorkflowApproveRequest) (err error) {
+func (f *DurableWorkflow) Approve(request WorkflowApproveRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[WorkflowApproveResponse](f.client, "workflow.approve", request)
-	return
+	return err
 }
 
 // ApproveAsync is the async form of Approve.
@@ -3734,14 +4071,15 @@ func (f *DurableWorkflow) ApproveAsync(request WorkflowApproveRequest) *Future[s
 }
 
 // Reject runs `workflow.reject`.
-func (f *DurableWorkflow) Reject(request WorkflowRejectRequest) (err error) {
+func (f *DurableWorkflow) Reject(request WorkflowRejectRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[WorkflowRejectResponse](f.client, "workflow.reject", request)
-	return
+	return err
 }
 
 // RejectAsync is the async form of Reject.
@@ -3750,16 +4088,18 @@ func (f *DurableWorkflow) RejectAsync(request WorkflowRejectRequest) *Future[str
 }
 
 // ReconcileClaim runs `workflow.reconcile_claim`.
-func (f *DurableWorkflow) ReconcileClaim(request WorkflowReconcileClaimRequest) (result WorkflowReconcileClaimResponse, err error) {
+func (f *DurableWorkflow) ReconcileClaim(request WorkflowReconcileClaimRequest) (WorkflowReconcileClaimResponse, error) {
+	var result WorkflowReconcileClaimResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.WorkflowId = orElse(request.WorkflowId, f.options.WorkflowId)
 	var response WorkflowReconcileClaimResponse
 	if response, err = callOp[WorkflowReconcileClaimResponse](f.client, "workflow.reconcile_claim", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3770,16 +4110,18 @@ func (f *DurableWorkflow) ReconcileClaimAsync(request WorkflowReconcileClaimRequ
 }
 
 // Steps runs `persistence.workflow.steps`.
-func (f *DurableWorkflow) Steps(request PersistenceWorkflowStepsRequest) (result PersistenceWorkflowStepsResponse, err error) {
+func (f *DurableWorkflow) Steps(request PersistenceWorkflowStepsRequest) (PersistenceWorkflowStepsResponse, error) {
+	var result PersistenceWorkflowStepsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.WorkflowId = orElse(request.WorkflowId, f.options.WorkflowId)
 	var response PersistenceWorkflowStepsResponse
 	if response, err = callOp[PersistenceWorkflowStepsResponse](f.client, "persistence.workflow.steps", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3789,22 +4131,24 @@ func (f *DurableWorkflow) StepsAsync(request PersistenceWorkflowStepsRequest) *F
 	return spawn(func() (PersistenceWorkflowStepsResponse, error) { return f.Steps(request) })
 }
 
-func (f *DurableWorkflow) runHostStepImpl(ctx context.Context, request WorkflowCallbackStepRunRequest, handler ToolHandler, allowAsync bool) (result WorkflowCallbackStepRunResponse, err error) {
+func (f *DurableWorkflow) runHostStepImpl(ctx context.Context, request WorkflowCallbackStepRunRequest, handler ToolHandler, allowAsync bool) (WorkflowCallbackStepRunResponse, error) {
+	var result WorkflowCallbackStepRunResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.WorkflowId = orElse(request.WorkflowId, f.options.WorkflowId)
 	var response WorkflowCallbackStepRunResponse
 	if response, err = runEntryAs[WorkflowCallbackStepRunResponse](ctx, f.client, "ish_ffi_workflow_callback_step_run_completion", request, handler.route(), routeMap(map[string]*ToolHandler{}), allowAsync, 0); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
 
 // RunHostStep runs the host callback entry point `ish_ffi_workflow_callback_step_run`: the request, the host handler that serves every callback and the cancellation primitive.
-func (f *DurableWorkflow) RunHostStep(ctx context.Context, request WorkflowCallbackStepRunRequest, handler ToolHandler) (result WorkflowCallbackStepRunResponse, err error) {
+func (f *DurableWorkflow) RunHostStep(ctx context.Context, request WorkflowCallbackStepRunRequest, handler ToolHandler) (WorkflowCallbackStepRunResponse, error) {
 	return f.runHostStepImpl(ctx, request, handler, false)
 }
 
@@ -3814,10 +4158,12 @@ func (f *DurableWorkflow) RunHostStepAsync(ctx context.Context, request Workflow
 }
 
 // ValidateGraph validates a graph definition or a graph builder handle (`workflow.graph.validate`).
-func (f *DurableWorkflow) ValidateGraph(request WorkflowGraphValidateRequest) (result WorkflowGraphValidateResponse, err error) {
+func (f *DurableWorkflow) ValidateGraph(request WorkflowGraphValidateRequest) (WorkflowGraphValidateResponse, error) {
+	var result WorkflowGraphValidateResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	return callOp[WorkflowGraphValidateResponse](f.client, "workflow.graph.validate", request)
@@ -3828,10 +4174,12 @@ func (f *DurableWorkflow) ValidateGraphAsync(request WorkflowGraphValidateReques
 	return spawn(func() (WorkflowGraphValidateResponse, error) { return f.ValidateGraph(request) })
 }
 
-func (f *DurableWorkflow) runGraphImpl(ctx context.Context, request WorkflowGraphRunRequest, handlers map[string]ToolHandler, fallback *ToolHandler, allowAsync bool) (result WorkflowGraphRunResponse, err error) {
+func (f *DurableWorkflow) runGraphImpl(ctx context.Context, request WorkflowGraphRunRequest, handlers map[string]ToolHandler, fallback *ToolHandler, allowAsync bool) (WorkflowGraphRunResponse, error) {
+	var result WorkflowGraphRunResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.WorkflowId = orElse(request.WorkflowId, f.options.WorkflowId)
@@ -3893,15 +4241,17 @@ func (f *RunnerCheckpointStore) CloseAsync() *Future[struct{}] {
 }
 
 // Get runs `runner.checkpoint.get`.
-func (f *RunnerCheckpointStore) Get(request RunnerCheckpointGetRequest) (result RunnerCheckpointGetResponse, err error) {
+func (f *RunnerCheckpointStore) Get(request RunnerCheckpointGetRequest) (RunnerCheckpointGetResponse, error) {
+	var result RunnerCheckpointGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response RunnerCheckpointGetResponse
 	if response, err = callOp[RunnerCheckpointGetResponse](f.client, "runner.checkpoint.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3912,15 +4262,17 @@ func (f *RunnerCheckpointStore) GetAsync(request RunnerCheckpointGetRequest) *Fu
 }
 
 // Reconcile runs `runner.checkpoint.reconcile`.
-func (f *RunnerCheckpointStore) Reconcile(request RunnerCheckpointReconcileRequest) (result RunnerCheckpointReconcileResponse, err error) {
+func (f *RunnerCheckpointStore) Reconcile(request RunnerCheckpointReconcileRequest) (RunnerCheckpointReconcileResponse, error) {
+	var result RunnerCheckpointReconcileResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response RunnerCheckpointReconcileResponse
 	if response, err = callOp[RunnerCheckpointReconcileResponse](f.client, "runner.checkpoint.reconcile", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -3931,14 +4283,15 @@ func (f *RunnerCheckpointStore) ReconcileAsync(request RunnerCheckpointReconcile
 }
 
 // Flush runs `persistence.flush`.
-func (f *RunnerCheckpointStore) Flush(request PersistenceFlushRequest) (err error) {
+func (f *RunnerCheckpointStore) Flush(request PersistenceFlushRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[PersistenceFlushResponse](f.client, "persistence.flush", request)
-	return
+	return err
 }
 
 // FlushAsync is the async form of Flush.
@@ -3948,7 +4301,7 @@ func (f *RunnerCheckpointStore) FlushAsync(request PersistenceFlushRequest) *Fut
 
 // ProgressiveContextOptions are the values the constructor of ProgressiveContext carries and a request that leaves them unset gets.
 type ProgressiveContextOptions struct {
-	DefaultKey *string
+	DefaultKey *string `json:"default_key,omitzero"`
 }
 
 // ProgressiveContext is the ProgressiveContext class: uses the handle of context.
@@ -3979,17 +4332,19 @@ func (f *ProgressiveContext) CloseAsync() *Future[struct{}] {
 }
 
 // AgentTools runs `context.agent_tools`.
-func (f *ProgressiveContext) AgentTools(request ContextAgentToolsRequest) (result ContextAgentToolsResponse, err error) {
+func (f *ProgressiveContext) AgentTools(request ContextAgentToolsRequest) (ContextAgentToolsResponse, error) {
+	var result ContextAgentToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.BlackboardOnly = ptr(true)
 	request.DefaultKey = orElse(request.DefaultKey, f.options.DefaultKey)
 	var response ContextAgentToolsResponse
 	if response, err = callOp[ContextAgentToolsResponse](f.client, "context.agent_tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4041,15 +4396,17 @@ func (f *BoundedMailbox) CloseAsync() *Future[struct{}] {
 }
 
 // Send runs `events.mailbox.send`.
-func (f *BoundedMailbox) Send(request EventsMailboxSendRequest) (result EventsMailboxSendResponse, err error) {
+func (f *BoundedMailbox) Send(request EventsMailboxSendRequest) (EventsMailboxSendResponse, error) {
+	var result EventsMailboxSendResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsMailboxSendResponse
 	if response, err = callOp[EventsMailboxSendResponse](f.client, "events.mailbox.send", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4060,15 +4417,17 @@ func (f *BoundedMailbox) SendAsync(request EventsMailboxSendRequest) *Future[Eve
 }
 
 // Pop runs `events.mailbox.pop`.
-func (f *BoundedMailbox) Pop(request EventsMailboxPopRequest) (result EventsMailboxPopResponse, err error) {
+func (f *BoundedMailbox) Pop(request EventsMailboxPopRequest) (EventsMailboxPopResponse, error) {
+	var result EventsMailboxPopResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsMailboxPopResponse
 	if response, err = callOp[EventsMailboxPopResponse](f.client, "events.mailbox.pop", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4079,15 +4438,17 @@ func (f *BoundedMailbox) PopAsync(request EventsMailboxPopRequest) *Future[Event
 }
 
 // Stats runs `events.mailbox.stats`.
-func (f *BoundedMailbox) Stats(request EventsMailboxStatsRequest) (result EventsMailboxStatsResponse, err error) {
+func (f *BoundedMailbox) Stats(request EventsMailboxStatsRequest) (EventsMailboxStatsResponse, error) {
+	var result EventsMailboxStatsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsMailboxStatsResponse
 	if response, err = callOp[EventsMailboxStatsResponse](f.client, "events.mailbox.stats", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4098,15 +4459,17 @@ func (f *BoundedMailbox) StatsAsync(request EventsMailboxStatsRequest) *Future[E
 }
 
 // DrainDeliveryGaps runs `events.mailbox.delivery_gaps`.
-func (f *BoundedMailbox) DrainDeliveryGaps(request EventsMailboxDeliveryGapsRequest) (result EventsMailboxDeliveryGapsResponse, err error) {
+func (f *BoundedMailbox) DrainDeliveryGaps(request EventsMailboxDeliveryGapsRequest) (EventsMailboxDeliveryGapsResponse, error) {
+	var result EventsMailboxDeliveryGapsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsMailboxDeliveryGapsResponse
 	if response, err = callOp[EventsMailboxDeliveryGapsResponse](f.client, "events.mailbox.delivery_gaps", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4117,10 +4480,12 @@ func (f *BoundedMailbox) DrainDeliveryGapsAsync(request EventsMailboxDeliveryGap
 }
 
 // StaticTelemetryTags runs `events.mailbox.telemetry_tags`.
-func (f *BoundedMailbox) StaticTelemetryTags(request EventsMailboxTelemetryTagsRequest) (result EventsMailboxTelemetryTagsResponse, err error) {
+func (f *BoundedMailbox) StaticTelemetryTags(request EventsMailboxTelemetryTagsRequest) (EventsMailboxTelemetryTagsResponse, error) {
+	var result EventsMailboxTelemetryTagsResponse
+	var err error
 	var response EventsMailboxTelemetryTagsResponse
 	if response, err = callOp[EventsMailboxTelemetryTagsResponse](f.client, "events.mailbox.telemetry_tags", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4158,10 +4523,12 @@ func (f *ContextOffloader) CloseAsync() *Future[struct{}] {
 }
 
 // Offload runs `context.offload_output`.
-func (f *ContextOffloader) Offload(request ContextOffloadOutputRequest) (result ContextOffloadOutputResponse, err error) {
+func (f *ContextOffloader) Offload(request ContextOffloadOutputRequest) (ContextOffloadOutputResponse, error) {
+	var result ContextOffloadOutputResponse
+	var err error
 	var response ContextOffloadOutputResponse
 	if response, err = callOp[ContextOffloadOutputResponse](f.client, "context.offload_output", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4199,10 +4566,12 @@ func (f *PromptCache) CloseAsync() *Future[struct{}] {
 }
 
 // MarkCacheableText runs `model.cacheable_text`.
-func (f *PromptCache) MarkCacheableText(request ModelCacheableTextRequest) (result ModelCacheableTextResponse, err error) {
+func (f *PromptCache) MarkCacheableText(request ModelCacheableTextRequest) (ModelCacheableTextResponse, error) {
+	var result ModelCacheableTextResponse
+	var err error
 	var response ModelCacheableTextResponse
 	if response, err = callOp[ModelCacheableTextResponse](f.client, "model.cacheable_text", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4214,9 +4583,9 @@ func (f *PromptCache) MarkCacheableTextAsync(request ModelCacheableTextRequest) 
 
 // RemoteAgentOptions are the values the constructor of RemoteAgent carries and a request that leaves them unset gets.
 type RemoteAgentOptions struct {
-	Url     *string
-	ApiKey  *string
-	Timeout *float64
+	Url     *string  `json:"url,omitzero"`
+	ApiKey  *string  `json:"api_key,omitzero"`
+	Timeout *float64 `json:"timeout,omitzero"`
 }
 
 // RemoteAgent is the RemoteAgent class: uses the handle of None.
@@ -4248,13 +4617,15 @@ func (f *RemoteAgent) CloseAsync() *Future[struct{}] {
 }
 
 // Run runs `remote_agent.run`.
-func (f *RemoteAgent) Run(request RemoteAgentRunRequest) (result RemoteAgentRunResponse, err error) {
+func (f *RemoteAgent) Run(request RemoteAgentRunRequest) (RemoteAgentRunResponse, error) {
+	var result RemoteAgentRunResponse
+	var err error
 	request.Url = orElse(request.Url, f.options.Url)
 	request.ApiKey = orElse(request.ApiKey, f.options.ApiKey)
 	request.Timeout = orElse(request.Timeout, f.options.Timeout)
 	var response RemoteAgentRunResponse
 	if response, err = callOp[RemoteAgentRunResponse](f.client, "remote_agent.run", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4292,10 +4663,12 @@ func (f *ToolDefinitions) CloseAsync() *Future[struct{}] {
 }
 
 // A tool definition as an OpenAI function tool.
-func (f *ToolDefinitions) ToOpenaiTool(request ToolOpenaiToolRequest) (result ToolOpenaiToolResponse, err error) {
+func (f *ToolDefinitions) ToOpenaiTool(request ToolOpenaiToolRequest) (ToolOpenaiToolResponse, error) {
+	var result ToolOpenaiToolResponse
+	var err error
 	var response ToolOpenaiToolResponse
 	if response, err = callOp[ToolOpenaiToolResponse](f.client, "tool.openai_tool", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4347,15 +4720,17 @@ func (f *GuardrailChecker) CloseAsync() *Future[struct{}] {
 }
 
 // Check runs `guardrail.check`.
-func (f *GuardrailChecker) Check(request GuardrailCheckRequest) (result GuardrailCheckResponse, err error) {
+func (f *GuardrailChecker) Check(request GuardrailCheckRequest) (GuardrailCheckResponse, error) {
+	var result GuardrailCheckResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response GuardrailCheckResponse
 	if response, err = callOp[GuardrailCheckResponse](f.client, "guardrail.check", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4366,10 +4741,12 @@ func (f *GuardrailChecker) CheckAsync(request GuardrailCheckRequest) *Future[Gua
 }
 
 // CheckAll runs `guardrail.check_all`.
-func (f *GuardrailChecker) CheckAll(request GuardrailCheckAllRequest) (result GuardrailCheckAllResponse, err error) {
+func (f *GuardrailChecker) CheckAll(request GuardrailCheckAllRequest) (GuardrailCheckAllResponse, error) {
+	var result GuardrailCheckAllResponse
+	var err error
 	var response GuardrailCheckAllResponse
 	if response, err = callOp[GuardrailCheckAllResponse](f.client, "guardrail.check_all", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4421,15 +4798,17 @@ func (f *CycleDetector) CloseAsync() *Future[struct{}] {
 }
 
 // Record runs `cycle_detector.record`.
-func (f *CycleDetector) Record(request CycleDetectorRecordRequest) (result CycleDetectorRecordResponse, err error) {
+func (f *CycleDetector) Record(request CycleDetectorRecordRequest) (CycleDetectorRecordResponse, error) {
+	var result CycleDetectorRecordResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response CycleDetectorRecordResponse
 	if response, err = callOp[CycleDetectorRecordResponse](f.client, "cycle_detector.record", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4440,15 +4819,17 @@ func (f *CycleDetector) RecordAsync(request CycleDetectorRecordRequest) *Future[
 }
 
 // RecordEvent runs `cycle_detector.record_event`.
-func (f *CycleDetector) RecordEvent(request CycleDetectorRecordEventRequest) (result CycleDetectorRecordEventResponse, err error) {
+func (f *CycleDetector) RecordEvent(request CycleDetectorRecordEventRequest) (CycleDetectorRecordEventResponse, error) {
+	var result CycleDetectorRecordEventResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response CycleDetectorRecordEventResponse
 	if response, err = callOp[CycleDetectorRecordEventResponse](f.client, "cycle_detector.record_event", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4459,15 +4840,17 @@ func (f *CycleDetector) RecordEventAsync(request CycleDetectorRecordEventRequest
 }
 
 // BeforeTool runs `cycle_detector.before_tool`.
-func (f *CycleDetector) BeforeTool(request CycleDetectorBeforeToolRequest) (result CycleDetectorBeforeToolResponse, err error) {
+func (f *CycleDetector) BeforeTool(request CycleDetectorBeforeToolRequest) (CycleDetectorBeforeToolResponse, error) {
+	var result CycleDetectorBeforeToolResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response CycleDetectorBeforeToolResponse
 	if response, err = callOp[CycleDetectorBeforeToolResponse](f.client, "cycle_detector.before_tool", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4478,15 +4861,17 @@ func (f *CycleDetector) BeforeToolAsync(request CycleDetectorBeforeToolRequest) 
 }
 
 // History runs `cycle_detector.history`.
-func (f *CycleDetector) History(request CycleDetectorHistoryRequest) (result CycleDetectorHistoryResponse, err error) {
+func (f *CycleDetector) History(request CycleDetectorHistoryRequest) (CycleDetectorHistoryResponse, error) {
+	var result CycleDetectorHistoryResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response CycleDetectorHistoryResponse
 	if response, err = callOp[CycleDetectorHistoryResponse](f.client, "cycle_detector.history", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4538,15 +4923,17 @@ func (f *ObjectTable) CloseAsync() *Future[struct{}] {
 }
 
 // Store runs `data.object.store`.
-func (f *ObjectTable) Store(request DataObjectStoreRequest) (result DataObjectStoreResponse, err error) {
+func (f *ObjectTable) Store(request DataObjectStoreRequest) (DataObjectStoreResponse, error) {
+	var result DataObjectStoreResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataObjectStoreResponse
 	if response, err = callOp[DataObjectStoreResponse](f.client, "data.object.store", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4557,15 +4944,17 @@ func (f *ObjectTable) StoreAsync(request DataObjectStoreRequest) *Future[DataObj
 }
 
 // Get runs `data.object.get`.
-func (f *ObjectTable) Get(request DataObjectGetRequest) (result DataObjectGetResponse, err error) {
+func (f *ObjectTable) Get(request DataObjectGetRequest) (DataObjectGetResponse, error) {
+	var result DataObjectGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataObjectGetResponse
 	if response, err = callOp[DataObjectGetResponse](f.client, "data.object.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4576,15 +4965,17 @@ func (f *ObjectTable) GetAsync(request DataObjectGetRequest) *Future[DataObjectG
 }
 
 // GetString runs `data.object.get_str`.
-func (f *ObjectTable) GetString(request DataObjectGetStrRequest) (result DataObjectGetStrResponse, err error) {
+func (f *ObjectTable) GetString(request DataObjectGetStrRequest) (DataObjectGetStrResponse, error) {
+	var result DataObjectGetStrResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataObjectGetStrResponse
 	if response, err = callOp[DataObjectGetStrResponse](f.client, "data.object.get_str", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4595,15 +4986,17 @@ func (f *ObjectTable) GetStringAsync(request DataObjectGetStrRequest) *Future[Da
 }
 
 // Contains runs `data.object.contains`.
-func (f *ObjectTable) Contains(request DataObjectContainsRequest) (result DataObjectContainsResponse, err error) {
+func (f *ObjectTable) Contains(request DataObjectContainsRequest) (DataObjectContainsResponse, error) {
+	var result DataObjectContainsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataObjectContainsResponse
 	if response, err = callOp[DataObjectContainsResponse](f.client, "data.object.contains", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4614,15 +5007,17 @@ func (f *ObjectTable) ContainsAsync(request DataObjectContainsRequest) *Future[D
 }
 
 // Delete runs `data.object.delete`.
-func (f *ObjectTable) Delete(request DataObjectDeleteRequest) (result DataObjectDeleteResponse, err error) {
+func (f *ObjectTable) Delete(request DataObjectDeleteRequest) (DataObjectDeleteResponse, error) {
+	var result DataObjectDeleteResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataObjectDeleteResponse
 	if response, err = callOp[DataObjectDeleteResponse](f.client, "data.object.delete", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4633,14 +5028,15 @@ func (f *ObjectTable) DeleteAsync(request DataObjectDeleteRequest) *Future[DataO
 }
 
 // Clear runs `data.object.clear`.
-func (f *ObjectTable) Clear(request DataObjectClearRequest) (err error) {
+func (f *ObjectTable) Clear(request DataObjectClearRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[DataObjectClearResponse](f.client, "data.object.clear", request)
-	return
+	return err
 }
 
 // ClearAsync is the async form of Clear.
@@ -4649,15 +5045,17 @@ func (f *ObjectTable) ClearAsync(request DataObjectClearRequest) *Future[struct{
 }
 
 // Len runs `data.object.len`.
-func (f *ObjectTable) Len(request DataObjectLenRequest) (result DataObjectLenResponse, err error) {
+func (f *ObjectTable) Len(request DataObjectLenRequest) (DataObjectLenResponse, error) {
+	var result DataObjectLenResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataObjectLenResponse
 	if response, err = callOp[DataObjectLenResponse](f.client, "data.object.len", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4712,15 +5110,17 @@ func (f *BlobTable) CloseAsync() *Future[struct{}] {
 }
 
 // Store runs `data.blob.store`.
-func (f *BlobTable) Store(request DataBlobStoreRequest) (result DataBlobStoreResponse, err error) {
+func (f *BlobTable) Store(request DataBlobStoreRequest) (DataBlobStoreResponse, error) {
+	var result DataBlobStoreResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataBlobStoreResponse
 	if response, err = callOp[DataBlobStoreResponse](f.client, "data.blob.store", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4731,15 +5131,17 @@ func (f *BlobTable) StoreAsync(request DataBlobStoreRequest) *Future[DataBlobSto
 }
 
 // Get runs `data.blob.get`.
-func (f *BlobTable) Get(request DataBlobGetRequest) (result DataBlobGetResponse, err error) {
+func (f *BlobTable) Get(request DataBlobGetRequest) (DataBlobGetResponse, error) {
+	var result DataBlobGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataBlobGetResponse
 	if response, err = callOp[DataBlobGetResponse](f.client, "data.blob.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4750,15 +5152,17 @@ func (f *BlobTable) GetAsync(request DataBlobGetRequest) *Future[DataBlobGetResp
 }
 
 // Metadata runs `data.blob.metadata`.
-func (f *BlobTable) Metadata(request DataBlobMetadataRequest) (result DataBlobMetadataResponse, err error) {
+func (f *BlobTable) Metadata(request DataBlobMetadataRequest) (DataBlobMetadataResponse, error) {
+	var result DataBlobMetadataResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataBlobMetadataResponse
 	if response, err = callOp[DataBlobMetadataResponse](f.client, "data.blob.metadata", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4769,15 +5173,17 @@ func (f *BlobTable) MetadataAsync(request DataBlobMetadataRequest) *Future[DataB
 }
 
 // Contains runs `data.blob.contains`.
-func (f *BlobTable) Contains(request DataBlobContainsRequest) (result DataBlobContainsResponse, err error) {
+func (f *BlobTable) Contains(request DataBlobContainsRequest) (DataBlobContainsResponse, error) {
+	var result DataBlobContainsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataBlobContainsResponse
 	if response, err = callOp[DataBlobContainsResponse](f.client, "data.blob.contains", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4788,15 +5194,17 @@ func (f *BlobTable) ContainsAsync(request DataBlobContainsRequest) *Future[DataB
 }
 
 // GetPath runs `data.blob.path`.
-func (f *BlobTable) GetPath(request DataBlobPathRequest) (result DataBlobPathResponse, err error) {
+func (f *BlobTable) GetPath(request DataBlobPathRequest) (DataBlobPathResponse, error) {
+	var result DataBlobPathResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataBlobPathResponse
 	if response, err = callOp[DataBlobPathResponse](f.client, "data.blob.path", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4807,15 +5215,17 @@ func (f *BlobTable) GetPathAsync(request DataBlobPathRequest) *Future[DataBlobPa
 }
 
 // Delete runs `data.blob.delete`.
-func (f *BlobTable) Delete(request DataBlobDeleteRequest) (result DataBlobDeleteResponse, err error) {
+func (f *BlobTable) Delete(request DataBlobDeleteRequest) (DataBlobDeleteResponse, error) {
+	var result DataBlobDeleteResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataBlobDeleteResponse
 	if response, err = callOp[DataBlobDeleteResponse](f.client, "data.blob.delete", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4826,14 +5236,15 @@ func (f *BlobTable) DeleteAsync(request DataBlobDeleteRequest) *Future[DataBlobD
 }
 
 // Clear runs `data.blob.clear`.
-func (f *BlobTable) Clear(request DataBlobClearRequest) (err error) {
+func (f *BlobTable) Clear(request DataBlobClearRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[DataBlobClearResponse](f.client, "data.blob.clear", request)
-	return
+	return err
 }
 
 // ClearAsync is the async form of Clear.
@@ -4842,14 +5253,15 @@ func (f *BlobTable) ClearAsync(request DataBlobClearRequest) *Future[struct{}] {
 }
 
 // ClearCache runs `data.blob.clear_cache`.
-func (f *BlobTable) ClearCache(request DataBlobClearCacheRequest) (err error) {
+func (f *BlobTable) ClearCache(request DataBlobClearCacheRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[DataBlobClearCacheResponse](f.client, "data.blob.clear_cache", request)
-	return
+	return err
 }
 
 // ClearCacheAsync is the async form of ClearCache.
@@ -4858,14 +5270,15 @@ func (f *BlobTable) ClearCacheAsync(request DataBlobClearCacheRequest) *Future[s
 }
 
 // Purge runs `data.blob.purge`.
-func (f *BlobTable) Purge(request DataBlobPurgeRequest) (err error) {
+func (f *BlobTable) Purge(request DataBlobPurgeRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[DataBlobPurgeResponse](f.client, "data.blob.purge", request)
-	return
+	return err
 }
 
 // PurgeAsync is the async form of Purge.
@@ -4874,15 +5287,17 @@ func (f *BlobTable) PurgeAsync(request DataBlobPurgeRequest) *Future[struct{}] {
 }
 
 // CacheStats runs `data.blob.cache_stats`.
-func (f *BlobTable) CacheStats(request DataBlobCacheStatsRequest) (result DataBlobCacheStatsResponse, err error) {
+func (f *BlobTable) CacheStats(request DataBlobCacheStatsRequest) (DataBlobCacheStatsResponse, error) {
+	var result DataBlobCacheStatsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataBlobCacheStatsResponse
 	if response, err = callOp[DataBlobCacheStatsResponse](f.client, "data.blob.cache_stats", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4893,15 +5308,17 @@ func (f *BlobTable) CacheStatsAsync(request DataBlobCacheStatsRequest) *Future[D
 }
 
 // Len runs `data.blob.len`.
-func (f *BlobTable) Len(request DataBlobLenRequest) (result DataBlobLenResponse, err error) {
+func (f *BlobTable) Len(request DataBlobLenRequest) (DataBlobLenResponse, error) {
+	var result DataBlobLenResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response DataBlobLenResponse
 	if response, err = callOp[DataBlobLenResponse](f.client, "data.blob.len", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4962,14 +5379,15 @@ func (f *Scratchpad) NodeId() *string {
 }
 
 // Set runs `scratchpad.set`.
-func (f *Scratchpad) Set(request ScratchpadSetRequest) (err error) {
+func (f *Scratchpad) Set(request ScratchpadSetRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[ScratchpadSetResponse](f.client, "scratchpad.set", request)
-	return
+	return err
 }
 
 // SetAsync is the async form of Set.
@@ -4978,15 +5396,17 @@ func (f *Scratchpad) SetAsync(request ScratchpadSetRequest) *Future[struct{}] {
 }
 
 // Get runs `scratchpad.get`.
-func (f *Scratchpad) Get(request ScratchpadGetRequest) (result ScratchpadGetResponse, err error) {
+func (f *Scratchpad) Get(request ScratchpadGetRequest) (ScratchpadGetResponse, error) {
+	var result ScratchpadGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ScratchpadGetResponse
 	if response, err = callOp[ScratchpadGetResponse](f.client, "scratchpad.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -4997,15 +5417,17 @@ func (f *Scratchpad) GetAsync(request ScratchpadGetRequest) *Future[ScratchpadGe
 }
 
 // Export runs `scratchpad.export`.
-func (f *Scratchpad) Export(request ScratchpadExportRequest) (result ScratchpadExportResponse, err error) {
+func (f *Scratchpad) Export(request ScratchpadExportRequest) (ScratchpadExportResponse, error) {
+	var result ScratchpadExportResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ScratchpadExportResponse
 	if response, err = callOp[ScratchpadExportResponse](f.client, "scratchpad.export", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5016,15 +5438,17 @@ func (f *Scratchpad) ExportAsync(request ScratchpadExportRequest) *Future[Scratc
 }
 
 // Merge runs `scratchpad.merge`.
-func (f *Scratchpad) Merge(request ScratchpadMergeRequest) (result ScratchpadMergeResponse, err error) {
+func (f *Scratchpad) Merge(request ScratchpadMergeRequest) (ScratchpadMergeResponse, error) {
+	var result ScratchpadMergeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response ScratchpadMergeResponse
 	if response, err = callOp[ScratchpadMergeResponse](f.client, "scratchpad.merge", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5035,10 +5459,12 @@ func (f *Scratchpad) MergeAsync(request ScratchpadMergeRequest) *Future[Scratchp
 }
 
 // NormalizeEntries runs `scratchpad.normalize_entries`.
-func (f *Scratchpad) NormalizeEntries(request ScratchpadNormalizeEntriesRequest) (result ScratchpadNormalizeEntriesResponse, err error) {
+func (f *Scratchpad) NormalizeEntries(request ScratchpadNormalizeEntriesRequest) (ScratchpadNormalizeEntriesResponse, error) {
+	var result ScratchpadNormalizeEntriesResponse
+	var err error
 	var response ScratchpadNormalizeEntriesResponse
 	if response, err = callOp[ScratchpadNormalizeEntriesResponse](f.client, "scratchpad.normalize_entries", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5090,15 +5516,17 @@ func (f *SecretMasker) CloseAsync() *Future[struct{}] {
 }
 
 // Info runs `security.masker.info`.
-func (f *SecretMasker) Info(request SecurityMaskerInfoRequest) (result SecurityMaskerInfoResponse, err error) {
+func (f *SecretMasker) Info(request SecurityMaskerInfoRequest) (SecurityMaskerInfoResponse, error) {
+	var result SecurityMaskerInfoResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerInfoResponse
 	if response, err = callOp[SecurityMaskerInfoResponse](f.client, "security.masker.info", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5109,15 +5537,17 @@ func (f *SecretMasker) InfoAsync(request SecurityMaskerInfoRequest) *Future[Secu
 }
 
 // HasToken runs `security.masker.has`.
-func (f *SecretMasker) HasToken(request SecurityMaskerHasRequest) (result SecurityMaskerHasResponse, err error) {
+func (f *SecretMasker) HasToken(request SecurityMaskerHasRequest) (SecurityMaskerHasResponse, error) {
+	var result SecurityMaskerHasResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerHasResponse
 	if response, err = callOp[SecurityMaskerHasResponse](f.client, "security.masker.has", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5128,15 +5558,17 @@ func (f *SecretMasker) HasTokenAsync(request SecurityMaskerHasRequest) *Future[S
 }
 
 // IsValidToken runs `security.masker.valid`.
-func (f *SecretMasker) IsValidToken(request SecurityMaskerValidRequest) (result SecurityMaskerValidResponse, err error) {
+func (f *SecretMasker) IsValidToken(request SecurityMaskerValidRequest) (SecurityMaskerValidResponse, error) {
+	var result SecurityMaskerValidResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerValidResponse
 	if response, err = callOp[SecurityMaskerValidResponse](f.client, "security.masker.valid", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5147,15 +5579,17 @@ func (f *SecretMasker) IsValidTokenAsync(request SecurityMaskerValidRequest) *Fu
 }
 
 // RevokeToken runs `security.masker.revoke`.
-func (f *SecretMasker) RevokeToken(request SecurityMaskerRevokeRequest) (result SecurityMaskerRevokeResponse, err error) {
+func (f *SecretMasker) RevokeToken(request SecurityMaskerRevokeRequest) (SecurityMaskerRevokeResponse, error) {
+	var result SecurityMaskerRevokeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerRevokeResponse
 	if response, err = callOp[SecurityMaskerRevokeResponse](f.client, "security.masker.revoke", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5166,15 +5600,17 @@ func (f *SecretMasker) RevokeTokenAsync(request SecurityMaskerRevokeRequest) *Fu
 }
 
 // Register runs `security.masker.register`.
-func (f *SecretMasker) Register(request SecurityMaskerRegisterRequest) (result SecurityMaskerRegisterResponse, err error) {
+func (f *SecretMasker) Register(request SecurityMaskerRegisterRequest) (SecurityMaskerRegisterResponse, error) {
+	var result SecurityMaskerRegisterResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerRegisterResponse
 	if response, err = callOp[SecurityMaskerRegisterResponse](f.client, "security.masker.register", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5185,15 +5621,17 @@ func (f *SecretMasker) RegisterAsync(request SecurityMaskerRegisterRequest) *Fut
 }
 
 // RegisterCapability runs `security.masker.register_capability`.
-func (f *SecretMasker) RegisterCapability(request SecurityMaskerRegisterCapabilityRequest) (result SecurityMaskerRegisterCapabilityResponse, err error) {
+func (f *SecretMasker) RegisterCapability(request SecurityMaskerRegisterCapabilityRequest) (SecurityMaskerRegisterCapabilityResponse, error) {
+	var result SecurityMaskerRegisterCapabilityResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerRegisterCapabilityResponse
 	if response, err = callOp[SecurityMaskerRegisterCapabilityResponse](f.client, "security.masker.register_capability", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5204,15 +5642,17 @@ func (f *SecretMasker) RegisterCapabilityAsync(request SecurityMaskerRegisterCap
 }
 
 // Mask runs `security.masker.mask`.
-func (f *SecretMasker) Mask(request SecurityMaskerMaskRequest) (result SecurityMaskerMaskResponse, err error) {
+func (f *SecretMasker) Mask(request SecurityMaskerMaskRequest) (SecurityMaskerMaskResponse, error) {
+	var result SecurityMaskerMaskResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerMaskResponse
 	if response, err = callOp[SecurityMaskerMaskResponse](f.client, "security.masker.mask", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5223,15 +5663,17 @@ func (f *SecretMasker) MaskAsync(request SecurityMaskerMaskRequest) *Future[Secu
 }
 
 // UnmaskText runs `security.masker.unmask`.
-func (f *SecretMasker) UnmaskText(request SecurityMaskerUnmaskRequest) (result SecurityMaskerUnmaskResponse, err error) {
+func (f *SecretMasker) UnmaskText(request SecurityMaskerUnmaskRequest) (SecurityMaskerUnmaskResponse, error) {
+	var result SecurityMaskerUnmaskResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerUnmaskResponse
 	if response, err = callOp[SecurityMaskerUnmaskResponse](f.client, "security.masker.unmask", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5242,15 +5684,17 @@ func (f *SecretMasker) UnmaskTextAsync(request SecurityMaskerUnmaskRequest) *Fut
 }
 
 // UnmaskNested runs `security.masker.unmask_nested`.
-func (f *SecretMasker) UnmaskNested(request SecurityMaskerUnmaskNestedRequest) (result any, err error) {
+func (f *SecretMasker) UnmaskNested(request SecurityMaskerUnmaskNestedRequest) (any, error) {
+	var result any
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response any
 	if response, err = callOp[any](f.client, "security.masker.unmask_nested", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5261,15 +5705,17 @@ func (f *SecretMasker) UnmaskNestedAsync(request SecurityMaskerUnmaskNestedReque
 }
 
 // security.masker.unmask_nested for a host whose policy has its own sanitizer
-func (f *SecretMasker) UnmaskNestedHost(request SecurityMaskerUnmaskNestedHostRequest) (result SecurityMaskerUnmaskNestedHostResponse, err error) {
+func (f *SecretMasker) UnmaskNestedHost(request SecurityMaskerUnmaskNestedHostRequest) (SecurityMaskerUnmaskNestedHostResponse, error) {
+	var result SecurityMaskerUnmaskNestedHostResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerUnmaskNestedHostResponse
 	if response, err = callOp[SecurityMaskerUnmaskNestedHostResponse](f.client, "security.masker.unmask_nested_host", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5280,15 +5726,17 @@ func (f *SecretMasker) UnmaskNestedHostAsync(request SecurityMaskerUnmaskNestedH
 }
 
 // ResolveSecretReference runs `security.masker.resolve`.
-func (f *SecretMasker) ResolveSecretReference(request SecurityMaskerResolveRequest) (result SecurityMaskerResolveResponse, err error) {
+func (f *SecretMasker) ResolveSecretReference(request SecurityMaskerResolveRequest) (SecurityMaskerResolveResponse, error) {
+	var result SecurityMaskerResolveResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response SecurityMaskerResolveResponse
 	if response, err = callOp[SecurityMaskerResolveResponse](f.client, "security.masker.resolve", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5326,10 +5774,12 @@ func (f *SecurityClient) CloseAsync() *Future[struct{}] {
 }
 
 // Sanitize runs `security.sanitize`.
-func (f *SecurityClient) Sanitize(request SecuritySanitizeRequest) (result SecuritySanitizeResponse, err error) {
+func (f *SecurityClient) Sanitize(request SecuritySanitizeRequest) (SecuritySanitizeResponse, error) {
+	var result SecuritySanitizeResponse
+	var err error
 	var response SecuritySanitizeResponse
 	if response, err = callOp[SecuritySanitizeResponse](f.client, "security.sanitize", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5340,10 +5790,12 @@ func (f *SecurityClient) SanitizeAsync(request SecuritySanitizeRequest) *Future[
 }
 
 // CheckDomain runs `security.check_domain`.
-func (f *SecurityClient) CheckDomain(request SecurityCheckDomainRequest) (result SecurityCheckDomainResponse, err error) {
+func (f *SecurityClient) CheckDomain(request SecurityCheckDomainRequest) (SecurityCheckDomainResponse, error) {
+	var result SecurityCheckDomainResponse
+	var err error
 	var response SecurityCheckDomainResponse
 	if response, err = callOp[SecurityCheckDomainResponse](f.client, "security.check_domain", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5354,10 +5806,12 @@ func (f *SecurityClient) CheckDomainAsync(request SecurityCheckDomainRequest) *F
 }
 
 // FindForgedSecret runs `security.find_forged_secret`.
-func (f *SecurityClient) FindForgedSecret(request SecurityFindForgedSecretRequest) (result SecurityFindForgedSecretResponse, err error) {
+func (f *SecurityClient) FindForgedSecret(request SecurityFindForgedSecretRequest) (SecurityFindForgedSecretResponse, error) {
+	var result SecurityFindForgedSecretResponse
+	var err error
 	var response SecurityFindForgedSecretResponse
 	if response, err = callOp[SecurityFindForgedSecretResponse](f.client, "security.find_forged_secret", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5418,15 +5872,17 @@ func (f *EventBus) TopicGrammar() *EventsCreateResponseGrammar {
 }
 
 // Publish runs `events.publish`.
-func (f *EventBus) Publish(request EventsPublishRequest) (result EventsPublishResponse, err error) {
+func (f *EventBus) Publish(request EventsPublishRequest) (EventsPublishResponse, error) {
+	var result EventsPublishResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsPublishResponse
 	if response, err = callOp[EventsPublishResponse](f.client, "events.publish", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5437,15 +5893,17 @@ func (f *EventBus) PublishAsync(request EventsPublishRequest) *Future[EventsPubl
 }
 
 // PublishBatch runs `events.publish_batch`.
-func (f *EventBus) PublishBatch(request EventsPublishBatchRequest) (result EventsPublishBatchResponse, err error) {
+func (f *EventBus) PublishBatch(request EventsPublishBatchRequest) (EventsPublishBatchResponse, error) {
+	var result EventsPublishBatchResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsPublishBatchResponse
 	if response, err = callOp[EventsPublishBatchResponse](f.client, "events.publish_batch", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5456,15 +5914,17 @@ func (f *EventBus) PublishBatchAsync(request EventsPublishBatchRequest) *Future[
 }
 
 // Subscribe runs `events.subscribe`.
-func (f *EventBus) Subscribe(request EventsSubscribeRequest) (result EventsSubscribeResponse, err error) {
+func (f *EventBus) Subscribe(request EventsSubscribeRequest) (EventsSubscribeResponse, error) {
+	var result EventsSubscribeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsSubscribeResponse
 	if response, err = callOp[EventsSubscribeResponse](f.client, "events.subscribe", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5475,15 +5935,17 @@ func (f *EventBus) SubscribeAsync(request EventsSubscribeRequest) *Future[Events
 }
 
 // Unsubscribe runs `events.unsubscribe`.
-func (f *EventBus) Unsubscribe(request EventsUnsubscribeRequest) (result EventsUnsubscribeResponse, err error) {
+func (f *EventBus) Unsubscribe(request EventsUnsubscribeRequest) (EventsUnsubscribeResponse, error) {
+	var result EventsUnsubscribeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsUnsubscribeResponse
 	if response, err = callOp[EventsUnsubscribeResponse](f.client, "events.unsubscribe", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5494,15 +5956,17 @@ func (f *EventBus) UnsubscribeAsync(request EventsUnsubscribeRequest) *Future[Ev
 }
 
 // Poll runs `events.poll`.
-func (f *EventBus) Poll(request EventsPollRequest) (result EventsPollResponse, err error) {
+func (f *EventBus) Poll(request EventsPollRequest) (EventsPollResponse, error) {
+	var result EventsPollResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsPollResponse
 	if response, err = callOp[EventsPollResponse](f.client, "events.poll", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5513,15 +5977,17 @@ func (f *EventBus) PollAsync(request EventsPollRequest) *Future[EventsPollRespon
 }
 
 // History runs `events.history`.
-func (f *EventBus) History(request EventsHistoryRequest) (result EventsHistoryResponse, err error) {
+func (f *EventBus) History(request EventsHistoryRequest) (EventsHistoryResponse, error) {
+	var result EventsHistoryResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsHistoryResponse
 	if response, err = callOp[EventsHistoryResponse](f.client, "events.history", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5532,14 +5998,15 @@ func (f *EventBus) HistoryAsync(request EventsHistoryRequest) *Future[EventsHist
 }
 
 // ClearHistory runs `events.clear_history`.
-func (f *EventBus) ClearHistory(request EventsClearHistoryRequest) (err error) {
+func (f *EventBus) ClearHistory(request EventsClearHistoryRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[EventsClearHistoryResponse](f.client, "events.clear_history", request)
-	return
+	return err
 }
 
 // ClearHistoryAsync is the async form of ClearHistory.
@@ -5548,15 +6015,17 @@ func (f *EventBus) ClearHistoryAsync(request EventsClearHistoryRequest) *Future[
 }
 
 // Inbox runs `events.inbox`.
-func (f *EventBus) Inbox(request EventsInboxRequest) (result EventsInboxResponse, err error) {
+func (f *EventBus) Inbox(request EventsInboxRequest) (EventsInboxResponse, error) {
+	var result EventsInboxResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsInboxResponse
 	if response, err = callOp[EventsInboxResponse](f.client, "events.inbox", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5567,15 +6036,17 @@ func (f *EventBus) InboxAsync(request EventsInboxRequest) *Future[EventsInboxRes
 }
 
 // MatchesTopic runs `events.matches_topic`.
-func (f *EventBus) MatchesTopic(request EventsMatchesTopicRequest) (result EventsMatchesTopicResponse, err error) {
+func (f *EventBus) MatchesTopic(request EventsMatchesTopicRequest) (EventsMatchesTopicResponse, error) {
+	var result EventsMatchesTopicResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsMatchesTopicResponse
 	if response, err = callOp[EventsMatchesTopicResponse](f.client, "events.matches_topic", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5586,15 +6057,17 @@ func (f *EventBus) MatchesTopicAsync(request EventsMatchesTopicRequest) *Future[
 }
 
 // ISH events.failures request/response
-func (f *EventBus) DeliveryFailures(request EventsFailuresRequest) (result EventsFailuresResponse, err error) {
+func (f *EventBus) DeliveryFailures(request EventsFailuresRequest) (EventsFailuresResponse, error) {
+	var result EventsFailuresResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsFailuresResponse
 	if response, err = callOp[EventsFailuresResponse](f.client, "events.failures", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5605,14 +6078,15 @@ func (f *EventBus) DeliveryFailuresAsync(request EventsFailuresRequest) *Future[
 }
 
 // ISH events.clear_failures request/response
-func (f *EventBus) ClearDeliveryFailures(request EventsClearFailuresRequest) (err error) {
+func (f *EventBus) ClearDeliveryFailures(request EventsClearFailuresRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[EventsClearFailuresResponse](f.client, "events.clear_failures", request)
-	return
+	return err
 }
 
 // ClearDeliveryFailuresAsync is the async form of ClearDeliveryFailures.
@@ -5621,14 +6095,15 @@ func (f *EventBus) ClearDeliveryFailuresAsync(request EventsClearFailuresRequest
 }
 
 // ISH events.record_failure request/response
-func (f *EventBus) RecordFailure(request EventsRecordFailureRequest) (err error) {
+func (f *EventBus) RecordFailure(request EventsRecordFailureRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[EventsRecordFailureResponse](f.client, "events.record_failure", request)
-	return
+	return err
 }
 
 // RecordFailureAsync is the async form of RecordFailure.
@@ -5637,15 +6112,17 @@ func (f *EventBus) RecordFailureAsync(request EventsRecordFailureRequest) *Futur
 }
 
 // RegisterCallback runs `events.callback.register`.
-func (f *EventBus) RegisterCallback(request EventsCallbackRegisterRequest) (result EventsCallbackRegisterResponse, err error) {
+func (f *EventBus) RegisterCallback(request EventsCallbackRegisterRequest) (EventsCallbackRegisterResponse, error) {
+	var result EventsCallbackRegisterResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsCallbackRegisterResponse
 	if response, err = callOp[EventsCallbackRegisterResponse](f.client, "events.callback.register", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5656,15 +6133,17 @@ func (f *EventBus) RegisterCallbackAsync(request EventsCallbackRegisterRequest) 
 }
 
 // UnregisterCallback runs `events.callback.unregister`.
-func (f *EventBus) UnregisterCallback(request EventsCallbackUnregisterRequest) (result EventsCallbackUnregisterResponse, err error) {
+func (f *EventBus) UnregisterCallback(request EventsCallbackUnregisterRequest) (EventsCallbackUnregisterResponse, error) {
+	var result EventsCallbackUnregisterResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsCallbackUnregisterResponse
 	if response, err = callOp[EventsCallbackUnregisterResponse](f.client, "events.callback.unregister", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5675,15 +6154,17 @@ func (f *EventBus) UnregisterCallbackAsync(request EventsCallbackUnregisterReque
 }
 
 // CallbackPlan runs `events.callback.plan`.
-func (f *EventBus) CallbackPlan(request EventsCallbackPlanRequest) (result EventsCallbackPlanResponse, err error) {
+func (f *EventBus) CallbackPlan(request EventsCallbackPlanRequest) (EventsCallbackPlanResponse, error) {
+	var result EventsCallbackPlanResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsCallbackPlanResponse
 	if response, err = callOp[EventsCallbackPlanResponse](f.client, "events.callback.plan", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5694,14 +6175,15 @@ func (f *EventBus) CallbackPlanAsync(request EventsCallbackPlanRequest) *Future[
 }
 
 // RecordCallbackFailure runs `events.callback.failure`.
-func (f *EventBus) RecordCallbackFailure(request EventsCallbackFailureRequest) (err error) {
+func (f *EventBus) RecordCallbackFailure(request EventsCallbackFailureRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[EventsCallbackFailureResponse](f.client, "events.callback.failure", request)
-	return
+	return err
 }
 
 // RecordCallbackFailureAsync is the async form of RecordCallbackFailure.
@@ -5710,15 +6192,17 @@ func (f *EventBus) RecordCallbackFailureAsync(request EventsCallbackFailureReque
 }
 
 // AgentTools runs `events.agent_tools`.
-func (f *EventBus) AgentTools(request EventsAgentToolsRequest) (result EventsAgentToolsResponse, err error) {
+func (f *EventBus) AgentTools(request EventsAgentToolsRequest) (EventsAgentToolsResponse, error) {
+	var result EventsAgentToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsAgentToolsResponse
 	if response, err = callOp[EventsAgentToolsResponse](f.client, "events.agent_tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5729,15 +6213,17 @@ func (f *EventBus) AgentToolsAsync(request EventsAgentToolsRequest) *Future[Even
 }
 
 // RunTool runs `events.tool_action`.
-func (f *EventBus) RunTool(request EventsToolActionRequest) (result EventsToolActionResponse, err error) {
+func (f *EventBus) RunTool(request EventsToolActionRequest) (EventsToolActionResponse, error) {
+	var result EventsToolActionResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsToolActionResponse
 	if response, err = callOp[EventsToolActionResponse](f.client, "events.tool_action", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5789,15 +6275,17 @@ func (f *DurableMailbox) CloseAsync() *Future[struct{}] {
 }
 
 // Send runs `events.durable_mailbox.send`.
-func (f *DurableMailbox) Send(request EventsDurableMailboxSendRequest) (result EventsDurableMailboxSendResponse, err error) {
+func (f *DurableMailbox) Send(request EventsDurableMailboxSendRequest) (EventsDurableMailboxSendResponse, error) {
+	var result EventsDurableMailboxSendResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsDurableMailboxSendResponse
 	if response, err = callOp[EventsDurableMailboxSendResponse](f.client, "events.durable_mailbox.send", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5808,15 +6296,17 @@ func (f *DurableMailbox) SendAsync(request EventsDurableMailboxSendRequest) *Fut
 }
 
 // Pop runs `events.durable_mailbox.pop`.
-func (f *DurableMailbox) Pop(request EventsDurableMailboxPopRequest) (result EventsDurableMailboxPopResponse, err error) {
+func (f *DurableMailbox) Pop(request EventsDurableMailboxPopRequest) (EventsDurableMailboxPopResponse, error) {
+	var result EventsDurableMailboxPopResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsDurableMailboxPopResponse
 	if response, err = callOp[EventsDurableMailboxPopResponse](f.client, "events.durable_mailbox.pop", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5827,15 +6317,17 @@ func (f *DurableMailbox) PopAsync(request EventsDurableMailboxPopRequest) *Futur
 }
 
 // Claim runs `events.durable_mailbox.claim`.
-func (f *DurableMailbox) Claim(request EventsDurableMailboxClaimRequest) (result EventsDurableMailboxClaimResponse, err error) {
+func (f *DurableMailbox) Claim(request EventsDurableMailboxClaimRequest) (EventsDurableMailboxClaimResponse, error) {
+	var result EventsDurableMailboxClaimResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsDurableMailboxClaimResponse
 	if response, err = callOp[EventsDurableMailboxClaimResponse](f.client, "events.durable_mailbox.claim", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5846,15 +6338,17 @@ func (f *DurableMailbox) ClaimAsync(request EventsDurableMailboxClaimRequest) *F
 }
 
 // Ack runs `events.durable_mailbox.ack`.
-func (f *DurableMailbox) Ack(request EventsDurableMailboxAckRequest) (result EventsDurableMailboxAckResponse, err error) {
+func (f *DurableMailbox) Ack(request EventsDurableMailboxAckRequest) (EventsDurableMailboxAckResponse, error) {
+	var result EventsDurableMailboxAckResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsDurableMailboxAckResponse
 	if response, err = callOp[EventsDurableMailboxAckResponse](f.client, "events.durable_mailbox.ack", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5865,15 +6359,17 @@ func (f *DurableMailbox) AckAsync(request EventsDurableMailboxAckRequest) *Futur
 }
 
 // Stats runs `events.durable_mailbox.stats`.
-func (f *DurableMailbox) Stats(request EventsDurableMailboxStatsRequest) (result EventsDurableMailboxStatsResponse, err error) {
+func (f *DurableMailbox) Stats(request EventsDurableMailboxStatsRequest) (EventsDurableMailboxStatsResponse, error) {
+	var result EventsDurableMailboxStatsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response EventsDurableMailboxStatsResponse
 	if response, err = callOp[EventsDurableMailboxStatsResponse](f.client, "events.durable_mailbox.stats", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5925,15 +6421,17 @@ func (f *AGUIStream) CloseAsync() *Future[struct{}] {
 }
 
 // Emit runs `agui.stream.emit`.
-func (f *AGUIStream) Emit(request AguiStreamEmitRequest) (result AguiStreamEmitResponse, err error) {
+func (f *AGUIStream) Emit(request AguiStreamEmitRequest) (AguiStreamEmitResponse, error) {
+	var result AguiStreamEmitResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AguiStreamEmitResponse
 	if response, err = callOp[AguiStreamEmitResponse](f.client, "agui.stream.emit", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5944,15 +6442,17 @@ func (f *AGUIStream) EmitAsync(request AguiStreamEmitRequest) *Future[AguiStream
 }
 
 // Receive runs `agui.stream.receive`.
-func (f *AGUIStream) Receive(request AguiStreamReceiveRequest) (result AguiStreamReceiveResponse, err error) {
+func (f *AGUIStream) Receive(request AguiStreamReceiveRequest) (AguiStreamReceiveResponse, error) {
+	var result AguiStreamReceiveResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AguiStreamReceiveResponse
 	if response, err = callOp[AguiStreamReceiveResponse](f.client, "agui.stream.receive", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5963,15 +6463,17 @@ func (f *AGUIStream) ReceiveAsync(request AguiStreamReceiveRequest) *Future[Agui
 }
 
 // CloseStream runs `agui.stream.close`.
-func (f *AGUIStream) CloseStream(request AguiStreamCloseRequest) (result AguiStreamCloseResponse, err error) {
+func (f *AGUIStream) CloseStream(request AguiStreamCloseRequest) (AguiStreamCloseResponse, error) {
+	var result AguiStreamCloseResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AguiStreamCloseResponse
 	if response, err = callOp[AguiStreamCloseResponse](f.client, "agui.stream.close", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -5983,9 +6485,9 @@ func (f *AGUIStream) CloseStreamAsync(request AguiStreamCloseRequest) *Future[Ag
 
 // AGUIEventOptions are the values the constructor of AGUIEvent carries and a request that leaves them unset gets.
 type AGUIEventOptions struct {
-	EventType *string
-	Data      any
-	Timestamp *float64
+	EventType *string  `json:"event_type,omitzero"`
+	Data      any      `json:"data,omitzero"`
+	Timestamp *float64 `json:"timestamp,omitzero"`
 }
 
 // AGUIEvent is the AGUIEvent class: uses the handle of None.
@@ -6017,13 +6519,15 @@ func (f *AGUIEvent) CloseAsync() *Future[struct{}] {
 }
 
 // Validate runs `agui.event.validate`.
-func (f *AGUIEvent) Validate(request AguiEventValidateRequest) (result AguiEventValidateResponse, err error) {
+func (f *AGUIEvent) Validate(request AguiEventValidateRequest) (AguiEventValidateResponse, error) {
+	var result AguiEventValidateResponse
+	var err error
 	request.EventType = coalesceAs(request.EventType, f.options.EventType)
 	request.Data = orElse(request.Data, f.options.Data)
 	request.Timestamp = orElse(request.Timestamp, f.options.Timestamp)
 	var response AguiEventValidateResponse
 	if response, err = callOp[AguiEventValidateResponse](f.client, "agui.event.validate", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6034,13 +6538,15 @@ func (f *AGUIEvent) ValidateAsync(request AguiEventValidateRequest) *Future[Agui
 }
 
 // ToSse runs `agui.event.sse`.
-func (f *AGUIEvent) ToSse(request AguiEventSseRequest) (result AguiEventSseResponse, err error) {
+func (f *AGUIEvent) ToSse(request AguiEventSseRequest) (AguiEventSseResponse, error) {
+	var result AguiEventSseResponse
+	var err error
 	request.EventType = coalesceAs(request.EventType, f.options.EventType)
 	request.Data = orElse(request.Data, f.options.Data)
 	request.Timestamp = orElse(request.Timestamp, f.options.Timestamp)
 	var response AguiEventSseResponse
 	if response, err = callOp[AguiEventSseResponse](f.client, "agui.event.sse", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6101,15 +6607,17 @@ func (f *AgentsMdMemory) Path() *string {
 }
 
 // Load runs `agents_md.load`.
-func (f *AgentsMdMemory) Load(request AgentsMdLoadRequest) (result AgentsMdLoadResponse, err error) {
+func (f *AgentsMdMemory) Load(request AgentsMdLoadRequest) (AgentsMdLoadResponse, error) {
+	var result AgentsMdLoadResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AgentsMdLoadResponse
 	if response, err = callOp[AgentsMdLoadResponse](f.client, "agents_md.load", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6120,14 +6628,15 @@ func (f *AgentsMdMemory) LoadAsync(request AgentsMdLoadRequest) *Future[AgentsMd
 }
 
 // Append runs `agents_md.append`.
-func (f *AgentsMdMemory) Append(request AgentsMdAppendRequest) (err error) {
+func (f *AgentsMdMemory) Append(request AgentsMdAppendRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[AgentsMdAppendResponse](f.client, "agents_md.append", request)
-	return
+	return err
 }
 
 // AppendAsync is the async form of Append.
@@ -6136,14 +6645,15 @@ func (f *AgentsMdMemory) AppendAsync(request AgentsMdAppendRequest) *Future[stru
 }
 
 // AppendPitfall runs `agents_md.append_pitfall`.
-func (f *AgentsMdMemory) AppendPitfall(request AgentsMdAppendPitfallRequest) (err error) {
+func (f *AgentsMdMemory) AppendPitfall(request AgentsMdAppendPitfallRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[AgentsMdAppendPitfallResponse](f.client, "agents_md.append_pitfall", request)
-	return
+	return err
 }
 
 // AppendPitfallAsync is the async form of AppendPitfall.
@@ -6193,15 +6703,17 @@ func (f *BM25Index) CloseAsync() *Future[struct{}] {
 }
 
 // AddDocument runs `bm25.add`.
-func (f *BM25Index) AddDocument(request Bm25AddRequest) (result Bm25AddResponse, err error) {
+func (f *BM25Index) AddDocument(request Bm25AddRequest) (Bm25AddResponse, error) {
+	var result Bm25AddResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response Bm25AddResponse
 	if response, err = callOp[Bm25AddResponse](f.client, "bm25.add", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6212,15 +6724,17 @@ func (f *BM25Index) AddDocumentAsync(request Bm25AddRequest) *Future[Bm25AddResp
 }
 
 // NumDocs runs `bm25.num_docs`.
-func (f *BM25Index) NumDocs(request Bm25NumDocsRequest) (result Bm25NumDocsResponse, err error) {
+func (f *BM25Index) NumDocs(request Bm25NumDocsRequest) (Bm25NumDocsResponse, error) {
+	var result Bm25NumDocsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response Bm25NumDocsResponse
 	if response, err = callOp[Bm25NumDocsResponse](f.client, "bm25.num_docs", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6231,15 +6745,17 @@ func (f *BM25Index) NumDocsAsync(request Bm25NumDocsRequest) *Future[Bm25NumDocs
 }
 
 // Search runs `bm25.search`.
-func (f *BM25Index) Search(request Bm25SearchRequest) (result Bm25SearchResponse, err error) {
+func (f *BM25Index) Search(request Bm25SearchRequest) (Bm25SearchResponse, error) {
+	var result Bm25SearchResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response Bm25SearchResponse
 	if response, err = callOp[Bm25SearchResponse](f.client, "bm25.search", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6250,15 +6766,17 @@ func (f *BM25Index) SearchAsync(request Bm25SearchRequest) *Future[Bm25SearchRes
 }
 
 // Tokenize runs `bm25.tokenize`.
-func (f *BM25Index) Tokenize(request Bm25TokenizeRequest) (result Bm25TokenizeResponse, err error) {
+func (f *BM25Index) Tokenize(request Bm25TokenizeRequest) (Bm25TokenizeResponse, error) {
+	var result Bm25TokenizeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response Bm25TokenizeResponse
 	if response, err = callOp[Bm25TokenizeResponse](f.client, "bm25.tokenize", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6310,15 +6828,17 @@ func (f *Plan) CloseAsync() *Future[struct{}] {
 }
 
 // UpdateSteps runs `plan.update`.
-func (f *Plan) UpdateSteps(request PlanUpdateRequest) (result PlanUpdateResponse, err error) {
+func (f *Plan) UpdateSteps(request PlanUpdateRequest) (PlanUpdateResponse, error) {
+	var result PlanUpdateResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PlanUpdateResponse
 	if response, err = callOp[PlanUpdateResponse](f.client, "plan.update", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6329,15 +6849,17 @@ func (f *Plan) UpdateStepsAsync(request PlanUpdateRequest) *Future[PlanUpdateRes
 }
 
 // Steps runs `plan.steps`.
-func (f *Plan) Steps(request PlanStepsRequest) (result PlanStepsResponse, err error) {
+func (f *Plan) Steps(request PlanStepsRequest) (PlanStepsResponse, error) {
+	var result PlanStepsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PlanStepsResponse
 	if response, err = callOp[PlanStepsResponse](f.client, "plan.steps", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6348,15 +6870,17 @@ func (f *Plan) StepsAsync(request PlanStepsRequest) *Future[PlanStepsResponse] {
 }
 
 // ToMarkdown runs `plan.markdown`.
-func (f *Plan) ToMarkdown(request PlanMarkdownRequest) (result PlanMarkdownResponse, err error) {
+func (f *Plan) ToMarkdown(request PlanMarkdownRequest) (PlanMarkdownResponse, error) {
+	var result PlanMarkdownResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PlanMarkdownResponse
 	if response, err = callOp[PlanMarkdownResponse](f.client, "plan.markdown", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6367,15 +6891,17 @@ func (f *Plan) ToMarkdownAsync(request PlanMarkdownRequest) *Future[PlanMarkdown
 }
 
 // AgentTools runs `plan.agent_tools`.
-func (f *Plan) AgentTools(request PlanAgentToolsRequest) (result PlanAgentToolsResponse, err error) {
+func (f *Plan) AgentTools(request PlanAgentToolsRequest) (PlanAgentToolsResponse, error) {
+	var result PlanAgentToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response PlanAgentToolsResponse
 	if response, err = callOp[PlanAgentToolsResponse](f.client, "plan.agent_tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6413,10 +6939,12 @@ func (f *ContextCompactor) CloseAsync() *Future[struct{}] {
 }
 
 // Compact runs `context.compact_messages`.
-func (f *ContextCompactor) Compact(request ContextCompactMessagesRequest) (result any, err error) {
+func (f *ContextCompactor) Compact(request ContextCompactMessagesRequest) (any, error) {
+	var result any
+	var err error
 	var response any
 	if response, err = callOp[any](f.client, "context.compact_messages", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6468,15 +6996,17 @@ func (f *AsyncJobStore) CloseAsync() *Future[struct{}] {
 }
 
 // Launch runs `async_jobs.launch`.
-func (f *AsyncJobStore) Launch(request AsyncJobsLaunchRequest) (result AsyncJobsLaunchResponse, err error) {
+func (f *AsyncJobStore) Launch(request AsyncJobsLaunchRequest) (AsyncJobsLaunchResponse, error) {
+	var result AsyncJobsLaunchResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsLaunchResponse
 	if response, err = callOp[AsyncJobsLaunchResponse](f.client, "async_jobs.launch", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6487,15 +7017,17 @@ func (f *AsyncJobStore) LaunchAsync(request AsyncJobsLaunchRequest) *Future[Asyn
 }
 
 // Get runs `async_jobs.get`.
-func (f *AsyncJobStore) Get(request AsyncJobsGetRequest) (result AsyncJobsGetResponse, err error) {
+func (f *AsyncJobStore) Get(request AsyncJobsGetRequest) (AsyncJobsGetResponse, error) {
+	var result AsyncJobsGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsGetResponse
 	if response, err = callOp[AsyncJobsGetResponse](f.client, "async_jobs.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6506,15 +7038,17 @@ func (f *AsyncJobStore) GetAsync(request AsyncJobsGetRequest) *Future[AsyncJobsG
 }
 
 // List runs `async_jobs.list`.
-func (f *AsyncJobStore) List(request AsyncJobsListRequest) (result AsyncJobsListResponse, err error) {
+func (f *AsyncJobStore) List(request AsyncJobsListRequest) (AsyncJobsListResponse, error) {
+	var result AsyncJobsListResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsListResponse
 	if response, err = callOp[AsyncJobsListResponse](f.client, "async_jobs.list", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6525,15 +7059,17 @@ func (f *AsyncJobStore) ListAsync(request AsyncJobsListRequest) *Future[AsyncJob
 }
 
 // Update runs `async_jobs.update`.
-func (f *AsyncJobStore) Update(request AsyncJobsUpdateRequest) (result AsyncJobsUpdateResponse, err error) {
+func (f *AsyncJobStore) Update(request AsyncJobsUpdateRequest) (AsyncJobsUpdateResponse, error) {
+	var result AsyncJobsUpdateResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsUpdateResponse
 	if response, err = callOp[AsyncJobsUpdateResponse](f.client, "async_jobs.update", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6544,15 +7080,17 @@ func (f *AsyncJobStore) UpdateAsync(request AsyncJobsUpdateRequest) *Future[Asyn
 }
 
 // Complete runs `async_jobs.complete`.
-func (f *AsyncJobStore) Complete(request AsyncJobsCompleteRequest) (result AsyncJobsCompleteResponse, err error) {
+func (f *AsyncJobStore) Complete(request AsyncJobsCompleteRequest) (AsyncJobsCompleteResponse, error) {
+	var result AsyncJobsCompleteResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsCompleteResponse
 	if response, err = callOp[AsyncJobsCompleteResponse](f.client, "async_jobs.complete", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6563,15 +7101,17 @@ func (f *AsyncJobStore) CompleteAsync(request AsyncJobsCompleteRequest) *Future[
 }
 
 // Fail runs `async_jobs.fail`.
-func (f *AsyncJobStore) Fail(request AsyncJobsFailRequest) (result AsyncJobsFailResponse, err error) {
+func (f *AsyncJobStore) Fail(request AsyncJobsFailRequest) (AsyncJobsFailResponse, error) {
+	var result AsyncJobsFailResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsFailResponse
 	if response, err = callOp[AsyncJobsFailResponse](f.client, "async_jobs.fail", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6582,15 +7122,17 @@ func (f *AsyncJobStore) FailAsync(request AsyncJobsFailRequest) *Future[AsyncJob
 }
 
 // Cancel runs `async_jobs.cancel`.
-func (f *AsyncJobStore) Cancel(request AsyncJobsCancelRequest) (result AsyncJobsCancelResponse, err error) {
+func (f *AsyncJobStore) Cancel(request AsyncJobsCancelRequest) (AsyncJobsCancelResponse, error) {
+	var result AsyncJobsCancelResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsCancelResponse
 	if response, err = callOp[AsyncJobsCancelResponse](f.client, "async_jobs.cancel", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6601,15 +7143,17 @@ func (f *AsyncJobStore) CancelAsync(request AsyncJobsCancelRequest) *Future[Asyn
 }
 
 // Reconcile runs `async_jobs.reconcile`.
-func (f *AsyncJobStore) Reconcile(request AsyncJobsReconcileRequest) (result AsyncJobsReconcileResponse, err error) {
+func (f *AsyncJobStore) Reconcile(request AsyncJobsReconcileRequest) (AsyncJobsReconcileResponse, error) {
+	var result AsyncJobsReconcileResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsReconcileResponse
 	if response, err = callOp[AsyncJobsReconcileResponse](f.client, "async_jobs.reconcile", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6620,15 +7164,17 @@ func (f *AsyncJobStore) ReconcileAsync(request AsyncJobsReconcileRequest) *Futur
 }
 
 // Claim runs `async_jobs.claim`.
-func (f *AsyncJobStore) Claim(request AsyncJobsClaimRequest) (result AsyncJobsClaimResponse, err error) {
+func (f *AsyncJobStore) Claim(request AsyncJobsClaimRequest) (AsyncJobsClaimResponse, error) {
+	var result AsyncJobsClaimResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsClaimResponse
 	if response, err = callOp[AsyncJobsClaimResponse](f.client, "async_jobs.claim", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6639,15 +7185,17 @@ func (f *AsyncJobStore) ClaimAsync(request AsyncJobsClaimRequest) *Future[AsyncJ
 }
 
 // Renew runs `async_jobs.renew`.
-func (f *AsyncJobStore) Renew(request AsyncJobsRenewRequest) (result AsyncJobsRenewResponse, err error) {
+func (f *AsyncJobStore) Renew(request AsyncJobsRenewRequest) (AsyncJobsRenewResponse, error) {
+	var result AsyncJobsRenewResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsRenewResponse
 	if response, err = callOp[AsyncJobsRenewResponse](f.client, "async_jobs.renew", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6658,15 +7206,17 @@ func (f *AsyncJobStore) RenewAsync(request AsyncJobsRenewRequest) *Future[AsyncJ
 }
 
 // ReleaseClaim runs `async_jobs.release`.
-func (f *AsyncJobStore) ReleaseClaim(request AsyncJobsReleaseRequest) (result AsyncJobsReleaseResponse, err error) {
+func (f *AsyncJobStore) ReleaseClaim(request AsyncJobsReleaseRequest) (AsyncJobsReleaseResponse, error) {
+	var result AsyncJobsReleaseResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsReleaseResponse
 	if response, err = callOp[AsyncJobsReleaseResponse](f.client, "async_jobs.release", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6677,15 +7227,17 @@ func (f *AsyncJobStore) ReleaseClaimAsync(request AsyncJobsReleaseRequest) *Futu
 }
 
 // CompleteClaimed runs `async_jobs.complete_claimed`.
-func (f *AsyncJobStore) CompleteClaimed(request AsyncJobsCompleteClaimedRequest) (result AsyncJobsCompleteClaimedResponse, err error) {
+func (f *AsyncJobStore) CompleteClaimed(request AsyncJobsCompleteClaimedRequest) (AsyncJobsCompleteClaimedResponse, error) {
+	var result AsyncJobsCompleteClaimedResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsCompleteClaimedResponse
 	if response, err = callOp[AsyncJobsCompleteClaimedResponse](f.client, "async_jobs.complete_claimed", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6696,15 +7248,17 @@ func (f *AsyncJobStore) CompleteClaimedAsync(request AsyncJobsCompleteClaimedReq
 }
 
 // FailClaimed runs `async_jobs.fail_claimed`.
-func (f *AsyncJobStore) FailClaimed(request AsyncJobsFailClaimedRequest) (result AsyncJobsFailClaimedResponse, err error) {
+func (f *AsyncJobStore) FailClaimed(request AsyncJobsFailClaimedRequest) (AsyncJobsFailClaimedResponse, error) {
+	var result AsyncJobsFailClaimedResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsFailClaimedResponse
 	if response, err = callOp[AsyncJobsFailClaimedResponse](f.client, "async_jobs.fail_claimed", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6715,15 +7269,17 @@ func (f *AsyncJobStore) FailClaimedAsync(request AsyncJobsFailClaimedRequest) *F
 }
 
 // CancelClaimed runs `async_jobs.cancel_claimed`.
-func (f *AsyncJobStore) CancelClaimed(request AsyncJobsCancelClaimedRequest) (result AsyncJobsCancelClaimedResponse, err error) {
+func (f *AsyncJobStore) CancelClaimed(request AsyncJobsCancelClaimedRequest) (AsyncJobsCancelClaimedResponse, error) {
+	var result AsyncJobsCancelClaimedResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsCancelClaimedResponse
 	if response, err = callOp[AsyncJobsCancelClaimedResponse](f.client, "async_jobs.cancel_claimed", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6734,15 +7290,17 @@ func (f *AsyncJobStore) CancelClaimedAsync(request AsyncJobsCancelClaimedRequest
 }
 
 // UpdateClaimed runs `async_jobs.update_claimed`.
-func (f *AsyncJobStore) UpdateClaimed(request AsyncJobsUpdateClaimedRequest) (result AsyncJobsUpdateClaimedResponse, err error) {
+func (f *AsyncJobStore) UpdateClaimed(request AsyncJobsUpdateClaimedRequest) (AsyncJobsUpdateClaimedResponse, error) {
+	var result AsyncJobsUpdateClaimedResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsUpdateClaimedResponse
 	if response, err = callOp[AsyncJobsUpdateClaimedResponse](f.client, "async_jobs.update_claimed", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6753,15 +7311,17 @@ func (f *AsyncJobStore) UpdateClaimedAsync(request AsyncJobsUpdateClaimedRequest
 }
 
 // CallbackResult runs `async_jobs.callback_result`.
-func (f *AsyncJobStore) CallbackResult(request AsyncJobsCallbackResultRequest) (result AsyncJobsCallbackResultResponse, err error) {
+func (f *AsyncJobStore) CallbackResult(request AsyncJobsCallbackResultRequest) (AsyncJobsCallbackResultResponse, error) {
+	var result AsyncJobsCallbackResultResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsCallbackResultResponse
 	if response, err = callOp[AsyncJobsCallbackResultResponse](f.client, "async_jobs.callback_result", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6772,15 +7332,17 @@ func (f *AsyncJobStore) CallbackResultAsync(request AsyncJobsCallbackResultReque
 }
 
 // ToolAction runs `async_jobs.tool_action`.
-func (f *AsyncJobStore) ToolAction(request AsyncJobsToolActionRequest) (result AsyncJobsToolActionResponse, err error) {
+func (f *AsyncJobStore) ToolAction(request AsyncJobsToolActionRequest) (AsyncJobsToolActionResponse, error) {
+	var result AsyncJobsToolActionResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AsyncJobsToolActionResponse
 	if response, err = callOp[AsyncJobsToolActionResponse](f.client, "async_jobs.tool_action", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6818,10 +7380,12 @@ func (f *PromptAssembler) CloseAsync() *Future[struct{}] {
 }
 
 // Assemble runs `prompt.assemble`.
-func (f *PromptAssembler) Assemble(request PromptAssembleRequest) (result PromptAssembleResponse, err error) {
+func (f *PromptAssembler) Assemble(request PromptAssembleRequest) (PromptAssembleResponse, error) {
+	var result PromptAssembleResponse
+	var err error
 	var response PromptAssembleResponse
 	if response, err = callOp[PromptAssembleResponse](f.client, "prompt.assemble", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6859,10 +7423,12 @@ func (f *SubagentSupport) CloseAsync() *Future[struct{}] {
 }
 
 // TaskSchema runs `subagent.task.schema`.
-func (f *SubagentSupport) TaskSchema(request SubagentTaskSchemaRequest) (result SubagentTaskSchemaResponse, err error) {
+func (f *SubagentSupport) TaskSchema(request SubagentTaskSchemaRequest) (SubagentTaskSchemaResponse, error) {
+	var result SubagentTaskSchemaResponse
+	var err error
 	var response SubagentTaskSchemaResponse
 	if response, err = callOp[SubagentTaskSchemaResponse](f.client, "subagent.task.schema", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6873,10 +7439,12 @@ func (f *SubagentSupport) TaskSchemaAsync(request SubagentTaskSchemaRequest) *Fu
 }
 
 // NormalizeTask runs `subagent.task.normalize`.
-func (f *SubagentSupport) NormalizeTask(request SubagentTaskNormalizeRequest) (result SubagentTaskNormalizeResponse, err error) {
+func (f *SubagentSupport) NormalizeTask(request SubagentTaskNormalizeRequest) (SubagentTaskNormalizeResponse, error) {
+	var result SubagentTaskNormalizeResponse
+	var err error
 	var response SubagentTaskNormalizeResponse
 	if response, err = callOp[SubagentTaskNormalizeResponse](f.client, "subagent.task.normalize", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6887,10 +7455,12 @@ func (f *SubagentSupport) NormalizeTaskAsync(request SubagentTaskNormalizeReques
 }
 
 // CheckRecursion runs `subagent.guard.check`.
-func (f *SubagentSupport) CheckRecursion(request SubagentGuardCheckRequest) (result SubagentGuardCheckResponse, err error) {
+func (f *SubagentSupport) CheckRecursion(request SubagentGuardCheckRequest) (SubagentGuardCheckResponse, error) {
+	var result SubagentGuardCheckResponse
+	var err error
 	var response SubagentGuardCheckResponse
 	if response, err = callOp[SubagentGuardCheckResponse](f.client, "subagent.guard.check", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6901,10 +7471,12 @@ func (f *SubagentSupport) CheckRecursionAsync(request SubagentGuardCheckRequest)
 }
 
 // PrepareTask runs `subagent.task.prepare`.
-func (f *SubagentSupport) PrepareTask(request SubagentTaskPrepareRequest) (result SubagentTaskPrepareResponse, err error) {
+func (f *SubagentSupport) PrepareTask(request SubagentTaskPrepareRequest) (SubagentTaskPrepareResponse, error) {
+	var result SubagentTaskPrepareResponse
+	var err error
 	var response SubagentTaskPrepareResponse
 	if response, err = callOp[SubagentTaskPrepareResponse](f.client, "subagent.task.prepare", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6915,10 +7487,12 @@ func (f *SubagentSupport) PrepareTaskAsync(request SubagentTaskPrepareRequest) *
 }
 
 // FormatReport runs `subagent.task.format_report`.
-func (f *SubagentSupport) FormatReport(request SubagentTaskFormatReportRequest) (result SubagentTaskFormatReportResponse, err error) {
+func (f *SubagentSupport) FormatReport(request SubagentTaskFormatReportRequest) (SubagentTaskFormatReportResponse, error) {
+	var result SubagentTaskFormatReportResponse
+	var err error
 	var response SubagentTaskFormatReportResponse
 	if response, err = callOp[SubagentTaskFormatReportResponse](f.client, "subagent.task.format_report", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6929,10 +7503,12 @@ func (f *SubagentSupport) FormatReportAsync(request SubagentTaskFormatReportRequ
 }
 
 // VirtualizationPlan runs `subagent.task.virtualization_plan`.
-func (f *SubagentSupport) VirtualizationPlan(request SubagentTaskVirtualizationPlanRequest) (result SubagentTaskVirtualizationPlanResponse, err error) {
+func (f *SubagentSupport) VirtualizationPlan(request SubagentTaskVirtualizationPlanRequest) (SubagentTaskVirtualizationPlanResponse, error) {
+	var result SubagentTaskVirtualizationPlanResponse
+	var err error
 	var response SubagentTaskVirtualizationPlanResponse
 	if response, err = callOp[SubagentTaskVirtualizationPlanResponse](f.client, "subagent.task.virtualization_plan", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6943,10 +7519,12 @@ func (f *SubagentSupport) VirtualizationPlanAsync(request SubagentTaskVirtualiza
 }
 
 // VirtualizedReference runs `subagent.task.virtualized_reference`.
-func (f *SubagentSupport) VirtualizedReference(request SubagentTaskVirtualizedReferenceRequest) (result SubagentTaskVirtualizedReferenceResponse, err error) {
+func (f *SubagentSupport) VirtualizedReference(request SubagentTaskVirtualizedReferenceRequest) (SubagentTaskVirtualizedReferenceResponse, error) {
+	var result SubagentTaskVirtualizedReferenceResponse
+	var err error
 	var response SubagentTaskVirtualizedReferenceResponse
 	if response, err = callOp[SubagentTaskVirtualizedReferenceResponse](f.client, "subagent.task.virtualized_reference", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6984,10 +7562,12 @@ func (f *WebTools) CloseAsync() *Future[struct{}] {
 }
 
 // FetchPage runs `web.fetch_page`.
-func (f *WebTools) FetchPage(request WebFetchPageRequest) (result WebFetchPageResponse, err error) {
+func (f *WebTools) FetchPage(request WebFetchPageRequest) (WebFetchPageResponse, error) {
+	var result WebFetchPageResponse
+	var err error
 	var response WebFetchPageResponse
 	if response, err = callOp[WebFetchPageResponse](f.client, "web.fetch_page", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -6998,10 +7578,12 @@ func (f *WebTools) FetchPageAsync(request WebFetchPageRequest) *Future[WebFetchP
 }
 
 // AgentTools runs `web.tools`.
-func (f *WebTools) AgentTools(request WebToolsRequest) (result WebToolsResponse, err error) {
+func (f *WebTools) AgentTools(request WebToolsRequest) (WebToolsResponse, error) {
+	var result WebToolsResponse
+	var err error
 	var response WebToolsResponse
 	if response, err = callOp[WebToolsResponse](f.client, "web.tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7039,10 +7621,12 @@ func (f *CodeEvaluator) CloseAsync() *Future[struct{}] {
 }
 
 // EvalCode runs `sandbox.eval_expression`.
-func (f *CodeEvaluator) EvalCode(request SandboxEvalExpressionRequest) (result SandboxEvalExpressionResponse, err error) {
+func (f *CodeEvaluator) EvalCode(request SandboxEvalExpressionRequest) (SandboxEvalExpressionResponse, error) {
+	var result SandboxEvalExpressionResponse
+	var err error
 	var response SandboxEvalExpressionResponse
 	if response, err = callOp[SandboxEvalExpressionResponse](f.client, "sandbox.eval_expression", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7053,11 +7637,13 @@ func (f *CodeEvaluator) EvalCodeAsync(request SandboxEvalExpressionRequest) *Fut
 }
 
 // AgentTools runs `sandbox.tools`.
-func (f *CodeEvaluator) AgentTools(request SandboxToolsRequest) (result SandboxToolsResponse, err error) {
+func (f *CodeEvaluator) AgentTools(request SandboxToolsRequest) (SandboxToolsResponse, error) {
+	var result SandboxToolsResponse
+	var err error
 	request.Tool = ptr("eval_code")
 	var response SandboxToolsResponse
 	if response, err = callOp[SandboxToolsResponse](f.client, "sandbox.tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7093,22 +7679,24 @@ func (f *TransactionalSideEffect) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-func (f *TransactionalSideEffect) executeImpl(ctx context.Context, request TransactionalSideEffectRunRequest, handler ToolHandler, statusLookup *ToolHandler, allowAsync bool) (result any, err error) {
+func (f *TransactionalSideEffect) executeImpl(ctx context.Context, request TransactionalSideEffectRunRequest, handler ToolHandler, statusLookup *ToolHandler, allowAsync bool) (any, error) {
+	var result any
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	request.RegisteredHandlers = registeredNames(namesOf(request.ToolName), map[string]*ToolHandler{"__ish_status_lookup": statusLookup})
 	var response any
 	if response, err = runEntryAs[any](ctx, f.client, "ish_ffi_transactional_side_effect_run_completion", request, handler.route(), routeMap(map[string]*ToolHandler{"__ish_status_lookup": statusLookup}), allowAsync, 0); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
 
 // Execute runs the host callback entry point `ish_ffi_transactional_side_effect_run`: the request, the host handler that serves every callback and the cancellation primitive.
-func (f *TransactionalSideEffect) Execute(ctx context.Context, request TransactionalSideEffectRunRequest, handler ToolHandler, statusLookup *ToolHandler) (result any, err error) {
+func (f *TransactionalSideEffect) Execute(ctx context.Context, request TransactionalSideEffectRunRequest, handler ToolHandler, statusLookup *ToolHandler) (any, error) {
 	return f.executeImpl(ctx, request, handler, statusLookup, false)
 }
 
@@ -7159,14 +7747,15 @@ func (f *MetricsInterceptor) CloseAsync() *Future[struct{}] {
 }
 
 // OnLifecycle runs `metrics.on_lifecycle`.
-func (f *MetricsInterceptor) OnLifecycle(request MetricsOnLifecycleRequest) (err error) {
+func (f *MetricsInterceptor) OnLifecycle(request MetricsOnLifecycleRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[MetricsOnLifecycleResponse](f.client, "metrics.on_lifecycle", request)
-	return
+	return err
 }
 
 // OnLifecycleAsync is the async form of OnLifecycle.
@@ -7175,14 +7764,15 @@ func (f *MetricsInterceptor) OnLifecycleAsync(request MetricsOnLifecycleRequest)
 }
 
 // RecordCall runs `metrics.record_call`.
-func (f *MetricsInterceptor) RecordCall(request MetricsRecordCallRequest) (err error) {
+func (f *MetricsInterceptor) RecordCall(request MetricsRecordCallRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[MetricsRecordCallResponse](f.client, "metrics.record_call", request)
-	return
+	return err
 }
 
 // RecordCallAsync is the async form of RecordCall.
@@ -7191,14 +7781,15 @@ func (f *MetricsInterceptor) RecordCallAsync(request MetricsRecordCallRequest) *
 }
 
 // RecordError runs `metrics.record_error`.
-func (f *MetricsInterceptor) RecordError(request MetricsRecordErrorRequest) (err error) {
+func (f *MetricsInterceptor) RecordError(request MetricsRecordErrorRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[MetricsRecordErrorResponse](f.client, "metrics.record_error", request)
-	return
+	return err
 }
 
 // RecordErrorAsync is the async form of RecordError.
@@ -7207,15 +7798,17 @@ func (f *MetricsInterceptor) RecordErrorAsync(request MetricsRecordErrorRequest)
 }
 
 // Snapshot runs `metrics.snapshot`.
-func (f *MetricsInterceptor) Snapshot(request MetricsSnapshotRequest) (result MetricsSnapshotResponse, err error) {
+func (f *MetricsInterceptor) Snapshot(request MetricsSnapshotRequest) (MetricsSnapshotResponse, error) {
+	var result MetricsSnapshotResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response MetricsSnapshotResponse
 	if response, err = callOp[MetricsSnapshotResponse](f.client, "metrics.snapshot", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7226,15 +7819,17 @@ func (f *MetricsInterceptor) SnapshotAsync(request MetricsSnapshotRequest) *Futu
 }
 
 // The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).
-func (f *MetricsInterceptor) Observer(request MetricsObserverRequest) (result MetricsObserverResponse, err error) {
+func (f *MetricsInterceptor) Observer(request MetricsObserverRequest) (MetricsObserverResponse, error) {
+	var result MetricsObserverResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response MetricsObserverResponse
 	if response, err = callOp[MetricsObserverResponse](f.client, "metrics.observer", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7343,14 +7938,15 @@ func (f *OTelInterceptor) Preset() *string {
 }
 
 // OnLifecycle runs `otel.exporter.on_lifecycle`.
-func (f *OTelInterceptor) OnLifecycle(request OtelExporterOnLifecycleRequest) (err error) {
+func (f *OTelInterceptor) OnLifecycle(request OtelExporterOnLifecycleRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[OtelExporterOnLifecycleResponse](f.client, "otel.exporter.on_lifecycle", request)
-	return
+	return err
 }
 
 // OnLifecycleAsync is the async form of OnLifecycle.
@@ -7359,15 +7955,17 @@ func (f *OTelInterceptor) OnLifecycleAsync(request OtelExporterOnLifecycleReques
 }
 
 // ExportedSpans runs `otel.exporter.spans`.
-func (f *OTelInterceptor) ExportedSpans(request OtelExporterSpansRequest) (result OtelExporterSpansResponse, err error) {
+func (f *OTelInterceptor) ExportedSpans(request OtelExporterSpansRequest) (OtelExporterSpansResponse, error) {
+	var result OtelExporterSpansResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response OtelExporterSpansResponse
 	if response, err = callOp[OtelExporterSpansResponse](f.client, "otel.exporter.spans", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7378,15 +7976,17 @@ func (f *OTelInterceptor) ExportedSpansAsync(request OtelExporterSpansRequest) *
 }
 
 // The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).
-func (f *OTelInterceptor) Observer(request OtelExporterObserverRequest) (result OtelExporterObserverResponse, err error) {
+func (f *OTelInterceptor) Observer(request OtelExporterObserverRequest) (OtelExporterObserverResponse, error) {
+	var result OtelExporterObserverResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response OtelExporterObserverResponse
 	if response, err = callOp[OtelExporterObserverResponse](f.client, "otel.exporter.observer", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7397,15 +7997,17 @@ func (f *OTelInterceptor) ObserverAsync(request OtelExporterObserverRequest) *Fu
 }
 
 // The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).
-func (f *OTelInterceptor) Describe(request OtelExporterDescribeRequest) (result OtelExporterDescribeResponse, err error) {
+func (f *OTelInterceptor) Describe(request OtelExporterDescribeRequest) (OtelExporterDescribeResponse, error) {
+	var result OtelExporterDescribeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response OtelExporterDescribeResponse
 	if response, err = callOp[OtelExporterDescribeResponse](f.client, "otel.exporter.describe", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7466,15 +8068,17 @@ func (f *McpClient) Transport() *McpTransportStartResponseTransport {
 }
 
 // The server's tools (tools/list, every page).
-func (f *McpClient) ListTools(request McpTransportListToolsRequest) (result McpTransportListToolsResponse, err error) {
+func (f *McpClient) ListTools(request McpTransportListToolsRequest) (McpTransportListToolsResponse, error) {
+	var result McpTransportListToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpTransportListToolsResponse
 	if response, err = callOp[McpTransportListToolsResponse](f.client, "mcp.transport.list_tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7485,15 +8089,17 @@ func (f *McpClient) ListToolsAsync(request McpTransportListToolsRequest) *Future
 }
 
 // Call one tool (tools/call); returns its text result (an error result's text included).
-func (f *McpClient) CallTool(request McpTransportCallToolRequest) (result McpTransportCallToolResponse, err error) {
+func (f *McpClient) CallTool(request McpTransportCallToolRequest) (McpTransportCallToolResponse, error) {
+	var result McpTransportCallToolResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpTransportCallToolResponse
 	if response, err = callOp[McpTransportCallToolResponse](f.client, "mcp.transport.call_tool", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7504,15 +8110,17 @@ func (f *McpClient) CallToolAsync(request McpTransportCallToolRequest) *Future[M
 }
 
 // The server's resources (resources/list, every page).
-func (f *McpClient) ListResources(request McpTransportListResourcesRequest) (result McpTransportListResourcesResponse, err error) {
+func (f *McpClient) ListResources(request McpTransportListResourcesRequest) (McpTransportListResourcesResponse, error) {
+	var result McpTransportListResourcesResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpTransportListResourcesResponse
 	if response, err = callOp[McpTransportListResourcesResponse](f.client, "mcp.transport.list_resources", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7523,15 +8131,17 @@ func (f *McpClient) ListResourcesAsync(request McpTransportListResourcesRequest)
 }
 
 // Read one resource (resources/read).
-func (f *McpClient) ReadResource(request McpTransportReadResourceRequest) (result McpTransportReadResourceResponse, err error) {
+func (f *McpClient) ReadResource(request McpTransportReadResourceRequest) (McpTransportReadResourceResponse, error) {
+	var result McpTransportReadResourceResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpTransportReadResourceResponse
 	if response, err = callOp[McpTransportReadResourceResponse](f.client, "mcp.transport.read_resource", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7542,15 +8152,17 @@ func (f *McpClient) ReadResourceAsync(request McpTransportReadResourceRequest) *
 }
 
 // The server's prompts (prompts/list, every page).
-func (f *McpClient) ListPrompts(request McpTransportListPromptsRequest) (result McpTransportListPromptsResponse, err error) {
+func (f *McpClient) ListPrompts(request McpTransportListPromptsRequest) (McpTransportListPromptsResponse, error) {
+	var result McpTransportListPromptsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpTransportListPromptsResponse
 	if response, err = callOp[McpTransportListPromptsResponse](f.client, "mcp.transport.list_prompts", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7561,15 +8173,17 @@ func (f *McpClient) ListPromptsAsync(request McpTransportListPromptsRequest) *Fu
 }
 
 // Get one prompt (prompts/get).
-func (f *McpClient) GetPrompt(request McpTransportGetPromptRequest) (result McpTransportGetPromptResponse, err error) {
+func (f *McpClient) GetPrompt(request McpTransportGetPromptRequest) (McpTransportGetPromptResponse, error) {
+	var result McpTransportGetPromptResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpTransportGetPromptResponse
 	if response, err = callOp[McpTransportGetPromptResponse](f.client, "mcp.transport.get_prompt", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7580,15 +8194,17 @@ func (f *McpClient) GetPromptAsync(request McpTransportGetPromptRequest) *Future
 }
 
 // Send any MCP request method; returns its result.
-func (f *McpClient) Request(request McpTransportRequestRequest) (result McpTransportRequestResponse, err error) {
+func (f *McpClient) Request(request McpTransportRequestRequest) (McpTransportRequestResponse, error) {
+	var result McpTransportRequestResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpTransportRequestResponse
 	if response, err = callOp[McpTransportRequestResponse](f.client, "mcp.transport.request", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7599,14 +8215,15 @@ func (f *McpClient) RequestAsync(request McpTransportRequestRequest) *Future[Mcp
 }
 
 // Notify runs `mcp.transport.notify`.
-func (f *McpClient) Notify(request McpTransportNotifyRequest) (err error) {
+func (f *McpClient) Notify(request McpTransportNotifyRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[McpTransportNotifyResponse](f.client, "mcp.transport.notify", request)
-	return
+	return err
 }
 
 // NotifyAsync is the async form of Notify.
@@ -7615,15 +8232,17 @@ func (f *McpClient) NotifyAsync(request McpTransportNotifyRequest) *Future[struc
 }
 
 // List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.
-func (f *McpClient) AgentTools(request McpTransportAgentToolsRequest) (result McpTransportAgentToolsResponse, err error) {
+func (f *McpClient) AgentTools(request McpTransportAgentToolsRequest) (McpTransportAgentToolsResponse, error) {
+	var result McpTransportAgentToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpTransportAgentToolsResponse
 	if response, err = callOp[McpTransportAgentToolsResponse](f.client, "mcp.transport.agent_tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7675,15 +8294,17 @@ func (f *McpToolSet) CloseAsync() *Future[struct{}] {
 }
 
 // List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.
-func (f *McpToolSet) Tools(request McpTransportAgentToolsRequest) (result McpTransportAgentToolsResponse, err error) {
+func (f *McpToolSet) Tools(request McpTransportAgentToolsRequest) (McpTransportAgentToolsResponse, error) {
+	var result McpTransportAgentToolsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpTransportAgentToolsResponse
 	if response, err = callOp[McpTransportAgentToolsResponse](f.client, "mcp.transport.agent_tools", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7721,11 +8342,13 @@ func (f *ModelProviders) CloseAsync() *Future[struct{}] {
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) Anthropic(request ModelConfigRequest) (result ModelConfigResponse, err error) {
+func (f *ModelProviders) Anthropic(request ModelConfigRequest) (ModelConfigResponse, error) {
+	var result ModelConfigResponse
+	var err error
 	request.Provider = ptr(ModelConfigRequestProvider("anthropic"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7736,11 +8359,13 @@ func (f *ModelProviders) AnthropicAsync(request ModelConfigRequest) *Future[Mode
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) Gemini(request ModelConfigRequest) (result ModelConfigResponse, err error) {
+func (f *ModelProviders) Gemini(request ModelConfigRequest) (ModelConfigResponse, error) {
+	var result ModelConfigResponse
+	var err error
 	request.Provider = ptr(ModelConfigRequestProvider("gemini"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7751,11 +8376,13 @@ func (f *ModelProviders) GeminiAsync(request ModelConfigRequest) *Future[ModelCo
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) OpenaiChat(request ModelConfigRequest) (result ModelConfigResponse, err error) {
+func (f *ModelProviders) OpenaiChat(request ModelConfigRequest) (ModelConfigResponse, error) {
+	var result ModelConfigResponse
+	var err error
 	request.Provider = ptr(ModelConfigRequestProvider("openai_chat"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7766,11 +8393,13 @@ func (f *ModelProviders) OpenaiChatAsync(request ModelConfigRequest) *Future[Mod
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) OpenaiResponses(request ModelConfigRequest) (result ModelConfigResponse, err error) {
+func (f *ModelProviders) OpenaiResponses(request ModelConfigRequest) (ModelConfigResponse, error) {
+	var result ModelConfigResponse
+	var err error
 	request.Provider = ptr(ModelConfigRequestProvider("openai_responses"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7781,11 +8410,13 @@ func (f *ModelProviders) OpenaiResponsesAsync(request ModelConfigRequest) *Futur
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) OpenaiCompatible(request ModelConfigRequest) (result ModelConfigResponse, err error) {
+func (f *ModelProviders) OpenaiCompatible(request ModelConfigRequest) (ModelConfigResponse, error) {
+	var result ModelConfigResponse
+	var err error
 	request.Provider = ptr(ModelConfigRequestProvider("openai_compatible"))
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7796,10 +8427,12 @@ func (f *ModelProviders) OpenaiCompatibleAsync(request ModelConfigRequest) *Futu
 }
 
 // Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.
-func (f *ModelProviders) Resolve(request ModelConfigRequest) (result ModelConfigResponse, err error) {
+func (f *ModelProviders) Resolve(request ModelConfigRequest) (ModelConfigResponse, error) {
+	var result ModelConfigResponse
+	var err error
 	var response ModelConfigResponse
 	if response, err = callOp[ModelConfigResponse](f.client, "model.config", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7851,15 +8484,17 @@ func (f *RunnerRegisters) CloseAsync() *Future[struct{}] {
 }
 
 // Get runs `runner.registers.get`.
-func (f *RunnerRegisters) Get(request RunnerRegistersGetRequest) (result RunnerRegistersGetResponse, err error) {
+func (f *RunnerRegisters) Get(request RunnerRegistersGetRequest) (RunnerRegistersGetResponse, error) {
+	var result RunnerRegistersGetResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response RunnerRegistersGetResponse
 	if response, err = callOp[RunnerRegistersGetResponse](f.client, "runner.registers.get", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7870,14 +8505,15 @@ func (f *RunnerRegisters) GetAsync(request RunnerRegistersGetRequest) *Future[Ru
 }
 
 // Set runs `runner.registers.set`.
-func (f *RunnerRegisters) Set(request RunnerRegistersSetRequest) (err error) {
+func (f *RunnerRegisters) Set(request RunnerRegistersSetRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[RunnerRegistersSetResponse](f.client, "runner.registers.set", request)
-	return
+	return err
 }
 
 // SetAsync is the async form of Set.
@@ -7886,15 +8522,17 @@ func (f *RunnerRegisters) SetAsync(request RunnerRegistersSetRequest) *Future[st
 }
 
 // Publish runs `runner.registers.publish`.
-func (f *RunnerRegisters) Publish(request RunnerRegistersPublishRequest) (result RunnerRegistersPublishResponse, err error) {
+func (f *RunnerRegisters) Publish(request RunnerRegistersPublishRequest) (RunnerRegistersPublishResponse, error) {
+	var result RunnerRegistersPublishResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response RunnerRegistersPublishResponse
 	if response, err = callOp[RunnerRegistersPublishResponse](f.client, "runner.registers.publish", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7905,15 +8543,17 @@ func (f *RunnerRegisters) PublishAsync(request RunnerRegistersPublishRequest) *F
 }
 
 // Defer runs `runner.registers.defer`.
-func (f *RunnerRegisters) Defer(request RunnerRegistersDeferRequest) (result RunnerRegistersDeferResponse, err error) {
+func (f *RunnerRegisters) Defer(request RunnerRegistersDeferRequest) (RunnerRegistersDeferResponse, error) {
+	var result RunnerRegistersDeferResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response RunnerRegistersDeferResponse
 	if response, err = callOp[RunnerRegistersDeferResponse](f.client, "runner.registers.defer", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7924,15 +8564,17 @@ func (f *RunnerRegisters) DeferAsync(request RunnerRegistersDeferRequest) *Futur
 }
 
 // Finish runs `runner.registers.finish`.
-func (f *RunnerRegisters) Finish(request RunnerRegistersFinishRequest) (result RunnerRegistersFinishResponse, err error) {
+func (f *RunnerRegisters) Finish(request RunnerRegistersFinishRequest) (RunnerRegistersFinishResponse, error) {
+	var result RunnerRegistersFinishResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response RunnerRegistersFinishResponse
 	if response, err = callOp[RunnerRegistersFinishResponse](f.client, "runner.registers.finish", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -7943,15 +8585,17 @@ func (f *RunnerRegisters) FinishAsync(request RunnerRegistersFinishRequest) *Fut
 }
 
 // Copy runs `runner.registers.clone`.
-func (f *RunnerRegisters) Copy(request RunnerRegistersCloneRequest) (result RunnerRegistersCloneResponse, err error) {
+func (f *RunnerRegisters) Copy(request RunnerRegistersCloneRequest) (RunnerRegistersCloneResponse, error) {
+	var result RunnerRegistersCloneResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response RunnerRegistersCloneResponse
 	if response, err = callOp[RunnerRegistersCloneResponse](f.client, "runner.registers.clone", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8003,14 +8647,15 @@ func (f *McpServer) CloseAsync() *Future[struct{}] {
 }
 
 // Configure runs `mcp.server.configure`.
-func (f *McpServer) Configure(request McpServerConfigureRequest) (err error) {
+func (f *McpServer) Configure(request McpServerConfigureRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[McpServerConfigureResponse](f.client, "mcp.server.configure", request)
-	return
+	return err
 }
 
 // ConfigureAsync is the async form of Configure.
@@ -8019,15 +8664,17 @@ func (f *McpServer) ConfigureAsync(request McpServerConfigureRequest) *Future[st
 }
 
 // Register runs `mcp.server.register`.
-func (f *McpServer) Register(request McpServerRegisterRequest) (result McpServerRegisterResponse, err error) {
+func (f *McpServer) Register(request McpServerRegisterRequest) (McpServerRegisterResponse, error) {
+	var result McpServerRegisterResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpServerRegisterResponse
 	if response, err = callOp[McpServerRegisterResponse](f.client, "mcp.server.register", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8037,21 +8684,23 @@ func (f *McpServer) RegisterAsync(request McpServerRegisterRequest) *Future[McpS
 	return spawn(func() (McpServerRegisterResponse, error) { return f.Register(request) })
 }
 
-func (f *McpServer) handleImpl(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler, allowAsync bool) (result McpServerHandleResponse, err error) {
+func (f *McpServer) handleImpl(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler, allowAsync bool) (McpServerHandleResponse, error) {
+	var result McpServerHandleResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpServerHandleResponse
 	if response, err = runHandlersAs[McpServerHandleResponse](ctx, f.client, "mcp.server.handle", request, pointers(handlers), allowAsync); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
 
 // Handle runs `mcp.server.handle` with one host handler per registered name (the names `register` answered).
-func (f *McpServer) Handle(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler) (result McpServerHandleResponse, err error) {
+func (f *McpServer) Handle(ctx context.Context, request McpServerHandleRequest, handlers map[string]ToolHandler) (McpServerHandleResponse, error) {
 	return f.handleImpl(ctx, request, handlers, false)
 }
 
@@ -8060,21 +8709,23 @@ func (f *McpServer) HandleAsync(ctx context.Context, request McpServerHandleRequ
 	return spawn(func() (McpServerHandleResponse, error) { return f.handleImpl(ctx, request, handlers, true) })
 }
 
-func (f *McpServer) serveStdioImpl(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler, allowAsync bool) (result McpServerServeStdioResponse, err error) {
+func (f *McpServer) serveStdioImpl(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler, allowAsync bool) (McpServerServeStdioResponse, error) {
+	var result McpServerServeStdioResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response McpServerServeStdioResponse
 	if response, err = runHandlersAs[McpServerServeStdioResponse](ctx, f.client, "mcp.server.serve_stdio", request, pointers(handlers), allowAsync); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
 
 // ServeStdio runs `mcp.server.serve_stdio` with one host handler per registered name (the names `register` answered).
-func (f *McpServer) ServeStdio(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler) (result McpServerServeStdioResponse, err error) {
+func (f *McpServer) ServeStdio(ctx context.Context, request McpServerServeStdioRequest, handlers map[string]ToolHandler) (McpServerServeStdioResponse, error) {
 	return f.serveStdioImpl(ctx, request, handlers, false)
 }
 
@@ -8125,14 +8776,15 @@ func (f *WorkflowGraphBuilder) CloseAsync() *Future[struct{}] {
 }
 
 // Configure runs `workflow.graph.configure`.
-func (f *WorkflowGraphBuilder) Configure(request WorkflowGraphConfigureRequest) (err error) {
+func (f *WorkflowGraphBuilder) Configure(request WorkflowGraphConfigureRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[WorkflowGraphConfigureResponse](f.client, "workflow.graph.configure", request)
-	return
+	return err
 }
 
 // ConfigureAsync is the async form of Configure.
@@ -8141,15 +8793,17 @@ func (f *WorkflowGraphBuilder) ConfigureAsync(request WorkflowGraphConfigureRequ
 }
 
 // AddNode runs `workflow.graph.add_node`.
-func (f *WorkflowGraphBuilder) AddNode(request WorkflowGraphAddNodeRequest) (result WorkflowGraphAddNodeResponse, err error) {
+func (f *WorkflowGraphBuilder) AddNode(request WorkflowGraphAddNodeRequest) (WorkflowGraphAddNodeResponse, error) {
+	var result WorkflowGraphAddNodeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response WorkflowGraphAddNodeResponse
 	if response, err = callOp[WorkflowGraphAddNodeResponse](f.client, "workflow.graph.add_node", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8160,15 +8814,17 @@ func (f *WorkflowGraphBuilder) AddNodeAsync(request WorkflowGraphAddNodeRequest)
 }
 
 // AddEdge runs `workflow.graph.add_edge`.
-func (f *WorkflowGraphBuilder) AddEdge(request WorkflowGraphAddEdgeRequest) (result WorkflowGraphAddEdgeResponse, err error) {
+func (f *WorkflowGraphBuilder) AddEdge(request WorkflowGraphAddEdgeRequest) (WorkflowGraphAddEdgeResponse, error) {
+	var result WorkflowGraphAddEdgeResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response WorkflowGraphAddEdgeResponse
 	if response, err = callOp[WorkflowGraphAddEdgeResponse](f.client, "workflow.graph.add_edge", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8179,14 +8835,15 @@ func (f *WorkflowGraphBuilder) AddEdgeAsync(request WorkflowGraphAddEdgeRequest)
 }
 
 // AddParallel runs `workflow.graph.add_parallel`.
-func (f *WorkflowGraphBuilder) AddParallel(request WorkflowGraphAddParallelRequest) (err error) {
+func (f *WorkflowGraphBuilder) AddParallel(request WorkflowGraphAddParallelRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[WorkflowGraphAddParallelResponse](f.client, "workflow.graph.add_parallel", request)
-	return
+	return err
 }
 
 // AddParallelAsync is the async form of AddParallel.
@@ -8195,15 +8852,17 @@ func (f *WorkflowGraphBuilder) AddParallelAsync(request WorkflowGraphAddParallel
 }
 
 // AddConditional runs `workflow.graph.add_conditional`.
-func (f *WorkflowGraphBuilder) AddConditional(request WorkflowGraphAddConditionalRequest) (result WorkflowGraphAddConditionalResponse, err error) {
+func (f *WorkflowGraphBuilder) AddConditional(request WorkflowGraphAddConditionalRequest) (WorkflowGraphAddConditionalResponse, error) {
+	var result WorkflowGraphAddConditionalResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response WorkflowGraphAddConditionalResponse
 	if response, err = callOp[WorkflowGraphAddConditionalResponse](f.client, "workflow.graph.add_conditional", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8214,14 +8873,15 @@ func (f *WorkflowGraphBuilder) AddConditionalAsync(request WorkflowGraphAddCondi
 }
 
 // SetReducer runs `workflow.graph.set_reducer`.
-func (f *WorkflowGraphBuilder) SetReducer(request WorkflowGraphSetReducerRequest) (err error) {
+func (f *WorkflowGraphBuilder) SetReducer(request WorkflowGraphSetReducerRequest) error {
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return err
 	}
 	request.Handle = ptr(id)
 	_, err = callOp[WorkflowGraphSetReducerResponse](f.client, "workflow.graph.set_reducer", request)
-	return
+	return err
 }
 
 // SetReducerAsync is the async form of SetReducer.
@@ -8230,15 +8890,17 @@ func (f *WorkflowGraphBuilder) SetReducerAsync(request WorkflowGraphSetReducerRe
 }
 
 // Build runs `workflow.graph.build`.
-func (f *WorkflowGraphBuilder) Build(request WorkflowGraphBuildRequest) (result WorkflowGraphBuildResponse, err error) {
+func (f *WorkflowGraphBuilder) Build(request WorkflowGraphBuildRequest) (WorkflowGraphBuildResponse, error) {
+	var result WorkflowGraphBuildResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response WorkflowGraphBuildResponse
 	if response, err = callOp[WorkflowGraphBuildResponse](f.client, "workflow.graph.build", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8249,15 +8911,17 @@ func (f *WorkflowGraphBuilder) BuildAsync(request WorkflowGraphBuildRequest) *Fu
 }
 
 // Give exactly one of graph and handle.
-func (f *WorkflowGraphBuilder) Validate(request WorkflowGraphValidateRequest) (result WorkflowGraphValidateResponse, err error) {
+func (f *WorkflowGraphBuilder) Validate(request WorkflowGraphValidateRequest) (WorkflowGraphValidateResponse, error) {
+	var result WorkflowGraphValidateResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response WorkflowGraphValidateResponse
 	if response, err = callOp[WorkflowGraphValidateResponse](f.client, "workflow.graph.validate", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8309,15 +8973,17 @@ func (f *A2ARouter) CloseAsync() *Future[struct{}] {
 }
 
 // RegisterEndpoint runs `a2a.endpoint.register`.
-func (f *A2ARouter) RegisterEndpoint(request A2aEndpointRegisterRequest) (result A2aEndpointRegisterResponse, err error) {
+func (f *A2ARouter) RegisterEndpoint(request A2aEndpointRegisterRequest) (A2aEndpointRegisterResponse, error) {
+	var result A2aEndpointRegisterResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response A2aEndpointRegisterResponse
 	if response, err = callOp[A2aEndpointRegisterResponse](f.client, "a2a.endpoint.register", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8328,15 +8994,17 @@ func (f *A2ARouter) RegisterEndpointAsync(request A2aEndpointRegisterRequest) *F
 }
 
 // UnregisterEndpoint runs `a2a.endpoint.unregister`.
-func (f *A2ARouter) UnregisterEndpoint(request A2aEndpointUnregisterRequest) (result A2aEndpointUnregisterResponse, err error) {
+func (f *A2ARouter) UnregisterEndpoint(request A2aEndpointUnregisterRequest) (A2aEndpointUnregisterResponse, error) {
+	var result A2aEndpointUnregisterResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response A2aEndpointUnregisterResponse
 	if response, err = callOp[A2aEndpointUnregisterResponse](f.client, "a2a.endpoint.unregister", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8347,15 +9015,17 @@ func (f *A2ARouter) UnregisterEndpointAsync(request A2aEndpointUnregisterRequest
 }
 
 // CreateMessage runs `a2a.message.create`.
-func (f *A2ARouter) CreateMessage(request A2aMessageCreateRequest) (result A2aMessageCreateResponse, err error) {
+func (f *A2ARouter) CreateMessage(request A2aMessageCreateRequest) (A2aMessageCreateResponse, error) {
+	var result A2aMessageCreateResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response A2aMessageCreateResponse
 	if response, err = callOp[A2aMessageCreateResponse](f.client, "a2a.message.create", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8366,15 +9036,17 @@ func (f *A2ARouter) CreateMessageAsync(request A2aMessageCreateRequest) *Future[
 }
 
 // AppendMessage runs `a2a.message.append`.
-func (f *A2ARouter) AppendMessage(request A2aMessageAppendRequest) (result A2aMessageAppendResponse, err error) {
+func (f *A2ARouter) AppendMessage(request A2aMessageAppendRequest) (A2aMessageAppendResponse, error) {
+	var result A2aMessageAppendResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response A2aMessageAppendResponse
 	if response, err = callOp[A2aMessageAppendResponse](f.client, "a2a.message.append", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8385,15 +9057,17 @@ func (f *A2ARouter) AppendMessageAsync(request A2aMessageAppendRequest) *Future[
 }
 
 // RouteMessage runs `a2a.message.route`.
-func (f *A2ARouter) RouteMessage(request A2aMessageRouteRequest) (result A2aMessageRouteResponse, err error) {
+func (f *A2ARouter) RouteMessage(request A2aMessageRouteRequest) (A2aMessageRouteResponse, error) {
+	var result A2aMessageRouteResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response A2aMessageRouteResponse
 	if response, err = callOp[A2aMessageRouteResponse](f.client, "a2a.message.route", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8404,15 +9078,17 @@ func (f *A2ARouter) RouteMessageAsync(request A2aMessageRouteRequest) *Future[A2
 }
 
 // History runs `a2a.history`.
-func (f *A2ARouter) History(request A2aHistoryRequest) (result A2aHistoryResponse, err error) {
+func (f *A2ARouter) History(request A2aHistoryRequest) (A2aHistoryResponse, error) {
+	var result A2aHistoryResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response A2aHistoryResponse
 	if response, err = callOp[A2aHistoryResponse](f.client, "a2a.history", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8423,15 +9099,17 @@ func (f *A2ARouter) HistoryAsync(request A2aHistoryRequest) *Future[A2aHistoryRe
 }
 
 // Stats runs `a2a.stats`.
-func (f *A2ARouter) Stats(request A2aStatsRequest) (result A2aStatsResponse, err error) {
+func (f *A2ARouter) Stats(request A2aStatsRequest) (A2aStatsResponse, error) {
+	var result A2aStatsResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response A2aStatsResponse
 	if response, err = callOp[A2aStatsResponse](f.client, "a2a.stats", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8442,10 +9120,12 @@ func (f *A2ARouter) StatsAsync(request A2aStatsRequest) *Future[A2aStatsResponse
 }
 
 // Limits runs `a2a.limits`.
-func (f *A2ARouter) Limits(request A2aLimitsRequest) (result A2aLimitsResponse, err error) {
+func (f *A2ARouter) Limits(request A2aLimitsRequest) (A2aLimitsResponse, error) {
+	var result A2aLimitsResponse
+	var err error
 	var response A2aLimitsResponse
 	if response, err = callOp[A2aLimitsResponse](f.client, "a2a.limits", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8456,15 +9136,17 @@ func (f *A2ARouter) LimitsAsync(request A2aLimitsRequest) *Future[A2aLimitsRespo
 }
 
 // Clear runs `a2a.clear`.
-func (f *A2ARouter) Clear(request A2aClearRequest) (result A2aClearResponse, err error) {
+func (f *A2ARouter) Clear(request A2aClearRequest) (A2aClearResponse, error) {
+	var result A2aClearResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response A2aClearResponse
 	if response, err = callOp[A2aClearResponse](f.client, "a2a.clear", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8474,21 +9156,23 @@ func (f *A2ARouter) ClearAsync(request A2aClearRequest) *Future[A2aClearResponse
 	return spawn(func() (A2aClearResponse, error) { return f.Clear(request) })
 }
 
-func (f *A2ARouter) sendImpl(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler, allowAsync bool) (result A2aMessageSendResponse, err error) {
+func (f *A2ARouter) sendImpl(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler, allowAsync bool) (A2aMessageSendResponse, error) {
+	var result A2aMessageSendResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response A2aMessageSendResponse
 	if response, err = runHandlersAs[A2aMessageSendResponse](ctx, f.client, "a2a.message.send", request, pointers(handlers), allowAsync); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
 
 // Send runs `a2a.message.send` with one host handler per registered name (the names `register` answered).
-func (f *A2ARouter) Send(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler) (result A2aMessageSendResponse, err error) {
+func (f *A2ARouter) Send(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler) (A2aMessageSendResponse, error) {
 	return f.sendImpl(ctx, request, handlers, false)
 }
 
@@ -8539,15 +9223,17 @@ func (f *ACPServer) CloseAsync() *Future[struct{}] {
 }
 
 // HandleRpc runs `acp.handle_rpc`.
-func (f *ACPServer) HandleRpc(request AcpHandleRpcRequest) (result AcpHandleRpcResponse, err error) {
+func (f *ACPServer) HandleRpc(request AcpHandleRpcRequest) (AcpHandleRpcResponse, error) {
+	var result AcpHandleRpcResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AcpHandleRpcResponse
 	if response, err = callOp[AcpHandleRpcResponse](f.client, "acp.handle_rpc", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8558,15 +9244,17 @@ func (f *ACPServer) HandleRpcAsync(request AcpHandleRpcRequest) *Future[AcpHandl
 }
 
 // CompleteTurn runs `acp.complete_turn`.
-func (f *ACPServer) CompleteTurn(request AcpCompleteTurnRequest) (result AcpCompleteTurnResponse, err error) {
+func (f *ACPServer) CompleteTurn(request AcpCompleteTurnRequest) (AcpCompleteTurnResponse, error) {
+	var result AcpCompleteTurnResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AcpCompleteTurnResponse
 	if response, err = callOp[AcpCompleteTurnResponse](f.client, "acp.complete_turn", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8577,15 +9265,17 @@ func (f *ACPServer) CompleteTurnAsync(request AcpCompleteTurnRequest) *Future[Ac
 }
 
 // SessionStatus runs `acp.session_status`.
-func (f *ACPServer) SessionStatus(request AcpSessionStatusRequest) (result AcpSessionStatusResponse, err error) {
+func (f *ACPServer) SessionStatus(request AcpSessionStatusRequest) (AcpSessionStatusResponse, error) {
+	var result AcpSessionStatusResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AcpSessionStatusResponse
 	if response, err = callOp[AcpSessionStatusResponse](f.client, "acp.session_status", request); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
@@ -8595,21 +9285,23 @@ func (f *ACPServer) SessionStatusAsync(request AcpSessionStatusRequest) *Future[
 	return spawn(func() (AcpSessionStatusResponse, error) { return f.SessionStatus(request) })
 }
 
-func (f *ACPServer) serveRpcImpl(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler, allowAsync bool) (result AcpServeRpcResponse, err error) {
+func (f *ACPServer) serveRpcImpl(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler, allowAsync bool) (AcpServeRpcResponse, error) {
+	var result AcpServeRpcResponse
+	var err error
 	var id string
 	if id, err = f.handle.id(); err != nil {
-		return
+		return result, err
 	}
 	request.Handle = ptr(id)
 	var response AcpServeRpcResponse
 	if response, err = runHandlersAs[AcpServeRpcResponse](ctx, f.client, "acp.serve_rpc", request, pointers(handlers), allowAsync); err != nil {
-		return
+		return result, err
 	}
 	return response, nil
 }
 
 // ServeRpc runs `acp.serve_rpc` with one host handler per registered name (the names `register` answered).
-func (f *ACPServer) ServeRpc(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) (result AcpServeRpcResponse, err error) {
+func (f *ACPServer) ServeRpc(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) (AcpServeRpcResponse, error) {
 	return f.serveRpcImpl(ctx, request, handlers, false)
 }
 

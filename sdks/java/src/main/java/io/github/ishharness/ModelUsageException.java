@@ -8,26 +8,16 @@ import java.util.*;
 /** agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message. */
 public final class ModelUsageException extends IshException {
   /** A ModelUsage error (code model_usage_error) with its details. */
-  public ModelUsageException(String message, JsonNode details) {
-    super(message, "model_usage_error", details);
+  public ModelUsageException(String message, ModelUsageDetails details) {
+    super(message, "model_usage_error", ModelUsageDetails.encode(details));
   }
 
   ModelUsageException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `reason` detail, when present and of its type. */
-  public Optional<String> reason() {
-    return Json.opt(details, "reason", Json::asString);
-  }
-
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ModelUsageDetails typedDetails() {
+    return ModelUsageDetails.decode(details);
   }
 }

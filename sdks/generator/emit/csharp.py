@@ -63,7 +63,7 @@ class Emitter(ClassesMixin):
                     self.unions[v] = n
         public = set(self.T) | set(d["facades"])
         for reserved in ("Session", "Route", "Library", "Runtime", "Codec", "Errors", "NativeToken", "HandleCell", "Prepared", "FloatConverter", "IshUnion",
-                         "OpenEnumConverter", "UnionConverter", "IshClient", "IshException", "ClientOptions", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
+                         "OpenEnumConverter", "UnionConverter", "Client", "IshException", "ClientOptions", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
                          "AgentStream", "ModelChunks", "AsyncDelegationFleet", "AgentHttpServer", "Dispatch"):
             if reserved in public:
                 raise SystemExit(f"description type {reserved} collides with an SDK runtime type")
@@ -148,7 +148,7 @@ class Emitter(ClassesMixin):
         if t["open"] and not t.get("union_member"):
             if "Extra" in names:
                 raise SystemExit(f"{n} has a member named Extra")
-            lines.append("    /// <summary>Members this SDK version does not know, kept as given.</summary>\n    [JsonExtensionData]\n    public Dictionary<string, JsonElement>? Extra { get; init; }\n\n")
+            lines.append("    /// <summary>Members this SDK version does not know, kept as given.</summary>\n    [JsonExtensionData]\n    public Dictionary<string, JsonElement> Extra { get; init; } = new();\n\n")
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
             lines.append(f"    /// <summary>The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest.</summary>\n"
@@ -176,29 +176,33 @@ class Emitter(ClassesMixin):
         for c, v in classes.items():
             first = v["codes"][0]
             for code in v["codes"]:
-                arms.append(f"            {lit(code)} => new {c}Exception({lit(code)}, message, details, cause),\n")
-            props, init_props, members = [], [], set()
+                arms.append(f"        [{lit(code)}] = (code, message, details, cause) => new {c}Exception(code, message, details, cause),\n")
+            props, init_props, members, typed = [], [], set(), []
             for dname, spec in v["details"].items():
                 ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
                 ts = [x for x in ts if x != "null"]
                 single = len(ts) == 1
                 ty = DETAIL_KINDS[ts[0]] if single else "JsonElement"
                 reader = DETAIL_READERS[ts[0]] if single else "DetailJson"
-                name = pascal(dname)
+                record_name = pascal(dname)
+                name = record_name
                 if name in EXCEPTION_MEMBERS or name == f"{c}Exception" or name in members:
                     name = "Detail" + name
                 members.add(name)
+                typed.append(f"{record_name} = {name}")
                 props.append(f"    /// <summary>The error's details.{dname} member (absent or of another type: null).</summary>\n    public {ty}? {name} => {reader}({lit(dname)});\n\n")
-                init_props.append(f'    /// <summary>The details.{dname} member.</summary>\n    [JsonPropertyName({lit(dname)})]\n    public {ty}? {name} {{ get; init; }}\n\n')
+                init_props.append(f'    /// <summary>The details.{dname} member.</summary>\n    [JsonPropertyName({lit(dname)})]\n    public {ty}? {record_name} {{ get; init; }}\n\n')
             if v["details"]:
                 details_records.append(f"/// <summary>The details members of an {c} error.</summary>\npublic sealed record {c}Details\n{{\n" + "".join(init_props).rstrip("\n") + "\n}\n\n")
                 ctor = (f"    /// <summary>An {c} error (code {first}) with typed details; details that are not an object are carried as {{\"value\": ...}}.</summary>\n"
                         f"    public {c}Exception(string message, {c}Details? details = null, Exception? cause = null)\n        : base({lit(first)}, message, details is null ? null : Codec.ToElement(details), cause)\n    {{\n    }}\n\n")
             else:
                 ctor = (f"    /// <summary>An {c} error (code {first}).</summary>\n    public {c}Exception(string message, Exception? cause = null)\n        : base({lit(first)}, message, null, cause)\n    {{\n    }}\n\n")
+            accessor = (f"    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>\n    public {c}Details TypedDetails() => new() {{ {', '.join(typed)} }};\n\n"
+                        if v["details"] else "")
             exceptions.append(doc(v["doc"]) + f"public sealed class {c}Exception : IshException\n{{\n{ctor}"
                               f"    internal {c}Exception(string code, string message, JsonElement details, Exception? cause)\n        : base(code, message, details, cause)\n    {{\n    }}\n\n"
-                              + "".join(props).rstrip("\n") + "\n}\n\n")
+                              + ("".join(props) + accessor).rstrip("\n") + "\n}\n\n")
         return BANNER + tpl((HERE / "csharp" / "Errors.cs").read_text(encoding="utf-8"), arms="".join(arms), classes="".join(details_records) + "".join(exceptions).rstrip("\n") + "\n")
 
     # ---- handlers ----
@@ -273,16 +277,9 @@ class Emitter(ClassesMixin):
     # ---- client ----
     def call_method(self, name: str, op: str, req: str | None, resp: str | None, docs: str = "") -> str:
         rq, rs = req or "JsonElement", self.resp_ty(resp)
-        optional = self.optional_request(req)
-        param = f"{rq}? request = null" if optional else f"{rq} request"
-        arg = "request ?? new " + rq + "()" if optional and req else "request"
         n = pascal(name)
-        return (doc(docs, "    ") + f"    public {rs} {n}({param}, CancellationToken cancellationToken = default) =>\n        Call<{rs}>({lit(op)}, {arg}, cancellationToken);\n\n"
-                + f"    /// <summary>The async form of `{n}`.</summary>\n    public Task<{rs}> {n}Async({param}, CancellationToken cancellationToken = default) =>\n        CallAsync<{rs}>({lit(op)}, {arg}, cancellationToken);\n\n")
-
-    def optional_request(self, req: str | None) -> bool:
-        """A request with no required member may be left out: the SDK sends the empty request."""
-        return bool(req) and not any(f["required"] for f in self.T[req]["fields"])
+        return (doc(docs, "    ") + f"    public {rs} {n}({rq} request, CancellationToken cancellationToken = default) =>\n        Call<{rs}>({lit(op)}, request, cancellationToken);\n\n"
+                + f"    /// <summary>The async form of `{n}`.</summary>\n    public Task<{rs}> {n}Async({rq} request, CancellationToken cancellationToken = default) =>\n        CallAsync<{rs}>({lit(op)}, request, cancellationToken);\n\n")
 
     def client_cs(self) -> str:
         methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"]) for m in self.d["client_methods"])

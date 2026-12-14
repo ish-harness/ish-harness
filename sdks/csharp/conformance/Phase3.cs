@@ -441,7 +441,7 @@ public static partial class Runner
             ("server_name", "conformance"),
             ("server_version", "1.0.0")));
 
-        using var router = A2ARouter.Create(Host.Client(), Host.Typed<A2aCreateRequest>(Js.Obj()));
+        using var router = A2ARouter.Create(Host.SharedClient(), Host.Typed<A2aCreateRequest>(Js.Obj()));
         router.RegisterEndpoint(Host.Typed<A2aEndpointRegisterRequest>(Js.Obj(("name", "worker"), ("has_handler", true))));
         SortedDictionary<string, ToolHandler> Endpoints() => new(StringComparer.Ordinal)
         {
@@ -451,11 +451,11 @@ public static partial class Runner
         {
             var created = target.CreateMessage(Host.Typed<A2aMessageCreateRequest>(
                 Js.Obj(("sender", "client"), ("recipient", recipient), ("action", "delegate"), ("payload", Js.Obj(("task", task))))));
-            var message = Host.ToJson(created);
+            var message = Js.At(Host.ToJson(created), "message");
             return Host.ToJson(target.Send(Host.Typed<A2aMessageSendRequest>(Js.Obj(("message", message))), Endpoints()));
         }
         List<JsonNode?> RouterHistory(A2ARouter target) =>
-            Host.ToJson(target.History(Host.Typed<A2aHistoryRequest>(Js.Obj())))?.AsArray().ToList() ?? new List<JsonNode?>();
+            Js.At(Host.ToJson(target.History(Host.Typed<A2aHistoryRequest>(Js.Obj()))), "messages")?.AsArray().ToList() ?? new List<JsonNode?>();
         var a2aSend = RouterRequest(router, "worker", "review");
         var unknownRoute = RouterRequest(router, "missing", "review");
         var a2aUnknownRecipientRejected = Js.Str(Js.At(unknownRoute, "status")) == "unknown_recipient" && RouterHistory(router).Count == 1;
@@ -463,7 +463,7 @@ public static partial class Runner
         var a2aAnswer = Js.Clone(Js.At(a2aSend, "result"));
         router.Close();
 
-        using var limited = A2ARouter.Create(Host.Client(), Host.Typed<A2aCreateRequest>(Js.Obj(("max_messages", 1))));
+        using var limited = A2ARouter.Create(Host.SharedClient(), Host.Typed<A2aCreateRequest>(Js.Obj(("max_messages", 1))));
         limited.RegisterEndpoint(Host.Typed<A2aEndpointRegisterRequest>(Js.Obj(("name", "worker"), ("has_handler", true))));
         RouterRequest(limited, "worker", "first");
         RouterRequest(limited, "worker", "second");
@@ -471,14 +471,14 @@ public static partial class Runner
         var a2aSingleCap = limHist.Count == 1 && Js.Str(Js.Get(limHist[0], "payload", "task")) == "second";
         limited.Close();
 
-        using var acp = ACPServer.Create(Host.Client(), Host.Typed<AcpCreateRequest>(Js.Obj()));
+        using var acp = ACPServer.Create(Host.SharedClient(), Host.Typed<AcpCreateRequest>(Js.Obj()));
         JsonNode? Serve(JsonNode? line)
         {
             var turn = new SortedDictionary<string, ToolHandler>(StringComparer.Ordinal)
             {
                 ["agent_prompt"] = Host.ToolHandlerOf((_name, args) => JsonValue.Create($"handled: {Js.Str(Js.At(args, "prompt")) ?? ""}")),
             };
-            return Js.FromEl(acp.ServeRpc(Host.Typed<AcpServeRpcRequest>(Js.Obj(("request", Js.Dump(line)))), turn));
+            return Js.FromEl(acp.ServeRpc(Host.Typed<AcpServeRpcRequest>(Js.Obj(("request", Js.Dump(line)))), turn).Response);
         }
         Serve(Js.Obj(("jsonrpc", "2.0"), ("id", 3), ("method", "initialize")));
         var acpCreated = Serve(Js.Obj(("jsonrpc", "2.0"), ("id", 4), ("method", "session/create")));
@@ -489,7 +489,7 @@ public static partial class Runner
         var acpTurnResult = Js.Obj(
             ("keys", Js.ArrOf(acpKeys)),
             ("session_id_echoed", Js.Str(Js.Get(acpPrompted, "result", "sessionId")) == sid));
-        var acpStatus = Host.ToJson(acp.SessionStatus(Host.Typed<AcpSessionStatusRequest>(Js.Obj(("session_id", sid)))));
+        var acpStatus = Js.At(Host.ToJson(acp.SessionStatus(Host.Typed<AcpSessionStatusRequest>(Js.Obj(("session_id", sid))))), "status");
         acp.Close();
 
         foreach (var (et, d) in new[] { ("thought", "Analyzing"), ("token", "ok") })

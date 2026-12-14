@@ -8,36 +8,16 @@ import java.util.*;
 /** agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it). */
 public final class SecurityPolicyException extends IshException {
   /** A SecurityPolicy error (code security_policy_violation) with its details. */
-  public SecurityPolicyException(String message, JsonNode details) {
-    super(message, "security_policy_violation", details);
+  public SecurityPolicyException(String message, SecurityPolicyDetails details) {
+    super(message, "security_policy_violation", SecurityPolicyDetails.encode(details));
   }
 
   SecurityPolicyException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `target_tool` detail, when present and of its type. */
-  public Optional<String> targetTool() {
-    return Json.opt(details, "target_tool", Json::asString);
-  }
-
-  /** The `argument_path` detail, when present and of its type. */
-  public Optional<String> argumentPath() {
-    return Json.opt(details, "argument_path", Json::asString);
-  }
-
-  /** The `marker` detail, when present and of its type. */
-  public Optional<String> marker() {
-    return Json.opt(details, "marker", Json::asString);
-  }
-
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public SecurityPolicyDetails typedDetails() {
+    return SecurityPolicyDetails.decode(details);
   }
 }

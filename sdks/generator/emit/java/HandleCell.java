@@ -7,19 +7,19 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class HandleCell {
   private static final Cleaner CLEANER = Cleaner.create();
 
-  private final IshClient client;
+  private final Client client;
   private final String id;
   private final boolean owned;
   private final String label;
   private final String subject;
   private final AtomicBoolean closed = new AtomicBoolean();
 
-  HandleCell(IshClient client, String id, boolean owned, String label) {
+  HandleCell(Client client, String id, boolean owned, String label) {
     this(client, id, owned, label, "handle");
   }
 
   /** A handle whose closed state Rust words by its own subject (a stream is `stream_closed`, not `handle_closed`). */
-  HandleCell(IshClient client, String id, boolean owned, String label, String subject) {
+  HandleCell(Client client, String id, boolean owned, String label, String subject) {
     this.subject = subject;
     this.client = client;
     this.id = id;
@@ -52,11 +52,11 @@ final class HandleCell {
 
   /** The finalizer: releases the handle once, best effort, never raising. */
   private static final class Release implements Runnable {
-    private final IshClient client;
+    private final Client client;
     private final String id;
     private final AtomicBoolean closed;
 
-    Release(IshClient client, String id, AtomicBoolean closed) {
+    Release(Client client, String id, AtomicBoolean closed) {
       this.client = client;
       this.id = id;
       this.closed = closed;

@@ -17,7 +17,7 @@ from go_native import native_files
 from go_util import BANNER, MODULE, SCALARS, camel_words, doc, pascal_words, snake_words
 
 HERE = Path(__file__).resolve().parent
-RESERVED_NAMES = {"Client", "ClientOptions", "Error", "Future", "ModelChunks", "AgentStream", "AgentHandlers", "HostTool", "HostSubagent",
+RESERVED_NAMES = {"Client", "ClientOptions", "Error", "Future", "ModelChunks", "AgentStream", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
                   "AsyncDelegationFleet", "AgentHttpServer"}
 INTERNAL = {"route", "work", "session", "envelope", "handleCell", "handleState", "nativeToken", "ptr", "spawn", "widen", "encode", "decode"}
 
@@ -126,9 +126,9 @@ class Emitter(ClassesMixin):
         return base if self.nilable(t) else "*" + base
 
     def tag(self, struct: dict, f: dict) -> str:
-        omit = self.field_optional(struct, f) or self.nilable(f["type"])
-        if f["required"] and not struct.get("all_optional") and (f["nullable"] or self.kind_of(f["type"]) == "json"):
-            omit = False  # a required member is always sent: its null (a nullable or any-typed value) is part of the request
+        omit = self.field_optional(struct, f)
+        if f["required"] and not struct.get("all_optional") and f["nullable"]:
+            omit = False  # a required member is always sent: its null (a nullable value) is part of the request and of Rust's answer
         return f'`json:"{f["key"]}{",omitzero" if omit else ""}"`'
 
     def enum_consts(self, t: dict) -> dict[str, str]:
@@ -267,27 +267,43 @@ type Error struct {
 }
 
 // Error is Rust's message, verbatim.
-func (e *Error) Error() string { return e.message }
+func (e *Error) Error() string {
+	return e.message
+}
 
 // Message is Rust's message, verbatim.
-func (e *Error) Message() string { return e.message }
+func (e *Error) Message() string {
+	return e.message
+}
 
 // Code is the stable machine code, empty when Rust sent none.
-func (e *Error) Code() string { return e.code }
+func (e *Error) Code() string {
+	return e.code
+}
 
 // Details is the details object ({} when Rust sent none).
-func (e *Error) Details() map[string]any { return orEmpty(e.details) }
+func (e *Error) Details() map[string]any {
+	return orEmpty(e.details)
+}
 
 // Cause is the host error that caused this one, when a host callback failed.
-func (e *Error) Cause() error { return e.cause }
+func (e *Error) Cause() error {
+	return e.cause
+}
 
 // Unwrap is the host error that caused this one.
-func (e *Error) Unwrap() error { return e.cause }
+func (e *Error) Unwrap() error {
+	return e.cause
+}
 
 // Type is the class name of the error's code (<Type>Error), or Error for a code the catalogue does not know.
-func (e *Error) Type() string { return e.typeName() }
+func (e *Error) Type() string {
+	return e.typeName()
+}
 
-func (e *Error) base() *Error { return e }
+func (e *Error) base() *Error {
+	return e
+}
 
 func (e *Error) typeName() string {
 	if name, ok := errorTypeNames[e.code]; ok {
@@ -346,10 +362,10 @@ func detailsOf[D any](e *Error) D {
             cls = f"{c}Error"
             wraps.append(f'\t{{{json.dumps(v["codes"][0])}, func(b *Error) error {{ return &{cls}{{b}} }}}},\n')
             out.append(doc(f"{cls} ({', '.join(v['codes'])}): {v['doc']}") + f"type {cls} struct{{ root *Error }}\n\n"
-                       + "".join(f"func (e *{cls}) {m}\n" for m in (
-                           "Error() string { return e.root.message }", "Message() string { return e.root.message }", "Code() string { return e.root.code }",
-                           "Details() map[string]any { return e.root.Details() }", "Cause() error { return e.root.cause }", "Unwrap() error { return e.root.cause }",
-                           "Type() string { return e.root.typeName() }", "base() *Error { return e.root }")) + "\n")
+                       + "".join(f"func (e *{cls}) {m} {{\n\treturn {body}\n}}\n" for m, body in (
+                           ("Error() string", "e.root.message"), ("Message() string", "e.root.message"), ("Code() string", "e.root.code"),
+                           ("Details() map[string]any", "e.root.Details()"), ("Cause() error", "e.root.cause"), ("Unwrap() error", "e.root.cause"),
+                           ("Type() string", "e.root.typeName()"), ("base() *Error", "e.root"))) + "\n")
             if v["details"]:
                 fields = []
                 for member, spec in v["details"].items():
@@ -379,7 +395,7 @@ func detailsOf[D any](e *Error) D {
 
     def handlers_go(self) -> str:
         kinds = self.d["runtime"]["handlers"]["kinds"]
-        out = [BANNER, '\npackage ish\n\nimport (\n\t"context"\n\t"sort"\n)\n\nvar _ = sort.Strings\n\n']
+        out = [BANNER, '\npackage ish\n\nimport (\n\t"context"\n\t"slices"\n\t"sort"\n)\n\nvar _ = sort.Strings\n\n']
         for kind, h in kinds.items():
             n = pascal_words(kind) + "Handler"
             params = [(camel_words(p["name"]), self.hty(p["type"])) for p in h["params"]]
@@ -427,11 +443,13 @@ func memberString(arguments any, field string) string {
 	return text
 }
 
-// handlerNames are the names of a table of handlers, sorted.
-func handlerNames[T ~string](table map[string]ToolHandler) []T {
+// handlerNames are the names of a table of handlers, sorted, without the unlisted ones (served but not named in the request).
+func handlerNames[T ~string](table map[string]ToolHandler, unlisted ...string) []T {
 	names := make([]T, 0, len(table))
 	for name := range table {
-		names = append(names, T(name))
+		if !slices.Contains(unlisted, name) {
+			names = append(names, T(name))
+		}
 	}
 	sort.Slice(names, func(i, j int) bool { return names[i] < names[j] })
 	return names
@@ -472,6 +490,7 @@ func addRoute[H routable](routes map[string]route, name string, bit uint32, hand
         ah = self.d["runtime"]["agent_handlers"]
         out = [doc(ah["description"])]
         out.append("// HostTool is a host tool: its descriptor and the handler that runs it.\ntype HostTool struct {\n\tDescriptor ToolDescriptor\n\tHandler    ToolHandler\n}\n\n")
+        out.append("// HostWorkflow is an agent-callable workflow: its descriptor and the handler that runs it.\ntype HostWorkflow struct {\n\tDescriptor ToolDescriptor\n\tHandler    ToolHandler\n}\n\n")
         out.append("// HostSubagent is a host subagent: its descriptor and the handler that runs it.\ntype HostSubagent struct {\n\tDescriptor HostSubagentDescriptor\n\tHandler    ToolHandler\n}\n\n")
         fields = []
         for f in ah["fields"]:
@@ -609,6 +628,34 @@ func callOp[R any](c Client, operation string, request any) (R, error) {{
         return f"module {MODULE}\n\ngo 1.26\n"
 
 
+_NAMED_RESULT = re.compile(r"^(func .*\)) (?:\(result (.+), err error\)|\(err error\)) \{$")
+
+
+def unnamed_results(source: str) -> str:
+    """Rewrite functions that return named results as `(T, error)` / `error`: the body's bare returns become explicit."""
+    out: list[str] = []
+    body: list[str] | None = None
+    head, result = "", ""
+    for line in source.split("\n"):
+        m = _NAMED_RESULT.match(line)
+        if m:
+            result = m.group(2) or ""
+            head = f"{m.group(1)} ({result}, error) {{" if result else f"{m.group(1)} error {{"
+            body = []
+            continue
+        if body is None:
+            out.append(line)
+        elif line == "}":
+            bare = any(re.fullmatch(r"\t+return", b) for b in body)
+            body = [b + (" result, err" if result else " err") if re.fullmatch(r"\t+return", b) else b for b in body]
+            decls = (["\tvar result " + result] if result and bare else []) + (["\tvar err error"] if any(re.search(r"\berr\b", b) for b in body) else [])
+            out += [head] + decls + body + [line]
+            body = None
+        else:
+            body.append(line)
+    return "\n".join(out)
+
+
 def render_files(description: dict, header_text: str) -> dict[str, str]:
     e = Emitter(description, header_text)
     runtime = (HERE / "go" / "runtime.go.txt").read_text(encoding="utf-8")
@@ -619,8 +666,8 @@ def render_files(description: dict, header_text: str) -> dict[str, str]:
         "ish/types.go": e.types_go(),
         "ish/handlers.go": e.handlers_go(),
         "ish/client.go": e.client_go(),
-        "ish/facades.go": e.facades_go(),
-        "ish/agent.go": e.agent_go(),
+        "ish/facades.go": unnamed_results(e.facades_go()),
+        "ish/agent.go": unnamed_results(e.agent_go()),
         "README.md": (HERE / "go" / "README.md.txt").read_text(encoding="utf-8")
         .replace("@ABI_MAJOR@", str(description["abi"]["major"])).replace("@ABI_MINOR@", f'{description["abi"]["major"]}.{description["abi"]["minor"]}'),
     }

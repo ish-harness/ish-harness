@@ -144,7 +144,7 @@ type A2aHistoryRequest struct {
 }
 
 type A2aHistoryResponse struct {
-	Messages []any `json:"messages,omitzero"`
+	Messages []any `json:"messages"`
 }
 
 type A2aLimitsRequest struct {
@@ -340,7 +340,7 @@ type AbiValidation struct {
 	Operation       string   `json:"operation"`
 	SchemaAvailable bool     `json:"schema_available"`
 	Valid           bool     `json:"valid"`
-	Errors          []string `json:"errors,omitzero"`
+	Errors          []string `json:"errors"`
 }
 
 // The ABI version of the native core.
@@ -508,13 +508,13 @@ type AgentHostRunnerPrepareRequestHandles struct {
 
 type AgentHostRunnerPrepareResponse struct {
 	// The agent.run request (null fields dropped except system_prompt)
-	Request map[string]any `json:"request,omitzero"`
+	Request map[string]any `json:"request"`
 	// The host must serve the model (__ish_model)
 	HostModel bool `json:"host_model"`
 	// Descriptor name of each host tool, in input order
-	ToolNames []any `json:"tool_names,omitzero"`
+	ToolNames []any `json:"tool_names"`
 	// Always present (empty when none): the host passes them in its run request as host_warnings and Rust returns them as warnings on the run result.
-	Warnings []string `json:"warnings,omitzero"`
+	Warnings []string `json:"warnings"`
 }
 
 type AgentOptionsValidateRequest struct {
@@ -587,13 +587,13 @@ const (
 
 type AgentRequestComposeResponse struct {
 	// The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and registered_tools is Rust's host callback order.
-	Request           map[string]any `json:"request,omitzero"`
-	HostSubagentNames []string       `json:"host_subagent_names,omitzero"`
-	ContextToolNames  []string       `json:"context_tool_names,omitzero"`
+	Request           map[string]any `json:"request"`
+	HostSubagentNames []string       `json:"host_subagent_names"`
+	ContextToolNames  []string       `json:"context_tool_names"`
 	// The names of every primitive the host sent (subagents included) in Rust's order: the order of the host's table of callables.
-	PrimitiveOrder []string `json:"primitive_order,omitzero"`
+	PrimitiveOrder []string `json:"primitive_order"`
 	// How each host subagent runs: through its execute handler or its agent instance.
-	SubagentRuns []AgentRequestComposeResponseSubagentRunsItem `json:"subagent_runs,omitzero"`
+	SubagentRuns []AgentRequestComposeResponseSubagentRunsItem `json:"subagent_runs"`
 }
 
 type AgentRequestComposeResponseSubagentRunsItem struct {
@@ -616,7 +616,7 @@ type AgentRequestLayerRequest struct {
 }
 
 type AgentRequestLayerResponse struct {
-	Request map[string]any `json:"request,omitzero"`
+	Request map[string]any `json:"request"`
 }
 
 type AgentResumePlanRequest struct {
@@ -628,8 +628,8 @@ type AgentResumePlanRequest struct {
 type AgentResumePlanResponse struct {
 	SnapshotId string           `json:"snapshot_id"`
 	TraceId    string           `json:"trace_id"`
-	History    []map[string]any `json:"history,omitzero"`
-	Actions    []map[string]any `json:"actions,omitzero"`
+	History    []map[string]any `json:"history"`
+	Actions    []map[string]any `json:"actions"`
 	Approved   bool             `json:"approved"`
 	Status     string           `json:"status"`
 	StepIndex  int64            `json:"step_index"`
@@ -948,7 +948,7 @@ const (
 type AgentRunResponse struct {
 	TraceId          string                            `json:"trace_id"`
 	Content          string                            `json:"content"`
-	History          []any                             `json:"history,omitzero"`
+	History          []any                             `json:"history"`
 	ToolCallsCount   int64                             `json:"tool_calls_count"`
 	DurationMs       float64                           `json:"duration_ms"`
 	TotalTokens      int64                             `json:"total_tokens"`
@@ -1074,7 +1074,7 @@ type AgentStreamEventRequest struct {
 
 type AgentStreamEventResponse struct {
 	// A stream event, as Rust emits it.
-	Event map[string]any `json:"event,omitzero"`
+	Event map[string]any `json:"event"`
 }
 
 // Open a Rust-owned bounded agent stream (capacity 64 events). Pass the handle as stream_handle of an agent run request; release it with handle.close.
@@ -1321,8 +1321,8 @@ type ApprovalResumeBeginRequest struct {
 }
 
 type ApprovalResumeBeginResponse struct {
-	Snapshot   map[string]any `json:"snapshot,omitzero"`
-	Plan       map[string]any `json:"plan,omitzero"`
+	Snapshot   map[string]any `json:"snapshot"`
+	Plan       map[string]any `json:"plan"`
 	Revision   int64          `json:"revision"`
 	ClaimToken string         `json:"claim_token"`
 }
@@ -1392,7 +1392,7 @@ func (v *ApprovalResumeHistoryRequestActionsItem) UnmarshalJSON(raw []byte) erro
 }
 
 type ApprovalResumeHistoryResponse struct {
-	History []any `json:"history,omitzero"`
+	History []any `json:"history"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -1422,9 +1422,9 @@ type ApprovalResumeInspectRequest struct {
 }
 
 type ApprovalResumeInspectResponse struct {
-	Snapshot map[string]any      `json:"snapshot,omitzero"`
+	Snapshot map[string]any      `json:"snapshot"`
 	Revision int64               `json:"revision"`
-	Drift    map[string][]string `json:"drift,omitzero"`
+	Drift    map[string][]string `json:"drift"`
 	Warning  *string             `json:"warning"`
 	Blocked  bool                `json:"blocked"`
 }
@@ -1500,8 +1500,8 @@ type ApprovalResumeSessionBeginResponse struct {
 	Handle string `json:"handle"`
 	// The claimed snapshot id.
 	SnapshotId string         `json:"snapshot_id"`
-	Snapshot   map[string]any `json:"snapshot,omitzero"`
-	Plan       map[string]any `json:"plan,omitzero"`
+	Snapshot   map[string]any `json:"snapshot"`
+	Plan       map[string]any `json:"plan"`
 	// The snapshot revision the session holds; save_progress advances it.
 	Revision   int64  `json:"revision"`
 	ClaimToken string `json:"claim_token"`
@@ -1544,9 +1544,9 @@ const (
 )
 
 type ApprovalResumeSessionInspectResponse struct {
-	Snapshot map[string]any      `json:"snapshot,omitzero"`
+	Snapshot map[string]any      `json:"snapshot"`
 	Revision int64               `json:"revision"`
-	Drift    map[string][]string `json:"drift,omitzero"`
+	Drift    map[string][]string `json:"drift"`
 	Warning  *string             `json:"warning"`
 	Blocked  bool                `json:"blocked"`
 }
@@ -1616,8 +1616,8 @@ type ApprovalResumeSessionStateRequest struct {
 type ApprovalResumeSessionStateResponse struct {
 	// The claimed snapshot id.
 	SnapshotId string         `json:"snapshot_id"`
-	Snapshot   map[string]any `json:"snapshot,omitzero"`
-	Plan       map[string]any `json:"plan,omitzero"`
+	Snapshot   map[string]any `json:"snapshot"`
+	Plan       map[string]any `json:"plan"`
 	// The snapshot revision the session holds; save_progress advances it.
 	Revision   int64  `json:"revision"`
 	ClaimToken string `json:"claim_token"`
@@ -1863,7 +1863,7 @@ type AsyncFleetListRequest struct {
 }
 
 type AsyncFleetListResponse struct {
-	Jobs []AsyncFleetListResponseJobsItem `json:"jobs,omitzero"`
+	Jobs []AsyncFleetListResponseJobsItem `json:"jobs"`
 }
 
 type AsyncFleetListResponseJobsItem struct {
@@ -1906,7 +1906,7 @@ type AsyncFleetRegisterSubagentResponse struct {
 	// False when the fleet already served the name.
 	Registered bool `json:"registered"`
 	// Every subagent name the fleet now serves, in registration order.
-	Subagents []string `json:"subagents,omitzero"`
+	Subagents []string `json:"subagents"`
 }
 
 type AsyncFleetToolActionRequest struct {
@@ -1980,17 +1980,17 @@ type AsyncFleetToolDefinitionsRequest struct {
 }
 
 type AsyncFleetToolDefinitionsResponse struct {
-	Tools []AsyncFleetToolDefinitionsResponseToolsItem `json:"tools,omitzero"`
+	Tools []AsyncFleetToolDefinitionsResponseToolsItem `json:"tools"`
 }
 
 type AsyncFleetToolDefinitionsResponseToolsItem struct {
 	Name        string         `json:"name"`
 	Description string         `json:"description"`
-	Parameters  map[string]any `json:"parameters,omitzero"`
+	Parameters  map[string]any `json:"parameters"`
 	// Always async_fleet.tool_action: agent.run runs the tool in Rust.
 	Operation string `json:"operation"`
 	// Fixed handle and tool_name merged over the model's arguments.
-	BasePayload     map[string]any `json:"base_payload,omitzero"`
+	BasePayload     map[string]any `json:"base_payload"`
 	ResultTextField string         `json:"result_text_field"`
 }
 
@@ -2081,7 +2081,7 @@ func (v *AsyncJobToolDefinitionsRequest) UnmarshalJSON(raw []byte) error {
 }
 
 type AsyncJobToolDefinitionsResponse struct {
-	Tools []map[string]any `json:"tools,omitzero"`
+	Tools []map[string]any `json:"tools"`
 }
 
 type AsyncJobsCallbackResultRequest struct {
@@ -2119,7 +2119,7 @@ type AsyncJobsCancelClaimedRequest struct {
 }
 
 type AsyncJobsCancelClaimedResponse struct {
-	Job map[string]any `json:"job,omitzero"`
+	Job map[string]any `json:"job"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2233,7 +2233,7 @@ type AsyncJobsCompleteClaimedRequest struct {
 }
 
 type AsyncJobsCompleteClaimedResponse struct {
-	Job map[string]any `json:"job,omitzero"`
+	Job map[string]any `json:"job"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2333,7 +2333,7 @@ type AsyncJobsFailClaimedRequest struct {
 }
 
 type AsyncJobsFailClaimedResponse struct {
-	Job map[string]any `json:"job,omitzero"`
+	Job map[string]any `json:"job"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2529,7 +2529,7 @@ type AsyncJobsListRequest struct {
 }
 
 type AsyncJobsListResponse struct {
-	Jobs []AsyncJobsListResponseJobsItem `json:"jobs,omitzero"`
+	Jobs []AsyncJobsListResponseJobsItem `json:"jobs"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2704,7 +2704,7 @@ type AsyncJobsRenewRequest struct {
 }
 
 type AsyncJobsRenewResponse struct {
-	Job map[string]any `json:"job,omitzero"`
+	Job map[string]any `json:"job"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2769,7 +2769,7 @@ type AsyncJobsUpdateClaimedRequest struct {
 }
 
 type AsyncJobsUpdateClaimedResponse struct {
-	Job map[string]any `json:"job,omitzero"`
+	Job map[string]any `json:"job"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2882,7 +2882,7 @@ type Bm25SearchRequest struct {
 }
 
 type Bm25SearchResponse struct {
-	Results []Bm25SearchResponseResultsItem `json:"results,omitzero"`
+	Results []Bm25SearchResponseResultsItem `json:"results"`
 }
 
 type Bm25SearchResponseResultsItem struct {
@@ -2899,7 +2899,7 @@ type Bm25TokenizeRequest struct {
 }
 
 type Bm25TokenizeResponse struct {
-	Tokens []string `json:"tokens,omitzero"`
+	Tokens []string `json:"tokens"`
 }
 
 type CallWithHandlersRequest struct {
@@ -3136,7 +3136,7 @@ type ContextAgentToolsRequest struct {
 }
 
 type ContextAgentToolsResponse struct {
-	Tools []map[string]any `json:"tools,omitzero"`
+	Tools []map[string]any `json:"tools"`
 }
 
 type ContextAppendRequest struct {
@@ -3472,7 +3472,7 @@ type ContextFormatHostEntriesRequestEntriesItem struct {
 
 type ContextFormatHostEntriesResponse struct {
 	Prompt  string                                        `json:"prompt"`
-	Entries []ContextFormatHostEntriesResponseEntriesItem `json:"entries,omitzero"`
+	Entries []ContextFormatHostEntriesResponseEntriesItem `json:"entries"`
 }
 
 type ContextFormatHostEntriesResponseEntriesItem struct {
@@ -3499,14 +3499,14 @@ type ContextGrepRequest struct {
 }
 
 type ContextGrepResponse struct {
-	Matches []ContextGrepResponseMatchesItem `json:"matches,omitzero"`
+	Matches []ContextGrepResponseMatchesItem `json:"matches"`
 }
 
 type ContextGrepResponseMatchesItem struct {
 	LineNumber    int64    `json:"line_number"`
 	LineText      string   `json:"line_text"`
-	ContextBefore []string `json:"context_before,omitzero"`
-	ContextAfter  []string `json:"context_after,omitzero"`
+	ContextBefore []string `json:"context_before"`
+	ContextAfter  []string `json:"context_after"`
 }
 
 type ContextHasRequest struct {
@@ -3531,7 +3531,7 @@ type ContextListRequest struct {
 }
 
 type ContextListResponse struct {
-	Entries []ContextListResponseEntriesItem `json:"entries,omitzero"`
+	Entries []ContextListResponseEntriesItem `json:"entries"`
 }
 
 type ContextListResponseEntriesItem struct {
@@ -3899,7 +3899,7 @@ func (v *CryptoInfoRequest) UnmarshalJSON(raw []byte) error {
 type CryptoInfoResponse struct {
 	HashAlgorithm string   `json:"hash_algorithm"`
 	Backend       string   `json:"backend"`
-	CpuFeatures   []string `json:"cpu_features,omitzero"`
+	CpuFeatures   []string `json:"cpu_features"`
 	PayloadBytes  int64    `json:"payload_bytes"`
 }
 
@@ -4025,7 +4025,7 @@ type CycleDetectorHistoryRequest struct {
 }
 
 type CycleDetectorHistoryResponse struct {
-	Cycles []CycleDetectorHistoryResponseCyclesItem `json:"cycles,omitzero"`
+	Cycles []CycleDetectorHistoryResponseCyclesItem `json:"cycles"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -4378,7 +4378,7 @@ type DataBlobGetRequest struct {
 }
 
 type DataBlobGetResponse struct {
-	Bytes []int64 `json:"bytes,omitzero"`
+	Bytes []int64 `json:"bytes"`
 	// UTF-8 decoding of bytes, null if not valid UTF-8.
 	Text *string `json:"text"`
 }
@@ -4773,11 +4773,11 @@ type DataPolicyDescribeRequest struct {
 
 // The policy as JSON, defaults applied (an unset target pattern is '*'); data_policy.create accepts it unchanged.
 type DataPolicyDescribeResponse struct {
-	Rules          []DataPolicyDescribeResponseRulesItem `json:"rules,omitzero"`
+	Rules          []DataPolicyDescribeResponseRulesItem `json:"rules"`
 	DefaultMode    string                                `json:"default_mode"`
 	MaskSecrets    bool                                  `json:"mask_secrets"`
 	MaskPii        bool                                  `json:"mask_pii"`
-	CustomPatterns [][]string                            `json:"custom_patterns,omitzero"`
+	CustomPatterns [][]string                            `json:"custom_patterns"`
 }
 
 type DataPolicyDescribeResponseRulesItem struct {
@@ -5110,11 +5110,11 @@ type EnvVerifyRequest struct {
 
 type EnvVerifyResponse struct {
 	// Map of drifted relative path to [expected_hash, actual_hash_or_'DELETED'].
-	Drift map[string]any `json:"drift,omitzero"`
+	Drift map[string]any `json:"drift"`
 }
 
 type EnvironmentFingerprint struct {
-	FileHashes map[string]string `json:"file_hashes,omitzero"`
+	FileHashes map[string]string `json:"file_hashes"`
 	Timestamp  float64           `json:"timestamp"`
 }
 
@@ -5123,14 +5123,14 @@ type EvalAggregateByTagRequest struct {
 }
 
 type EvalAggregateByTagResponse struct {
-	Groups   []EvalAggregateByTagResponseGroupsItem `json:"groups,omitzero"`
+	Groups   []EvalAggregateByTagResponseGroupsItem `json:"groups"`
 	TagCount int64                                  `json:"tag_count"`
 }
 
 type EvalAggregateByTagResponseGroupsItem struct {
 	Tag       string         `json:"tag"`
-	CaseIds   []string       `json:"case_ids,omitzero"`
-	Aggregate map[string]any `json:"aggregate,omitzero"`
+	CaseIds   []string       `json:"case_ids"`
+	Aggregate map[string]any `json:"aggregate"`
 }
 
 type EvalAggregateRequest struct {
@@ -5223,7 +5223,7 @@ type EvalAssertRequestObservedToolCallsItem struct {
 
 type EvalAssertResponse struct {
 	Passed   bool     `json:"passed"`
-	Failures []string `json:"failures,omitzero"`
+	Failures []string `json:"failures"`
 }
 
 // One evaluation case the host defines: the input and the assertions Rust checks (eval.case, eval.suite).
@@ -5374,9 +5374,9 @@ type EvalDiffResponse struct {
 	AfterInputSha256   *string                        `json:"after_input_sha256,omitzero"`
 	BeforeReportSha256 *string                        `json:"before_report_sha256,omitzero"`
 	AfterReportSha256  *string                        `json:"after_report_sha256,omitzero"`
-	Added              []map[string]any               `json:"added,omitzero"`
-	Removed            []map[string]any               `json:"removed,omitzero"`
-	Changed            []map[string]any               `json:"changed,omitzero"`
+	Added              []map[string]any               `json:"added"`
+	Removed            []map[string]any               `json:"removed"`
+	Changed            []map[string]any               `json:"changed"`
 	Unchanged          int64                          `json:"unchanged"`
 	AggregateDelta     EvalDiffResponseAggregateDelta `json:"aggregate_delta"`
 }
@@ -5412,7 +5412,7 @@ type EvalParseJsonlRequest struct {
 }
 
 type EvalParseJsonlResponse struct {
-	Cases []EvalParseJsonlResponseCasesItem `json:"cases,omitzero"`
+	Cases []EvalParseJsonlResponseCasesItem `json:"cases"`
 }
 
 type EvalParseJsonlResponseCasesItem struct {
@@ -5449,9 +5449,9 @@ type EvalQualityGateResponse struct {
 	PassedCases   int64            `json:"passed_cases"`
 	FailedCases   int64            `json:"failed_cases"`
 	PassRatePct   float64          `json:"pass_rate_pct"`
-	FailedCaseIds []string         `json:"failed_case_ids,omitzero"`
-	Checks        []map[string]any `json:"checks,omitzero"`
-	Cases         []map[string]any `json:"cases,omitzero"`
+	FailedCaseIds []string         `json:"failed_case_ids"`
+	Checks        []map[string]any `json:"checks"`
+	Cases         []map[string]any `json:"cases"`
 }
 
 type EvalReplayArtifactRequest struct {
@@ -5461,8 +5461,8 @@ type EvalReplayArtifactRequest struct {
 }
 
 type EvalReplayArtifactResponse struct {
-	Artifact   map[string]any   `json:"artifact,omitzero"`
-	Cases      []map[string]any `json:"cases,omitzero"`
+	Artifact   map[string]any   `json:"artifact"`
+	Cases      []map[string]any `json:"cases"`
 	Replayable bool             `json:"replayable"`
 }
 
@@ -5564,7 +5564,7 @@ type EvalRunListRequest struct {
 }
 
 type EvalRunListResponse struct {
-	Runs []EvalRunListResponseRunsItem `json:"runs,omitzero"`
+	Runs []EvalRunListResponseRunsItem `json:"runs"`
 }
 
 type EvalRunListResponseRunsItem struct {
@@ -5607,7 +5607,7 @@ func (v *EvalRunPrepareRequest) UnmarshalJSON(raw []byte) error {
 }
 
 type EvalRunPrepareResponse struct {
-	Cases           []map[string]any                        `json:"cases,omitzero"`
+	Cases           []map[string]any                        `json:"cases"`
 	Concurrency     int64                                   `json:"concurrency"`
 	CaptureArtifact bool                                    `json:"capture_artifact"`
 	CaptureInputs   bool                                    `json:"capture_inputs"`
@@ -5637,7 +5637,7 @@ func (v *EvalRunPrepareResponse) UnmarshalJSON(raw []byte) error {
 type EvalRunPrepareResponseAssignmentsItem struct {
 	AssignmentId string         `json:"assignment_id"`
 	Index        int64          `json:"index"`
-	Case         map[string]any `json:"case,omitzero"`
+	Case         map[string]any `json:"case"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -5718,7 +5718,7 @@ func (v *EvalRunRecordCaseResponse) UnmarshalJSON(raw []byte) error {
 
 type EvalRunRecordCaseResponseCapture struct {
 	Id       string         `json:"id"`
-	Observed map[string]any `json:"observed,omitzero"`
+	Observed map[string]any `json:"observed"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -5813,7 +5813,7 @@ type EvalSuiteResponse struct {
 
 type EvalSuiteResponseCasesItem struct {
 	Id     string         `json:"id"`
-	Result map[string]any `json:"result,omitzero"`
+	Result map[string]any `json:"result"`
 }
 
 type EvalValidateCasesRequest struct {
@@ -5821,7 +5821,7 @@ type EvalValidateCasesRequest struct {
 }
 
 type EvalValidateCasesResponse struct {
-	Cases []map[string]any `json:"cases,omitzero"`
+	Cases []map[string]any `json:"cases"`
 }
 
 type EventsAgentToolsRequest struct {
@@ -5831,7 +5831,7 @@ type EventsAgentToolsRequest struct {
 }
 
 type EventsAgentToolsResponse struct {
-	Tools []map[string]any `json:"tools,omitzero"`
+	Tools []map[string]any `json:"tools"`
 }
 
 type EventsCallbackFailureRequest struct {
@@ -5851,7 +5851,7 @@ type EventsCallbackPlanRequest struct {
 }
 
 type EventsCallbackPlanResponse struct {
-	Callbacks []EventsCallbackPlanResponseCallbacksItem `json:"callbacks,omitzero"`
+	Callbacks []EventsCallbackPlanResponseCallbacksItem `json:"callbacks"`
 }
 
 type EventsCallbackPlanResponseCallbacksItem struct {
@@ -6119,7 +6119,7 @@ type EventsFailuresRequest struct {
 }
 
 type EventsFailuresResponse struct {
-	Failures []map[string]any `json:"failures,omitzero"`
+	Failures []map[string]any `json:"failures"`
 }
 
 type EventsHistoryRequest struct {
@@ -6127,7 +6127,7 @@ type EventsHistoryRequest struct {
 }
 
 type EventsHistoryResponse struct {
-	Events []EventsHistoryResponseEventsItem `json:"events,omitzero"`
+	Events []EventsHistoryResponseEventsItem `json:"events"`
 }
 
 type EventsHistoryResponseEventsItem struct {
@@ -6148,7 +6148,7 @@ type EventsInboxRequest struct {
 }
 
 type EventsInboxResponse struct {
-	Events []EventsInboxResponseEventsItem `json:"events,omitzero"`
+	Events []EventsInboxResponseEventsItem `json:"events"`
 }
 
 type EventsInboxResponseEventsItem struct {
@@ -6199,7 +6199,7 @@ type EventsMailboxDeliveryGapsRequest struct {
 }
 
 type EventsMailboxDeliveryGapsResponse struct {
-	DeliveryGaps []EventsMailboxDeliveryGapsResponseDeliveryGapsItem `json:"delivery_gaps,omitzero"`
+	DeliveryGaps []EventsMailboxDeliveryGapsResponseDeliveryGapsItem `json:"delivery_gaps"`
 }
 
 type EventsMailboxDeliveryGapsResponseDeliveryGapsItem struct {
@@ -6338,7 +6338,7 @@ type EventsPollRequest struct {
 }
 
 type EventsPollResponse struct {
-	Messages []string `json:"messages,omitzero"`
+	Messages []string `json:"messages"`
 	Lagged   int64    `json:"lagged"`
 }
 
@@ -6357,7 +6357,7 @@ type EventsPublishBatchRequestEventsItem struct {
 
 type EventsPublishBatchResponse struct {
 	Delivered int64                                  `json:"delivered"`
-	Events    []EventsPublishBatchResponseEventsItem `json:"events,omitzero"`
+	Events    []EventsPublishBatchResponseEventsItem `json:"events"`
 }
 
 type EventsPublishBatchResponseEventsItem struct {
@@ -6621,7 +6621,7 @@ type HostHandlersAddRequest struct {
 
 type HostHandlersAddResponse struct {
 	// The table's names after the registration, one entry per name, in order.
-	Table []string `json:"table,omitzero"`
+	Table []string `json:"table"`
 }
 
 // The request the Rust agent loop delivers to a host-defined model.
@@ -7049,7 +7049,7 @@ const (
 )
 
 type McpClientCatalogPageResponse struct {
-	Items      []any   `json:"items,omitzero"`
+	Items      []any   `json:"items"`
 	NextCursor *string `json:"next_cursor"`
 }
 
@@ -7131,7 +7131,7 @@ type McpClientRequestResponse struct {
 	Jsonrpc string         `json:"jsonrpc"`
 	Id      any            `json:"id"`
 	Method  *string        `json:"method"`
-	Params  map[string]any `json:"params,omitzero"`
+	Params  map[string]any `json:"params"`
 }
 
 type McpClientResultRequest struct {
@@ -7201,7 +7201,7 @@ type McpClientToolsRequest struct {
 }
 
 type McpClientToolsResponse struct {
-	Tools []any `json:"tools,omitzero"`
+	Tools []any `json:"tools"`
 }
 
 type McpServerCompleteResultRequest struct {
@@ -7495,7 +7495,7 @@ type McpTransportAgentToolsRequest struct {
 }
 
 type McpTransportAgentToolsResponse struct {
-	Tools []McpTransportAgentToolsResponseToolsItem `json:"tools,omitzero"`
+	Tools []McpTransportAgentToolsResponseToolsItem `json:"tools"`
 }
 
 type McpTransportAgentToolsResponseToolsItem struct {
@@ -7503,9 +7503,9 @@ type McpTransportAgentToolsResponseToolsItem struct {
 	// The tool's description, or 'MCP tool <name>' when it has none.
 	Description string `json:"description"`
 	// The tool's inputSchema.
-	Parameters      map[string]any `json:"parameters,omitzero"`
+	Parameters      map[string]any `json:"parameters"`
 	Operation       string         `json:"operation"`
-	BasePayload     map[string]any `json:"base_payload,omitzero"`
+	BasePayload     map[string]any `json:"base_payload"`
 	ArgumentsField  string         `json:"arguments_field"`
 	ResultTextField string         `json:"result_text_field"`
 	// The tool's outputSchema, when it declares one.
@@ -7583,7 +7583,7 @@ type McpTransportListPromptsRequest struct {
 }
 
 type McpTransportListPromptsResponse struct {
-	Prompts []map[string]any `json:"prompts,omitzero"`
+	Prompts []map[string]any `json:"prompts"`
 }
 
 // The server's resources (resources/list, every page).
@@ -7593,7 +7593,7 @@ type McpTransportListResourcesRequest struct {
 }
 
 type McpTransportListResourcesResponse struct {
-	Resources []map[string]any `json:"resources,omitzero"`
+	Resources []map[string]any `json:"resources"`
 }
 
 // The server's tools (tools/list, every page).
@@ -7603,7 +7603,7 @@ type McpTransportListToolsRequest struct {
 }
 
 type McpTransportListToolsResponse struct {
-	Tools []map[string]any `json:"tools,omitzero"`
+	Tools []map[string]any `json:"tools"`
 }
 
 type McpTransportNotifyRequest struct {
@@ -7712,15 +7712,15 @@ type MemoryAgentToolsRequest struct {
 }
 
 type MemoryAgentToolsResponse struct {
-	Tools []MemoryAgentToolsResponseToolsItem `json:"tools,omitzero"`
+	Tools []MemoryAgentToolsResponseToolsItem `json:"tools"`
 }
 
 type MemoryAgentToolsResponseToolsItem struct {
 	Name            string         `json:"name"`
 	Operation       string         `json:"operation"`
 	Description     string         `json:"description"`
-	Parameters      map[string]any `json:"parameters,omitzero"`
-	BasePayload     map[string]any `json:"base_payload,omitzero"`
+	Parameters      map[string]any `json:"parameters"`
+	BasePayload     map[string]any `json:"base_payload"`
 	ReadOnly        bool           `json:"read_only"`
 	ParallelSafe    bool           `json:"parallel_safe"`
 	Mutates         bool           `json:"mutates"`
@@ -7789,7 +7789,7 @@ type MemorySearchRequest struct {
 }
 
 type MemorySearchResponse struct {
-	Results     []MemoryEntry `json:"results,omitzero"`
+	Results     []MemoryEntry `json:"results"`
 	PromptBlock string        `json:"prompt_block"`
 }
 
@@ -7944,7 +7944,7 @@ type MetricsSnapshotRequest struct {
 }
 
 type MetricsSnapshotResponse struct {
-	Calls           map[string]any `json:"calls,omitzero"`
+	Calls           map[string]any `json:"calls"`
 	Errors          int64          `json:"errors"`
 	TotalDurationMs float64        `json:"total_duration_ms"`
 	// Extra holds the members this SDK version does not know, as given.
@@ -8014,7 +8014,7 @@ type ModelCascadeNormalizeRequest struct {
 }
 
 type ModelCascadeNormalizeResponse struct {
-	Providers []map[string]any `json:"providers,omitzero"`
+	Providers []map[string]any `json:"providers"`
 }
 
 // An agent.run model configuration: provider, model name (name), endpoint, key and provider options; members a caller leaves out keep Rust's defaults, applied when the model runs. model.config builds one for a provider. A bare string is the shorthand of {"name": <string>}: agent.run resolves it.
@@ -8250,7 +8250,7 @@ const (
 type ModelDecideResponse struct {
 	Model        string                           `json:"model"`
 	Provider     string                           `json:"provider"`
-	Answers      []ModelDecideResponseAnswersItem `json:"answers,omitzero"`
+	Answers      []ModelDecideResponseAnswersItem `json:"answers"`
 	InputTokens  int64                            `json:"input_tokens"`
 	OutputTokens int64                            `json:"output_tokens"`
 	DurationMs   float64                          `json:"duration_ms"`
@@ -8455,7 +8455,7 @@ type OtelBuildSpanResponse struct {
 	Kind              int64                                 `json:"kind"`
 	StartTimeUnixNano string                                `json:"startTimeUnixNano"`
 	EndTimeUnixNano   string                                `json:"endTimeUnixNano"`
-	Attributes        []OtelBuildSpanResponseAttributesItem `json:"attributes,omitzero"`
+	Attributes        []OtelBuildSpanResponseAttributesItem `json:"attributes"`
 	Status            OtelBuildSpanResponseStatus           `json:"status"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
@@ -8554,7 +8554,7 @@ type OtelExportPayloadRequest struct {
 }
 
 type OtelExportPayloadResponse struct {
-	ResourceSpans []any `json:"resourceSpans,omitzero"`
+	ResourceSpans []any `json:"resourceSpans"`
 }
 
 type OtelExporterCreateRequest struct {
@@ -8576,7 +8576,7 @@ type OtelExporterCreateRequest struct {
 type OtelExporterCreateResponse struct {
 	Handle   string            `json:"handle"`
 	Endpoint string            `json:"endpoint"`
-	Headers  map[string]string `json:"headers,omitzero"`
+	Headers  map[string]string `json:"headers"`
 	// The service name the exporter reports (Rust default ish-agent).
 	ServiceName string `json:"service_name"`
 	// The lower-cased export mode (Rust default digest).
@@ -8614,7 +8614,7 @@ type OtelExporterDescribeRequest struct {
 
 type OtelExporterDescribeResponse struct {
 	Endpoint        string            `json:"endpoint"`
-	Headers         map[string]string `json:"headers,omitzero"`
+	Headers         map[string]string `json:"headers"`
 	ServiceName     string            `json:"service_name"`
 	TraceExportData string            `json:"trace_export_data"`
 	// The export timeout in seconds Rust applies (Rust default 5).
@@ -8760,8 +8760,8 @@ type OtelLifecycleSpanResponse struct {
 	Kind              *int64         `json:"kind,omitzero"`
 	StartTimeUnixNano *string        `json:"startTimeUnixNano,omitzero"`
 	EndTimeUnixNano   *string        `json:"endTimeUnixNano,omitzero"`
-	Attributes        []any          `json:"attributes,omitzero"`
-	Status            map[string]any `json:"status,omitzero"`
+	Attributes        []any          `json:"attributes"`
+	Status            map[string]any `json:"status"`
 }
 
 type OtelProjectRequest struct {
@@ -8820,7 +8820,7 @@ func (v *OtelResolveExporterRequest) UnmarshalJSON(raw []byte) error {
 
 type OtelResolveExporterResponse struct {
 	Endpoint string            `json:"endpoint"`
-	Headers  map[string]string `json:"headers,omitzero"`
+	Headers  map[string]string `json:"headers"`
 }
 
 type OutputExtractStructuredJsonRequest struct {
@@ -8928,13 +8928,13 @@ type PermissionsDescribeRequest struct {
 
 // The manager's rules and default mode as JSON, defaults applied; permissions.create accepts it unchanged.
 type PermissionsDescribeResponse struct {
-	Rules       []PermissionsDescribeResponseRulesItem `json:"rules,omitzero"`
+	Rules       []PermissionsDescribeResponseRulesItem `json:"rules"`
 	DefaultMode string                                 `json:"default_mode"`
 }
 
 type PermissionsDescribeResponseRulesItem struct {
-	Paths      []string `json:"paths,omitzero"`
-	Operations []string `json:"operations,omitzero"`
+	Paths      []string `json:"paths"`
+	Operations []string `json:"operations"`
 	Mode       string   `json:"mode"`
 }
 
@@ -9347,7 +9347,7 @@ type PersistenceLatencySamplesRequest struct {
 }
 
 type PersistenceLatencySamplesResponse struct {
-	Samples []float64 `json:"samples,omitzero"`
+	Samples []float64 `json:"samples"`
 }
 
 type PersistenceOpenConnectorRequest struct {
@@ -9520,7 +9520,7 @@ type PersistenceSessionGetMessagesRequest struct {
 }
 
 type PersistenceSessionGetMessagesResponse struct {
-	Messages []PersistenceSessionGetMessagesResponseMessagesItem `json:"messages,omitzero"`
+	Messages []PersistenceSessionGetMessagesResponseMessagesItem `json:"messages"`
 }
 
 type PersistenceSessionGetMessagesResponseMessagesItem struct {
@@ -9720,12 +9720,12 @@ type PersistenceSpanListAllRequest struct {
 }
 
 type PersistenceSpanListAllResponse struct {
-	Traces []PersistenceSpanListAllResponseTracesItem `json:"traces,omitzero"`
+	Traces []PersistenceSpanListAllResponseTracesItem `json:"traces"`
 }
 
 type PersistenceSpanListAllResponseTracesItem struct {
 	TraceId string                                              `json:"trace_id"`
-	Spans   []PersistenceSpanListAllResponseTracesItemSpansItem `json:"spans,omitzero"`
+	Spans   []PersistenceSpanListAllResponseTracesItemSpansItem `json:"spans"`
 }
 
 type PersistenceSpanListAllResponseTracesItemSpansItem struct {
@@ -9753,7 +9753,7 @@ type PersistenceSpanListRequest struct {
 }
 
 type PersistenceSpanListResponse struct {
-	Spans []PersistenceSpanListResponseSpansItem `json:"spans,omitzero"`
+	Spans []PersistenceSpanListResponseSpansItem `json:"spans"`
 }
 
 type PersistenceSpanListResponseSpansItem struct {
@@ -9941,7 +9941,7 @@ type PersistenceTraceListRequest struct {
 }
 
 type PersistenceTraceListResponse struct {
-	Traces []PersistenceTraceListResponseTracesItem `json:"traces,omitzero"`
+	Traces []PersistenceTraceListResponseTracesItem `json:"traces"`
 }
 
 type PersistenceTraceListResponseTracesItem struct {
@@ -9975,7 +9975,7 @@ type PersistenceWorkflowListRequest struct {
 }
 
 type PersistenceWorkflowListResponse struct {
-	Workflows []PersistenceWorkflowListResponseWorkflowsItem `json:"workflows,omitzero"`
+	Workflows []PersistenceWorkflowListResponseWorkflowsItem `json:"workflows"`
 }
 
 type PersistenceWorkflowListResponseWorkflowsItem struct {
@@ -9990,8 +9990,8 @@ type PersistenceWorkflowStepsRequest struct {
 }
 
 type PersistenceWorkflowStepsResponse struct {
-	Steps           []PersistenceWorkflowStepsResponseStepsItem           `json:"steps,omitzero"`
-	ExecutionClaims []PersistenceWorkflowStepsResponseExecutionClaimsItem `json:"execution_claims,omitzero"`
+	Steps           []PersistenceWorkflowStepsResponseStepsItem           `json:"steps"`
+	ExecutionClaims []PersistenceWorkflowStepsResponseExecutionClaimsItem `json:"execution_claims"`
 }
 
 type PersistenceWorkflowStepsResponseExecutionClaimsItem struct {
@@ -10029,7 +10029,7 @@ type PlanAgentToolsRequest struct {
 
 type PlanAgentToolsResponse struct {
 	// Agent tool descriptors for the plan handle (the update_plan tool bound to it); pass them as agent.run tools.
-	Tools []PlanAgentToolsResponseToolsItem `json:"tools,omitzero"`
+	Tools []PlanAgentToolsResponseToolsItem `json:"tools"`
 }
 
 type PlanAgentToolsResponseToolsItem struct {
@@ -10037,8 +10037,8 @@ type PlanAgentToolsResponseToolsItem struct {
 	Operation       string         `json:"operation"`
 	ResultTextField *string        `json:"result_text_field,omitzero"`
 	Description     *string        `json:"description,omitzero"`
-	Parameters      map[string]any `json:"parameters,omitzero"`
-	BasePayload     map[string]any `json:"base_payload,omitzero"`
+	Parameters      map[string]any `json:"parameters"`
+	BasePayload     map[string]any `json:"base_payload"`
 	ReadOnly        *bool          `json:"read_only,omitzero"`
 	ParallelSafe    *bool          `json:"parallel_safe,omitzero"`
 	Mutates         *bool          `json:"mutates,omitzero"`
@@ -10075,7 +10075,7 @@ type PlanMarkdownRequest struct {
 
 type PlanMarkdownResponse struct {
 	Markdown string                          `json:"markdown"`
-	Tools    []PlanMarkdownResponseToolsItem `json:"tools,omitzero"`
+	Tools    []PlanMarkdownResponseToolsItem `json:"tools"`
 }
 
 type PlanMarkdownResponseToolsItem struct {
@@ -10083,8 +10083,8 @@ type PlanMarkdownResponseToolsItem struct {
 	Operation       string         `json:"operation"`
 	ResultTextField *string        `json:"result_text_field,omitzero"`
 	Description     *string        `json:"description,omitzero"`
-	Parameters      map[string]any `json:"parameters,omitzero"`
-	BasePayload     map[string]any `json:"base_payload,omitzero"`
+	Parameters      map[string]any `json:"parameters"`
+	BasePayload     map[string]any `json:"base_payload"`
 	ReadOnly        *bool          `json:"read_only,omitzero"`
 	ParallelSafe    *bool          `json:"parallel_safe,omitzero"`
 	Mutates         *bool          `json:"mutates,omitzero"`
@@ -10113,7 +10113,7 @@ type PlanStepsRequest struct {
 }
 
 type PlanStepsResponse struct {
-	Steps []PlanStepsResponseStepsItem `json:"steps,omitzero"`
+	Steps []PlanStepsResponseStepsItem `json:"steps"`
 }
 
 type PlanStepsResponseStepsItem struct {
@@ -10226,7 +10226,7 @@ type RemoteAgentRunRequest struct {
 }
 
 type RemoteAgentRunResponse struct {
-	Result map[string]any `json:"result,omitzero"`
+	Result map[string]any `json:"result"`
 }
 
 type RunnerCheckpointFingerprintRequest struct {
@@ -10353,7 +10353,7 @@ const (
 
 type RunnerRegistersGetResponse struct {
 	// The register as the worker sees it: its own scope, else the root's.
-	Value map[string]any `json:"value,omitzero"`
+	Value map[string]any `json:"value"`
 }
 
 type RunnerRegistersPublishRequest struct {
@@ -10402,7 +10402,7 @@ type RunnerTranscriptAfterPersistedPrefixRequest struct {
 }
 
 type RunnerTranscriptAfterPersistedPrefixResponse struct {
-	Messages []map[string]any `json:"messages,omitzero"`
+	Messages []map[string]any `json:"messages"`
 }
 
 type RunnerTranscriptNewRunMessagesRequest struct {
@@ -10412,7 +10412,7 @@ type RunnerTranscriptNewRunMessagesRequest struct {
 }
 
 type RunnerTranscriptNewRunMessagesResponse struct {
-	Messages []map[string]any `json:"messages,omitzero"`
+	Messages []map[string]any `json:"messages"`
 }
 
 type SandboxAssessRequest struct {
@@ -10421,10 +10421,10 @@ type SandboxAssessRequest struct {
 }
 
 type SandboxAssessResponse struct {
-	Profile        map[string]any `json:"profile,omitzero"`
+	Profile        map[string]any `json:"profile"`
 	Backend        *string        `json:"backend"`
 	Accepted       bool           `json:"accepted"`
-	Unsupported    []string       `json:"unsupported,omitzero"`
+	Unsupported    []string       `json:"unsupported"`
 	IsolationLevel string         `json:"isolation_level"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
@@ -10715,7 +10715,7 @@ type SandboxToolsRequest struct {
 }
 
 type SandboxToolsResponse struct {
-	Tools []map[string]any `json:"tools,omitzero"`
+	Tools []map[string]any `json:"tools"`
 }
 
 type SandboxWasmExecuteRequest struct {
@@ -10962,7 +10962,7 @@ func (v *ScratchpadMergeRequest) UnmarshalJSON(raw []byte) error {
 type ScratchpadMergeResponse struct {
 	Merged int64 `json:"merged"`
 	// Per key: true when the entry replaced the stored one (newer timestamp, or equal timestamp and greater node id).
-	Applied map[string]bool `json:"applied,omitzero"`
+	Applied map[string]bool `json:"applied"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -11266,7 +11266,7 @@ type SecurityMaskerUnmaskNestedHostResponse struct {
 	// The input value with every string unmasked; same JSON shape as the input
 	Value any `json:"value"`
 	// Paths of the strings of value the host sanitizer must process (empty unless host_sanitize)
-	HostSanitizePaths [][]any `json:"host_sanitize_paths,omitzero"`
+	HostSanitizePaths [][]any `json:"host_sanitize_paths"`
 }
 
 type SecurityMaskerUnmaskNestedRequest struct {
@@ -11732,15 +11732,15 @@ type SkillActivation struct {
 	Name         string   `json:"name"`
 	Description  string   `json:"description"`
 	Content      string   `json:"content"`
-	ActiveSkills []string `json:"active_skills,omitzero"`
-	Evicted      []string `json:"evicted,omitzero"`
+	ActiveSkills []string `json:"active_skills"`
+	Evicted      []string `json:"evicted"`
 }
 
 type SkillLoadResult struct {
 	// Names of skills loaded.
-	Loaded []string `json:"loaded,omitzero"`
+	Loaded []string `json:"loaded"`
 	// [path, message] pairs.
-	Diagnostics [][]string `json:"diagnostics,omitzero"`
+	Diagnostics [][]string `json:"diagnostics"`
 }
 
 type SkillsActivateRequest struct {
@@ -11760,8 +11760,8 @@ type SkillsActivateStatelessResponse struct {
 	Name         string   `json:"name"`
 	Description  string   `json:"description"`
 	Content      string   `json:"content"`
-	ActiveSkills []string `json:"active_skills,omitzero"`
-	Evicted      []string `json:"evicted,omitzero"`
+	ActiveSkills []string `json:"active_skills"`
+	Evicted      []string `json:"evicted"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -11815,8 +11815,8 @@ const (
 )
 
 type SkillsActivationTransitionResponse struct {
-	ActiveSkills []string `json:"active_skills,omitzero"`
-	Evicted      []string `json:"evicted,omitzero"`
+	ActiveSkills []string `json:"active_skills"`
+	Evicted      []string `json:"evicted"`
 }
 
 type SkillsActiveRequest struct {
@@ -11824,7 +11824,7 @@ type SkillsActiveRequest struct {
 }
 
 type SkillsActiveResponse struct {
-	ActiveSkills []string `json:"active_skills,omitzero"`
+	ActiveSkills []string `json:"active_skills"`
 }
 
 type SkillsAddSearchPathRequest struct {
@@ -11840,7 +11840,7 @@ type SkillsAgentToolsRequest struct {
 }
 
 type SkillsAgentToolsResponse struct {
-	Tools []map[string]any `json:"tools,omitzero"`
+	Tools []map[string]any `json:"tools"`
 }
 
 type SkillsAttachPromptRequest struct {
@@ -11902,7 +11902,7 @@ type SkillsDeactivateRequest struct {
 }
 
 type SkillsDeactivateResponse struct {
-	ActiveSkills []string `json:"active_skills,omitzero"`
+	ActiveSkills []string `json:"active_skills"`
 }
 
 type SkillsGetRequest struct {
@@ -11939,7 +11939,7 @@ type SkillsListFilesRequest struct {
 }
 
 type SkillsListFilesResponse struct {
-	Files []string `json:"files,omitzero"`
+	Files []string `json:"files"`
 	// files joined with ', '.
 	Output string `json:"output"`
 }
@@ -11953,7 +11953,7 @@ type SkillsListRequest struct {
 
 type SkillsListResponse struct {
 	// [name, description] pairs.
-	Skills [][]string `json:"skills,omitzero"`
+	Skills [][]string `json:"skills"`
 	// With `records: true`: each listed skill the catalog holds, in list order.
 	Records []SkillsListResponseRecordsItem `json:"records,omitzero"`
 }
@@ -11971,7 +11971,7 @@ type SkillsParseMarkdownRequest struct {
 
 type SkillsParseMarkdownResponse struct {
 	// Parsed YAML-like frontmatter (free-form).
-	Frontmatter map[string]any `json:"frontmatter,omitzero"`
+	Frontmatter map[string]any `json:"frontmatter"`
 	Body        string         `json:"body"`
 }
 
@@ -12038,7 +12038,7 @@ type SkillsSearchRequest struct {
 
 type SkillsSearchResponse struct {
 	// Matching skill names.
-	Skills []string `json:"skills,omitzero"`
+	Skills []string `json:"skills"`
 	// With `records: true`: each listed skill the catalog holds, in list order.
 	Records []SkillsSearchResponseRecordsItem `json:"records,omitzero"`
 }
@@ -12136,7 +12136,7 @@ type StorageCallbackPlanResponse struct {
 	// The connector method to call.
 	Method StorageCallbackPlanResponseMethod `json:"method"`
 	// Its positional arguments.
-	Args []any `json:"args,omitzero"`
+	Args []any `json:"args"`
 	// What the method returns; the host answers the callback with the JSON result untouched (a null records answer is an empty list).
 	Result StorageCallbackPlanResponseResult `json:"result"`
 }
@@ -12300,7 +12300,7 @@ type SubagentDefinitionNormalizeRequest struct {
 
 type SubagentDefinitionNormalizeResponse struct {
 	// The normalized definition (an agent.run subagents item).
-	Definition map[string]any `json:"definition,omitzero"`
+	Definition map[string]any `json:"definition"`
 }
 
 type SubagentGuardCheckRequest struct {
@@ -12317,7 +12317,7 @@ type SubagentGuardCheckResponse struct {
 	Reason   *SubagentGuardCheckResponseReason `json:"reason"`
 	Depth    int64                             `json:"depth"`
 	MaxDepth int64                             `json:"max_depth"`
-	Chain    []string                          `json:"chain,omitzero"`
+	Chain    []string                          `json:"chain"`
 }
 
 // SubagentGuardCheckResponseReason is an open string-backed value: any string is carried to Rust, which validates it.
@@ -12411,7 +12411,7 @@ type SubagentTaskPrepareRequestSourceDataItem struct {
 // With request executor facts also run (execute|agent), pass_context (an execute handler that accepts context and a non-empty context) and inherited_source_data (the source data a nested agent inherits; empty for a handler).
 type SubagentTaskPrepareResponse struct {
 	Prompt              string                          `json:"prompt"`
-	SourceData          map[string]string               `json:"source_data,omitzero"`
+	SourceData          map[string]string               `json:"source_data"`
 	ContextKeys         []string                        `json:"context_keys,omitzero"`
 	Run                 *SubagentTaskPrepareResponseRun `json:"run,omitzero"`
 	PassContext         *bool                           `json:"pass_context,omitzero"`
@@ -12477,7 +12477,7 @@ func (v *SubagentTaskSchemaResponseParameters) UnmarshalJSON(raw []byte) error {
 type SubagentTaskSchemaResponseTool struct {
 	Name             string         `json:"name"`
 	Description      string         `json:"description"`
-	Parameters       map[string]any `json:"parameters,omitzero"`
+	Parameters       map[string]any `json:"parameters"`
 	ReturnDirect     bool           `json:"return_direct"`
 	RequiresApproval bool           `json:"requires_approval"`
 }
@@ -12679,7 +12679,7 @@ func (v *ToolFromDescriptorsRequestDescriptorsItem) UnmarshalJSON(raw []byte) er
 }
 
 type ToolFromDescriptorsResponse struct {
-	Tools []ToolFromDescriptorsResponseToolsItem `json:"tools,omitzero"`
+	Tools []ToolFromDescriptorsResponseToolsItem `json:"tools"`
 }
 
 type ToolFromDescriptorsResponseToolsItem struct {
@@ -12778,7 +12778,7 @@ func (v *ToolOperationRequestRequestTool) UnmarshalJSON(raw []byte) error {
 
 type ToolOperationRequestResponse struct {
 	Operation string         `json:"operation"`
-	Payload   map[string]any `json:"payload,omitzero"`
+	Payload   map[string]any `json:"payload"`
 }
 
 // The tool result text of an operation-backed tool call: the result_text_field string of data (an error when data lacks it), or null when the descriptor names no result_text_field (the host encodes data as JSON text).
@@ -12959,7 +12959,7 @@ type TraceContextParseHeadersRequest struct {
 
 type TraceContextParseHeadersResponse struct {
 	TraceId      string         `json:"trace_id"`
-	TraceContext map[string]any `json:"trace_context,omitzero"`
+	TraceContext map[string]any `json:"trace_context"`
 }
 
 type TraceContextParseRequest struct {
@@ -13023,7 +13023,7 @@ type WebToolsRequest struct {
 }
 
 type WebToolsResponse struct {
-	Tools []map[string]any `json:"tools,omitzero"`
+	Tools []map[string]any `json:"tools"`
 }
 
 type WorkflowApproveRequest struct {
@@ -13132,7 +13132,7 @@ const (
 )
 
 type WorkflowConditionBuildResponse struct {
-	Condition map[string]any `json:"condition,omitzero"`
+	Condition map[string]any `json:"condition"`
 }
 
 // Declarative workflow graph. Rust validates, routes, fans out, reduces and replays it.
@@ -13231,9 +13231,9 @@ type WorkflowGraphBuildRequest struct {
 }
 
 type WorkflowGraphBuildResponse struct {
-	Graph map[string]any `json:"graph,omitzero"`
+	Graph map[string]any `json:"graph"`
 	// The distinct node handler names in node order (the registered_handlers of a run).
-	Handlers []string `json:"handlers,omitzero"`
+	Handlers []string `json:"handlers"`
 }
 
 type WorkflowGraphConfigureRequest struct {
@@ -13297,7 +13297,7 @@ type WorkflowGraphRunResponseApproval struct {
 
 type WorkflowGraphRunResponseApprovalAction struct {
 	Name      string         `json:"name"`
-	Arguments map[string]any `json:"arguments,omitzero"`
+	Arguments map[string]any `json:"arguments"`
 }
 
 // WorkflowGraphRunResponseStatus is an open string-backed value: any string is carried to Rust, which validates it.

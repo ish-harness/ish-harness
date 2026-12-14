@@ -8,18 +8,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** The ContextOffloader class: uses the handle of None. */
+/** The ContextOffloader class: has no handle of its own. */
 public final class ContextOffloader implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private ContextOffloader(IshClient client, HandleCell handle) {
+  private ContextOffloader(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
+  /** A ContextOffloader over the client: it has no handle of its own, so `close` releases nothing. */
+  public ContextOffloader(Client client) {
+    this(client, new HandleCell(client, "", false, "ContextOffloader"));
+  }
+
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

@@ -8,13 +8,16 @@ import java.util.*;
 /** A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('&lt;name&gt; must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('&lt;operation&gt; requires &lt;argument&gt;') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. */
 public final class InvalidArgumentException extends IshException {
   /** A InvalidArgument error (code invalid_argument) with its details. */
-  public InvalidArgumentException(String message, JsonNode details) {
-    super(message, "invalid_argument", details);
+  public InvalidArgumentException(String message, InvalidArgumentDetails details) {
+    super(message, "invalid_argument", InvalidArgumentDetails.encode(details));
   }
 
   InvalidArgumentException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public InvalidArgumentDetails typedDetails() {
+    return InvalidArgumentDetails.decode(details);
+  }
 }

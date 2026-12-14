@@ -105,7 +105,7 @@ class Emitter(ClassesMixin):
                                  f"    return detail(this.details, {lit(member)}, {lit(test)}{', true' if 'null' in kind else ''}) as {kind} | undefined;\n  }}\n\n")
         out = [BANNER, "// One error hierarchy generated from the catalogue (crates/ish-core/schemas/error-codes.json). The message is Rust's, verbatim.\n\n"
                "type JsonObject = { [key: string]: unknown };\n"
-               "type Factory = (message: string, details: unknown, cause: unknown, code: string | undefined) => IshError;\n\n"
+               "type Factory = (message: string, details: JsonObject | undefined, cause: unknown, code: string | undefined) => IshError;\n\n"
                "const isObject = (value: unknown): value is JsonObject => typeof value === \"object\" && value !== null && !Array.isArray(value);\n\n"
                "function detailsOf(details: unknown): JsonObject {\n  return isObject(details) ? details : details == null ? {} : { value: details };\n}\n\n"
                "const KINDS: { [kind: string]: (value: unknown) => boolean } = {\n"
@@ -115,8 +115,8 @@ class Emitter(ClassesMixin):
                "const memberOf = (details: unknown, key: string): unknown => (isObject(details) ? details[key] : undefined);\n\nfunction accepted(value: unknown, kind: string, nullable?: boolean): boolean {\n  return KINDS[kind]!(value) || (nullable === true && value === null);\n}\n\nfunction detail(details: unknown, key: string, kind: string, nullable?: boolean): unknown {\n"
                "  const value = memberOf(details, key);\n  return accepted(value, kind, nullable) ? value : undefined;\n}\n\n",
                doc("The base of every error of the SDK: Rust's message verbatim, its stable code, its details (an object, empty when Rust sent none) and, when a host callback failed, the host's own error as the cause.")
-               + "export class IshError extends Error {\n  /** The stable machine code, when Rust sent one. */\n  readonly code: string | undefined;\n  /** The details object ({} when Rust sent none). */\n  readonly details: unknown;\n\n"
-               "  constructor(message: string, code?: string, details?: unknown, cause?: unknown) {\n    super(message, cause === undefined ? undefined : { cause });\n"
+               + "export class IshError extends Error {\n  /** The stable machine code, when Rust sent one. */\n  readonly code: string | undefined;\n  /** The details object ({} when Rust sent none). */\n  readonly details: JsonObject;\n\n"
+               "  constructor(message: string, code?: string, details?: JsonObject, cause?: unknown) {\n    super(message, cause === undefined ? undefined : { cause });\n"
                "    this.name = new.target.name;\n    this.code = code;\n    this.details = detailsOf(details);\n  }\n\n"
                "  /** The catalogue type of the error's code (`ApprovalRequired`), when it has one. */\n  get type(): string | undefined {\n    return undefined;\n  }\n\n"
                + callback_getters.rstrip() + "\n}\n\n"]
@@ -124,6 +124,15 @@ class Emitter(ClassesMixin):
         for cls, v in classes.items():
             first = v["codes"][0]
             body = []
+            fields, reads = [], []
+            for member, spec in v["details"].items():
+                ts0 = [x for x in (spec["type"] if isinstance(spec["type"], list) else [spec["type"]]) if x != "null"]
+                one0 = self.DETAIL_TYPES[ts0[0]] if len(ts0) == 1 else "unknown"
+                fields.append(f"  /** The `{member}` details member. */\n  {prop(camel(member))}?: {one0};\n")
+                reads.append(f"      {prop(camel(member))}: detail(this.details, {lit(member)}, {lit(ts0[0] if len(ts0) == 1 else 'any')}) as {one0} | undefined,\n")
+            if fields:
+                out.append(doc(f"The details members of a {cls} error.") + f"export interface {cls}Details {{\n" + "".join(fields) + "}\n\n")
+                body.append(f"  /** The typed details; an absent or mistyped member is undefined. */\n  typedDetails(): {cls}Details {{\n    return {{\n" + "".join(reads) + "    };\n  }\n\n")
             for member, spec in v["details"].items():
                 ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
                 ts = [x for x in ts if x != "null"]
@@ -133,7 +142,7 @@ class Emitter(ClassesMixin):
                     continue
                 body.append(f"  /** The `{member}` details member. */\n  get {camel(member)}(): {one} | undefined {{\n    return detail(this.details, {lit(member)}, {lit(kind)}) as {one} | undefined;\n  }}\n\n")
             out.append(doc(v["doc"]) + f"export class {cls}Error extends IshError {{\n"
-                       f"  constructor(message: string, details?: unknown, cause?: unknown, code: string = {lit(first)}) {{\n    super(message, code, details, cause);\n  }}\n\n"
+                       f"  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = {lit(first)}) {{\n    super(message, code, details, cause);\n  }}\n\n"
                        f"  get type(): string {{\n    return {lit(cls)};\n  }}\n{chr(10) + ''.join(body).rstrip() + chr(10) if body else ''}}}\n\n")
             for code in v["codes"]:
                 factories.append(f"  {prop(code)}: (message, details, cause, code) => new {cls}Error(message, details, cause, code),\n")
@@ -143,7 +152,7 @@ class Emitter(ClassesMixin):
                    "/** The typed error of a response envelope Rust returned (or the error of a call that never reached it): the class of its code, Rust's message verbatim. */\n"
                    "export function fromEnvelope(envelope: { error?: unknown; code?: unknown; details?: unknown }, cause?: unknown): IshError {\n"
                    "  const code = textOf(envelope.code);\n  const message = textOf(envelope.error) ?? \"native call failed\";\n"
-                   "  return (FACTORIES[code ?? \"\"] ?? plain)(message, envelope.details, cause, code);\n}\n")
+                   "  return (FACTORIES[code ?? \"\"] ?? plain)(message, envelope.details as JsonObject | undefined, cause, code);\n}\n")
         return "".join(out)
 
     # ---- handlers ----
@@ -190,14 +199,16 @@ class Emitter(ClassesMixin):
         for f in ah["fields"]:
             kn = pascal(f["kind"]) + "Handler"
             ty = f"{f['list']}[]" if f.get("list") else f"{{ [name: string]: {kn} }}" if f.get("map") else kn
-            fields.append(doc(f["doc"], "  ") + f"  {camel(f['name'])}?: {ty};\n")
-        out.append(doc(ah["description"]) + "export interface AgentHandlers {\n" + "".join(fields) + "}\n\n")
+            init = " = []" if f.get("list") else " = {}" if f.get("map") else ""
+            fields.append(doc(f["doc"], "  ") + f"  {camel(f['name'])}{'' if init else '?'}: {ty}{init};\n")
+        out.append(doc(ah["description"]) + "export class AgentHandlers {\n" + "".join(fields)
+                   + "\n  /** The handlers given; the lists and the persistence table are empty when absent. */\n  constructor(init: Partial<AgentHandlers> = {}) {\n    Object.assign(this, init);\n  }\n}\n\n")
         return "".join(out)
 
     # ---- client ----
     def call_method(self, name: str, op: str, req: str | None, resp: str | None, docs: str = "") -> str:
         rq, rs = req or "unknown", self.resp_ty(resp)
-        default = " = {}" if req and self.T[req].get("all_optional") else ""
+        default = ""
         n = camel(name)
         if self.has_key(req, "cancellation_token"):
             # the request carries a native cancellation token: the call takes the language's cancellation primitive and fills it

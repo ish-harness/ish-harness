@@ -8,13 +8,16 @@ import java.util.*;
 /** A StatusLookup side effect needs the __ish_status_lookup callback and none was registered. */
 public final class StatusLookupNotProvidedException extends IshException {
   /** A StatusLookupNotProvided error (code status_lookup_not_provided) with its details. */
-  public StatusLookupNotProvidedException(String message, JsonNode details) {
-    super(message, "status_lookup_not_provided", details);
+  public StatusLookupNotProvidedException(String message, StatusLookupNotProvidedDetails details) {
+    super(message, "status_lookup_not_provided", StatusLookupNotProvidedDetails.encode(details));
   }
 
   StatusLookupNotProvidedException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public StatusLookupNotProvidedDetails typedDetails() {
+    return StatusLookupNotProvidedDetails.decode(details);
+  }
 }

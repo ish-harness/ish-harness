@@ -200,8 +200,8 @@ function call(operation, payload = {}) {
   operation = operation_alias(operation);
   const name = method_name(operation);
   const target = client();
-  if (typeof target[name] === "function") return target[name](payload ?? {});
   if (operation === "agent.run") return run_agent(payload, {}, undefined);
+  if (typeof target[name] === "function") return target[name](payload ?? {});
   return raw(operation, payload);
 }
 
@@ -210,8 +210,8 @@ async function call_async(operation, payload = {}) {
   operation = operation_alias(operation);
   const name = `${method_name(operation)}Async`;
   const target = client();
-  if (typeof target[name] === "function") return await target[name](payload ?? {});
   if (operation === "agent.run") return await client().agentRunAsync(payload, {}, undefined);
+  if (typeof target[name] === "function") return await target[name](payload ?? {});
   return raw(operation, payload);
 }
 
@@ -377,9 +377,9 @@ const policy_handler = (fn) => PolicyDecisionHandler.blocking((request, _signal)
 
 /** Moves the host tools (descriptors without an `operation`) and the host subagents out of the request into the
  * handlers; the SDK composes `registered_tools` and the callback order from them. Mutates `request`. */
-function host_primitives(request, handlers, tool, subagent) {
+function host_primitives(request, handlers, tool, subagent, unregistered = false) {
   if (!as_object(request)) return;
-  if (Array.isArray(request.tools)) {
+  if (Array.isArray(request.tools) && !unregistered) {
     const kept = [];
     for (const descriptor of request.tools) {
       if (descriptor && descriptor.operation !== undefined && descriptor.operation !== null) {
@@ -547,8 +547,8 @@ function protocol_host_probes() {
   };
   const listed_raw = server.handle({ request: { jsonrpc: "2.0", id: 1, method: "tools/list" } }, tool(), undefined);
   const called_raw = server.handle({ request: { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "dup", arguments: {} } } }, tool(), undefined);
-  const listed = { response: listed_raw ?? null };
-  const called = { response: called_raw ?? null };
+  const listed = listed_raw ?? null;
+  const called = called_raw ?? null;
   out.mcp_duplicate_tools = {
     listed: arr(at(listed, "response", "result", "tools")).map((t) => at(t, "description")),
     called: at(called, "response", "result", "content", 0, "text"),
@@ -567,7 +567,7 @@ function protocol_host_probes() {
   });
   const served = server.serveStdio({}, stdio_handlers, undefined);
   const responses = written.split(/\r?\n/).filter((line, index, all) => !(line === "" && index === all.length - 1)).map(parse_or_null);
-  const stdio_result = { handled: served ?? null, responses };
+  const stdio_result = { handled: at(served, "messages"), responses };
   out.mcp_stdio_async = clone(stdio_result);
   out.mcp_stdio = stdio_result;
   server.close();
@@ -766,7 +766,7 @@ function call_agent(request, stream, has_policy, has_lifecycle, has_host_model, 
   const tool = tool_handler((name, args) => sdk_text(() => tool_call(state, name, args)));
   const subagent = tool_handler((_name, args) => sdk_text(() => host_subagent_invocation(state, args)));
   try {
-    host_primitives(request, handlers, tool, subagent);
+    host_primitives(request, handlers, tool, subagent, state.kind === "host_tool_unregistered");
   } catch (error) {
     throw InvokeError.from(error);
   }
@@ -1014,7 +1014,7 @@ async function call_agent_async(request, stream, has_policy, has_lifecycle, has_
   });
   const subagent = tool_handler((_name, args) => sdk_text(() => host_subagent_invocation(state, args)));
   try {
-    host_primitives(request, handlers, tool, subagent);
+    host_primitives(request, handlers, tool, subagent, state.kind === "host_tool_unregistered");
   } catch (error) {
     throw InvokeError.from(error);
   }
@@ -1282,9 +1282,9 @@ function invoke_with_engine(policy, op, payload, engine) {
       case "data_policy.engine.check":
         return policy.checkWithEngine(payload, handler, undefined) ?? null;
       case "data_policy.engine.sanitize":
-        return { sanitized: policy.sanitizeWithEngine(payload, handler, undefined) ?? null };
+        return policy.sanitizeWithEngine(payload, handler, undefined) ?? null;
       case "data_policy.engine.unmask":
-        return { value: policy.unmaskWithEngine(payload, handler, undefined) ?? null };
+        return policy.unmaskWithEngine(payload, handler, undefined) ?? null;
       default:
         throw sdk_error(null, `not a policy engine operation: ${op}`);
     }
@@ -2863,13 +2863,11 @@ async function run_case() {
     }
     let mcp_info;
     try {
-      mcp_info = {
-        response: mcp_server.handle(
-          { request: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } } },
-          {},
-          undefined,
-        ) ?? null,
-      };
+      mcp_info = mcp_server.handle(
+        { request: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } } },
+        {},
+        undefined,
+      ) ?? null;
       mcp_server.close();
     } catch (error) {
       throw InvokeError.from(error);
@@ -4225,10 +4223,10 @@ async function run_case() {
       worker: tool_handler((_name, message) => `received: ${str(at(message, "payload", "task"))}`),
     });
     const a2a_request = (r, recipient, task) => {
-      const message = r.createMessage({ sender: "client", recipient, action: "delegate", payload: { task } });
+      const message = r.createMessage({ sender: "client", recipient, action: "delegate", payload: { task } }).message;
       return r.send({ message }, endpoints(), undefined) ?? null;
     };
-    const a2a_history = (r) => arr(r.history({}));
+    const a2a_history = (r) => arr(at(r.history({}), "messages"));
     const a2a_send = a2a_request(router, "worker", "review");
     const unknown_route = a2a_request(router, "missing", "review");
     const a2a_unknown_recipient_rejected = at(unknown_route, "status") === "unknown_recipient" && a2a_history(router).length === 1;
@@ -4247,7 +4245,7 @@ async function run_case() {
     const acp = ish.ACPServer.create(client(), {});
     const acp_serve = (line) => {
       const turn = { agent_prompt: tool_handler((_name, args) => `handled: ${str(at(args, "prompt"))}`) };
-      return acp.serveRpc({ request: json_text(line) }, turn, undefined) ?? null;
+      return at(acp.serveRpc({ request: json_text(line) }, turn, undefined), "response");
     };
     acp_serve({ jsonrpc: "2.0", id: 3, method: "initialize" });
     const acp_created = acp_serve({ jsonrpc: "2.0", id: 4, method: "session/create" });
@@ -4256,7 +4254,7 @@ async function run_case() {
     const acp_answer = at(acp_prompted, "result", "response");
     const acp_keys = Object.keys(obj(at(acp_prompted, "result"))).sort();
     const acp_turn_result = { keys: acp_keys, session_id_echoed: as_str(at(acp_prompted, "result", "sessionId")) === sid };
-    const acp_status = acp.sessionStatus({ session_id: sid }) ?? null;
+    const acp_status = at(acp.sessionStatus({ session_id: sid }), "status");
     acp.close();
 
     for (const [et, d] of [["thought", "Analyzing"], ["token", "ok"]]) {

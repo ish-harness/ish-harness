@@ -30,7 +30,9 @@ fn a_closed_client_fails_with_rusts_error() {
     let error = c.crypto_sha256(CryptoSha256Request::default()).unwrap_err();
     assert_eq!(error.code(), Some("client_closed"));
     assert_eq!(error.message(), "the ISH client is closed");
-    assert_eq!(error.error_type(), Some(ErrorType::ClientClosed));
+    assert_eq!(error.r#type(), "ClientClosedError");
+    assert!(ClientClosedError::from_error(&error).is_some());
+    assert!(BudgetExceededError::from_error(&error).is_none());
 }
 
 #[test]
@@ -49,12 +51,12 @@ fn rust_refuses_a_missing_member_and_a_non_finite_number() {
 #[test]
 fn a_facade_owns_its_handle_and_close_is_idempotent() {
     let c = client();
-    let scratch = Scratchpad::new(&c, ScratchpadCreateRequest::default()).unwrap();
-    let id = scratch.handle().unwrap().to_string();
+    let scratch = Scratchpad::create(&c, ScratchpadCreateRequest::default()).unwrap();
+    let id = scratch.handle_id().unwrap().to_string();
     assert!(!id.is_empty());
     scratch.close().unwrap();
     scratch.close().unwrap();
-    let error = scratch.handle().unwrap_err();
+    let error = scratch.handle_id().unwrap_err();
     assert_eq!(error.code(), Some("handle_closed"));
     let _ = BTreeMap::<String, Json>::new();
 }
@@ -170,4 +172,55 @@ fn an_agent_stream_iterates_events_and_returns_the_result() {
     let result = stream.result().unwrap().unwrap();
     assert_eq!(result.content, "done");
     stream.close().unwrap();
+}
+
+#[tokio::test]
+async fn an_agent_stream_iterates_asynchronously_with_the_same_events() {
+    let c = client();
+    let request = || AgentRunRequest {
+        user_prompt: Some("x".into()),
+        ..Default::default()
+    };
+    let handlers = || AgentHandlers {
+        model: Some(host_model(std::sync::Arc::new(
+            std::sync::atomic::AtomicUsize::new(1),
+        ))),
+        ..Default::default()
+    };
+    let blocking: Vec<_> = Iterator::collect::<Result<Vec<_>, _>>(
+        c.agent_stream(request(), handlers(), None).unwrap(),
+    )
+    .unwrap();
+    let stream = c
+        .agent_stream_async(request(), handlers(), None)
+        .await
+        .unwrap();
+    let asynchronous = futures::StreamExt::collect::<Vec<_>>(stream.clone())
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert!(!asynchronous.is_empty());
+    assert_eq!(blocking.len(), asynchronous.len());
+    stream.close_async().await.unwrap();
+}
+
+#[test]
+fn an_error_is_its_code_class_with_typed_details() {
+    let budget = BudgetExceededError::new(
+        "Budget exceeded: tokens",
+        BudgetExceededDetails {
+            kind: Some("tokens".into()),
+            total_tokens: Some(7),
+            ..Default::default()
+        },
+    );
+    let error: Error = budget.clone().into();
+    assert_eq!(error.code(), Some("budget_exceeded"));
+    assert_eq!(error.r#type(), "BudgetExceededError");
+    let again = BudgetExceededError::from_error(&error).unwrap();
+    assert_eq!(again.typed_details().total_tokens, Some(7));
+    assert_eq!(again.message(), "Budget exceeded: tokens");
+    assert!(CancelledError::from_error(&error).is_none());
+    assert_eq!(Error::new(Some("nope"), "x").r#type(), "IshError");
 }

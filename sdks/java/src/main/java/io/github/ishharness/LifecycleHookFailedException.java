@@ -8,21 +8,16 @@ import java.util.*;
 /** agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message. */
 public final class LifecycleHookFailedException extends IshException {
   /** A LifecycleHookFailed error (code lifecycle_hook_failed) with its details. */
-  public LifecycleHookFailedException(String message, JsonNode details) {
-    super(message, "lifecycle_hook_failed", details);
+  public LifecycleHookFailedException(String message, LifecycleHookFailedDetails details) {
+    super(message, "lifecycle_hook_failed", LifecycleHookFailedDetails.encode(details));
   }
 
   LifecycleHookFailedException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public LifecycleHookFailedDetails typedDetails() {
+    return LifecycleHookFailedDetails.decode(details);
   }
 }

@@ -96,8 +96,8 @@ public final class Sockets {
     return handlers;
   }
 
-  private static boolean isCancelled(java.util.concurrent.CompletableFuture<Void> cancel) {
-    return cancel != null && cancel.isDone();
+  private static boolean isCancelled(Cancellation cancel) {
+    return cancel != null && cancel.isCancelled();
   }
 
   static AgentHttpServer openSocketServer(List<String> handlers, JsonNode options) {
@@ -155,7 +155,7 @@ public final class Sockets {
       }
     }
     try (AgentHttpServer server = openSocketServer(List.of("run", "stream", "stream_next", "stream_close"), at(spec, "options"))) {
-      JsonNode handle = Host.F.textNode(server.handle());
+      JsonNode handle = Host.F.textNode(server.handleId());
       JsonNode before = inv("http_server.address", o("handle", handle));
       JsonNode started = inv("http_server.start", o("handle", handle));
       Long portValue = u64(at(started, "port"));

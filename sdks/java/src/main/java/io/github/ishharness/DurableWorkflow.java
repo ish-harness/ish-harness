@@ -10,34 +10,34 @@ import java.util.concurrent.CompletableFuture;
 
 /** The DurableWorkflow class: uses the handle of persistence. */
 public final class DurableWorkflow implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
   private final DurableWorkflowOptions options;
 
-  private DurableWorkflow(IshClient client, HandleCell handle, DurableWorkflowOptions options) {
+  private DurableWorkflow(Client client, HandleCell handle, DurableWorkflowOptions options) {
     this.client = client;
     this.handle = handle;
     this.options = Optional.ofNullable(options).orElseGet(() -> DurableWorkflowOptions.builder().build());
   }
 
   /** Creates the handle (`persistence.create`) and owns it. */
-  public static DurableWorkflow create(IshClient client, PersistenceCreateRequest request, DurableWorkflowOptions options) {
+  public static DurableWorkflow create(Client client, PersistenceCreateRequest request, DurableWorkflowOptions options) {
     PersistenceCreateResponse response = client.call("persistence.create", Json.enc(request, PersistenceCreateRequest::encode), PersistenceCreateResponse::decode);
     return new DurableWorkflow(client, new HandleCell(client, response.handle(), true, "DurableWorkflow"), options);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<DurableWorkflow> createAsync(IshClient client, PersistenceCreateRequest request, DurableWorkflowOptions options) {
+  public static CompletableFuture<DurableWorkflow> createAsync(Client client, PersistenceCreateRequest request, DurableWorkflowOptions options) {
     return client.async(() -> create(client, request, options));
   }
 
   /** Borrows a handle another class owns; `close` never releases it. */
-  public static DurableWorkflow borrow(IshClient client, String handle, DurableWorkflowOptions options) {
+  public static DurableWorkflow borrow(Client client, String handle, DurableWorkflowOptions options) {
     return new DurableWorkflow(client, new HandleCell(client, handle, false, "DurableWorkflow"), options);
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 
@@ -149,7 +149,7 @@ public final class DurableWorkflow implements AutoCloseable {
     return client.async(() -> steps(request));
   }
 
-  private WorkflowCallbackStepRunResponse runHostStepImpl(WorkflowCallbackStepRunRequest request, ToolHandler handler, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private WorkflowCallbackStepRunResponse runHostStepImpl(WorkflowCallbackStepRunRequest request, ToolHandler handler, Cancellation cancel, boolean allowAsync) {
     WorkflowCallbackStepRunRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowCallbackStepRunRequest.builder().build()).toBuilder()
         .handle(handle.id()).workflowId(request.workflowId().or(() -> options.workflowId()).orElse(null)).build();
     Map<String, Session.Route> routes = new HashMap<>();
@@ -158,12 +158,12 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   /** `run_host_step`: the request, the host handler that serves every callback and the cancellation primitive. */
-  public WorkflowCallbackStepRunResponse runHostStep(WorkflowCallbackStepRunRequest request, ToolHandler handler, CompletableFuture<Void> cancel) {
+  public WorkflowCallbackStepRunResponse runHostStep(WorkflowCallbackStepRunRequest request, ToolHandler handler, Cancellation cancel) {
     return runHostStepImpl(request, handler, cancel, false);
   }
 
   /** The async counterpart of `run_host_step`. */
-  public CompletableFuture<WorkflowCallbackStepRunResponse> runHostStepAsync(WorkflowCallbackStepRunRequest request, ToolHandler handler, CompletableFuture<Void> cancel) {
+  public CompletableFuture<WorkflowCallbackStepRunResponse> runHostStepAsync(WorkflowCallbackStepRunRequest request, ToolHandler handler, Cancellation cancel) {
     return client.async(() -> runHostStepImpl(request, handler, cancel, true));
   }
 
@@ -179,20 +179,30 @@ public final class DurableWorkflow implements AutoCloseable {
     return client.async(() -> validateGraph(request));
   }
 
-  private WorkflowGraphRunResponse runGraphImpl(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, ToolHandler fallback, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private WorkflowGraphRunResponse runGraphImpl(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, ToolHandler fallback, Cancellation cancel, boolean allowAsync) {
     WorkflowGraphRunRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphRunRequest.builder().build()).toBuilder()
         .handle(handle.id()).workflowId(request.workflowId().or(() -> options.workflowId()).orElse(null)).build();
-    JsonNode payload = IshClient.graphPayload(Json.enc(prepared, WorkflowGraphRunRequest::encode), "registered_handlers", handlers, fallback);
-    return WorkflowGraphRunResponse.decode(Calls.run(client, "ish_ffi_workflow_graph_run_completion", payload, new Session(client, IshClient.routes(client, handlers), IshClient.fallback(client, fallback), allowAsync, List.of()), cancel, 0));
+    JsonNode payload = Client.graphPayload(Json.enc(prepared, WorkflowGraphRunRequest::encode), "registered_handlers", handlers, fallback);
+    return WorkflowGraphRunResponse.decode(Calls.run(client, "ish_ffi_workflow_graph_run_completion", payload, new Session(client, Client.routes(client, handlers), Client.fallback(client, fallback), allowAsync, List.of()), cancel, 0));
   }
 
   /** Runs the graph with one step handler per node handler name, an optional fallback handler and the cancellation primitive. */
-  public WorkflowGraphRunResponse runGraph(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, ToolHandler fallback, CompletableFuture<Void> cancel) {
+  public WorkflowGraphRunResponse runGraph(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, ToolHandler fallback, Cancellation cancel) {
     return runGraphImpl(request, handlers, fallback, cancel, false);
   }
 
   /** The async counterpart of `runGraph`. */
-  public CompletableFuture<WorkflowGraphRunResponse> runGraphAsync(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, ToolHandler fallback, CompletableFuture<Void> cancel) {
+  public CompletableFuture<WorkflowGraphRunResponse> runGraphAsync(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, ToolHandler fallback, Cancellation cancel) {
     return client.async(() -> runGraphImpl(request, handlers, fallback, cancel, true));
+  }
+
+  /** Runs the graph without a fallback handler. */
+  public WorkflowGraphRunResponse runGraph(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
+    return runGraph(request, handlers, null, cancel);
+  }
+
+  /** The async counterpart of `runGraph`. */
+  public CompletableFuture<WorkflowGraphRunResponse> runGraphAsync(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
+    return runGraphAsync(request, handlers, null, cancel);
   }
 }

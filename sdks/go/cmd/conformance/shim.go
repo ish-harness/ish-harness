@@ -376,3 +376,16 @@ func typedAgentRun(c ish.Client, payload []byte) (any, error) {
 	}
 	return c.AgentRun(context.Background(), request, ish.AgentHandlers{})
 }
+
+// rawProbe runs one operation and returns Rust's answer as an object exactly as given (no typed decode between).
+func rawProbe(client *IshClient, op string, payload map[string]any) (map[string]any, error) {
+	raw, err := encodeJSON(payload)
+	if err != nil {
+		return nil, ish.NewError("invalid_argument", err.Error())
+	}
+	data, err := rawInvoke(op, []byte(raw))
+	if err != nil {
+		return nil, err
+	}
+	return asMap(data), nil
+}

@@ -3,7 +3,7 @@ import type { Client } from "./client.js";
 import type { AgentHandlers, ToolHandler } from "./handlers.js";
 import { Core, HandleCell, NativeToken, decode, drain, fill, openEnvelope, pump, selectedRoute, spawn, type Call, type Handlers, type JsonObject, type Routable, makeCall } from "./runtime.js";
 
-import type { AgentRunRequest, AgentRunResponse, AsyncFleetCancelRequest, AsyncFleetCancelResponse, AsyncFleetDrainRequest, AsyncFleetDrainResponse, AsyncFleetGetRequest, AsyncFleetGetResponse, AsyncFleetLaunchRequest, AsyncFleetLaunchResponse, AsyncFleetListRequest, AsyncFleetListResponse, AsyncFleetRegisterSubagentRequest, AsyncFleetRegisterSubagentResponse, AsyncFleetToolActionRequest, AsyncFleetToolActionResponse, AsyncFleetToolDefinitionsRequest, AsyncFleetToolDefinitionsResponse, AsyncJobsOpenFleetResponse, HttpServerAddressRequest, HttpServerAddressResponse, HttpServerOpenResponse, HttpServerStartRequest, HttpServerStartResponse, HttpServerStopRequest, HttpServerStopResponse } from "./types.js";
+import type { AgentRunRequest, AgentRunResponse, AgentStreamDemandResponse, AsyncFleetCancelRequest, AsyncFleetCancelResponse, AsyncFleetDrainRequest, AsyncFleetDrainResponse, AsyncFleetGetRequest, AsyncFleetGetResponse, AsyncFleetLaunchRequest, AsyncFleetLaunchResponse, AsyncFleetListRequest, AsyncFleetListResponse, AsyncFleetRegisterSubagentRequest, AsyncFleetRegisterSubagentResponse, AsyncFleetToolActionRequest, AsyncFleetToolActionResponse, AsyncFleetToolDefinitionsRequest, AsyncFleetToolDefinitionsResponse, AsyncJobsOpenFleetResponse, HttpServerAddressRequest, HttpServerAddressResponse, HttpServerOpenResponse, HttpServerStartRequest, HttpServerStartResponse, HttpServerStopRequest, HttpServerStopResponse } from "./types.js";
 
 /** One primitive the host reports to `agent.request.compose`. */
 interface Primitive { kind: string; name: string | undefined; has_executor: boolean; descriptor: unknown }
@@ -58,13 +58,13 @@ export function composeAgent(composed: JsonObject, handlers: AgentHandlers): Com
   const tools = listOf(handlers.tools);
   const workflows = listOf(handlers.workflows);
   const hostSubagents = listOf(handlers.hostSubagents);
-  const given = CALLBACKS.filter(([field]) => (handlers as Record<string, unknown>)[field] !== undefined);
+  const given = CALLBACKS.filter(([field]) => (handlers as unknown as Record<string, unknown>)[field] !== undefined);
   const routes: Handlers = {
     ...byName(order, tools, 0),
     ...byName(order, workflows, tools.length),
     ...reserved("__ish_host_subagent", byName(order, hostSubagents, tools.length + workflows.length), "subagent_name", "subagent"),
     ...reserved("__ish_host_persistence", handlers.hostPersistence, "hook", "host_persistence"),
-    ...Object.fromEntries(given.map(([field, callback]) => [callback, (handlers as Record<string, Routable>)[field]])),
+    ...Object.fromEntries(given.map(([field, callback]) => [callback, (handlers as unknown as Record<string, Routable>)[field]])),
   };
   return { request: composed["request"] as JsonObject, routes, mask: given.reduce((mask, [, , bit]) => mask | bit, 0) };
 }
@@ -143,6 +143,26 @@ export class AgentStream {
 
   private settle(): void {
     while (this.events !== undefined && !this.ended) this.buffer.push(this.pullPump());
+  }
+
+  /** Takes the next event (`agent.stream.advance`); the first call starts the run. undefined at the end. */
+  next(): { [key: string]: unknown } | undefined {
+    return this.pull() as { [key: string]: unknown } | undefined;
+  }
+
+  /** The asynchronous counterpart of `next`. */
+  async nextAsync(): Promise<{ [key: string]: unknown } | undefined> {
+    return (await this.pullAsync()) as { [key: string]: unknown } | undefined;
+  }
+
+  /** Adds `n` to the stream's outstanding demand (`agent.stream.demand`). */
+  request(n: number): AgentStreamDemandResponse {
+    return this.client.call("agent.stream.demand", { stream: this.cell.id(), n }) as AgentStreamDemandResponse;
+  }
+
+  /** The asynchronous counterpart of `request`. */
+  async requestAsync(n: number): Promise<AgentStreamDemandResponse> {
+    return (await this.client.callAsync("agent.stream.demand", { stream: this.cell.id(), n })) as AgentStreamDemandResponse;
   }
 
   /** The events of the run, until its end. */
@@ -226,90 +246,90 @@ export class AsyncDelegationFleet {
     await this.cell.closeAsync();
   }
 
-  cancel(request: AsyncFleetCancelRequest = {}): AsyncFleetCancelResponse {
+  cancel(request: AsyncFleetCancelRequest): AsyncFleetCancelResponse {
     const response = this.client.call("async_fleet.cancel", fill(request, { handle: this.cell.id() })) as AsyncFleetCancelResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `cancel`. */
-  async cancelAsync(request: AsyncFleetCancelRequest = {}): Promise<AsyncFleetCancelResponse> {
+  async cancelAsync(request: AsyncFleetCancelRequest): Promise<AsyncFleetCancelResponse> {
     const response = (await this.client.callAsync("async_fleet.cancel", fill(request, { handle: this.cell.id() }))) as AsyncFleetCancelResponse;
     return response;
   }
 
-  drain(request: AsyncFleetDrainRequest = {}): AsyncFleetDrainResponse {
+  drain(request: AsyncFleetDrainRequest): AsyncFleetDrainResponse {
     const response = this.client.call("async_fleet.drain", fill(request, { handle: this.cell.id() })) as AsyncFleetDrainResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `drain`. */
-  async drainAsync(request: AsyncFleetDrainRequest = {}): Promise<AsyncFleetDrainResponse> {
+  async drainAsync(request: AsyncFleetDrainRequest): Promise<AsyncFleetDrainResponse> {
     const response = (await this.client.callAsync("async_fleet.drain", fill(request, { handle: this.cell.id() }))) as AsyncFleetDrainResponse;
     return response;
   }
 
-  get(request: AsyncFleetGetRequest = {}): AsyncFleetGetResponse {
+  get(request: AsyncFleetGetRequest): AsyncFleetGetResponse {
     const response = this.client.call("async_fleet.get", fill(request, { handle: this.cell.id() })) as AsyncFleetGetResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `get`. */
-  async getAsync(request: AsyncFleetGetRequest = {}): Promise<AsyncFleetGetResponse> {
+  async getAsync(request: AsyncFleetGetRequest): Promise<AsyncFleetGetResponse> {
     const response = (await this.client.callAsync("async_fleet.get", fill(request, { handle: this.cell.id() }))) as AsyncFleetGetResponse;
     return response;
   }
 
-  launch(request: AsyncFleetLaunchRequest = {}): AsyncFleetLaunchResponse {
+  launch(request: AsyncFleetLaunchRequest): AsyncFleetLaunchResponse {
     const response = this.client.call("async_fleet.launch", fill(request, { handle: this.cell.id() })) as AsyncFleetLaunchResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `launch`. */
-  async launchAsync(request: AsyncFleetLaunchRequest = {}): Promise<AsyncFleetLaunchResponse> {
+  async launchAsync(request: AsyncFleetLaunchRequest): Promise<AsyncFleetLaunchResponse> {
     const response = (await this.client.callAsync("async_fleet.launch", fill(request, { handle: this.cell.id() }))) as AsyncFleetLaunchResponse;
     return response;
   }
 
-  list(request: AsyncFleetListRequest = {}): AsyncFleetListResponse {
+  list(request: AsyncFleetListRequest): AsyncFleetListResponse {
     const response = this.client.call("async_fleet.list", fill(request, { handle: this.cell.id() })) as AsyncFleetListResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `list`. */
-  async listAsync(request: AsyncFleetListRequest = {}): Promise<AsyncFleetListResponse> {
+  async listAsync(request: AsyncFleetListRequest): Promise<AsyncFleetListResponse> {
     const response = (await this.client.callAsync("async_fleet.list", fill(request, { handle: this.cell.id() }))) as AsyncFleetListResponse;
     return response;
   }
 
-  registerSubagent(request: AsyncFleetRegisterSubagentRequest = {}): AsyncFleetRegisterSubagentResponse {
+  registerSubagent(request: AsyncFleetRegisterSubagentRequest): AsyncFleetRegisterSubagentResponse {
     const response = this.client.call("async_fleet.register_subagent", fill(request, { handle: this.cell.id() })) as AsyncFleetRegisterSubagentResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `registerSubagent`. */
-  async registerSubagentAsync(request: AsyncFleetRegisterSubagentRequest = {}): Promise<AsyncFleetRegisterSubagentResponse> {
+  async registerSubagentAsync(request: AsyncFleetRegisterSubagentRequest): Promise<AsyncFleetRegisterSubagentResponse> {
     const response = (await this.client.callAsync("async_fleet.register_subagent", fill(request, { handle: this.cell.id() }))) as AsyncFleetRegisterSubagentResponse;
     return response;
   }
 
-  toolAction(request: AsyncFleetToolActionRequest = {}): AsyncFleetToolActionResponse {
+  toolAction(request: AsyncFleetToolActionRequest): AsyncFleetToolActionResponse {
     const response = this.client.call("async_fleet.tool_action", fill(request, { handle: this.cell.id() })) as AsyncFleetToolActionResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `toolAction`. */
-  async toolActionAsync(request: AsyncFleetToolActionRequest = {}): Promise<AsyncFleetToolActionResponse> {
+  async toolActionAsync(request: AsyncFleetToolActionRequest): Promise<AsyncFleetToolActionResponse> {
     const response = (await this.client.callAsync("async_fleet.tool_action", fill(request, { handle: this.cell.id() }))) as AsyncFleetToolActionResponse;
     return response;
   }
 
-  toolDefinitions(request: AsyncFleetToolDefinitionsRequest = {}): AsyncFleetToolDefinitionsResponse {
+  toolDefinitions(request: AsyncFleetToolDefinitionsRequest): AsyncFleetToolDefinitionsResponse {
     const response = this.client.call("async_fleet.tool_definitions", fill(request, { handle: this.cell.id() })) as AsyncFleetToolDefinitionsResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `toolDefinitions`. */
-  async toolDefinitionsAsync(request: AsyncFleetToolDefinitionsRequest = {}): Promise<AsyncFleetToolDefinitionsResponse> {
+  async toolDefinitionsAsync(request: AsyncFleetToolDefinitionsRequest): Promise<AsyncFleetToolDefinitionsResponse> {
     const response = (await this.client.callAsync("async_fleet.tool_definitions", fill(request, { handle: this.cell.id() }))) as AsyncFleetToolDefinitionsResponse;
     return response;
   }
@@ -385,37 +405,37 @@ export class AgentHttpServer {
   }
 
   /** The bound address of the agent HTTP server; listening is false before http_server.start. */
-  address(request: HttpServerAddressRequest = {}): HttpServerAddressResponse {
+  address(request: HttpServerAddressRequest): HttpServerAddressResponse {
     const response = this.client.call("http_server.address", fill(request, { handle: this.cell.id() })) as HttpServerAddressResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `address`. */
-  async addressAsync(request: HttpServerAddressRequest = {}): Promise<HttpServerAddressResponse> {
+  async addressAsync(request: HttpServerAddressRequest): Promise<HttpServerAddressResponse> {
     const response = (await this.client.callAsync("http_server.address", fill(request, { handle: this.cell.id() }))) as HttpServerAddressResponse;
     return response;
   }
 
   /** Bind the agent HTTP server's socket and start serving on Rust threads. Fails with code bind_failed when the address cannot be bound and invalid_state when the server already started or was stopped. */
-  start(request: HttpServerStartRequest = {}): HttpServerStartResponse {
+  start(request: HttpServerStartRequest): HttpServerStartResponse {
     const response = this.client.call("http_server.start", fill(request, { handle: this.cell.id() })) as HttpServerStartResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `start`. */
-  async startAsync(request: HttpServerStartRequest = {}): Promise<HttpServerStartResponse> {
+  async startAsync(request: HttpServerStartRequest): Promise<HttpServerStartResponse> {
     const response = (await this.client.callAsync("http_server.start", fill(request, { handle: this.cell.id() }))) as HttpServerStartResponse;
     return response;
   }
 
   /** Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections and release the handle. Stopping a stopped server again returns the same answer. */
-  stop(request: HttpServerStopRequest = {}): HttpServerStopResponse {
+  stop(request: HttpServerStopRequest): HttpServerStopResponse {
     const response = this.client.call("http_server.stop", fill(request, { handle: this.cell.id() })) as HttpServerStopResponse;
     return response;
   }
 
   /** The asynchronous counterpart of `stop`. */
-  async stopAsync(request: HttpServerStopRequest = {}): Promise<HttpServerStopResponse> {
+  async stopAsync(request: HttpServerStopRequest): Promise<HttpServerStopResponse> {
     const response = (await this.client.callAsync("http_server.stop", fill(request, { handle: this.cell.id() }))) as HttpServerStopResponse;
     return response;
   }

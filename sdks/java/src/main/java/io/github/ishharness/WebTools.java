@@ -8,18 +8,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** The WebTools class: uses the handle of None. */
+/** The WebTools class: has no handle of its own. */
 public final class WebTools implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private WebTools(IshClient client, HandleCell handle) {
+  private WebTools(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
+  /** A WebTools over the client: it has no handle of its own, so `close` releases nothing. */
+  public WebTools(Client client) {
+    this(client, new HandleCell(client, "", false, "WebTools"));
+  }
+
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

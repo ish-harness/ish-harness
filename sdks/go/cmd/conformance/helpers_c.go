@@ -227,21 +227,13 @@ func c_invokeWithEngine(policy *gen.DataPlanePolicy, op string, payload map[stri
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"sanitized": sanitized}, nil
+		return c_map(sanitized, nil)
 	case "data_policy.engine.unmask":
 		request, err := viaJSON[gen.DataPolicyEngineUnmaskRequest](payload)
 		if err != nil {
 			return nil, gen.NewError("invalid_argument", err.Error())
 		}
-		value, err := policy.UnmaskWithEngine(ctx, request, handler)
-		if err != nil {
-			return nil, err
-		}
-		data, err := c_json(value)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"value": data}, nil
+		return c_map(policy.UnmaskWithEngine(ctx, request, handler))
 	}
 	return nil, gen.NewError("", "not a policy engine operation: "+op)
 }

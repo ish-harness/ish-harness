@@ -8,8 +8,8 @@ test("a facade creates, uses and releases its handle", async () => {
   const client = open();
   const store = ish.ContextStore.create(client, {});
   store.set({ key: "k", value: "v" });
-  assert.equal(store.get({ key: "k" }).value, "v");
-  assert.equal((await store.getAsync({ key: "k" })).value, "v");
+  assert.equal(store.get({ key: "k" }).entry.value, "v");
+  assert.equal((await store.getAsync({ key: "k" })).entry.value, "v");
   store.close();
   store.close();
   assert.throws(() => store.handleId(), (error) => error.code === "handle_closed");

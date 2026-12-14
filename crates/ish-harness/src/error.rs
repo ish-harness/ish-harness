@@ -7,366 +7,71 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-/// The error classes of the Rust-owned catalogue (error-codes.json), one per error type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ErrorType {
-    ApprovalRequired,
-    BudgetExceeded,
-    GuardrailViolation,
-    GuardrailConfiguration,
-    CostConfiguration,
-    StructuredOutputConfiguration,
-    SessionPersistence,
-    Trace,
-    ToolExecution,
-    ToolDispatch,
-    ModelUsage,
-    ModelFailure,
-    Checkpoint,
-    RecursionDepthExceeded,
-    CircularDelegation,
-    InvalidDelegation,
-    DataPlanePolicyViolation,
-    MissingHandle,
-    Ambiguity,
-    DataPlanePolicy,
-    SecurityPolicy,
-    Cancelled,
-    HandlerTimeout,
-    AsyncHandlerInSyncCall,
-    StreamHandlerFailed,
-    HostCallbackFailed,
-    HostCallbackNotRegistered,
-    ClientClosed,
-    RunnerClosed,
-    StreamClosed,
-    StreamNotOpen,
-    HandleClosed,
-    StatusLookupNotProvided,
-    McpCatalog,
-    LifecycleHookFailed,
-    ManualReconciliationRequired,
-    InvalidArgument,
-    InvalidType,
-    RevisionConflict,
-    BlobNotFound,
-    ContextKeyNotFound,
-    FileNotFound,
-    PermissionDenied,
-    Unimplemented,
-    FeatureDisabled,
-}
-
-/// Every stable error code and its class (error-codes.json).
-const CODES: &[(&str, ErrorType)] = &[
-    ("approval_required", ErrorType::ApprovalRequired),
-    ("budget_exceeded", ErrorType::BudgetExceeded),
-    ("guardrail_violation", ErrorType::GuardrailViolation),
-    ("guardrail_configuration", ErrorType::GuardrailConfiguration),
-    ("cost_configuration", ErrorType::CostConfiguration),
+/// Every stable error code and the name of its class (error-codes.json).
+const CODES: &[(&str, &str)] = &[
+    ("approval_required", "ApprovalRequiredError"),
+    ("budget_exceeded", "BudgetExceededError"),
+    ("guardrail_violation", "GuardrailViolationError"),
+    ("guardrail_configuration", "GuardrailConfigurationError"),
+    ("cost_configuration", "CostConfigurationError"),
     (
         "structured_output_configuration",
-        ErrorType::StructuredOutputConfiguration,
+        "StructuredOutputConfigurationError",
     ),
-    ("session_history", ErrorType::SessionPersistence),
-    ("trace_error", ErrorType::Trace),
-    ("tool_execution", ErrorType::ToolExecution),
-    ("tool_dispatch_error", ErrorType::ToolDispatch),
-    ("model_usage_error", ErrorType::ModelUsage),
-    ("model_failure", ErrorType::ModelFailure),
-    ("checkpoint_error", ErrorType::Checkpoint),
-    ("subagent_depth_exceeded", ErrorType::RecursionDepthExceeded),
-    ("subagent_cycle", ErrorType::CircularDelegation),
-    ("invalid_delegation", ErrorType::InvalidDelegation),
-    (
-        "host_handle_access_denied",
-        ErrorType::DataPlanePolicyViolation,
-    ),
+    ("session_history", "SessionPersistenceError"),
+    ("trace_error", "TraceError"),
+    ("tool_execution", "ToolExecutionError"),
+    ("tool_dispatch_error", "ToolDispatchError"),
+    ("model_usage_error", "ModelUsageError"),
+    ("model_failure", "ModelFailureError"),
+    ("checkpoint_error", "CheckpointError"),
+    ("subagent_depth_exceeded", "RecursionDepthExceededError"),
+    ("subagent_cycle", "CircularDelegationError"),
+    ("invalid_delegation", "InvalidDelegationError"),
+    ("host_handle_access_denied", "DataPlanePolicyViolationError"),
     (
         "data_plane_policy_violation",
-        ErrorType::DataPlanePolicyViolation,
-    ),
-    ("source_register_missing", ErrorType::MissingHandle),
-    ("missing_handle", ErrorType::MissingHandle),
-    ("source_register_ambiguous_local", ErrorType::Ambiguity),
-    ("source_register_ambiguous_inherited", ErrorType::Ambiguity),
-    ("ambiguity", ErrorType::Ambiguity),
-    ("source_register_policy_error", ErrorType::DataPlanePolicy),
-    ("security_policy_violation", ErrorType::SecurityPolicy),
-    ("stream_cancelled", ErrorType::Cancelled),
-    ("handler_timeout", ErrorType::HandlerTimeout),
-    (
-        "async_handler_in_sync_call",
-        ErrorType::AsyncHandlerInSyncCall,
-    ),
-    ("stream_handler_failed", ErrorType::StreamHandlerFailed),
-    ("host_callback_failed", ErrorType::HostCallbackFailed),
-    (
-        "host_callback_not_registered",
-        ErrorType::HostCallbackNotRegistered,
-    ),
-    ("client_closed", ErrorType::ClientClosed),
-    ("runner_closed", ErrorType::RunnerClosed),
-    ("stream_closed", ErrorType::StreamClosed),
-    ("stream_not_open", ErrorType::StreamNotOpen),
-    ("handle_closed", ErrorType::HandleClosed),
-    (
-        "status_lookup_not_provided",
-        ErrorType::StatusLookupNotProvided,
-    ),
-    ("catalog_page_limit", ErrorType::McpCatalog),
-    ("catalog_cursor_repeated", ErrorType::McpCatalog),
-    ("lifecycle_hook_failed", ErrorType::LifecycleHookFailed),
-    (
-        "manual_reconciliation_required",
-        ErrorType::ManualReconciliationRequired,
-    ),
-    ("invalid_argument", ErrorType::InvalidArgument),
-    ("invalid_type", ErrorType::InvalidType),
-    ("revision_conflict", ErrorType::RevisionConflict),
-    ("blob_not_found", ErrorType::BlobNotFound),
-    ("context_key_not_found", ErrorType::ContextKeyNotFound),
-    ("file_not_found", ErrorType::FileNotFound),
-    ("permission_denied", ErrorType::PermissionDenied),
-    ("not_implemented", ErrorType::Unimplemented),
-    ("feature_disabled", ErrorType::FeatureDisabled),
-];
-
-/// Every class with its name (`<Type>Error`) and first code (error-codes.json).
-const CLASSES: &[(ErrorType, &str, &str)] = &[
-    (
-        ErrorType::ApprovalRequired,
-        "ApprovalRequiredError",
-        "approval_required",
-    ),
-    (
-        ErrorType::BudgetExceeded,
-        "BudgetExceededError",
-        "budget_exceeded",
-    ),
-    (
-        ErrorType::GuardrailViolation,
-        "GuardrailViolationError",
-        "guardrail_violation",
-    ),
-    (
-        ErrorType::GuardrailConfiguration,
-        "GuardrailConfigurationError",
-        "guardrail_configuration",
-    ),
-    (
-        ErrorType::CostConfiguration,
-        "CostConfigurationError",
-        "cost_configuration",
-    ),
-    (
-        ErrorType::StructuredOutputConfiguration,
-        "StructuredOutputConfigurationError",
-        "structured_output_configuration",
-    ),
-    (
-        ErrorType::SessionPersistence,
-        "SessionPersistenceError",
-        "session_history",
-    ),
-    (ErrorType::Trace, "TraceError", "trace_error"),
-    (
-        ErrorType::ToolExecution,
-        "ToolExecutionError",
-        "tool_execution",
-    ),
-    (
-        ErrorType::ToolDispatch,
-        "ToolDispatchError",
-        "tool_dispatch_error",
-    ),
-    (
-        ErrorType::ModelUsage,
-        "ModelUsageError",
-        "model_usage_error",
-    ),
-    (
-        ErrorType::ModelFailure,
-        "ModelFailureError",
-        "model_failure",
-    ),
-    (ErrorType::Checkpoint, "CheckpointError", "checkpoint_error"),
-    (
-        ErrorType::RecursionDepthExceeded,
-        "RecursionDepthExceededError",
-        "subagent_depth_exceeded",
-    ),
-    (
-        ErrorType::CircularDelegation,
-        "CircularDelegationError",
-        "subagent_cycle",
-    ),
-    (
-        ErrorType::InvalidDelegation,
-        "InvalidDelegationError",
-        "invalid_delegation",
-    ),
-    (
-        ErrorType::DataPlanePolicyViolation,
         "DataPlanePolicyViolationError",
-        "host_handle_access_denied",
     ),
+    ("source_register_missing", "MissingHandleError"),
+    ("missing_handle", "MissingHandleError"),
+    ("source_register_ambiguous_local", "AmbiguityError"),
+    ("source_register_ambiguous_inherited", "AmbiguityError"),
+    ("ambiguity", "AmbiguityError"),
+    ("source_register_policy_error", "DataPlanePolicyError"),
+    ("security_policy_violation", "SecurityPolicyError"),
+    ("stream_cancelled", "CancelledError"),
+    ("handler_timeout", "HandlerTimeoutError"),
+    ("async_handler_in_sync_call", "AsyncHandlerInSyncCallError"),
+    ("stream_handler_failed", "StreamHandlerFailedError"),
+    ("host_callback_failed", "HostCallbackFailedError"),
     (
-        ErrorType::MissingHandle,
-        "MissingHandleError",
-        "source_register_missing",
-    ),
-    (
-        ErrorType::Ambiguity,
-        "AmbiguityError",
-        "source_register_ambiguous_local",
-    ),
-    (
-        ErrorType::DataPlanePolicy,
-        "DataPlanePolicyError",
-        "source_register_policy_error",
-    ),
-    (
-        ErrorType::SecurityPolicy,
-        "SecurityPolicyError",
-        "security_policy_violation",
-    ),
-    (ErrorType::Cancelled, "CancelledError", "stream_cancelled"),
-    (
-        ErrorType::HandlerTimeout,
-        "HandlerTimeoutError",
-        "handler_timeout",
-    ),
-    (
-        ErrorType::AsyncHandlerInSyncCall,
-        "AsyncHandlerInSyncCallError",
-        "async_handler_in_sync_call",
-    ),
-    (
-        ErrorType::StreamHandlerFailed,
-        "StreamHandlerFailedError",
-        "stream_handler_failed",
-    ),
-    (
-        ErrorType::HostCallbackFailed,
-        "HostCallbackFailedError",
-        "host_callback_failed",
-    ),
-    (
-        ErrorType::HostCallbackNotRegistered,
-        "HostCallbackNotRegisteredError",
         "host_callback_not_registered",
+        "HostCallbackNotRegisteredError",
     ),
+    ("client_closed", "ClientClosedError"),
+    ("runner_closed", "RunnerClosedError"),
+    ("stream_closed", "StreamClosedError"),
+    ("stream_not_open", "StreamNotOpenError"),
+    ("handle_closed", "HandleClosedError"),
+    ("status_lookup_not_provided", "StatusLookupNotProvidedError"),
+    ("catalog_page_limit", "McpCatalogError"),
+    ("catalog_cursor_repeated", "McpCatalogError"),
+    ("lifecycle_hook_failed", "LifecycleHookFailedError"),
     (
-        ErrorType::ClientClosed,
-        "ClientClosedError",
-        "client_closed",
-    ),
-    (
-        ErrorType::RunnerClosed,
-        "RunnerClosedError",
-        "runner_closed",
-    ),
-    (
-        ErrorType::StreamClosed,
-        "StreamClosedError",
-        "stream_closed",
-    ),
-    (
-        ErrorType::StreamNotOpen,
-        "StreamNotOpenError",
-        "stream_not_open",
-    ),
-    (
-        ErrorType::HandleClosed,
-        "HandleClosedError",
-        "handle_closed",
-    ),
-    (
-        ErrorType::StatusLookupNotProvided,
-        "StatusLookupNotProvidedError",
-        "status_lookup_not_provided",
-    ),
-    (
-        ErrorType::McpCatalog,
-        "McpCatalogError",
-        "catalog_page_limit",
-    ),
-    (
-        ErrorType::LifecycleHookFailed,
-        "LifecycleHookFailedError",
-        "lifecycle_hook_failed",
-    ),
-    (
-        ErrorType::ManualReconciliationRequired,
-        "ManualReconciliationRequiredError",
         "manual_reconciliation_required",
+        "ManualReconciliationRequiredError",
     ),
-    (
-        ErrorType::InvalidArgument,
-        "InvalidArgumentError",
-        "invalid_argument",
-    ),
-    (ErrorType::InvalidType, "InvalidTypeError", "invalid_type"),
-    (
-        ErrorType::RevisionConflict,
-        "RevisionConflictError",
-        "revision_conflict",
-    ),
-    (
-        ErrorType::BlobNotFound,
-        "BlobNotFoundError",
-        "blob_not_found",
-    ),
-    (
-        ErrorType::ContextKeyNotFound,
-        "ContextKeyNotFoundError",
-        "context_key_not_found",
-    ),
-    (
-        ErrorType::FileNotFound,
-        "FileNotFoundError",
-        "file_not_found",
-    ),
-    (
-        ErrorType::PermissionDenied,
-        "PermissionDeniedError",
-        "permission_denied",
-    ),
-    (
-        ErrorType::Unimplemented,
-        "UnimplementedError",
-        "not_implemented",
-    ),
-    (
-        ErrorType::FeatureDisabled,
-        "FeatureDisabledError",
-        "feature_disabled",
-    ),
+    ("invalid_argument", "InvalidArgumentError"),
+    ("invalid_type", "InvalidTypeError"),
+    ("revision_conflict", "RevisionConflictError"),
+    ("blob_not_found", "BlobNotFoundError"),
+    ("context_key_not_found", "ContextKeyNotFoundError"),
+    ("file_not_found", "FileNotFoundError"),
+    ("permission_denied", "PermissionDeniedError"),
+    ("not_implemented", "UnimplementedError"),
+    ("feature_disabled", "FeatureDisabledError"),
 ];
-
-impl ErrorType {
-    /// The class of a stable error code.
-    pub fn of_code(code: &str) -> Option<ErrorType> {
-        CODES.iter().find(|row| row.0 == code).map(|row| row.1)
-    }
-
-    /// The class name (`<Type>Error`).
-    pub fn class_name(self) -> &'static str {
-        CLASSES
-            .iter()
-            .find(|row| row.0 == self)
-            .map_or("IshError", |row| row.1)
-    }
-
-    /// The first code of the class.
-    pub fn first_code(self) -> &'static str {
-        CLASSES
-            .iter()
-            .find(|row| row.0 == self)
-            .map_or("", |row| row.2)
-    }
-}
 
 /// The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object).
 #[derive(Debug, Clone)]
@@ -388,6 +93,36 @@ impl std::error::Error for Error {
         self.cause
             .as_deref()
             .map(|e| e as &(dyn std::error::Error + 'static))
+    }
+}
+
+#[doc = "The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: <reason>'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state."]
+#[derive(Debug, Clone)]
+pub struct ApprovalRequiredError(pub Error);
+
+impl std::ops::Deref for ApprovalRequiredError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for ApprovalRequiredError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ApprovalRequiredError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<ApprovalRequiredError> for Error {
+    fn from(error: ApprovalRequiredError) -> Error {
+        error.0
     }
 }
 
@@ -414,6 +149,63 @@ pub struct ApprovalRequiredDetails {
     pub state: Option<Json>,
 }
 
+impl ApprovalRequiredError {
+    /// An ApprovalRequired error (code approval_required) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: ApprovalRequiredDetails,
+    ) -> ApprovalRequiredError {
+        ApprovalRequiredError(Error::with_details(
+            Some("approval_required"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<ApprovalRequiredError> {
+        (error.r#type() == "ApprovalRequiredError").then(|| ApprovalRequiredError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["approval_required"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> ApprovalRequiredDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: <reason> (tokens: <n>, cost: $<x.xxxx>)'. details: kind, reason, total_tokens, total_cost_usd."]
+#[derive(Debug, Clone)]
+pub struct BudgetExceededError(pub Error);
+
+impl std::ops::Deref for BudgetExceededError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for BudgetExceededError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for BudgetExceededError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<BudgetExceededError> for Error {
+    fn from(error: BudgetExceededError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an BudgetExceeded error.
 pub struct BudgetExceededDetails {
@@ -425,6 +217,60 @@ pub struct BudgetExceededDetails {
     pub total_tokens: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_cost_usd: Option<Float>,
+}
+
+impl BudgetExceededError {
+    /// An BudgetExceeded error (code budget_exceeded) with typed details.
+    pub fn new(message: impl Into<String>, details: BudgetExceededDetails) -> BudgetExceededError {
+        BudgetExceededError(Error::with_details(
+            Some("budget_exceeded"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<BudgetExceededError> {
+        (error.r#type() == "BudgetExceededError").then(|| BudgetExceededError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["budget_exceeded"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> BudgetExceededDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message."]
+#[derive(Debug, Clone)]
+pub struct GuardrailViolationError(pub Error);
+
+impl std::ops::Deref for GuardrailViolationError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for GuardrailViolationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for GuardrailViolationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<GuardrailViolationError> for Error {
+    fn from(error: GuardrailViolationError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -440,6 +286,64 @@ pub struct GuardrailViolationDetails {
     pub message: Option<String>,
 }
 
+impl GuardrailViolationError {
+    /// An GuardrailViolation error (code guardrail_violation) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: GuardrailViolationDetails,
+    ) -> GuardrailViolationError {
+        GuardrailViolationError(Error::with_details(
+            Some("guardrail_violation"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<GuardrailViolationError> {
+        (error.r#type() == "GuardrailViolationError")
+            .then(|| GuardrailViolationError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["guardrail_violation"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> GuardrailViolationDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: invalid guardrail configuration. details: kind, message."]
+#[derive(Debug, Clone)]
+pub struct GuardrailConfigurationError(pub Error);
+
+impl std::ops::Deref for GuardrailConfigurationError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for GuardrailConfigurationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for GuardrailConfigurationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<GuardrailConfigurationError> for Error {
+    fn from(error: GuardrailConfigurationError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an GuardrailConfiguration error.
 pub struct GuardrailConfigurationDetails {
@@ -447,6 +351,64 @@ pub struct GuardrailConfigurationDetails {
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl GuardrailConfigurationError {
+    /// An GuardrailConfiguration error (code guardrail_configuration) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: GuardrailConfigurationDetails,
+    ) -> GuardrailConfigurationError {
+        GuardrailConfigurationError(Error::with_details(
+            Some("guardrail_configuration"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<GuardrailConfigurationError> {
+        (error.r#type() == "GuardrailConfigurationError")
+            .then(|| GuardrailConfigurationError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["guardrail_configuration"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> GuardrailConfigurationDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: invalid cost configuration. details: kind, message."]
+#[derive(Debug, Clone)]
+pub struct CostConfigurationError(pub Error);
+
+impl std::ops::Deref for CostConfigurationError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for CostConfigurationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for CostConfigurationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<CostConfigurationError> for Error {
+    fn from(error: CostConfigurationError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -458,6 +420,63 @@ pub struct CostConfigurationDetails {
     pub message: Option<String>,
 }
 
+impl CostConfigurationError {
+    /// An CostConfiguration error (code cost_configuration) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: CostConfigurationDetails,
+    ) -> CostConfigurationError {
+        CostConfigurationError(Error::with_details(
+            Some("cost_configuration"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<CostConfigurationError> {
+        (error.r#type() == "CostConfigurationError").then(|| CostConfigurationError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["cost_configuration"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> CostConfigurationDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: invalid structured output configuration. details: kind, message."]
+#[derive(Debug, Clone)]
+pub struct StructuredOutputConfigurationError(pub Error);
+
+impl std::ops::Deref for StructuredOutputConfigurationError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for StructuredOutputConfigurationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for StructuredOutputConfigurationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<StructuredOutputConfigurationError> for Error {
+    fn from(error: StructuredOutputConfigurationError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an StructuredOutputConfiguration error.
 pub struct StructuredOutputConfigurationDetails {
@@ -465,6 +484,64 @@ pub struct StructuredOutputConfigurationDetails {
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl StructuredOutputConfigurationError {
+    /// An StructuredOutputConfiguration error (code structured_output_configuration) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: StructuredOutputConfigurationDetails,
+    ) -> StructuredOutputConfigurationError {
+        StructuredOutputConfigurationError(Error::with_details(
+            Some("structured_output_configuration"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<StructuredOutputConfigurationError> {
+        (error.r#type() == "StructuredOutputConfigurationError")
+            .then(|| StructuredOutputConfigurationError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["structured_output_configuration"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> StructuredOutputConfigurationDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: session history could not be read or written. details: kind, message."]
+#[derive(Debug, Clone)]
+pub struct SessionPersistenceError(pub Error);
+
+impl std::ops::Deref for SessionPersistenceError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for SessionPersistenceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for SessionPersistenceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<SessionPersistenceError> for Error {
+    fn from(error: SessionPersistenceError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -476,6 +553,64 @@ pub struct SessionPersistenceDetails {
     pub message: Option<String>,
 }
 
+impl SessionPersistenceError {
+    /// An SessionPersistence error (code session_history) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: SessionPersistenceDetails,
+    ) -> SessionPersistenceError {
+        SessionPersistenceError(Error::with_details(
+            Some("session_history"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<SessionPersistenceError> {
+        (error.r#type() == "SessionPersistenceError")
+            .then(|| SessionPersistenceError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["session_history"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> SessionPersistenceDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: a trace could not be recorded. details: kind='trace', message."]
+#[derive(Debug, Clone)]
+pub struct TraceError(pub Error);
+
+impl std::ops::Deref for TraceError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for TraceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for TraceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<TraceError> for Error {
+    fn from(error: TraceError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an Trace error.
 pub struct TraceDetails {
@@ -485,6 +620,60 @@ pub struct TraceDetails {
     pub message: Option<String>,
 }
 
+impl TraceError {
+    /// An Trace error (code trace_error) with typed details.
+    pub fn new(message: impl Into<String>, details: TraceDetails) -> TraceError {
+        TraceError(Error::with_details(
+            Some("trace_error"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<TraceError> {
+        (error.r#type() == "TraceError").then(|| TraceError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["trace_error"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> TraceDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: a tool failed fatally. details: kind, message."]
+#[derive(Debug, Clone)]
+pub struct ToolExecutionError(pub Error);
+
+impl std::ops::Deref for ToolExecutionError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for ToolExecutionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ToolExecutionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<ToolExecutionError> for Error {
+    fn from(error: ToolExecutionError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an ToolExecution error.
 pub struct ToolExecutionDetails {
@@ -492,6 +681,60 @@ pub struct ToolExecutionDetails {
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl ToolExecutionError {
+    /// An ToolExecution error (code tool_execution) with typed details.
+    pub fn new(message: impl Into<String>, details: ToolExecutionDetails) -> ToolExecutionError {
+        ToolExecutionError(Error::with_details(
+            Some("tool_execution"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<ToolExecutionError> {
+        (error.r#type() == "ToolExecutionError").then(|| ToolExecutionError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["tool_execution"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> ToolExecutionDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit)."]
+#[derive(Debug, Clone)]
+pub struct ToolDispatchError(pub Error);
+
+impl std::ops::Deref for ToolDispatchError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for ToolDispatchError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ToolDispatchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<ToolDispatchError> for Error {
+    fn from(error: ToolDispatchError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -511,6 +754,60 @@ pub struct ToolDispatchDetails {
     pub limit: Option<i64>,
 }
 
+impl ToolDispatchError {
+    /// An ToolDispatch error (code tool_dispatch_error) with typed details.
+    pub fn new(message: impl Into<String>, details: ToolDispatchDetails) -> ToolDispatchError {
+        ToolDispatchError(Error::with_details(
+            Some("tool_dispatch_error"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<ToolDispatchError> {
+        (error.r#type() == "ToolDispatchError").then(|| ToolDispatchError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["tool_dispatch_error"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> ToolDispatchDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message."]
+#[derive(Debug, Clone)]
+pub struct ModelUsageError(pub Error);
+
+impl std::ops::Deref for ModelUsageError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for ModelUsageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ModelUsageError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<ModelUsageError> for Error {
+    fn from(error: ModelUsageError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an ModelUsage error.
 pub struct ModelUsageDetails {
@@ -522,6 +819,60 @@ pub struct ModelUsageDetails {
     pub message: Option<String>,
 }
 
+impl ModelUsageError {
+    /// An ModelUsage error (code model_usage_error) with typed details.
+    pub fn new(message: impl Into<String>, details: ModelUsageDetails) -> ModelUsageError {
+        ModelUsageError(Error::with_details(
+            Some("model_usage_error"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<ModelUsageError> {
+        (error.r#type() == "ModelUsageError").then(|| ModelUsageError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["model_usage_error"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> ModelUsageDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: the model backend failed. details: kind, message."]
+#[derive(Debug, Clone)]
+pub struct ModelFailureError(pub Error);
+
+impl std::ops::Deref for ModelFailureError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for ModelFailureError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ModelFailureError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<ModelFailureError> for Error {
+    fn from(error: ModelFailureError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an ModelFailure error.
 pub struct ModelFailureDetails {
@@ -529,6 +880,60 @@ pub struct ModelFailureDetails {
     pub kind: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl ModelFailureError {
+    /// An ModelFailure error (code model_failure) with typed details.
+    pub fn new(message: impl Into<String>, details: ModelFailureDetails) -> ModelFailureError {
+        ModelFailureError(Error::with_details(
+            Some("model_failure"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<ModelFailureError> {
+        (error.r#type() == "ModelFailureError").then(|| ModelFailureError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["model_failure"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> ModelFailureDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message."]
+#[derive(Debug, Clone)]
+pub struct CheckpointError(pub Error);
+
+impl std::ops::Deref for CheckpointError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for CheckpointError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for CheckpointError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<CheckpointError> for Error {
+    fn from(error: CheckpointError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -542,6 +947,60 @@ pub struct CheckpointDetails {
     pub message: Option<String>,
 }
 
+impl CheckpointError {
+    /// An Checkpoint error (code checkpoint_error) with typed details.
+    pub fn new(message: impl Into<String>, details: CheckpointDetails) -> CheckpointError {
+        CheckpointError(Error::with_details(
+            Some("checkpoint_error"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<CheckpointError> {
+        (error.r#type() == "CheckpointError").then(|| CheckpointError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["checkpoint_error"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> CheckpointDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth <depth> exceeded max_depth=<max_depth>. Delegation chain: <a -> b>'. details: depth, max_depth, chain."]
+#[derive(Debug, Clone)]
+pub struct RecursionDepthExceededError(pub Error);
+
+impl std::ops::Deref for RecursionDepthExceededError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for RecursionDepthExceededError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for RecursionDepthExceededError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<RecursionDepthExceededError> for Error {
+    fn from(error: RecursionDepthExceededError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an RecursionDepthExceeded error.
 pub struct RecursionDepthExceededDetails {
@@ -551,6 +1010,64 @@ pub struct RecursionDepthExceededDetails {
     pub max_depth: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chain: Option<Vec<Json>>,
+}
+
+impl RecursionDepthExceededError {
+    /// An RecursionDepthExceeded error (code subagent_depth_exceeded) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: RecursionDepthExceededDetails,
+    ) -> RecursionDepthExceededError {
+        RecursionDepthExceededError(Error::with_details(
+            Some("subagent_depth_exceeded"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<RecursionDepthExceededError> {
+        (error.r#type() == "RecursionDepthExceededError")
+            .then(|| RecursionDepthExceededError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["subagent_depth_exceeded"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> RecursionDepthExceededDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: <a -> b -> a>'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it."]
+#[derive(Debug, Clone)]
+pub struct CircularDelegationError(pub Error);
+
+impl std::ops::Deref for CircularDelegationError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for CircularDelegationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for CircularDelegationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<CircularDelegationError> for Error {
+    fn from(error: CircularDelegationError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -566,6 +1083,64 @@ pub struct CircularDelegationDetails {
     pub target_agent: Option<String>,
 }
 
+impl CircularDelegationError {
+    /// An CircularDelegation error (code subagent_cycle) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: CircularDelegationDetails,
+    ) -> CircularDelegationError {
+        CircularDelegationError(Error::with_details(
+            Some("subagent_cycle"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<CircularDelegationError> {
+        (error.r#type() == "CircularDelegationError")
+            .then(|| CircularDelegationError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["subagent_cycle"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> CircularDelegationDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: <reason>'). details: depth, max_depth, chain."]
+#[derive(Debug, Clone)]
+pub struct InvalidDelegationError(pub Error);
+
+impl std::ops::Deref for InvalidDelegationError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for InvalidDelegationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for InvalidDelegationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<InvalidDelegationError> for Error {
+    fn from(error: InvalidDelegationError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an InvalidDelegation error.
 pub struct InvalidDelegationDetails {
@@ -575,6 +1150,63 @@ pub struct InvalidDelegationDetails {
     pub max_depth: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chain: Option<Vec<Json>>,
+}
+
+impl InvalidDelegationError {
+    /// An InvalidDelegation error (code invalid_delegation) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: InvalidDelegationDetails,
+    ) -> InvalidDelegationError {
+        InvalidDelegationError(Error::with_details(
+            Some("invalid_delegation"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<InvalidDelegationError> {
+        (error.r#type() == "InvalidDelegationError").then(|| InvalidDelegationError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["invalid_delegation"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> InvalidDelegationDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle."]
+#[derive(Debug, Clone)]
+pub struct DataPlanePolicyViolationError(pub Error);
+
+impl std::ops::Deref for DataPlanePolicyViolationError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for DataPlanePolicyViolationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for DataPlanePolicyViolationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<DataPlanePolicyViolationError> for Error {
+    fn from(error: DataPlanePolicyViolationError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -598,6 +1230,65 @@ pub struct DataPlanePolicyViolationDetails {
     pub message: Option<String>,
 }
 
+impl DataPlanePolicyViolationError {
+    /// An DataPlanePolicyViolation error (code host_handle_access_denied) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: DataPlanePolicyViolationDetails,
+    ) -> DataPlanePolicyViolationError {
+        DataPlanePolicyViolationError(Error::with_details(
+            Some("host_handle_access_denied"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<DataPlanePolicyViolationError> {
+        (error.r#type() == "DataPlanePolicyViolationError")
+            .then(|| DataPlanePolicyViolationError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] =
+        &["host_handle_access_denied", "data_plane_policy_violation"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> DataPlanePolicyViolationDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool."]
+#[derive(Debug, Clone)]
+pub struct MissingHandleError(pub Error);
+
+impl std::ops::Deref for MissingHandleError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for MissingHandleError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for MissingHandleError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<MissingHandleError> for Error {
+    fn from(error: MissingHandleError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an MissingHandle error.
 pub struct MissingHandleDetails {
@@ -613,6 +1304,60 @@ pub struct MissingHandleDetails {
     pub error_class: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl MissingHandleError {
+    /// An MissingHandle error (code source_register_missing) with typed details.
+    pub fn new(message: impl Into<String>, details: MissingHandleDetails) -> MissingHandleError {
+        MissingHandleError(Error::with_details(
+            Some("source_register_missing"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<MissingHandleError> {
+        (error.r#type() == "MissingHandleError").then(|| MissingHandleError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["source_register_missing", "missing_handle"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> MissingHandleDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources."]
+#[derive(Debug, Clone)]
+pub struct AmbiguityError(pub Error);
+
+impl std::ops::Deref for AmbiguityError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for AmbiguityError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for AmbiguityError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<AmbiguityError> for Error {
+    fn from(error: AmbiguityError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -632,6 +1377,64 @@ pub struct AmbiguityDetails {
     pub message: Option<String>,
 }
 
+impl AmbiguityError {
+    /// An Ambiguity error (code source_register_ambiguous_local) with typed details.
+    pub fn new(message: impl Into<String>, details: AmbiguityDetails) -> AmbiguityError {
+        AmbiguityError(Error::with_details(
+            Some("source_register_ambiguous_local"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<AmbiguityError> {
+        (error.r#type() == "AmbiguityError").then(|| AmbiguityError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &[
+        "source_register_ambiguous_local",
+        "source_register_ambiguous_inherited",
+        "ambiguity",
+    ];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> AmbiguityDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message."]
+#[derive(Debug, Clone)]
+pub struct DataPlanePolicyError(pub Error);
+
+impl std::ops::Deref for DataPlanePolicyError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for DataPlanePolicyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for DataPlanePolicyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<DataPlanePolicyError> for Error {
+    fn from(error: DataPlanePolicyError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an DataPlanePolicy error.
 pub struct DataPlanePolicyDetails {
@@ -641,6 +1444,63 @@ pub struct DataPlanePolicyDetails {
     pub resolution: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl DataPlanePolicyError {
+    /// An DataPlanePolicy error (code source_register_policy_error) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: DataPlanePolicyDetails,
+    ) -> DataPlanePolicyError {
+        DataPlanePolicyError(Error::with_details(
+            Some("source_register_policy_error"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<DataPlanePolicyError> {
+        (error.r#type() == "DataPlanePolicyError").then(|| DataPlanePolicyError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["source_register_policy_error"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> DataPlanePolicyDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it)."]
+#[derive(Debug, Clone)]
+pub struct SecurityPolicyError(pub Error);
+
+impl std::ops::Deref for SecurityPolicyError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for SecurityPolicyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for SecurityPolicyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<SecurityPolicyError> for Error {
+    fn from(error: SecurityPolicyError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -658,11 +1518,667 @@ pub struct SecurityPolicyDetails {
     pub message: Option<String>,
 }
 
+impl SecurityPolicyError {
+    /// An SecurityPolicy error (code security_policy_violation) with typed details.
+    pub fn new(message: impl Into<String>, details: SecurityPolicyDetails) -> SecurityPolicyError {
+        SecurityPolicyError(Error::with_details(
+            Some("security_policy_violation"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<SecurityPolicyError> {
+        (error.r#type() == "SecurityPolicyError").then(|| SecurityPolicyError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["security_policy_violation"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> SecurityPolicyDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'."]
+#[derive(Debug, Clone)]
+pub struct CancelledError(pub Error);
+
+impl std::ops::Deref for CancelledError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for CancelledError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for CancelledError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<CancelledError> for Error {
+    fn from(error: CancelledError) -> Error {
+        error.0
+    }
+}
+
+impl CancelledError {
+    /// An Cancelled error (code stream_cancelled).
+    pub fn new(message: impl Into<String>) -> CancelledError {
+        CancelledError(Error::new(Some("stream_cancelled"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<CancelledError> {
+        (error.r#type() == "CancelledError").then(|| CancelledError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["stream_cancelled"];
+}
+
+#[doc = "A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'."]
+#[derive(Debug, Clone)]
+pub struct HandlerTimeoutError(pub Error);
+
+impl std::ops::Deref for HandlerTimeoutError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for HandlerTimeoutError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for HandlerTimeoutError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<HandlerTimeoutError> for Error {
+    fn from(error: HandlerTimeoutError) -> Error {
+        error.0
+    }
+}
+
+impl HandlerTimeoutError {
+    /// An HandlerTimeout error (code handler_timeout).
+    pub fn new(message: impl Into<String>) -> HandlerTimeoutError {
+        HandlerTimeoutError(Error::new(Some("handler_timeout"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<HandlerTimeoutError> {
+        (error.r#type() == "HandlerTimeoutError").then(|| HandlerTimeoutError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["handler_timeout"];
+}
+
+#[doc = "A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers."]
+#[derive(Debug, Clone)]
+pub struct AsyncHandlerInSyncCallError(pub Error);
+
+impl std::ops::Deref for AsyncHandlerInSyncCallError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for AsyncHandlerInSyncCallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for AsyncHandlerInSyncCallError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<AsyncHandlerInSyncCallError> for Error {
+    fn from(error: AsyncHandlerInSyncCallError) -> Error {
+        error.0
+    }
+}
+
+impl AsyncHandlerInSyncCallError {
+    /// An AsyncHandlerInSyncCall error (code async_handler_in_sync_call).
+    pub fn new(message: impl Into<String>) -> AsyncHandlerInSyncCallError {
+        AsyncHandlerInSyncCallError(Error::new(Some("async_handler_in_sync_call"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<AsyncHandlerInSyncCallError> {
+        (error.r#type() == "AsyncHandlerInSyncCallError")
+            .then(|| AsyncHandlerInSyncCallError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["async_handler_in_sync_call"];
+}
+
+#[doc = "The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: <message>'; the run was cancelled because of it."]
+#[derive(Debug, Clone)]
+pub struct StreamHandlerFailedError(pub Error);
+
+impl std::ops::Deref for StreamHandlerFailedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for StreamHandlerFailedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for StreamHandlerFailedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<StreamHandlerFailedError> for Error {
+    fn from(error: StreamHandlerFailedError) -> Error {
+        error.0
+    }
+}
+
+impl StreamHandlerFailedError {
+    /// An StreamHandlerFailed error (code stream_handler_failed).
+    pub fn new(message: impl Into<String>) -> StreamHandlerFailedError {
+        StreamHandlerFailedError(Error::new(Some("stream_handler_failed"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<StreamHandlerFailedError> {
+        (error.r#type() == "StreamHandlerFailedError")
+            .then(|| StreamHandlerFailedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["stream_handler_failed"];
+}
+
+#[doc = "A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {\"type\",\"message\",\"code\"?,\"details\"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors \"raise\" a host tool failure ends the run with this code and the text \"Error executing tool '<name>': <message>\"."]
+#[derive(Debug, Clone)]
+pub struct HostCallbackFailedError(pub Error);
+
+impl std::ops::Deref for HostCallbackFailedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for HostCallbackFailedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for HostCallbackFailedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<HostCallbackFailedError> for Error {
+    fn from(error: HostCallbackFailedError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an HostCallbackFailed error.
 pub struct HostCallbackFailedDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl HostCallbackFailedError {
+    /// An HostCallbackFailed error (code host_callback_failed) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: HostCallbackFailedDetails,
+    ) -> HostCallbackFailedError {
+        HostCallbackFailedError(Error::with_details(
+            Some("host_callback_failed"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<HostCallbackFailedError> {
+        (error.r#type() == "HostCallbackFailedError")
+            .then(|| HostCallbackFailedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["host_callback_failed"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> HostCallbackFailedDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list (\"no callback registered for tool '<name>'\", \"no callback registered for workflow step '<handler>'\"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method (\"no host handler for <name>\", \"host subagent '<name>' is not registered\", \"host persistence does not implement <hook>\", \"the connector does not implement <method>\")."]
+#[derive(Debug, Clone)]
+pub struct HostCallbackNotRegisteredError(pub Error);
+
+impl std::ops::Deref for HostCallbackNotRegisteredError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for HostCallbackNotRegisteredError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for HostCallbackNotRegisteredError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<HostCallbackNotRegisteredError> for Error {
+    fn from(error: HostCallbackNotRegisteredError) -> Error {
+        error.0
+    }
+}
+
+impl HostCallbackNotRegisteredError {
+    /// An HostCallbackNotRegistered error (code host_callback_not_registered).
+    pub fn new(message: impl Into<String>) -> HostCallbackNotRegisteredError {
+        HostCallbackNotRegisteredError(Error::new(Some("host_callback_not_registered"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<HostCallbackNotRegisteredError> {
+        (error.r#type() == "HostCallbackNotRegisteredError")
+            .then(|| HostCallbackNotRegisteredError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["host_callback_not_registered"];
+}
+
+#[doc = "A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK."]
+#[derive(Debug, Clone)]
+pub struct ClientClosedError(pub Error);
+
+impl std::ops::Deref for ClientClosedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for ClientClosedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ClientClosedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<ClientClosedError> for Error {
+    fn from(error: ClientClosedError) -> Error {
+        error.0
+    }
+}
+
+impl ClientClosedError {
+    /// An ClientClosed error (code client_closed).
+    pub fn new(message: impl Into<String>) -> ClientClosedError {
+        ClientClosedError(Error::new(Some("client_closed"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<ClientClosedError> {
+        (error.r#type() == "ClientClosedError").then(|| ClientClosedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["client_closed"];
+}
+
+#[doc = "A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed)."]
+#[derive(Debug, Clone)]
+pub struct RunnerClosedError(pub Error);
+
+impl std::ops::Deref for RunnerClosedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for RunnerClosedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for RunnerClosedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<RunnerClosedError> for Error {
+    fn from(error: RunnerClosedError) -> Error {
+        error.0
+    }
+}
+
+impl RunnerClosedError {
+    /// An RunnerClosed error (code runner_closed).
+    pub fn new(message: impl Into<String>) -> RunnerClosedError {
+        RunnerClosedError(Error::new(Some("runner_closed"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<RunnerClosedError> {
+        (error.r#type() == "RunnerClosedError").then(|| RunnerClosedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["runner_closed"];
+}
+
+#[doc = "A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed)."]
+#[derive(Debug, Clone)]
+pub struct StreamClosedError(pub Error);
+
+impl std::ops::Deref for StreamClosedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for StreamClosedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for StreamClosedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<StreamClosedError> for Error {
+    fn from(error: StreamClosedError) -> Error {
+        error.0
+    }
+}
+
+impl StreamClosedError {
+    /// An StreamClosed error (code stream_closed).
+    pub fn new(message: impl Into<String>) -> StreamClosedError {
+        StreamClosedError(Error::new(Some("stream_closed"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<StreamClosedError> {
+        (error.r#type() == "StreamClosedError").then(|| StreamClosedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["stream_closed"];
+}
+
+#[doc = "The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request <request_id>'. Raised through host.state.require (subject http_stream, state missing)."]
+#[derive(Debug, Clone)]
+pub struct StreamNotOpenError(pub Error);
+
+impl std::ops::Deref for StreamNotOpenError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for StreamNotOpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for StreamNotOpenError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<StreamNotOpenError> for Error {
+    fn from(error: StreamNotOpenError) -> Error {
+        error.0
+    }
+}
+
+impl StreamNotOpenError {
+    /// An StreamNotOpen error (code stream_not_open).
+    pub fn new(message: impl Into<String>) -> StreamNotOpenError {
+        StreamNotOpenError(Error::new(Some("stream_not_open"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<StreamNotOpenError> {
+        (error.r#type() == "StreamNotOpenError").then(|| StreamNotOpenError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["stream_not_open"];
+}
+
+#[doc = "A call was made on a facade object whose handle the host closed. The error text is '<name> is closed'. Raised through host.state.require (subject handle, state closed, name the object's name)."]
+#[derive(Debug, Clone)]
+pub struct HandleClosedError(pub Error);
+
+impl std::ops::Deref for HandleClosedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for HandleClosedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for HandleClosedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<HandleClosedError> for Error {
+    fn from(error: HandleClosedError) -> Error {
+        error.0
+    }
+}
+
+impl HandleClosedError {
+    /// An HandleClosed error (code handle_closed).
+    pub fn new(message: impl Into<String>) -> HandleClosedError {
+        HandleClosedError(Error::new(Some("handle_closed"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<HandleClosedError> {
+        (error.r#type() == "HandleClosedError").then(|| HandleClosedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["handle_closed"];
+}
+
+#[doc = "A StatusLookup side effect needs the __ish_status_lookup callback and none was registered."]
+#[derive(Debug, Clone)]
+pub struct StatusLookupNotProvidedError(pub Error);
+
+impl std::ops::Deref for StatusLookupNotProvidedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for StatusLookupNotProvidedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for StatusLookupNotProvidedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<StatusLookupNotProvidedError> for Error {
+    fn from(error: StatusLookupNotProvidedError) -> Error {
+        error.0
+    }
+}
+
+impl StatusLookupNotProvidedError {
+    /// An StatusLookupNotProvided error (code status_lookup_not_provided).
+    pub fn new(message: impl Into<String>) -> StatusLookupNotProvidedError {
+        StatusLookupNotProvidedError(Error::new(Some("status_lookup_not_provided"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<StatusLookupNotProvidedError> {
+        (error.r#type() == "StatusLookupNotProvidedError")
+            .then(|| StatusLookupNotProvidedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["status_lookup_not_provided"];
+}
+
+#[doc = "MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the <n>-page limit'."]
+#[derive(Debug, Clone)]
+pub struct McpCatalogError(pub Error);
+
+impl std::ops::Deref for McpCatalogError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for McpCatalogError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for McpCatalogError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<McpCatalogError> for Error {
+    fn from(error: McpCatalogError) -> Error {
+        error.0
+    }
+}
+
+impl McpCatalogError {
+    /// An McpCatalog error (code catalog_page_limit).
+    pub fn new(message: impl Into<String>) -> McpCatalogError {
+        McpCatalogError(Error::new(Some("catalog_page_limit"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<McpCatalogError> {
+        (error.r#type() == "McpCatalogError").then(|| McpCatalogError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["catalog_page_limit", "catalog_cursor_repeated"];
+}
+
+#[doc = "agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message."]
+#[derive(Debug, Clone)]
+pub struct LifecycleHookFailedError(pub Error);
+
+impl std::ops::Deref for LifecycleHookFailedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for LifecycleHookFailedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for LifecycleHookFailedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<LifecycleHookFailedError> for Error {
+    fn from(error: LifecycleHookFailedError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -674,11 +2190,307 @@ pub struct LifecycleHookFailedDetails {
     pub message: Option<String>,
 }
 
+impl LifecycleHookFailedError {
+    /// An LifecycleHookFailed error (code lifecycle_hook_failed) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: LifecycleHookFailedDetails,
+    ) -> LifecycleHookFailedError {
+        LifecycleHookFailedError(Error::with_details(
+            Some("lifecycle_hook_failed"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<LifecycleHookFailedError> {
+        (error.r#type() == "LifecycleHookFailedError")
+            .then(|| LifecycleHookFailedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["lifecycle_hook_failed"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> LifecycleHookFailedDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message."]
+#[derive(Debug, Clone)]
+pub struct ManualReconciliationRequiredError(pub Error);
+
+impl std::ops::Deref for ManualReconciliationRequiredError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for ManualReconciliationRequiredError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ManualReconciliationRequiredError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<ManualReconciliationRequiredError> for Error {
+    fn from(error: ManualReconciliationRequiredError) -> Error {
+        error.0
+    }
+}
+
+impl ManualReconciliationRequiredError {
+    /// An ManualReconciliationRequired error (code manual_reconciliation_required).
+    pub fn new(message: impl Into<String>) -> ManualReconciliationRequiredError {
+        ManualReconciliationRequiredError(Error::new(
+            Some("manual_reconciliation_required"),
+            message,
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<ManualReconciliationRequiredError> {
+        (error.r#type() == "ManualReconciliationRequiredError")
+            .then(|| ManualReconciliationRequiredError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["manual_reconciliation_required"];
+}
+
+#[doc = "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'."]
+#[derive(Debug, Clone)]
+pub struct InvalidArgumentError(pub Error);
+
+impl std::ops::Deref for InvalidArgumentError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for InvalidArgumentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for InvalidArgumentError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<InvalidArgumentError> for Error {
+    fn from(error: InvalidArgumentError) -> Error {
+        error.0
+    }
+}
+
+impl InvalidArgumentError {
+    /// An InvalidArgument error (code invalid_argument).
+    pub fn new(message: impl Into<String>) -> InvalidArgumentError {
+        InvalidArgumentError(Error::new(Some("invalid_argument"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<InvalidArgumentError> {
+        (error.r#type() == "InvalidArgumentError").then(|| InvalidArgumentError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["invalid_argument"];
+}
+
+#[doc = "A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message."]
+#[derive(Debug, Clone)]
+pub struct InvalidTypeError(pub Error);
+
+impl std::ops::Deref for InvalidTypeError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for InvalidTypeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for InvalidTypeError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<InvalidTypeError> for Error {
+    fn from(error: InvalidTypeError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an InvalidType error.
 pub struct InvalidTypeDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl InvalidTypeError {
+    /// An InvalidType error (code invalid_type) with typed details.
+    pub fn new(message: impl Into<String>, details: InvalidTypeDetails) -> InvalidTypeError {
+        InvalidTypeError(Error::with_details(
+            Some("invalid_type"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<InvalidTypeError> {
+        (error.r#type() == "InvalidTypeError").then(|| InvalidTypeError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["invalid_type"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> InvalidTypeDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '."]
+#[derive(Debug, Clone)]
+pub struct RevisionConflictError(pub Error);
+
+impl std::ops::Deref for RevisionConflictError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for RevisionConflictError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for RevisionConflictError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<RevisionConflictError> for Error {
+    fn from(error: RevisionConflictError) -> Error {
+        error.0
+    }
+}
+
+impl RevisionConflictError {
+    /// An RevisionConflict error (code revision_conflict).
+    pub fn new(message: impl Into<String>) -> RevisionConflictError {
+        RevisionConflictError(Error::new(Some("revision_conflict"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<RevisionConflictError> {
+        (error.r#type() == "RevisionConflictError").then(|| RevisionConflictError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["revision_conflict"];
+}
+
+#[doc = "data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'."]
+#[derive(Debug, Clone)]
+pub struct BlobNotFoundError(pub Error);
+
+impl std::ops::Deref for BlobNotFoundError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for BlobNotFoundError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for BlobNotFoundError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<BlobNotFoundError> for Error {
+    fn from(error: BlobNotFoundError) -> Error {
+        error.0
+    }
+}
+
+impl BlobNotFoundError {
+    /// An BlobNotFound error (code blob_not_found).
+    pub fn new(message: impl Into<String>) -> BlobNotFoundError {
+        BlobNotFoundError(Error::new(Some("blob_not_found"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<BlobNotFoundError> {
+        (error.r#type() == "BlobNotFoundError").then(|| BlobNotFoundError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["blob_not_found"];
+}
+
+#[doc = "context.read_formatted, context.search_formatted: the context store has no such key. The error text is \"Key '<key>' not found in context store\"; details.message is \"Key '<key>' not found.\"."]
+#[derive(Debug, Clone)]
+pub struct ContextKeyNotFoundError(pub Error);
+
+impl std::ops::Deref for ContextKeyNotFoundError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for ContextKeyNotFoundError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ContextKeyNotFoundError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<ContextKeyNotFoundError> for Error {
+    fn from(error: ContextKeyNotFoundError) -> Error {
+        error.0
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -688,6 +2500,64 @@ pub struct ContextKeyNotFoundDetails {
     pub message: Option<String>,
 }
 
+impl ContextKeyNotFoundError {
+    /// An ContextKeyNotFound error (code context_key_not_found) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: ContextKeyNotFoundDetails,
+    ) -> ContextKeyNotFoundError {
+        ContextKeyNotFoundError(Error::with_details(
+            Some("context_key_not_found"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<ContextKeyNotFoundError> {
+        (error.r#type() == "ContextKeyNotFoundError")
+            .then(|| ContextKeyNotFoundError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["context_key_not_found"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> ContextKeyNotFoundDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "context.file.read: the artifact does not exist (\"Artifact '<name>' not found.\", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: <message>', details.message is the bare message)."]
+#[derive(Debug, Clone)]
+pub struct FileNotFoundError(pub Error);
+
+impl std::ops::Deref for FileNotFoundError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for FileNotFoundError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for FileNotFoundError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<FileNotFoundError> for Error {
+    fn from(error: FileNotFoundError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an FileNotFound error.
 pub struct FileNotFoundDetails {
@@ -695,11 +2565,182 @@ pub struct FileNotFoundDetails {
     pub message: Option<String>,
 }
 
+impl FileNotFoundError {
+    /// An FileNotFound error (code file_not_found) with typed details.
+    pub fn new(message: impl Into<String>, details: FileNotFoundDetails) -> FileNotFoundError {
+        FileNotFoundError(Error::with_details(
+            Some("file_not_found"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<FileNotFoundError> {
+        (error.r#type() == "FileNotFoundError").then(|| FileNotFoundError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["file_not_found"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> FileNotFoundDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: <message>'; details.message is the bare message."]
+#[derive(Debug, Clone)]
+pub struct PermissionDeniedError(pub Error);
+
+impl std::ops::Deref for PermissionDeniedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for PermissionDeniedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for PermissionDeniedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<PermissionDeniedError> for Error {
+    fn from(error: PermissionDeniedError) -> Error {
+        error.0
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 /// The details members of an PermissionDenied error.
 pub struct PermissionDeniedDetails {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+}
+
+impl PermissionDeniedError {
+    /// An PermissionDenied error (code permission_denied) with typed details.
+    pub fn new(
+        message: impl Into<String>,
+        details: PermissionDeniedDetails,
+    ) -> PermissionDeniedError {
+        PermissionDeniedError(Error::with_details(
+            Some("permission_denied"),
+            message,
+            serde_json::to_value(details).unwrap_or(Json::Null),
+        ))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<PermissionDeniedError> {
+        (error.r#type() == "PermissionDeniedError").then(|| PermissionDeniedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["permission_denied"];
+
+    /// The typed details; absent or mistyped members read as None.
+    pub fn typed_details(&self) -> PermissionDeniedDetails {
+        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+    }
+}
+
+#[doc = "The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead."]
+#[derive(Debug, Clone)]
+pub struct UnimplementedError(pub Error);
+
+impl std::ops::Deref for UnimplementedError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for UnimplementedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for UnimplementedError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<UnimplementedError> for Error {
+    fn from(error: UnimplementedError) -> Error {
+        error.0
+    }
+}
+
+impl UnimplementedError {
+    /// An Unimplemented error (code not_implemented).
+    pub fn new(message: impl Into<String>) -> UnimplementedError {
+        UnimplementedError(Error::new(Some("not_implemented"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<UnimplementedError> {
+        (error.r#type() == "UnimplementedError").then(|| UnimplementedError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["not_implemented"];
+}
+
+#[doc = "The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature."]
+#[derive(Debug, Clone)]
+pub struct FeatureDisabledError(pub Error);
+
+impl std::ops::Deref for FeatureDisabledError {
+    type Target = Error;
+
+    fn deref(&self) -> &Error {
+        &self.0
+    }
+}
+
+impl fmt::Display for FeatureDisabledError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for FeatureDisabledError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        std::error::Error::source(&self.0)
+    }
+}
+
+impl From<FeatureDisabledError> for Error {
+    fn from(error: FeatureDisabledError) -> Error {
+        error.0
+    }
+}
+
+impl FeatureDisabledError {
+    /// An FeatureDisabled error (code feature_disabled).
+    pub fn new(message: impl Into<String>) -> FeatureDisabledError {
+        FeatureDisabledError(Error::new(Some("feature_disabled"), message))
+    }
+
+    /// The error as this class; None when its code belongs to another class.
+    pub fn from_error(error: &Error) -> Option<FeatureDisabledError> {
+        (error.r#type() == "FeatureDisabledError").then(|| FeatureDisabledError(error.clone()))
+    }
+
+    /// The stable codes of this class.
+    pub const CODES: &'static [&'static str] = &["feature_disabled"];
 }
 
 impl Error {
@@ -747,15 +2788,13 @@ impl Error {
         self.cause.as_deref()
     }
 
-    /// The class of the error's code.
-    pub fn error_type(&self) -> Option<ErrorType> {
-        self.code.as_deref().and_then(ErrorType::of_code)
-    }
-
-    pub(crate) fn type_name(&self) -> &'static str {
-        self.error_type()
-            .map(ErrorType::class_name)
-            .unwrap_or("IshError")
+    /// The class name of the error's code (`<Type>Error`); `IshError` for an unknown or absent code.
+    pub fn r#type(&self) -> &'static str {
+        let code = self.code.as_deref();
+        CODES
+            .iter()
+            .find(|row| Some(row.0) == code)
+            .map_or("IshError", |row| row.1)
     }
 
     pub(crate) fn from_envelope(envelope: &Json) -> Error {
@@ -772,454 +2811,5 @@ impl Error {
             self.cause = session.failure(id).map(Arc::new);
         }
         self
-    }
-
-    /// An ApprovalRequired error (code approval_required) with typed details.
-    pub fn approval_required(
-        message: impl Into<String>,
-        details: ApprovalRequiredDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("approval_required"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an ApprovalRequired error; absent or mistyped members read as None.
-    pub fn approval_required_details(&self) -> Option<ApprovalRequiredDetails> {
-        (self.error_type() == Some(ErrorType::ApprovalRequired))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An BudgetExceeded error (code budget_exceeded) with typed details.
-    pub fn budget_exceeded(message: impl Into<String>, details: BudgetExceededDetails) -> Error {
-        Error::with_details(
-            Some("budget_exceeded"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an BudgetExceeded error; absent or mistyped members read as None.
-    pub fn budget_exceeded_details(&self) -> Option<BudgetExceededDetails> {
-        (self.error_type() == Some(ErrorType::BudgetExceeded))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An GuardrailViolation error (code guardrail_violation) with typed details.
-    pub fn guardrail_violation(
-        message: impl Into<String>,
-        details: GuardrailViolationDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("guardrail_violation"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an GuardrailViolation error; absent or mistyped members read as None.
-    pub fn guardrail_violation_details(&self) -> Option<GuardrailViolationDetails> {
-        (self.error_type() == Some(ErrorType::GuardrailViolation))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An GuardrailConfiguration error (code guardrail_configuration) with typed details.
-    pub fn guardrail_configuration(
-        message: impl Into<String>,
-        details: GuardrailConfigurationDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("guardrail_configuration"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an GuardrailConfiguration error; absent or mistyped members read as None.
-    pub fn guardrail_configuration_details(&self) -> Option<GuardrailConfigurationDetails> {
-        (self.error_type() == Some(ErrorType::GuardrailConfiguration))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An CostConfiguration error (code cost_configuration) with typed details.
-    pub fn cost_configuration(
-        message: impl Into<String>,
-        details: CostConfigurationDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("cost_configuration"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an CostConfiguration error; absent or mistyped members read as None.
-    pub fn cost_configuration_details(&self) -> Option<CostConfigurationDetails> {
-        (self.error_type() == Some(ErrorType::CostConfiguration))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An StructuredOutputConfiguration error (code structured_output_configuration) with typed details.
-    pub fn structured_output_configuration(
-        message: impl Into<String>,
-        details: StructuredOutputConfigurationDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("structured_output_configuration"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an StructuredOutputConfiguration error; absent or mistyped members read as None.
-    pub fn structured_output_configuration_details(
-        &self,
-    ) -> Option<StructuredOutputConfigurationDetails> {
-        (self.error_type() == Some(ErrorType::StructuredOutputConfiguration))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An SessionPersistence error (code session_history) with typed details.
-    pub fn session_persistence(
-        message: impl Into<String>,
-        details: SessionPersistenceDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("session_history"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an SessionPersistence error; absent or mistyped members read as None.
-    pub fn session_persistence_details(&self) -> Option<SessionPersistenceDetails> {
-        (self.error_type() == Some(ErrorType::SessionPersistence))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An Trace error (code trace_error) with typed details.
-    pub fn trace(message: impl Into<String>, details: TraceDetails) -> Error {
-        Error::with_details(
-            Some("trace_error"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an Trace error; absent or mistyped members read as None.
-    pub fn trace_details(&self) -> Option<TraceDetails> {
-        (self.error_type() == Some(ErrorType::Trace))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An ToolExecution error (code tool_execution) with typed details.
-    pub fn tool_execution(message: impl Into<String>, details: ToolExecutionDetails) -> Error {
-        Error::with_details(
-            Some("tool_execution"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an ToolExecution error; absent or mistyped members read as None.
-    pub fn tool_execution_details(&self) -> Option<ToolExecutionDetails> {
-        (self.error_type() == Some(ErrorType::ToolExecution))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An ToolDispatch error (code tool_dispatch_error) with typed details.
-    pub fn tool_dispatch(message: impl Into<String>, details: ToolDispatchDetails) -> Error {
-        Error::with_details(
-            Some("tool_dispatch_error"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an ToolDispatch error; absent or mistyped members read as None.
-    pub fn tool_dispatch_details(&self) -> Option<ToolDispatchDetails> {
-        (self.error_type() == Some(ErrorType::ToolDispatch))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An ModelUsage error (code model_usage_error) with typed details.
-    pub fn model_usage(message: impl Into<String>, details: ModelUsageDetails) -> Error {
-        Error::with_details(
-            Some("model_usage_error"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an ModelUsage error; absent or mistyped members read as None.
-    pub fn model_usage_details(&self) -> Option<ModelUsageDetails> {
-        (self.error_type() == Some(ErrorType::ModelUsage))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An ModelFailure error (code model_failure) with typed details.
-    pub fn model_failure(message: impl Into<String>, details: ModelFailureDetails) -> Error {
-        Error::with_details(
-            Some("model_failure"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an ModelFailure error; absent or mistyped members read as None.
-    pub fn model_failure_details(&self) -> Option<ModelFailureDetails> {
-        (self.error_type() == Some(ErrorType::ModelFailure))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An Checkpoint error (code checkpoint_error) with typed details.
-    pub fn checkpoint(message: impl Into<String>, details: CheckpointDetails) -> Error {
-        Error::with_details(
-            Some("checkpoint_error"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an Checkpoint error; absent or mistyped members read as None.
-    pub fn checkpoint_details(&self) -> Option<CheckpointDetails> {
-        (self.error_type() == Some(ErrorType::Checkpoint))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An RecursionDepthExceeded error (code subagent_depth_exceeded) with typed details.
-    pub fn recursion_depth_exceeded(
-        message: impl Into<String>,
-        details: RecursionDepthExceededDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("subagent_depth_exceeded"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an RecursionDepthExceeded error; absent or mistyped members read as None.
-    pub fn recursion_depth_exceeded_details(&self) -> Option<RecursionDepthExceededDetails> {
-        (self.error_type() == Some(ErrorType::RecursionDepthExceeded))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An CircularDelegation error (code subagent_cycle) with typed details.
-    pub fn circular_delegation(
-        message: impl Into<String>,
-        details: CircularDelegationDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("subagent_cycle"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an CircularDelegation error; absent or mistyped members read as None.
-    pub fn circular_delegation_details(&self) -> Option<CircularDelegationDetails> {
-        (self.error_type() == Some(ErrorType::CircularDelegation))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An InvalidDelegation error (code invalid_delegation) with typed details.
-    pub fn invalid_delegation(
-        message: impl Into<String>,
-        details: InvalidDelegationDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("invalid_delegation"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an InvalidDelegation error; absent or mistyped members read as None.
-    pub fn invalid_delegation_details(&self) -> Option<InvalidDelegationDetails> {
-        (self.error_type() == Some(ErrorType::InvalidDelegation))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An DataPlanePolicyViolation error (code host_handle_access_denied) with typed details.
-    pub fn data_plane_policy_violation(
-        message: impl Into<String>,
-        details: DataPlanePolicyViolationDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("host_handle_access_denied"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an DataPlanePolicyViolation error; absent or mistyped members read as None.
-    pub fn data_plane_policy_violation_details(&self) -> Option<DataPlanePolicyViolationDetails> {
-        (self.error_type() == Some(ErrorType::DataPlanePolicyViolation))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An MissingHandle error (code source_register_missing) with typed details.
-    pub fn missing_handle(message: impl Into<String>, details: MissingHandleDetails) -> Error {
-        Error::with_details(
-            Some("source_register_missing"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an MissingHandle error; absent or mistyped members read as None.
-    pub fn missing_handle_details(&self) -> Option<MissingHandleDetails> {
-        (self.error_type() == Some(ErrorType::MissingHandle))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An Ambiguity error (code source_register_ambiguous_local) with typed details.
-    pub fn ambiguity(message: impl Into<String>, details: AmbiguityDetails) -> Error {
-        Error::with_details(
-            Some("source_register_ambiguous_local"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an Ambiguity error; absent or mistyped members read as None.
-    pub fn ambiguity_details(&self) -> Option<AmbiguityDetails> {
-        (self.error_type() == Some(ErrorType::Ambiguity))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An DataPlanePolicy error (code source_register_policy_error) with typed details.
-    pub fn data_plane_policy(message: impl Into<String>, details: DataPlanePolicyDetails) -> Error {
-        Error::with_details(
-            Some("source_register_policy_error"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an DataPlanePolicy error; absent or mistyped members read as None.
-    pub fn data_plane_policy_details(&self) -> Option<DataPlanePolicyDetails> {
-        (self.error_type() == Some(ErrorType::DataPlanePolicy))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An SecurityPolicy error (code security_policy_violation) with typed details.
-    pub fn security_policy(message: impl Into<String>, details: SecurityPolicyDetails) -> Error {
-        Error::with_details(
-            Some("security_policy_violation"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an SecurityPolicy error; absent or mistyped members read as None.
-    pub fn security_policy_details(&self) -> Option<SecurityPolicyDetails> {
-        (self.error_type() == Some(ErrorType::SecurityPolicy))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An HostCallbackFailed error (code host_callback_failed) with typed details.
-    pub fn host_callback_failed(
-        message: impl Into<String>,
-        details: HostCallbackFailedDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("host_callback_failed"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an HostCallbackFailed error; absent or mistyped members read as None.
-    pub fn host_callback_failed_details(&self) -> Option<HostCallbackFailedDetails> {
-        (self.error_type() == Some(ErrorType::HostCallbackFailed))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An LifecycleHookFailed error (code lifecycle_hook_failed) with typed details.
-    pub fn lifecycle_hook_failed(
-        message: impl Into<String>,
-        details: LifecycleHookFailedDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("lifecycle_hook_failed"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an LifecycleHookFailed error; absent or mistyped members read as None.
-    pub fn lifecycle_hook_failed_details(&self) -> Option<LifecycleHookFailedDetails> {
-        (self.error_type() == Some(ErrorType::LifecycleHookFailed))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An InvalidType error (code invalid_type) with typed details.
-    pub fn invalid_type(message: impl Into<String>, details: InvalidTypeDetails) -> Error {
-        Error::with_details(
-            Some("invalid_type"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an InvalidType error; absent or mistyped members read as None.
-    pub fn invalid_type_details(&self) -> Option<InvalidTypeDetails> {
-        (self.error_type() == Some(ErrorType::InvalidType))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An ContextKeyNotFound error (code context_key_not_found) with typed details.
-    pub fn context_key_not_found(
-        message: impl Into<String>,
-        details: ContextKeyNotFoundDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("context_key_not_found"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an ContextKeyNotFound error; absent or mistyped members read as None.
-    pub fn context_key_not_found_details(&self) -> Option<ContextKeyNotFoundDetails> {
-        (self.error_type() == Some(ErrorType::ContextKeyNotFound))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An FileNotFound error (code file_not_found) with typed details.
-    pub fn file_not_found(message: impl Into<String>, details: FileNotFoundDetails) -> Error {
-        Error::with_details(
-            Some("file_not_found"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an FileNotFound error; absent or mistyped members read as None.
-    pub fn file_not_found_details(&self) -> Option<FileNotFoundDetails> {
-        (self.error_type() == Some(ErrorType::FileNotFound))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
-    }
-
-    /// An PermissionDenied error (code permission_denied) with typed details.
-    pub fn permission_denied(
-        message: impl Into<String>,
-        details: PermissionDeniedDetails,
-    ) -> Error {
-        Error::with_details(
-            Some("permission_denied"),
-            message,
-            serde_json::to_value(details).unwrap_or(Json::Null),
-        )
-    }
-
-    /// The typed details of an PermissionDenied error; absent or mistyped members read as None.
-    pub fn permission_denied_details(&self) -> Option<PermissionDeniedDetails> {
-        (self.error_type() == Some(ErrorType::PermissionDenied))
-            .then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())
     }
 }

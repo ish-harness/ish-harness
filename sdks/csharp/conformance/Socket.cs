@@ -109,7 +109,7 @@ public static partial class Runner
             if (!handlers.Contains(name)) table.Remove(name);
         }
         var request = SocketSdk(() => Host.Typed<HttpServerOpenRequest>(Js.Obj(("options", options))));
-        return SocketSdk(() => Host.Client().OpenHttpServer(request, table));
+        return SocketSdk(() => Host.SharedClient().OpenHttpServer(request, table));
     }
 
     /// <summary>The case's raw requests are strings of code points below 256, one byte each.</summary>
@@ -147,7 +147,7 @@ public static partial class Runner
     {
         var spec = Js.At(@case, "socket");
         using var defaultsServer = OpenSocketServer(new[] { "run" }, null);
-        var defaults = SocketSdk(() => Host.ToJson(defaultsServer.Address(Host.Typed<HttpServerAddressRequest>(Js.Obj()))));
+        var defaults = Host.Invoke("server.validate_bind", Js.Obj());
         SocketSdk(() => defaultsServer.Stop(Host.Typed<HttpServerStopRequest>(Js.Obj())));
         using var server = OpenSocketServer(new[] { "run", "stream", "stream_next", "stream_close" }, Js.Clone(Js.At(spec, "options")));
         JsonNode? handle = JsonValue.Create(SocketSdk(() => server.HandleId()));

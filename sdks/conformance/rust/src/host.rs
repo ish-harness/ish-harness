@@ -85,7 +85,8 @@ pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
 /// member declares. Rust's own answer, or its own refusal, is what the probe observes.
 pub fn raw(operation: &str, payload: &Value) -> Result<Value, Error> {
     let answer = ish_core::ffi::ish_invoke_json(operation, &payload.to_string());
-    let envelope: Value = serde_json::from_str(&answer).map_err(|e| Error::new(None, e.to_string()))?;
+    let envelope: Value =
+        serde_json::from_str(&answer).map_err(|e| Error::new(None, e.to_string()))?;
     if envelope["ok"].as_bool() == Some(true) {
         return Ok(envelope.get("data").cloned().unwrap_or(Value::Null));
     }
@@ -153,7 +154,7 @@ pub fn stream_agent(
     let stream = client().agent_stream(request, handlers, cancel)?;
     let mut failure = None;
     loop {
-        match stream.next_event() {
+        match stream.next() {
             Ok(Some(event)) => on_event(Value::Object(event.into_iter().collect())),
             Ok(None) => break,
             Err(error) => {

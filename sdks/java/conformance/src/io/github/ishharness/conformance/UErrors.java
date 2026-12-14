@@ -80,7 +80,7 @@ public final class UErrors {
   /** The host tool of a probe: its arguments and its own cancellation in, the answer or the host error out. */
   @FunctionalInterface
   interface ToolFn {
-    String apply(JsonNode arguments, CompletableFuture<Void> cancel) throws Exception;
+    String apply(JsonNode arguments, Cancellation cancel) throws Exception;
   }
 
   /** A scripted host model and one host tool. */
@@ -128,14 +128,14 @@ public final class UErrors {
   }
 
   /** Run `request` with the probe's model and tool; the SDK error of a failed run is raised. */
-  private static JsonNode runRaw(Probe probe, JsonNode request, CompletableFuture<Void> cancel) {
+  private static JsonNode runRaw(Probe probe, JsonNode request, Cancellation cancel) {
     ObjectNode copy = (ObjectNode) request.deepCopy();
     AgentHandlers handlers = probeHandlers(probe, copy);
     return Host.runAgent(copy, handlers, cancel);
   }
 
   /** The error envelope or `{"ok": true, ...}` of a run. */
-  private static ObjectNode run(Probe probe, JsonNode request, CompletableFuture<Void> cancel) {
+  private static ObjectNode run(Probe probe, JsonNode request, Cancellation cancel) {
     return Host.envelope(() -> runRaw(probe, request, cancel));
   }
 
@@ -278,7 +278,7 @@ public final class UErrors {
     Probe probe = new Probe(toolCallScript("wait_for_cancel"), (arguments, cancel) -> {
       started.set(true);
       for (int i = 0; i < 1000; i++) {
-        if (cancel != null && cancel.isDone()) {
+        if (cancel != null && cancel.isCancelled()) {
           sawCancel.set(true);
           throw new IshException("operation cancelled", Optional.of("stream_cancelled"), obj());
         }
@@ -286,7 +286,7 @@ public final class UErrors {
       }
       return "never cancelled";
     });
-    CompletableFuture<Void> token = new CompletableFuture<>();
+    Cancellation token = new Cancellation();
     Thread canceller = new Thread(() -> {
       for (int i = 0; i < 1000; i++) {
         if (started.get()) {
@@ -294,7 +294,7 @@ public final class UErrors {
         }
         sleep(5);
       }
-      token.complete(null);
+      token.cancel();
     });
     canceller.start();
     ObjectNode envelope = run(probe, toolRequest("wait_for_cancel"), token);

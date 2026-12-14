@@ -10,33 +10,33 @@ import java.util.concurrent.CompletableFuture;
 
 /** The DataPlanePolicy class: data_policy. */
 public final class DataPlanePolicy implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
   private volatile ToolHandler engine;
 
-  private DataPlanePolicy(IshClient client, HandleCell handle) {
+  private DataPlanePolicy(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`data_policy.create`) and owns it. */
-  public static DataPlanePolicy create(IshClient client, DataPolicyCreateRequest request) {
+  public static DataPlanePolicy create(Client client, DataPolicyCreateRequest request) {
     DataPolicyCreateResponse response = client.call("data_policy.create", Json.enc(request, DataPolicyCreateRequest::encode), DataPolicyCreateResponse::decode);
     return new DataPlanePolicy(client, new HandleCell(client, response.handle(), true, "DataPlanePolicy"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<DataPlanePolicy> createAsync(IshClient client, DataPolicyCreateRequest request) {
+  public static CompletableFuture<DataPlanePolicy> createAsync(Client client, DataPolicyCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static DataPlanePolicy attach(IshClient client, String handle) {
+  public static DataPlanePolicy attach(Client client, String handle) {
     return new DataPlanePolicy(client, new HandleCell(client, handle, true, "DataPlanePolicy"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 
@@ -128,60 +128,90 @@ public final class DataPlanePolicy implements AutoCloseable {
     return client.async(() -> describe(request));
   }
 
-  private DataPolicyEngineCheckResponse checkWithEngineImpl(DataPolicyEngineCheckRequest request, ToolHandler policyEngine, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private DataPolicyEngineCheckResponse checkWithEngineImpl(DataPolicyEngineCheckRequest request, ToolHandler policyEngine, Cancellation cancel, boolean allowAsync) {
     DataPolicyEngineCheckRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicyEngineCheckRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     Map<String, ToolHandler> handlers = new LinkedHashMap<>();
-    IshClient.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
+    Client.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
     DataPolicyEngineCheckResponse response = DataPolicyEngineCheckResponse.decode(client.runHandlers("data_policy.engine.check", Json.enc(prepared, DataPolicyEngineCheckRequest::encode), handlers, cancel, allowAsync));
     return response;
   }
 
   /** `check_with_engine` with the handlers it names (each optional) and the cancellation primitive. */
-  public DataPolicyEngineCheckResponse checkWithEngine(DataPolicyEngineCheckRequest request, ToolHandler policyEngine, CompletableFuture<Void> cancel) {
+  public DataPolicyEngineCheckResponse checkWithEngine(DataPolicyEngineCheckRequest request, ToolHandler policyEngine, Cancellation cancel) {
     return checkWithEngineImpl(request, policyEngine, cancel, false);
   }
 
   /** The async counterpart of `check_with_engine`. */
-  public CompletableFuture<DataPolicyEngineCheckResponse> checkWithEngineAsync(DataPolicyEngineCheckRequest request, ToolHandler policyEngine, CompletableFuture<Void> cancel) {
+  public CompletableFuture<DataPolicyEngineCheckResponse> checkWithEngineAsync(DataPolicyEngineCheckRequest request, ToolHandler policyEngine, Cancellation cancel) {
     return client.async(() -> checkWithEngineImpl(request, policyEngine, cancel, true));
   }
 
-  private DataPolicyEngineSanitizeResponse sanitizeWithEngineImpl(DataPolicyEngineSanitizeRequest request, ToolHandler policyEngine, CompletableFuture<Void> cancel, boolean allowAsync) {
+  /** `check_with_engine` with only the first handlers given. */
+  public DataPolicyEngineCheckResponse checkWithEngine(DataPolicyEngineCheckRequest request, Cancellation cancel) {
+    return checkWithEngine(request, null, cancel);
+  }
+
+  /** The async counterpart of `checkWithEngine`. */
+  public CompletableFuture<DataPolicyEngineCheckResponse> checkWithEngineAsync(DataPolicyEngineCheckRequest request, Cancellation cancel) {
+    return checkWithEngineAsync(request, null, cancel);
+  }
+
+  private DataPolicyEngineSanitizeResponse sanitizeWithEngineImpl(DataPolicyEngineSanitizeRequest request, ToolHandler policyEngine, Cancellation cancel, boolean allowAsync) {
     DataPolicyEngineSanitizeRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicyEngineSanitizeRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     Map<String, ToolHandler> handlers = new LinkedHashMap<>();
-    IshClient.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
+    Client.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
     DataPolicyEngineSanitizeResponse response = DataPolicyEngineSanitizeResponse.decode(client.runHandlers("data_policy.engine.sanitize", Json.enc(prepared, DataPolicyEngineSanitizeRequest::encode), handlers, cancel, allowAsync));
     return response;
   }
 
   /** `sanitize_with_engine` with the handlers it names (each optional) and the cancellation primitive. */
-  public DataPolicyEngineSanitizeResponse sanitizeWithEngine(DataPolicyEngineSanitizeRequest request, ToolHandler policyEngine, CompletableFuture<Void> cancel) {
+  public DataPolicyEngineSanitizeResponse sanitizeWithEngine(DataPolicyEngineSanitizeRequest request, ToolHandler policyEngine, Cancellation cancel) {
     return sanitizeWithEngineImpl(request, policyEngine, cancel, false);
   }
 
   /** The async counterpart of `sanitize_with_engine`. */
-  public CompletableFuture<DataPolicyEngineSanitizeResponse> sanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest request, ToolHandler policyEngine, CompletableFuture<Void> cancel) {
+  public CompletableFuture<DataPolicyEngineSanitizeResponse> sanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest request, ToolHandler policyEngine, Cancellation cancel) {
     return client.async(() -> sanitizeWithEngineImpl(request, policyEngine, cancel, true));
   }
 
-  private DataPolicyEngineUnmaskResponse unmaskWithEngineImpl(DataPolicyEngineUnmaskRequest request, ToolHandler policyEngine, CompletableFuture<Void> cancel, boolean allowAsync) {
+  /** `sanitize_with_engine` with only the first handlers given. */
+  public DataPolicyEngineSanitizeResponse sanitizeWithEngine(DataPolicyEngineSanitizeRequest request, Cancellation cancel) {
+    return sanitizeWithEngine(request, null, cancel);
+  }
+
+  /** The async counterpart of `sanitizeWithEngine`. */
+  public CompletableFuture<DataPolicyEngineSanitizeResponse> sanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest request, Cancellation cancel) {
+    return sanitizeWithEngineAsync(request, null, cancel);
+  }
+
+  private DataPolicyEngineUnmaskResponse unmaskWithEngineImpl(DataPolicyEngineUnmaskRequest request, ToolHandler policyEngine, Cancellation cancel, boolean allowAsync) {
     DataPolicyEngineUnmaskRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicyEngineUnmaskRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     Map<String, ToolHandler> handlers = new LinkedHashMap<>();
-    IshClient.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
+    Client.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
     DataPolicyEngineUnmaskResponse response = DataPolicyEngineUnmaskResponse.decode(client.runHandlers("data_policy.engine.unmask", Json.enc(prepared, DataPolicyEngineUnmaskRequest::encode), handlers, cancel, allowAsync));
     return response;
   }
 
   /** `unmask_with_engine` with the handlers it names (each optional) and the cancellation primitive. */
-  public DataPolicyEngineUnmaskResponse unmaskWithEngine(DataPolicyEngineUnmaskRequest request, ToolHandler policyEngine, CompletableFuture<Void> cancel) {
+  public DataPolicyEngineUnmaskResponse unmaskWithEngine(DataPolicyEngineUnmaskRequest request, ToolHandler policyEngine, Cancellation cancel) {
     return unmaskWithEngineImpl(request, policyEngine, cancel, false);
   }
 
   /** The async counterpart of `unmask_with_engine`. */
-  public CompletableFuture<DataPolicyEngineUnmaskResponse> unmaskWithEngineAsync(DataPolicyEngineUnmaskRequest request, ToolHandler policyEngine, CompletableFuture<Void> cancel) {
+  public CompletableFuture<DataPolicyEngineUnmaskResponse> unmaskWithEngineAsync(DataPolicyEngineUnmaskRequest request, ToolHandler policyEngine, Cancellation cancel) {
     return client.async(() -> unmaskWithEngineImpl(request, policyEngine, cancel, true));
+  }
+
+  /** `unmask_with_engine` with only the first handlers given. */
+  public DataPolicyEngineUnmaskResponse unmaskWithEngine(DataPolicyEngineUnmaskRequest request, Cancellation cancel) {
+    return unmaskWithEngine(request, null, cancel);
+  }
+
+  /** The async counterpart of `unmaskWithEngine`. */
+  public CompletableFuture<DataPolicyEngineUnmaskResponse> unmaskWithEngineAsync(DataPolicyEngineUnmaskRequest request, Cancellation cancel) {
+    return unmaskWithEngineAsync(request, null, cancel);
   }
 }

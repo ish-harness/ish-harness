@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ish-harness/ish-harness/sdks/go/ish"
+	"github.com/ish-harness/ish-harness/sdks/go/native"
 )
 
 // errorType is the catalogue type of the SDK error (the error class without its Error suffix); IshError (the base
@@ -189,28 +190,14 @@ func streamPull(c ish.Client) any {
 	if first, err := stream.Next(); err == nil && first != nil {
 		eventsSeen = 1
 	}
-	_ = stream.Close()
-	ended := false
-	for range 1000 {
-		event, err := stream.Next()
-		if err != nil {
-			break
-		}
-		if event == nil {
-			ended = true
-			break
-		}
-	}
-	_, stopped := stream.Result()
-	// A cancelled early stop is not raised; any other failure is.
-	var shown any
-	if stopped != nil && errorCode(stopped) != "stream_cancelled" {
-		shown = a_envelope(nil, stopped)["error"]
-	}
+	closed := stream.Close() == nil
+	_, nextErr := stream.Next()
+	_, resultErr := stream.Result()
 	return map[string]any{
 		"model_calls_before_first_pull": modelCallsBeforeFirstPull,
 		"event_types":                   eventTypes,
-		"early_stop":                    map[string]any{"events_seen": eventsSeen, "error": shown, "run_stopped": ended},
+		"early_stop": map[string]any{"events_seen": eventsSeen, "closed": closed,
+			"next_after_close": errorCode(nextErr), "result_after_close": errorCode(resultErr)},
 	}
 }
 
@@ -293,14 +280,25 @@ func workflowPendingRaise(c ish.Client) any {
 	}
 }
 
-// eventBusWait: a poll waiting on an empty subscription. As in the Rust runner, the SDK has no cancellation primitive
-// on events.poll, so the wait ends by its own timeout (a generator gap, reported by the case failing).
+// eventBusWait: a poll waiting on an empty subscription, cancelled mid-wait through the native cancellation token its
+// `cancellation_token` member names (the typed request carries the raw token id).
 func eventBusWait(c ish.Client) any {
-	bus := a_get(a_call(c, "events.create", nil), "data", "handle")
-	subscription := a_get(a_call(c, "events.subscribe", map[string]any{"handle": bus}), "data", "subscription")
-	polled := a_call(c, "events.poll", map[string]any{"subscription": subscription, "wait_ms": 200})
-	a_call(c, "handle.close", map[string]any{"handle": bus})
-	return map[string]any{"code": polled["code"]}
+	bus := asString(a_get(a_call(c, "events.create", nil), "data", "handle"))
+	subscription := asString(a_get(a_call(c, "events.subscribe", map[string]any{"handle": bus}), "data", "subscription"))
+	lib := native.Loaded()
+	token := lib.TokenCreate()
+	cancelled := make(chan struct{})
+	go func() {
+		defer close(cancelled)
+		time.Sleep(100 * time.Millisecond)
+		lib.TokenCancelID(token)
+	}()
+	id := int64(token)
+	_, err := c.EventsPoll(ish.EventsPollRequest{Subscription: &subscription, WaitMs: ref(int64(10000)), CancellationToken: &id})
+	<-cancelled
+	lib.TokenRelease(token)
+	_, _ = c.HandleClose(ish.HandleCloseRequest{Handle: &bus})
+	return map[string]any{"code": errorCode(err)}
 }
 
 // jsonNumbers: an integer beyond 2^53 through an untyped field (an event payload), and a payload with a NaN (which the

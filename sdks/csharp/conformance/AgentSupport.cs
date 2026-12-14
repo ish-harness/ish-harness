@@ -124,7 +124,7 @@ public static partial class Runner
             var dupTools = Js.Arr(
                 Js.Obj(("name", "dup"), ("description", "first"), ("inputSchema", Js.Obj(("type", "object")))),
                 Js.Obj(("name", "dup"), ("description", "second"), ("inputSchema", Js.Obj(("type", "object")))));
-            var server = McpServer.Create(Host.Client(), Host.Typed<McpServerCreateRequest>(Js.Obj()));
+            var server = McpServer.Create(Host.SharedClient(), Host.Typed<McpServerCreateRequest>(Js.Obj()));
             var names = new SortedSet<string>(StringComparer.Ordinal);
             foreach (var descriptor in dupTools.ToList())
             {
@@ -152,8 +152,8 @@ public static partial class Runner
             var calledRaw = server.Handle(
                 Host.Typed<McpServerHandleRequest>(Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 2), ("method", "tools/call"), ("params", Js.Obj(("name", "dup"), ("arguments", Js.Obj()))))))),
                 Tool());
-            var listed = Js.Obj(("response", listedRaw is null ? null : Host.ToJson(listedRaw)));
-            var called = Js.Obj(("response", calledRaw is null ? null : Host.ToJson(calledRaw)));
+            var listed = Host.ToJson(listedRaw);
+            var called = Host.ToJson(calledRaw);
             var listedDescriptions = new JsonArray();
             foreach (var t in Js.AsArray(Js.Get(listed, "response", "result", "tools")) ?? new JsonArray())
             {
@@ -203,7 +203,7 @@ public static partial class Runner
                 }
                 responses.Add(parsed);
             }
-            var stdioResult = Js.Obj(("handled", served), ("responses", responses));
+            var stdioResult = Js.Obj(("handled", served.Messages), ("responses", responses));
             output["mcp_stdio_async"] = stdioResult.DeepClone();
             output["mcp_stdio"] = stdioResult;
             server.Close();

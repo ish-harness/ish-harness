@@ -8,15 +8,17 @@ SDK is hand-written. Python stdlib only.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from pathlib import Path
 
 from python_classes import ClassesMixin
-from python_util import BANNER, TAKEN, comment, constant_name, docstring, ident, one_line, pascal_words, snake_words
+from python_util import BANNER, TAKEN, comment, constant_name, context_methods, docstring, ident, one_line, pascal_words, snake_words
 
 HERE = Path(__file__).resolve().parent
 
+ERROR_NAMES = {"message", "code", "details", "cause", "type", "codes", "from_envelope", "typed_details"}  # the base error's own members
 PRIMITIVES = {"string": "str", "integer": "int", "number": "float", "boolean": "bool", "json": "Any"}
 
 
@@ -84,10 +86,9 @@ class Emitter(ClassesMixin):
                 default = f' = field(default=None, metadata={{"key": {json.dumps(key)}}})' if optional else f' = field(metadata={{"key": {json.dumps(key)}}})'
             elif optional:
                 default = " = None"
-            lines.append(f"    {name}: {ty}{default}\n")
-            lines.append(docstring(f["doc"], "    "))
+            lines.append(comment(f["doc"], "    ", "#: ") + f"    {name}: {ty}{default}\n")
         if t["open"] and not t.get("union_member"):
-            lines.append("    extra: dict[str, Any] | None = None\n    \"\"\"Members this SDK version does not know, kept as given.\"\"\"\n")
+            lines.append("    #: Members this SDK version does not know, kept as given; empty when there are none.\n    extra: dict[str, Any] = field(default_factory=dict)\n")
         if not t["fields"] and not (t["open"] and not t.get("union_member")):
             lines.append("    pass\n")
         if t.get("string_shorthand"):
@@ -109,15 +110,19 @@ class Emitter(ClassesMixin):
             codes = tuple(v["codes"])
             details = ""
             if v["details"]:
-                members, schema = [], []
+                members, schema, accessors = [], [], []
                 for member, spec in v["details"].items():
                     ts = [x for x in (spec["type"] if isinstance(spec["type"], list) else [spec["type"]]) if x != "null"]
                     single = len(ts) == 1
-                    members.append(f"    {ident(snake_words(member))}: {pytypes[ts[0]] if single else 'Any'} | None = None\n")
+                    attr = ident(snake_words(member))
+                    members.append(f"    {attr}: {pytypes[ts[0]] if single else 'Any'} | None = None\n")
+                    if attr not in ERROR_NAMES:  # a member named like a base-error attribute stays reachable through typed_details()
+                        accessors.append(f"\n    @property\n    def {attr}(self) -> {pytypes[ts[0]] if single else 'Any'} | None:\n"
+                                         f"        \"\"\"The `{member}` details member.\"\"\"\n        return self.typed_details().{attr}\n")
                     schema.append(f"{json.dumps(member)}: {kinds[ts[0]] if single else '(object,)'}")
                 blocks.append(f"\n\n@dataclass(kw_only=True)\nclass {c}Details:\n    \"\"\"The details members of an {c} error.\"\"\"\n\n{''.join(members)}")
                 details = (f"\n    _details_type: ClassVar[type | None] = {c}Details\n    _details_kinds: ClassVar[dict[str, tuple]] = {{{', '.join(schema)}}}\n\n"
-                           f"    def typed_details(self) -> {c}Details:\n        \"\"\"The typed details; absent or mistyped members read as None.\"\"\"\n        return self._typed_details()\n")
+                           f"    def typed_details(self) -> {c}Details:\n        \"\"\"The typed details; absent or mistyped members read as None.\"\"\"\n        return self._typed_details()\n" + "".join(accessors))
             blocks.append(f"\n\nclass {cls}(IshError):\n{docstring(v['doc'] or f'An {c} error.', '    ')}\n    codes: ClassVar[tuple[str, ...]] = {codes!r}\n{details}")
             for code in codes:
                 table.append(f"    {json.dumps(code)}: {cls},\n")
@@ -227,9 +232,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from . import _native
-from ._runtime import Route, decode, encode
-from .cancellation import Cancellation
+from ._kernel import Cancellation, Route, decode, encode, native_library
 from .types import *
 
 
@@ -241,7 +244,7 @@ class ModelChunks:
 
     def send(self, text: str) -> None:
         """Sends one partial text of the answer."""
-        _native.library().ish_ffi_callback_chunk(self._id, text.encode())
+        native_library().ish_ffi_callback_chunk(self._id, text.encode())
 '''
 
     def agent_handlers_py(self) -> str:
@@ -255,9 +258,9 @@ class ModelChunks:
                 fields.append(f"    {f['name']}: dict[str, {kn}] = field(default_factory=dict)\n{docstring(f['doc'], '    ')}")
             else:
                 fields.append(f"    {f['name']}: {kn} | None = None\n{docstring(f['doc'], '    ')}")
-        return (f"\n\n@dataclass\nclass HostTool:\n    \"\"\"A host tool: its descriptor and the handler that runs it.\"\"\"\n\n    descriptor: ToolDescriptor\n    handler: ToolHandler\n"
-                f"\n\n@dataclass\nclass HostSubagent:\n    \"\"\"A host subagent: its descriptor and the handler that runs it.\"\"\"\n\n    descriptor: HostSubagentDescriptor\n    handler: ToolHandler\n"
-                f"\n\n@dataclass\nclass AgentHandlers:\n{docstring(ah['description'], '    ')}\n" + "".join(fields))
+        holders = "".join(f"\n\n@dataclass\nclass {f['list']}:\n    \"\"\"A host {f['fact'].replace('_', ' ')}: its descriptor and the handler that runs it.\"\"\"\n\n"
+                          f"    descriptor: {f['descriptor']}\n    handler: ToolHandler\n" for f in ah["fields"] if f.get("list"))
+        return holders + f"\n\n@dataclass\nclass AgentHandlers:\n{docstring(ah['description'], '    ')}\n" + "".join(fields)
 
     # ---- ops (the operation names the runtime uses, spelled outside the runtime) ----
     def ops_py(self) -> str:
@@ -277,29 +280,26 @@ class ModelChunks:
         return (f"    def {ident(name)}(self, request: {rq}) -> {rs}:\n{docstring(docs or f'Calls `{op}`.', '        ')}"
                 f"        return self._call({json.dumps(op)}, request, {rs})\n\n"
                 f"    async def {ident(name)}_async(self, request: {rq}) -> {rs}:\n        \"\"\"The async version of `{name}`.\"\"\"\n"
-                f"        return await asyncio.to_thread(self.{ident(name)}, request)\n\n")
+                f"        return await in_thread(self.{ident(name)}, request)\n\n")
 
     def client_py(self) -> str:
         methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"]) for m in self.d["client_methods"])
-        return (BANNER + "# ruff: noqa\n" + self.client_head() + methods.rstrip() + "\n" + self.client_agent_methods())
+        return (BANNER + "# ruff: noqa\n" + self.client_head().replace("__CONTEXT__", context_methods("Client").lstrip() + "    ") + methods.rstrip() + "\n" + self.client_agent_methods())
 
     def client_head(self) -> str:
         return '''"""The explicit client every class and call belongs to: one typed method per operation, blocking and async."""
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 from dataclasses import dataclass
 from typing import Any
 
-from . import _native
-from ._runtime import decode, encode, native_call, offload, require
+from ._kernel import Cancellation, decode, encode, in_thread, load_native, native_call, native_library, offload, require
 from . import _ops
 from .agent import AgentHttpServer, AgentStream, AsyncDelegationFleet, _open_connector, _open_entry
 from .agent import _run as agent_run_impl
 from .agent import _stream as agent_stream_impl
-from .cancellation import Cancellation
 from .facades import PersistenceStore
 from .handlers import AgentHandlers, StorageCloseHandler, StorageHandler, ToolHandler
 from .types import *
@@ -319,7 +319,7 @@ class Client:
     @classmethod
     def open(cls, options: ClientOptions) -> Client:
         """Opens a client: loads the native library (the explicit path, ISH_NATIVE_LIBRARY, the bundled copy, the system loader)."""
-        _native.load(options.native_library)
+        load_native(options.native_library)
         client = cls.__new__(cls)
         client._closed = False
         return client
@@ -327,7 +327,7 @@ class Client:
     @classmethod
     async def open_async(cls, options: ClientOptions) -> Client:
         """The async version of `open`."""
-        return await asyncio.to_thread(cls.open, options)
+        return await in_thread(cls.open, options)
 
     def close(self) -> None:
         """Closes the client; every later call fails with Rust's `client_closed` error. Idempotent."""
@@ -337,19 +337,19 @@ class Client:
         """The async version of `close`."""
         self.close()
 
-    def is_closed(self) -> bool:
+    __CONTEXT__def is_closed(self) -> bool:
         """Whether `close` was called."""
         return self._closed
 
     def abi_version(self) -> AbiVersion:
         """The ABI version of the native core."""
         self._require_open()
-        encoded = _native.library().ish_ffi_abi_version()
+        encoded = native_library().ish_ffi_abi_version()
         return AbiVersion(major=encoded >> 16, minor=encoded & 0xFFFF)
 
     async def abi_version_async(self) -> AbiVersion:
         """The async version of `abi_version`."""
-        return await asyncio.to_thread(self.abi_version)
+        return await in_thread(self.abi_version)
 
     def _require_open(self) -> None:
         error = require("client", "closed") if self._closed else None
@@ -369,33 +369,72 @@ class Client:
         return self.agent_client_methods()
 
     # ---- the package entry ----
-    def init_py(self) -> str:
-        mods = ["agent", "cancellation", "client", "errors", "facades", "handlers", "types"]
+    def init_py(self, modules: dict[str, list[str]]) -> str:
+        """The package: every public class of every module imported by name (no star import) and listed in `__all__`."""
         lines = [BANNER + '"""ISH Harness: the typed Python SDK over the Rust core, generated from the one SDK description."""\n\n# ruff: noqa\n']
-        for m in mods:
-            lines.append(f"from .{m} import *\n")
-        lines.append(f"\n__version__ = {json.dumps(self.d['package_version'])}\n")
+        for module, names in modules.items():
+            lines.append(f"from .{module} import (\n" + "".join(f"    {n},\n" for n in names) + ")\n")
+        lines.append(f"\n__version__ = {json.dumps(self.d['package_version'])}\n\n__all__ = [\n")
+        lines.append("".join(f"    {json.dumps(n)},\n" for names in modules.values() for n in names))
+        lines.append("]\n")
         return "".join(lines)
+
+
+def public_classes(text: str) -> list[str]:
+    return re.findall(r"^class ([A-Za-z]\w*)", text, flags=re.M)
 
 
 def with_all(text: str) -> str:
     """The module text with `__all__`: the public classes it defines."""
-    names = re.findall(r"^class ([A-Za-z]\w*)", text, flags=re.M)
+    names = public_classes(text)
     rows = "".join(f"    {json.dumps(n)},\n" for n in names)
     return text.rstrip() + f"\n\n\n__all__ = [\n{rows}]\n"
 
 
-def render_files(description: dict) -> dict[str, str]:
+KERNEL_HEAD = ('"""The SDK kernel: the native-library loader and ctypes binding of ish.h, the cancellation token, the JSON codec, the native call,\n'
+               'the completion session and the async bridge. It is operation-agnostic (the operation names it needs are spelled in `_ops.py`)\n'
+               'and the only module that touches threads, the event loop or the native library; every other module calls into it."""\n\n')
+
+
+def split_module(text: str) -> tuple[dict[str, set[str]], list[str]]:
+    """(imports by module, body lines) of a module text: its docstring, `__future__` and import statements removed."""
+    tree = ast.parse(text)
+    drop, imports = set(), {}
+    for node in tree.body:
+        first = node is tree.body[0] and isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        if isinstance(node, ast.Import):
+            imports.setdefault("", set()).update(f"import {a.name}" + (f" as {a.asname}" if a.asname else "") for a in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module != "__future__" and not node.level:
+                imports.setdefault(node.module, set()).update(a.name for a in node.names)
+        if first or isinstance(node, (ast.Import, ast.ImportFrom)):
+            drop.update(range(node.lineno - 1, node.end_lineno))
+    lines = text.splitlines()
+    return imports, [ln for n, ln in enumerate(lines) if n not in drop]
+
+
+def kernel_py(description: dict) -> str:
+    """The one kernel module: native layer, cancellation token and runtime merged from their sources."""
     from python_native import native_py
 
-    e = Emitter(description)
     runtime = (HERE / "python" / "runtime.py.txt").read_text(encoding="utf-8")
-    return {
-        "__init__.py": e.init_py(),
-        "_native.py": native_py(description),
-        "_ops.py": e.ops_py(),
-        "_runtime.py": BANNER + runtime,
-        "cancellation.py": BANNER + (HERE / "python" / "cancellation.py.txt").read_text(encoding="utf-8"),
+    cancellation = (HERE / "python" / "cancellation.py.txt").read_text(encoding="utf-8")
+    imports: dict[str, set[str]] = {}
+    bodies = []
+    for text in (native_py(description), cancellation, runtime):
+        found, body = split_module(text)
+        for module, names in found.items():
+            imports.setdefault(module, set()).update(names)
+        bodies.append("\n".join(body).strip("\n"))
+    plain = sorted(imports.pop("", set()))
+    froms = [f"from {m} import {', '.join(sorted(n))}" for m, n in sorted(imports.items())]
+    header = "\n".join(plain + froms + ["", "from . import _ops", "from .errors import IshError"])
+    return BANNER + KERNEL_HEAD + "from __future__ import annotations\n\n" + header + "\n\n\n" + "\n\n\n".join(bodies) + "\n"
+
+
+def render_files(description: dict) -> dict[str, str]:
+    e = Emitter(description)
+    modules = {
         "errors.py": with_all(e.errors_py()),
         "types.py": with_all(e.types_py()),
         "handlers.py": with_all(e.handlers_py()),
@@ -403,6 +442,10 @@ def render_files(description: dict) -> dict[str, str]:
         "facades.py": with_all(e.facades_py()),
         "agent.py": with_all(e.agent_py()),
     }
+    exported = {"agent": public_classes(modules["agent.py"]), "_kernel": ["Cancellation"], "client": public_classes(modules["client.py"]),
+                "errors": public_classes(modules["errors.py"]), "facades": public_classes(modules["facades.py"]),
+                "handlers": public_classes(modules["handlers.py"]), "types": public_classes(modules["types.py"])}
+    return {"__init__.py": e.init_py(exported), "_ops.py": e.ops_py(), "_kernel.py": kernel_py(description), **modules}
 
 
 def dispatch_py(description: dict) -> str:

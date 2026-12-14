@@ -8,16 +8,16 @@ import java.util.*;
 /** skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: &lt;message&gt;'; details.message is the bare message. */
 public final class PermissionDeniedException extends IshException {
   /** A PermissionDenied error (code permission_denied) with its details. */
-  public PermissionDeniedException(String message, JsonNode details) {
-    super(message, "permission_denied", details);
+  public PermissionDeniedException(String message, PermissionDeniedDetails details) {
+    super(message, "permission_denied", PermissionDeniedDetails.encode(details));
   }
 
   PermissionDeniedException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public PermissionDeniedDetails typedDetails() {
+    return PermissionDeniedDetails.decode(details);
   }
 }

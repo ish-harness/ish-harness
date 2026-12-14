@@ -10,34 +10,34 @@ import java.util.concurrent.CompletableFuture;
 
 /** The PersistenceStore class: persistence. */
 public final class PersistenceStore implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
   private final PersistenceCreateResponse created;
 
-  private PersistenceStore(IshClient client, HandleCell handle, PersistenceCreateResponse created) {
+  private PersistenceStore(Client client, HandleCell handle, PersistenceCreateResponse created) {
     this.client = client;
     this.handle = handle;
     this.created = created;
   }
 
   /** Creates the handle (`persistence.create`) and owns it. */
-  public static PersistenceStore create(IshClient client, PersistenceCreateRequest request) {
+  public static PersistenceStore create(Client client, PersistenceCreateRequest request) {
     PersistenceCreateResponse response = client.call("persistence.create", Json.enc(request, PersistenceCreateRequest::encode), PersistenceCreateResponse::decode);
     return new PersistenceStore(client, new HandleCell(client, response.handle(), true, "PersistenceStore"), response);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<PersistenceStore> createAsync(IshClient client, PersistenceCreateRequest request) {
+  public static CompletableFuture<PersistenceStore> createAsync(Client client, PersistenceCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static PersistenceStore attach(IshClient client, String handle) {
+  public static PersistenceStore attach(Client client, String handle) {
     return new PersistenceStore(client, new HandleCell(client, handle, true, "PersistenceStore"), null);
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

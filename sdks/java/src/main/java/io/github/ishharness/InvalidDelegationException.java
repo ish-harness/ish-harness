@@ -8,26 +8,16 @@ import java.util.*;
 /** A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: &lt;reason&gt;'). details: depth, max_depth, chain. */
 public final class InvalidDelegationException extends IshException {
   /** A InvalidDelegation error (code invalid_delegation) with its details. */
-  public InvalidDelegationException(String message, JsonNode details) {
-    super(message, "invalid_delegation", details);
+  public InvalidDelegationException(String message, InvalidDelegationDetails details) {
+    super(message, "invalid_delegation", InvalidDelegationDetails.encode(details));
   }
 
   InvalidDelegationException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `depth` detail, when present and of its type. */
-  public Optional<Long> depth() {
-    return Json.opt(details, "depth", Json::asLong);
-  }
-
-  /** The `max_depth` detail, when present and of its type. */
-  public Optional<Long> maxDepth() {
-    return Json.opt(details, "max_depth", Json::asLong);
-  }
-
-  /** The `chain` detail, when present and of its type. */
-  public Optional<List<JsonNode>> chain() {
-    return Json.opt(details, "chain", Json.readList(Json::asJson));
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public InvalidDelegationDetails typedDetails() {
+    return InvalidDelegationDetails.decode(details);
   }
 }

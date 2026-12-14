@@ -41,8 +41,8 @@ KERNELS = {
     "csharp": lambda: sorted((CS / "kernel").glob("*.cs")),
     # Every Java file is generated, the loader and the FFM binding included.
     "java": lambda: [],
-    # The Python runtime and native binding are generated too (banner); they stay listed so they never spell an operation.
-    "python": lambda: [PY / "_runtime.py", PY / "_native.py", PY / "cancellation.py"],
+    # The Python kernel (runtime, native binding and cancellation token, one module) is generated too (banner); it stays listed so it never spells an operation.
+    "python": lambda: [PY / "_kernel.py"],
     "typescript": lambda: [],
 }
 

@@ -77,6 +77,51 @@ class ApprovalRequiredError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def reason(self) -> str | None:
+        """The `reason` details member."""
+        return self.typed_details().reason
+
+    @property
+    def snapshot_id(self) -> str | None:
+        """The `snapshot_id` details member."""
+        return self.typed_details().snapshot_id
+
+    @property
+    def action(self) -> dict[str, Any] | None:
+        """The `action` details member."""
+        return self.typed_details().action
+
+    @property
+    def history(self) -> list[Any] | None:
+        """The `history` details member."""
+        return self.typed_details().history
+
+    @property
+    def source_data(self) -> dict[str, Any] | None:
+        """The `source_data` details member."""
+        return self.typed_details().source_data
+
+    @property
+    def inherited_source_data(self) -> dict[str, Any] | None:
+        """The `inherited_source_data` details member."""
+        return self.typed_details().inherited_source_data
+
+    @property
+    def step_name(self) -> str | None:
+        """The `step_name` details member."""
+        return self.typed_details().step_name
+
+    @property
+    def state(self) -> Any | None:
+        """The `state` details member."""
+        return self.typed_details().state
+
 
 @dataclass(kw_only=True)
 class BudgetExceededDetails:
@@ -102,6 +147,26 @@ class BudgetExceededError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def reason(self) -> str | None:
+        """The `reason` details member."""
+        return self.typed_details().reason
+
+    @property
+    def total_tokens(self) -> int | None:
+        """The `total_tokens` details member."""
+        return self.typed_details().total_tokens
+
+    @property
+    def total_cost_usd(self) -> float | None:
+        """The `total_cost_usd` details member."""
+        return self.typed_details().total_cost_usd
+
 
 @dataclass(kw_only=True)
 class GuardrailViolationDetails:
@@ -125,6 +190,21 @@ class GuardrailViolationError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def stage(self) -> str | None:
+        """The `stage` details member."""
+        return self.typed_details().stage
+
+    @property
+    def violation_type(self) -> str | None:
+        """The `violation_type` details member."""
+        return self.typed_details().violation_type
+
 
 @dataclass(kw_only=True)
 class GuardrailConfigurationDetails:
@@ -145,6 +225,11 @@ class GuardrailConfigurationError(IshError):
     def typed_details(self) -> GuardrailConfigurationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -167,6 +252,11 @@ class CostConfigurationError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
 
 @dataclass(kw_only=True)
 class StructuredOutputConfigurationDetails:
@@ -187,6 +277,11 @@ class StructuredOutputConfigurationError(IshError):
     def typed_details(self) -> StructuredOutputConfigurationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -209,6 +304,11 @@ class SessionPersistenceError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
 
 @dataclass(kw_only=True)
 class TraceDetails:
@@ -230,6 +330,11 @@ class TraceError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
 
 @dataclass(kw_only=True)
 class ToolExecutionDetails:
@@ -250,6 +355,11 @@ class ToolExecutionError(IshError):
     def typed_details(self) -> ToolExecutionDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -279,6 +389,36 @@ class ToolDispatchError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def reason(self) -> str | None:
+        """The `reason` details member."""
+        return self.typed_details().reason
+
+    @property
+    def tool_name(self) -> str | None:
+        """The `tool_name` details member."""
+        return self.typed_details().tool_name
+
+    @property
+    def parameter_name(self) -> str | None:
+        """The `parameter_name` details member."""
+        return self.typed_details().parameter_name
+
+    @property
+    def call_count(self) -> int | None:
+        """The `call_count` details member."""
+        return self.typed_details().call_count
+
+    @property
+    def limit(self) -> int | None:
+        """The `limit` details member."""
+        return self.typed_details().limit
+
 
 @dataclass(kw_only=True)
 class ModelUsageDetails:
@@ -303,6 +443,16 @@ class ModelUsageError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def reason(self) -> str | None:
+        """The `reason` details member."""
+        return self.typed_details().reason
+
 
 @dataclass(kw_only=True)
 class ModelFailureDetails:
@@ -323,6 +473,11 @@ class ModelFailureError(IshError):
     def typed_details(self) -> ModelFailureDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -348,6 +503,16 @@ class CheckpointError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def reason(self) -> str | None:
+        """The `reason` details member."""
+        return self.typed_details().reason
+
 
 @dataclass(kw_only=True)
 class RecursionDepthExceededDetails:
@@ -372,6 +537,21 @@ class RecursionDepthExceededError(IshError):
     def typed_details(self) -> RecursionDepthExceededDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def depth(self) -> int | None:
+        """The `depth` details member."""
+        return self.typed_details().depth
+
+    @property
+    def max_depth(self) -> int | None:
+        """The `max_depth` details member."""
+        return self.typed_details().max_depth
+
+    @property
+    def chain(self) -> list[Any] | None:
+        """The `chain` details member."""
+        return self.typed_details().chain
 
 
 @dataclass(kw_only=True)
@@ -399,6 +579,26 @@ class CircularDelegationError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def depth(self) -> int | None:
+        """The `depth` details member."""
+        return self.typed_details().depth
+
+    @property
+    def max_depth(self) -> int | None:
+        """The `max_depth` details member."""
+        return self.typed_details().max_depth
+
+    @property
+    def chain(self) -> list[Any] | None:
+        """The `chain` details member."""
+        return self.typed_details().chain
+
+    @property
+    def target_agent(self) -> str | None:
+        """The `target_agent` details member."""
+        return self.typed_details().target_agent
+
 
 @dataclass(kw_only=True)
 class InvalidDelegationDetails:
@@ -422,6 +622,21 @@ class InvalidDelegationError(IshError):
     def typed_details(self) -> InvalidDelegationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def depth(self) -> int | None:
+        """The `depth` details member."""
+        return self.typed_details().depth
+
+    @property
+    def max_depth(self) -> int | None:
+        """The `max_depth` details member."""
+        return self.typed_details().max_depth
+
+    @property
+    def chain(self) -> list[Any] | None:
+        """The `chain` details member."""
+        return self.typed_details().chain
 
 
 @dataclass(kw_only=True)
@@ -452,6 +667,41 @@ class DataPlanePolicyViolationError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def access(self) -> str | None:
+        """The `access` details member."""
+        return self.typed_details().access
+
+    @property
+    def calling_agent(self) -> str | None:
+        """The `calling_agent` details member."""
+        return self.typed_details().calling_agent
+
+    @property
+    def target_tool(self) -> str | None:
+        """The `target_tool` details member."""
+        return self.typed_details().target_tool
+
+    @property
+    def resource(self) -> str | None:
+        """The `resource` details member."""
+        return self.typed_details().resource
+
+    @property
+    def handle(self) -> str | None:
+        """The `handle` details member."""
+        return self.typed_details().handle
+
+    @property
+    def error_class(self) -> str | None:
+        """The `error_class` details member."""
+        return self.typed_details().error_class
+
 
 @dataclass(kw_only=True)
 class MissingHandleDetails:
@@ -478,6 +728,31 @@ class MissingHandleError(IshError):
     def typed_details(self) -> MissingHandleDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def resolution(self) -> str | None:
+        """The `resolution` details member."""
+        return self.typed_details().resolution
+
+    @property
+    def reference(self) -> str | None:
+        """The `reference` details member."""
+        return self.typed_details().reference
+
+    @property
+    def target_tool(self) -> str | None:
+        """The `target_tool` details member."""
+        return self.typed_details().target_tool
+
+    @property
+    def error_class(self) -> str | None:
+        """The `error_class` details member."""
+        return self.typed_details().error_class
 
 
 @dataclass(kw_only=True)
@@ -506,6 +781,31 @@ class AmbiguityError(IshError):
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
 
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def resolution(self) -> str | None:
+        """The `resolution` details member."""
+        return self.typed_details().resolution
+
+    @property
+    def reference(self) -> str | None:
+        """The `reference` details member."""
+        return self.typed_details().reference
+
+    @property
+    def sources(self) -> list[Any] | None:
+        """The `sources` details member."""
+        return self.typed_details().sources
+
+    @property
+    def error_class(self) -> str | None:
+        """The `error_class` details member."""
+        return self.typed_details().error_class
+
 
 @dataclass(kw_only=True)
 class DataPlanePolicyDetails:
@@ -529,6 +829,16 @@ class DataPlanePolicyError(IshError):
     def typed_details(self) -> DataPlanePolicyDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def resolution(self) -> str | None:
+        """The `resolution` details member."""
+        return self.typed_details().resolution
 
 
 @dataclass(kw_only=True)
@@ -557,6 +867,26 @@ class SecurityPolicyError(IshError):
     def typed_details(self) -> SecurityPolicyDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
+
+    @property
+    def target_tool(self) -> str | None:
+        """The `target_tool` details member."""
+        return self.typed_details().target_tool
+
+    @property
+    def argument_path(self) -> str | None:
+        """The `argument_path` details member."""
+        return self.typed_details().argument_path
+
+    @property
+    def marker(self) -> str | None:
+        """The `marker` details member."""
+        return self.typed_details().marker
 
 
 class CancelledError(IshError):
@@ -716,6 +1046,11 @@ class LifecycleHookFailedError(IshError):
     def typed_details(self) -> LifecycleHookFailedDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
+
+    @property
+    def kind(self) -> str | None:
+        """The `kind` details member."""
+        return self.typed_details().kind
 
 
 class ManualReconciliationRequiredError(IshError):

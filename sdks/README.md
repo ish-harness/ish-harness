@@ -200,15 +200,18 @@ The same control plane runs inside the application through `libish_core` (the de
 ```python
 import ish
 
-with ish.ControlPlaneServer(port=0, database_path="control.sqlite3") as server:
-    print(server.url, server.status()["running"])
+client = ish.Client.open(ish.ClientOptions())
+server = ish.ControlPlaneServer.create(client, ish.ControlPlaneStartRequest(port=0, database_path="control.sqlite3"))
+print(server.url, server.status(ish.ControlPlaneStatusRequest()).running)
+server.close()
+client.close()
 ```
 
 Every SDK has the same `ControlPlaneServer` facade:
 
 | Language | Constructor |
 | --- | --- |
-| Python | `ish.ControlPlaneServer(...)` |
+| Python | `ish.ControlPlaneServer.create(client, request)` |
 | TypeScript | `new ControlPlaneServer(client, options)` |
 | Go | `ish.CreateControlPlaneServer(client, request)` |
 | C# and Java | `new ControlPlaneServer(...)` |

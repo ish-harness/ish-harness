@@ -384,10 +384,10 @@ fn invoke_with_engine(
             .and_then(host::to_json),
         "data_policy.engine.sanitize" => typed(payload)
             .and_then(|request| policy.sanitize_with_engine(request, handler, None))
-            .map(|sanitized| json!({"sanitized": sanitized})),
+            .and_then(host::to_json),
         "data_policy.engine.unmask" => typed(payload)
             .and_then(|request| policy.unmask_with_engine(request, handler, None))
-            .map(|value| json!({"value": value})),
+            .and_then(host::to_json),
         other => Err(Error::new(
             None,
             format!("not a policy engine operation: {other}"),
@@ -1503,7 +1503,7 @@ fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
         {"name": "dup", "description": "first", "inputSchema": {"type": "object"}},
         {"name": "dup", "description": "second", "inputSchema": {"type": "object"}},
     ]);
-    let server = McpServer::new(client(), typed(json!({}))?)?;
+    let server = McpServer::create(client(), typed(json!({}))?)?;
     let mut names = BTreeSet::new();
     for descriptor in dup_tools.as_array().cloned().unwrap_or_default() {
         let registered = server.register(typed(
@@ -1536,8 +1536,8 @@ fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
         tool(),
         None,
     )?;
-    let listed = json!({"response": listed});
-    let called = json!({"response": called});
+    let listed = host::to_json(listed)?;
+    let called = host::to_json(called)?;
     out.insert(
         "mcp_duplicate_tools".into(),
         json!({
@@ -1571,7 +1571,8 @@ fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap_or(Value::Null))
         .collect();
-    let stdio_result = json!({"handled": served, "responses": responses});
+    let stdio_result =
+        json!({"handled": host::to_json(served)?["messages"], "responses": responses});
     out.insert("mcp_stdio_async".into(), stdio_result.clone());
     out.insert("mcp_stdio".into(), stdio_result);
     server.close()?;
@@ -2308,16 +2309,18 @@ fn run_case() -> Result<Value, InvokeError> {
             "agent.run",
             json!({"user_prompt": "x", "tools": [{"name": "lookup"}], "registered_tools": []}),
         );
-        let mcp_server = McpServer::new(
+        let mcp_server = McpServer::create(
             client(),
             typed(json!({"server_name": "", "server_version": ""}))?,
         )?;
-        let mcp_info = json!({"response": mcp_server.handle(
-            typed(json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                "params": {"protocolVersion": "2024-11-05"}}}))?,
+        let mcp_info = host::to_json(mcp_server.handle(
+            typed(
+                json!({"request": {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05"}}}),
+            )?,
             BTreeMap::new(),
             None,
-        )?});
+        )?)?;
         mcp_server.close()?;
         let results = json!({
             "bind_resolved": bind,
@@ -2475,7 +2478,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 connector.handler(),
                 None,
             )?;
-            let h = store.handle()?.to_string();
+            let h = store.handle_id()?.to_string();
             connector_stores.push(store);
             h
         } else {
@@ -4654,7 +4657,7 @@ fn run_case() -> Result<Value, InvokeError> {
             }),
         )?;
 
-        let router = A2ARouter::new(client(), typed(json!({}))?)?;
+        let router = A2ARouter::create(client(), typed(json!({}))?)?;
         router.register_endpoint(typed(json!({"name": "worker", "has_handler": true}))?)?;
         let endpoints = || {
             BTreeMap::from([(
@@ -4667,11 +4670,14 @@ fn run_case() -> Result<Value, InvokeError> {
                 }),
             )])
         };
-        let request = |router: &A2ARouter, recipient: &str, task: &str| -> Result<Value, InvokeError> {
+        let request = |router: &A2ARouter,
+                       recipient: &str,
+                       task: &str|
+         -> Result<Value, InvokeError> {
             let created = router.create_message(typed(json!({
                 "sender": "client", "recipient": recipient, "action": "delegate", "payload": {"task": task},
             }))?)?;
-            let message = host::to_json(created)?;
+            let message = host::to_json(created)?["message"].clone();
             Ok(host::to_json(router.send(
                 typed(json!({"message": message}))?,
                 endpoints(),
@@ -4680,7 +4686,7 @@ fn run_case() -> Result<Value, InvokeError> {
         };
         let history = |router: &A2ARouter| -> Result<Vec<Value>, InvokeError> {
             let messages = host::to_json(router.history(typed(json!({}))?)?)?;
-            Ok(messages.as_array().cloned().unwrap_or_default())
+            Ok(messages["messages"].as_array().cloned().unwrap_or_default())
         };
         let a2a_send = request(&router, "worker", "review")?;
         let unknown_route = request(&router, "missing", "review")?;
@@ -4690,7 +4696,7 @@ fn run_case() -> Result<Value, InvokeError> {
         let a2a_answer = a2a_send["result"].clone();
         router.close()?;
 
-        let limited = A2ARouter::new(client(), typed(json!({"max_messages": 1}))?)?;
+        let limited = A2ARouter::create(client(), typed(json!({"max_messages": 1}))?)?;
         limited.register_endpoint(typed(json!({"name": "worker", "has_handler": true}))?)?;
         request(&limited, "worker", "first")?;
         request(&limited, "worker", "second")?;
@@ -4699,7 +4705,7 @@ fn run_case() -> Result<Value, InvokeError> {
             lim_hist.len() == 1 && lim_hist[0]["payload"]["task"].as_str() == Some("second");
         limited.close()?;
 
-        let acp = ACPServer::new(client(), typed(json!({}))?)?;
+        let acp = ACPServer::create(client(), typed(json!({}))?)?;
         let serve = |line: Value| -> Result<Value, InvokeError> {
             let turn = BTreeMap::from([(
                 "agent_prompt".to_string(),
@@ -4710,7 +4716,9 @@ fn run_case() -> Result<Value, InvokeError> {
                     )))
                 }),
             )]);
-            Ok(acp.serve_rpc(typed(json!({"request": line.to_string()}))?, turn, None)?)
+            Ok(acp
+                .serve_rpc(typed(json!({"request": line.to_string()}))?, turn, None)?
+                .response)
         };
         serve(json!({"jsonrpc": "2.0", "id": 3, "method": "initialize"}))?;
         let acp_created = serve(json!({"jsonrpc": "2.0", "id": 4, "method": "session/create"}))?;
@@ -4732,7 +4740,9 @@ fn run_case() -> Result<Value, InvokeError> {
             "keys": acp_keys,
             "session_id_echoed": acp_prompted["result"]["sessionId"].as_str() == Some(sid.as_str()),
         });
-        let acp_status = host::to_json(acp.session_status(typed(json!({"session_id": sid}))?)?)?;
+        let acp_status = host::to_json(acp.session_status(typed(json!({"session_id": sid}))?)?)?
+            ["status"]
+            .clone();
         acp.close()?;
 
         for (et, d) in [("thought", "Analyzing"), ("token", "ok")] {
@@ -6015,7 +6025,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 graph_connector.handler(),
                 None,
             )?;
-            let persistence_handle = graph_store.handle()?.to_string();
+            let persistence_handle = graph_store.handle_id()?.to_string();
             let graph = json!({
                 "entry": "start", "max_steps": 24,
                 "nodes": [
@@ -6783,7 +6793,7 @@ fn run_case() -> Result<Value, InvokeError> {
             adapter,
             None,
         )?;
-        let handle = adapter_store.handle()?.to_string();
+        let handle = adapter_store.handle_id()?.to_string();
         let handle = handle.as_str();
         let request = json!({"handle":handle,"workflow_id":"adapter-workflow","step_name":"work",
             "step_key":"fixed","input":{"value":1}});
@@ -8122,8 +8132,11 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let defaults_server = open_socket_server(&["run"], Value::Null)?;
     let defaults = host::to_json(defaults_server.opened())?;
     defaults_server.stop(typed(json!({}))?)?;
-    let server = open_socket_server(&["run", "stream", "stream_next", "stream_close"], spec["options"].clone())?;
-    let handle = Value::from(server.handle()?);
+    let server = open_socket_server(
+        &["run", "stream", "stream_next", "stream_close"],
+        spec["options"].clone(),
+    )?;
+    let handle = Value::from(server.handle_id()?);
     let before = invoke("http_server.address", json!({"handle": handle}))?;
     let started = invoke("http_server.start", json!({"handle": handle}))?;
     let port = started["port"].as_u64().unwrap_or_default();

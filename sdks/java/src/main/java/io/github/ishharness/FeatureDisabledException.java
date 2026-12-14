@@ -8,13 +8,16 @@ import java.util.*;
 /** The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature. */
 public final class FeatureDisabledException extends IshException {
   /** A FeatureDisabled error (code feature_disabled) with its details. */
-  public FeatureDisabledException(String message, JsonNode details) {
-    super(message, "feature_disabled", details);
+  public FeatureDisabledException(String message, FeatureDisabledDetails details) {
+    super(message, "feature_disabled", FeatureDisabledDetails.encode(details));
   }
 
   FeatureDisabledException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public FeatureDisabledDetails typedDetails() {
+    return FeatureDisabledDetails.decode(details);
+  }
 }

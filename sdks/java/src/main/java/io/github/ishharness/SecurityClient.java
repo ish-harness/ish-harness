@@ -8,18 +8,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** The SecurityClient class: uses the handle of None. */
+/** The SecurityClient class: has no handle of its own. */
 public final class SecurityClient implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private SecurityClient(IshClient client, HandleCell handle) {
+  private SecurityClient(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
+  /** A SecurityClient over the client: it has no handle of its own, so `close` releases nothing. */
+  public SecurityClient(Client client) {
+    this(client, new HandleCell(client, "", false, "SecurityClient"));
+  }
+
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

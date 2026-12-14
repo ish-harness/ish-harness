@@ -255,7 +255,7 @@ unsafe fn closed_notice(session: &Session, name: &str, user_data: *mut c_void) {
 }
 
 fn report(error: &Error) -> String {
-    let mut report = serde_json::json!({"type": error.type_name(), "message": error.message()});
+    let mut report = serde_json::json!({"type": error.r#type(), "message": error.message()});
     if let Some(code) = error.code() {
         report["code"] = Json::String(code.to_string());
         report["details"] = error.details().clone();

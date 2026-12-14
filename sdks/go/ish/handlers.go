@@ -4,6 +4,7 @@ package ish
 
 import (
 	"context"
+	"slices"
 	"sort"
 )
 
@@ -298,11 +299,13 @@ func memberString(arguments any, field string) string {
 	return text
 }
 
-// handlerNames are the names of a table of handlers, sorted.
-func handlerNames[T ~string](table map[string]ToolHandler) []T {
+// handlerNames are the names of a table of handlers, sorted, without the unlisted ones (served but not named in the request).
+func handlerNames[T ~string](table map[string]ToolHandler, unlisted ...string) []T {
 	names := make([]T, 0, len(table))
 	for name := range table {
-		names = append(names, T(name))
+		if !slices.Contains(unlisted, name) {
+			names = append(names, T(name))
+		}
 	}
 	sort.Slice(names, func(i, j int) bool { return names[i] < names[j] })
 	return names
@@ -322,6 +325,12 @@ func addRoute[H routable](routes map[string]route, name string, bit uint32, hand
 // The handlers of one agent run or stream. Rust decides everything else (tool dispatch, host subagents, persistence hooks); the SDK only serves the names it was given and reports them as host facts to agent.request.compose.
 // HostTool is a host tool: its descriptor and the handler that runs it.
 type HostTool struct {
+	Descriptor ToolDescriptor
+	Handler    ToolHandler
+}
+
+// HostWorkflow is an agent-callable workflow: its descriptor and the handler that runs it.
+type HostWorkflow struct {
 	Descriptor ToolDescriptor
 	Handler    ToolHandler
 }

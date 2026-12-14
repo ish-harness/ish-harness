@@ -141,7 +141,7 @@ public final class CaseSetup {
             Host.typed(McpServerHandleRequest.class, obj("request", obj("jsonrpc", "2.0", "id", 1, "method", "initialize",
                 "params", obj("protocolVersion", "2024-11-05")))),
             new TreeMap<>(),
-            null);
+            null).response();
         mcpInfo = obj("response", response.<JsonNode>map(CaseSetup::mapNode).orElse(null));
         mcpServer.close();
       } catch (IshException error) {
@@ -273,7 +273,7 @@ public final class CaseSetup {
               Host.typed(PersistenceOpenConnectorRequest.class, obj("mode", "Memory", "capacity", 128, "overflow_policy", "Reject")),
               c.agentTraceConnector.handler(),
               null);
-          h = store.handle();
+          h = store.handleId();
           c.connectorStores.add(store);
         } catch (IshException error) {
           throw Host.InvokeError.from(error);

@@ -113,6 +113,17 @@ func a_hostPrimitives(request map[string]any, handlers *ish.AgentHandlers, tool,
 		}
 		request["tools"] = kept
 	}
+	// The request's `workflows` descriptors become host workflows, each served by the same handler.
+	if workflows, ok := request["workflows"].([]any); ok {
+		delete(request, "workflows")
+		for _, descriptor := range workflows {
+			typed, err := viaJSON[ish.ToolDescriptor](descriptor)
+			if err != nil {
+				return ish.NewError("invalid_argument", err.Error())
+			}
+			handlers.Workflows = append(handlers.Workflows, ish.HostWorkflow{Descriptor: typed, Handler: tool})
+		}
+	}
 	if subagents, ok := request["host_subagents"].([]any); ok {
 		delete(request, "host_subagents")
 		for _, descriptor := range subagents {

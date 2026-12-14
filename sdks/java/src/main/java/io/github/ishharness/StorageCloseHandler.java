@@ -13,13 +13,13 @@ public final class StorageCloseHandler {
   /** The handler as a blocking function: it runs to completion on the worker that serves the request. */
   @FunctionalInterface
   public interface Blocking {
-    void handle(CompletableFuture<Void> cancel) throws Exception;
+    void handle(Cancellation cancel) throws Exception;
   }
 
   /** The handler as an asynchronous function: it answers with a future (usable with the async forms of the calls). */
   @FunctionalInterface
   public interface Async {
-    CompletableFuture<Void> handleAsync(CompletableFuture<Void> cancel) throws Exception;
+    CompletableFuture<Void> handleAsync(Cancellation cancel) throws Exception;
   }
 
   private final Async function;
@@ -44,7 +44,7 @@ public final class StorageCloseHandler {
   }
 
   /** The route that serves this handler's requests. */
-  Session.Route route(IshClient client) {
+  Session.Route route(Client client) {
     return (name, arguments, cancel, id) -> Session.work(function.handleAsync(cancel).thenApply(value -> NullNode.getInstance()), asynchronous);
   }
 }

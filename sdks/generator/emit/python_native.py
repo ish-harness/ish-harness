@@ -100,12 +100,12 @@ class _Process:
 _PROCESS = _Process()
 
 
-def library() -> Any:
+def native_library() -> Any:
     """The loaded library (`Client.open` loads it)."""
     return _PROCESS.library
 
 
-def _refuse(message: str) -> None:
+def _refuse_load(message: str) -> None:
     raise IshError.from_envelope({{"error": message}})
 
 
@@ -116,7 +116,7 @@ def _clean(text: str | None) -> str:
 def _configured() -> str:
     path = _clean(os.environ.get(ENV))
     if path and not os.path.isfile(path):
-        _refuse(f"{{ENV}}={{path}} is not a file")
+        _refuse_load(f"{{ENV}}={{path}} is not a file")
     return path
 
 
@@ -141,7 +141,7 @@ def _same(first: str, second: str) -> bool:
 def _already(explicit: str | None) -> Any:
     asked = _clean(explicit)
     if asked and not _same(asked, _PROCESS.path):
-        _refuse(f"libish_core is already loaded from {{_PROCESS.path}}; a process loads one library (asked for {{asked}})")
+        _refuse_load(f"libish_core is already loaded from {{_PROCESS.path}}; a process loads one library (asked for {{asked}})")
     return _PROCESS.library
 
 
@@ -149,14 +149,14 @@ def _check_abi(opened: Any) -> None:
     opened.ish_ffi_abi_version.restype = C.c_uint32
     version = opened.ish_ffi_abi_version()
     if version >> 16 != ABI_MAJOR or (version & 0xFFFF) < ABI_MINOR:
-        _refuse(f"unsupported ISH ABI version 0x{{version:08X}}; this SDK needs major {{ABI_MAJOR}}, minor >= {{ABI_MINOR}}")
+        _refuse_load(f"unsupported ISH ABI version 0x{{version:08X}}; this SDK needs major {{ABI_MAJOR}}, minor >= {{ABI_MINOR}}")
 
 
 def _symbol(opened: Any, name: str) -> Any:
     try:
         return getattr(opened, name)
     except AttributeError:
-        _refuse(f"missing ISH native symbol '{{name}}'")
+        _refuse_load(f"missing ISH native symbol '{{name}}'")
 
 
 def _bind(opened: Any) -> None:
@@ -169,13 +169,13 @@ def _open(path: str) -> Any:
     try:
         opened = C.CDLL(path)
     except OSError as error:
-        _refuse(f"{{error}}{lib.HINT}")
+        _refuse_load(f"{{error}}{lib.HINT}")
     _check_abi(opened)
     _bind(opened)
     return opened
 
 
-def load(explicit: str | None = None) -> Any:
+def load_native(explicit: str | None = None) -> Any:
     """Loads the native library once per process; a later explicit path naming another file fails."""
     with _PROCESS.lock:
         if _PROCESS.library is not None:

@@ -95,15 +95,12 @@ public static partial class Runner
                 "agent.run",
                 Js.Obj(("user_prompt", "x"), ("tools", Js.Arr(Js.Obj(("name", "lookup")))), ("registered_tools", Js.Arr())));
             var mcpServer = Phase1Sdk(() => McpServer.Create(
-                Host.Client(),
+                Host.SharedClient(),
                 Host.Typed<McpServerCreateRequest>(Js.Obj(("server_name", ""), ("server_version", "")))));
-            var mcpResponse = Phase1Sdk(() => mcpServer.Handle(
+            var mcpInfo = Host.ToJson(Phase1Sdk(() => mcpServer.Handle(
                 Host.Typed<McpServerHandleRequest>(Js.Obj(("request", Js.Obj(("jsonrpc", "2.0"), ("id", 1), ("method", "initialize"),
                     ("params", Js.Obj(("protocolVersion", "2024-11-05"))))))),
-                new Dictionary<string, ToolHandler>()));
-            var mcpInfo = Js.Obj(("response", mcpResponse is null
-                ? null
-                : new JsonObject(mcpResponse.Select(kv => KeyValuePair.Create(kv.Key, Js.FromEl(kv.Value))))));
+                new Dictionary<string, ToolHandler>())));
             Phase1Sdk(() =>
             {
                 mcpServer.Close();
@@ -243,7 +240,7 @@ public static partial class Runner
             string h;
             if (c.AgentTraceConnector is { } connector)
             {
-                var store = Phase1Sdk(() => Host.Client().OpenPersistenceConnector(
+                var store = Phase1Sdk(() => Host.SharedClient().OpenPersistenceConnector(
                     Host.Typed<PersistenceOpenConnectorRequest>(Js.Obj(("mode", "Memory"), ("capacity", 128), ("overflow_policy", "Reject"))),
                     connector.Handler(),
                     null));

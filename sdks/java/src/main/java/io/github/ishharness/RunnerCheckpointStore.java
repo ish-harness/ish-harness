@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The RunnerCheckpointStore class: uses the handle of persistence. */
 public final class RunnerCheckpointStore implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private RunnerCheckpointStore(IshClient client, HandleCell handle) {
+  private RunnerCheckpointStore(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`persistence.create`) and owns it. */
-  public static RunnerCheckpointStore create(IshClient client, PersistenceCreateRequest request) {
+  public static RunnerCheckpointStore create(Client client, PersistenceCreateRequest request) {
     PersistenceCreateResponse response = client.call("persistence.create", Json.enc(request, PersistenceCreateRequest::encode), PersistenceCreateResponse::decode);
     return new RunnerCheckpointStore(client, new HandleCell(client, response.handle(), true, "RunnerCheckpointStore"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<RunnerCheckpointStore> createAsync(IshClient client, PersistenceCreateRequest request) {
+  public static CompletableFuture<RunnerCheckpointStore> createAsync(Client client, PersistenceCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Borrows a handle another class owns; `close` never releases it. */
-  public static RunnerCheckpointStore borrow(IshClient client, String handle) {
+  public static RunnerCheckpointStore borrow(Client client, String handle) {
     return new RunnerCheckpointStore(client, new HandleCell(client, handle, false, "RunnerCheckpointStore"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

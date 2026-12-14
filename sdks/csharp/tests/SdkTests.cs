@@ -12,14 +12,14 @@ public static class SdkTests
     [Test]
     public static void AnOperationReturnsItsTypedResponse()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         Check.Equal("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", client.CryptoSha256(Abc).Sha256, "sha256 of abc");
     }
 
     [Test]
     public static void ABlockingAndAnAsyncFormAgree()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         var blocking = client.CryptoSha256(Abc);
         var asynchronous = client.CryptoSha256Async(Abc).GetAwaiter().GetResult();
         Check.Equal(blocking.Sha256, asynchronous.Sha256, "async form");
@@ -28,7 +28,7 @@ public static class SdkTests
     [Test]
     public static void ACancellationReachesAHostToolAndFailsTheRun()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         using var source = new CancellationTokenSource();
         var saw = new ManualResetEventSlim();
         var handlers = new AgentHandlers
@@ -54,7 +54,7 @@ public static class SdkTests
     [Test]
     public static void AClosedClientFailsWithRustsError()
     {
-        var client = IshClient.Open();
+        var client = Client.Open();
         client.Close();
         client.Close();
         var error = Check.Throws<ClientClosedException>(() => client.CryptoSha256(new CryptoSha256Request()), "closed client");
@@ -67,7 +67,7 @@ public static class SdkTests
     [Test]
     public static void ARequestRustRefusesFailsWithInvalidArgument()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         var error = Check.Throws<InvalidArgumentException>(() => client.AgentRun(new AgentRunRequest { Timeout = double.NaN }, new AgentHandlers()), "non-finite number");
         Check.Equal("invalid_argument", error.Code, "code");
     }
@@ -75,7 +75,7 @@ public static class SdkTests
     [Test]
     public static void AFacadeOwnsItsHandleAndCloseIsIdempotent()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         var scratch = Scratchpad.Create(client, new ScratchpadCreateRequest());
         Check.That(scratch.HandleId().Length > 0, "a handle id");
         scratch.Close();
@@ -87,7 +87,7 @@ public static class SdkTests
     [Test]
     public static void ABorrowedHandleIsNeverReleased()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         using var owner = PersistenceStore.Create(client, new PersistenceCreateRequest());
         var borrowed = RunnerCheckpointStore.Borrow(client, owner.HandleId());
         borrowed.Close();
@@ -100,7 +100,7 @@ public static class SdkTests
         ModelConfigProvider known = "openai_chat";
         Check.Equal("openai_chat", known.Value, "implicit conversion");
         Check.That(known == new ModelConfigProvider("openai_chat"), "value equality");
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         var error = Check.Throws<IshException>(() => client.AgentRun(
             new AgentRunRequest { UserPrompt = "x", Model = new ModelConfig { Provider = "no_such_provider", Name = "m" } }, new AgentHandlers()), "unknown provider");
         Check.That(error.Message.Length > 0, "Rust names the problem");
@@ -125,7 +125,7 @@ public static class SdkTests
     [Test]
     public static void AnAgentRunServesHostToolsAndAHostModel()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         var seen = new List<JsonElement>();
         var handlers = new AgentHandlers
         {
@@ -150,7 +150,7 @@ public static class SdkTests
     [Test]
     public static void AnAsyncAgentRunAcceptsAsynchronousHandlers()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         var handlers = new AgentHandlers
         {
             Tools = [new HostTool
@@ -172,7 +172,7 @@ public static class SdkTests
     [Test]
     public static void AFailingHostToolReportsItsOwnMessage()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         var handlers = new AgentHandlers
         {
             Tools = [new HostTool
@@ -191,7 +191,7 @@ public static class SdkTests
     [Test]
     public static void AnAgentStreamIteratesEventsAndReturnsTheResult()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         var handlers = new AgentHandlers { Model = HostModel([1]) };
         using var stream = client.AgentStream(new AgentRunRequest { UserPrompt = "x" }, handlers);
         var events = stream.ToList();
@@ -204,7 +204,7 @@ public static class SdkTests
     [Test]
     public static async Task AnAgentStreamIteratesAsynchronously()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         var handlers = new AgentHandlers { Model = HostModel([1]) };
         await using var stream = await client.AgentStreamAsync(new AgentRunRequest { UserPrompt = "x" }, handlers);
         var count = 0;
@@ -216,7 +216,7 @@ public static class SdkTests
     [Test]
     public static void ANativeLibraryThatIsNotAFileIsRefused()
     {
-        var error = Check.Throws<IshException>(() => IshClient.Open(new ClientOptions { NativeLibrary = "/no/such/libish_core.dylib" }), "missing library");
+        var error = Check.Throws<IshException>(() => Client.Open(new ClientOptions { NativeLibrary = "/no/such/libish_core.dylib" }), "missing library");
         Check.That(error.Code is null, "a host error carries no code");
         Check.That(error.Message.Contains("set ISH_NATIVE_LIBRARY or pass the library path") || error.Message.Contains("already loaded"), error.Message);
     }
@@ -224,7 +224,7 @@ public static class SdkTests
     [Test]
     public static void TheAbiVersionIsRustsMajor()
     {
-        using var client = IshClient.Open();
+        using var client = Client.Open();
         Check.Equal(4u, (uint)client.AbiVersion().Major, "ABI major");
     }
 }

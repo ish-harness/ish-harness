@@ -55,3 +55,4 @@ exclude = ["src/ish/_native/*"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+pythonpath = ["src"]

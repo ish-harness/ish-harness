@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The DocumentIndex class: document_index. */
 public final class DocumentIndex implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private DocumentIndex(IshClient client, HandleCell handle) {
+  private DocumentIndex(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`document_index.create`) and owns it. */
-  public static DocumentIndex create(IshClient client, DocumentIndexCreateRequest request) {
+  public static DocumentIndex create(Client client, DocumentIndexCreateRequest request) {
     DocumentIndexCreateResponse response = client.call("document_index.create", Json.enc(request, DocumentIndexCreateRequest::encode), DocumentIndexCreateResponse::decode);
     return new DocumentIndex(client, new HandleCell(client, response.handle(), true, "DocumentIndex"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<DocumentIndex> createAsync(IshClient client, DocumentIndexCreateRequest request) {
+  public static CompletableFuture<DocumentIndex> createAsync(Client client, DocumentIndexCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static DocumentIndex attach(IshClient client, String handle) {
+  public static DocumentIndex attach(Client client, String handle) {
     return new DocumentIndex(client, new HandleCell(client, handle, true, "DocumentIndex"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

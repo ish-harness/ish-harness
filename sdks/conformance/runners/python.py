@@ -143,14 +143,12 @@ def run_case():
             client(),
             typed(McpServerCreateRequest, {"server_name": "", "server_version": ""}),
         )
-        # TODO(port): the generated McpServer defines `handle` twice (the handle-id accessor and the `mcp.server.handle`
-        # call); the second shadows the first, so `_handle_impl`'s `self.handle_id()` fails with a TypeError (SDK generator bug).
-        mcp_info = {"response": mcp_server.handle(
+        mcp_info = to_json(mcp_server.handle(
             typed(McpServerHandleRequest, {"request": {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                                                        "params": {"protocolVersion": "2024-11-05"}}}),
             {},
             None,
-        )}
+        ))
         mcp_server.close()
         results = {
             "bind_resolved": bind,
@@ -1751,6 +1749,7 @@ def run_case():
             missing_history = c2_get(invoke("a2a.history", {"handle": a2a_h}), "messages")
             a2a_unknown_recipient_rejected = isinstance(missing_history, list) and len(missing_history) == 1
         a2a_answer = f"received: {c2_str(c2_get(a2a_msg, 'payload', 'task'))}"
+        a2a_send_response = {"status": c2_get(route, "status"), "result": a2a_answer}
         a2a_hist_len = len(c2_arr(c2_get(invoke("a2a.history", {"handle": a2a_h}), "messages")))
         invoke("handle.close", {"handle": a2a_h})
 
@@ -1777,6 +1776,8 @@ def run_case():
             {"handle": acp_h, "request": c2_dumps({"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": {"sessionId": sid, "prompt": "check build"}})},
         )
         acp_answer = f"handled: {c2_str(c2_get(acp_prompted, 'prompt'))}"
+        acp_turn = invoke("acp.complete_turn", {"handle": acp_h, "id": c2_get(acp_prompted, "id"), "session_id": sid, "response": acp_answer})
+        acp_turn_result = c2_get(acp_turn, "result")
         acp_status = c2_get(invoke("acp.session_status", {"handle": acp_h, "session_id": sid}), "status")
         invoke("handle.close", {"handle": acp_h})
 
@@ -1856,10 +1857,13 @@ def run_case():
             "mcp_tool_result": c2_get(tc_resp, "result", "content", 0, "text"),
             "mcp_tool_error": c2_get(tc_error, "result", "content", 0, "text"),
             "a2a_answer": a2a_answer,
+            "a2a_send_response": a2a_send_response,
             "a2a_history_count": a2a_hist_len,
             "a2a_unknown_recipient_rejected": a2a_unknown_recipient_rejected,
             "a2a_single_capacity_override_enforced": a2a_single_cap,
             "acp_answer": acp_answer,
+            "acp_turn_result": {"keys": sorted(acp_turn_result) if isinstance(acp_turn_result, dict) else [],
+                                "session_id_echoed": c2_get(acp_turn_result, "sessionId") == sid},
             "acp_status": acp_status,
             "agui_events": [["thought", "Analyzing"], ["token", "ok"]],
             "mcp_transport": {

@@ -16,7 +16,7 @@ final class Session {
   /** What a route does with one request: run the handler and answer with its result, now or later. */
   @FunctionalInterface
   interface Route {
-    CompletableFuture<JsonNode> serve(String name, JsonNode arguments, CompletableFuture<Void> cancel, long id) throws Exception;
+    CompletableFuture<JsonNode> serve(String name, JsonNode arguments, Cancellation cancel, long id) throws Exception;
   }
 
   /** The future of an asynchronous handler: a blocking call refuses it, whether or not it is done. */
@@ -38,16 +38,16 @@ final class Session {
   /** The envelope of a spawned call, completed by the `__ish_done` notice. */
   final CompletableFuture<String> done = new CompletableFuture<>();
 
-  private final IshClient client;
+  private final Client client;
   private final Map<String, Route> routes;
   private final Route fallback;
   private final boolean allowAsync;
-  private final Map<Long, CompletableFuture<Void>> pending = new ConcurrentHashMap<>();
+  private final Map<Long, Cancellation> pending = new ConcurrentHashMap<>();
   private final Map<Long, Throwable> failures = new ConcurrentHashMap<>();
   private final Map<String, Consumer<String>> notices = new ConcurrentHashMap<>();
   private volatile Runnable onClosed = () -> {};
 
-  Session(IshClient client, Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
+  Session(Client client, Map<String, Route> routes, Route fallback, boolean allowAsync, List<String> closed) {
     this.client = client;
     this.routes = routes;
     this.fallback = fallback;
@@ -81,7 +81,7 @@ final class Session {
 
   /** The call's cancellation primitive fired: every handler's primitive fires. */
   void cancelAll() {
-    pending.values().forEach(cancel -> cancel.complete(null));
+    pending.values().forEach(cancel -> cancel.cancel());
   }
 
   /** One host notification, delivered on a Rust thread that must not block. */
@@ -94,7 +94,7 @@ final class Session {
   }
 
   private void cancelRequest(String arguments) {
-    Optional.ofNullable(pending.get(Json.parse(arguments).path("id").asLong())).ifPresent(cancel -> cancel.complete(null));
+    Optional.ofNullable(pending.get(Json.parse(arguments).path("id").asLong())).ifPresent(cancel -> cancel.cancel());
   }
 
   private void finish(String envelope) {
@@ -112,7 +112,7 @@ final class Session {
   }
 
   private void serve(long id, String name, String arguments) {
-    CompletableFuture<Void> cancel = new CompletableFuture<>();
+    Cancellation cancel = new Cancellation();
     pending.put(id, cancel);
     try {
       answer(id, route(name).serve(name, Json.parse(arguments), cancel, id));

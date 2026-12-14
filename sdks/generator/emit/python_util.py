@@ -56,8 +56,9 @@ def wrap(text: str, width: int) -> list[str]:
     return lines
 
 
-def comment(text: str, indent: str = "") -> str:
-    return "".join(f"{indent}# {line}\n" for line in wrap(one_line(text), 110 - len(indent)))
+def comment(text: str, indent: str = "", marker: str = "# ") -> str:
+    """The text as comment lines (nothing for an empty text); `#: ` marks a documentation comment of the member that follows."""
+    return "".join(f"{indent}{marker}{line}\n" for line in wrap(one_line(text), 110 - len(indent)) if line)
 
 
 def constant_name(value: str, seen: set[str]) -> str:
@@ -69,3 +70,11 @@ def constant_name(value: str, seen: set[str]) -> str:
         c += "_"
     seen.add(c)
     return c
+
+
+def context_methods(name: str) -> str:
+    """The `with` / `async with` protocol of a class that has close() and close_async(): leaving the block closes it."""
+    return (f"    def __enter__(self) -> {name}:\n        return self\n\n"
+            "    def __exit__(self, *_exception: Any) -> None:\n        self.close()\n\n"
+            f"    async def __aenter__(self) -> {name}:\n        return self\n\n"
+            "    async def __aexit__(self, *_exception: Any) -> None:\n        await self.close_async()\n\n")

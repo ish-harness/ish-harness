@@ -8,13 +8,16 @@ import java.util.*;
 /** A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message. */
 public final class ManualReconciliationRequiredException extends IshException {
   /** A ManualReconciliationRequired error (code manual_reconciliation_required) with its details. */
-  public ManualReconciliationRequiredException(String message, JsonNode details) {
-    super(message, "manual_reconciliation_required", details);
+  public ManualReconciliationRequiredException(String message, ManualReconciliationRequiredDetails details) {
+    super(message, "manual_reconciliation_required", ManualReconciliationRequiredDetails.encode(details));
   }
 
   ManualReconciliationRequiredException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ManualReconciliationRequiredDetails typedDetails() {
+    return ManualReconciliationRequiredDetails.decode(details);
+  }
 }

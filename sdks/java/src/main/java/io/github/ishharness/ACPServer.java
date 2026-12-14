@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ACPServer class: acp. */
 public final class ACPServer implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private ACPServer(IshClient client, HandleCell handle) {
+  private ACPServer(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`acp.create`) and owns it. */
-  public static ACPServer create(IshClient client, AcpCreateRequest request) {
+  public static ACPServer create(Client client, AcpCreateRequest request) {
     AcpCreateResponse response = client.call("acp.create", Json.enc(request, AcpCreateRequest::encode), AcpCreateResponse::decode);
     return new ACPServer(client, new HandleCell(client, response.handle(), true, "ACPServer"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<ACPServer> createAsync(IshClient client, AcpCreateRequest request) {
+  public static CompletableFuture<ACPServer> createAsync(Client client, AcpCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static ACPServer attach(IshClient client, String handle) {
+  public static ACPServer attach(Client client, String handle) {
     return new ACPServer(client, new HandleCell(client, handle, true, "ACPServer"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 
@@ -89,7 +89,7 @@ public final class ACPServer implements AutoCloseable {
     return client.async(() -> sessionStatus(request));
   }
 
-  private AcpServeRpcResponse serveRpcImpl(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private AcpServeRpcResponse serveRpcImpl(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {
     AcpServeRpcRequest prepared = Optional.ofNullable(request).orElseGet(() -> AcpServeRpcRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     AcpServeRpcResponse response = AcpServeRpcResponse.decode(client.runHandlers("acp.serve_rpc", Json.enc(prepared, AcpServeRpcRequest::encode), handlers, cancel, allowAsync));
@@ -97,12 +97,12 @@ public final class ACPServer implements AutoCloseable {
   }
 
   /** `serve_rpc`: the request, the handlers by registered name and the cancellation primitive. */
-  public AcpServeRpcResponse serveRpc(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public AcpServeRpcResponse serveRpc(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
     return serveRpcImpl(request, handlers, cancel, false);
   }
 
   /** The async counterpart of `serve_rpc`. */
-  public CompletableFuture<AcpServeRpcResponse> serveRpcAsync(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public CompletableFuture<AcpServeRpcResponse> serveRpcAsync(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
     return client.async(() -> serveRpcImpl(request, handlers, cancel, true));
   }
 }

@@ -157,7 +157,7 @@ public static class UErrors
         {
             JsonNode? request = ToolRequest("lookup");
             var handlers = ProbeHandlers(probe, request);
-            return Host.Client().AgentStream(Host.AgentRequest(request), handlers);
+            return Host.SharedClient().AgentStream(Host.AgentRequest(request), handlers);
         };
         var probe = new Probe(ToolCallScript("lookup"), (_, _) => "found");
         var stream = streamRequest(probe);
@@ -305,7 +305,7 @@ public static class UErrors
     {
         var created = Call("persistence.create", Js.Obj(("mode", "Memory")));
         var handle = Js.Str(Js.Get(created, "data", "handle")) ?? "";
-        var workflow = DurableWorkflow.Borrow(Host.Client(), handle, new DurableWorkflowOptions());
+        var workflow = DurableWorkflow.Borrow(Host.SharedClient(), handle, new DurableWorkflowOptions());
         Func<string, bool, JsonNode?> runSequence = (workflowId, raise) =>
         {
             var request = Js.Obj(

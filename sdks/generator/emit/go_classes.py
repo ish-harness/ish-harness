@@ -76,7 +76,7 @@ class ClassesMixin:
         has_opts = bool(opt_items)
         out = []
         if has_opts:
-            fields = "".join(f"\t{self.go_field(i['name'])} {self.opt_ty(i['type'])}\n" for i in opt_items)
+            fields = "".join(f"\t{self.go_field(i['name'])} {self.opt_ty(i['type'])} `json:\"{i['name']},omitzero\"`\n" for i in opt_items)
             out.append(f"// {n}Options are the values the constructor of {n} carries and a request that leaves them unset gets.\ntype {n}Options struct {{\n{fields}}}\n\n")
         creator = f["creator"]
         fields = ["\tclient Client\n", "\thandle *handleCell\n"]
@@ -310,11 +310,13 @@ class ClassesMixin:
         fixed = ""
         if h.get("fixed"):
             fixed = f"\tif err := checkFixed(handlers, []string{{{', '.join(json.dumps(x) for x in h['fixed'])}}}); err != nil {{\n\t\treturn nil, err\n\t}}\n"
-        names_assign = f"\trequest.{self.go_field(names_field['name'])} = handlerNames[{names_ty}](handlers)\n"
+        unlisted = ", ".join(json.dumps(x) for x in h.get("unlisted", []))
+        names_assign = f"\trequest.{self.go_field(names_field['name'])} = handlerNames[{names_ty}](handlers, {unlisted})\n"
         native_name = pascal_words(c["entry"].removeprefix("ish_ffi_").removesuffix("_completion"))
         handle_get = (f"\thandle, err := required(response.{hname}, \"the open call answered no handle\")\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n" if optional
                       else f"\thandle := response.{hname}\n")
-        return (doc(c["doc"]) + f"type {n} struct {{\n\tclient Client\n\thandle *handleCell\n}}\n\n"
+        return (doc(c["doc"]) + f"type {n} struct {{\n\tclient Client\n\thandle *handleCell\n\topened {creator_resp}\n}}\n\n"
+                f"// Opened is the open call's answer, as Rust gave it.\nfunc (e *{n}) Opened() {creator_resp} {{\n\treturn e.opened\n}}\n\n"
                 f"// HandleID is the handle of the opened object.\nfunc (e *{n}) HandleID() (string, error) {{\n\treturn e.handle.id()\n}}\n\n"
                 f"// Close releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.\nfunc (e *{n}) Close() error {{\n\treturn e.handle.close()\n}}\n\n"
                 f"// CloseAsync is the async form of Close.\nfunc (e *{n}) CloseAsync() *Future[struct{{}}] {{\n\treturn spawn(func() (struct{{}}, error) {{ return struct{{}}{{}}, e.Close() }})\n}}\n\n"
@@ -323,7 +325,7 @@ class ClassesMixin:
                 f"func (c Client) {pascal_words(c['open'])}(request {c['request']}, handlers map[string]ToolHandler) (*{n}, error) {{\n{fixed}{names_assign}"
                 f"\tsession := newSession(context.Background(), nil, toolTable(handlers), true, []string{{{json.dumps(c['close_notice'])}}})\n"
                 f"\tresponse, err := openOn[{creator_resp}](c, native.Loaded().{native_name}, request, session)\n\tif err != nil {{\n\t\treturn nil, err\n\t}}\n{handle_get}"
-                f"\treturn &{n}{{client: c, handle: newHandleCell(handle, true, {json.dumps(n)})}}, nil\n}}\n\n"
+                f"\treturn &{n}{{client: c, handle: newHandleCell(handle, true, {json.dumps(n)}), opened: response}}, nil\n}}\n\n"
                 f"// {pascal_words(c['open'])}Async is the async form of {pascal_words(c['open'])}.\nfunc (c Client) {pascal_words(c['open'])}Async(request {c['request']}, handlers map[string]ToolHandler) *Future[*{n}] {{\n\treturn spawn(func() (*{n}, error) {{ return c.{pascal_words(c['open'])}(request, handlers) }})\n}}\n\n")
 
     def connector_go(self) -> str:
@@ -407,6 +409,10 @@ func hostPrimitives(handlers AgentHandlers) ([]any, []ToolHandler) {
 		primitives = append(primitives, map[string]any{"kind": "tool", "name": tool.Descriptor.Name, "has_executor": true, "descriptor": tool.Descriptor})
 		table = append(table, tool.Handler)
 	}
+	for _, workflow := range handlers.Workflows {
+		primitives = append(primitives, map[string]any{"kind": "workflow", "name": workflow.Descriptor.Name, "has_executor": true, "descriptor": workflow.Descriptor})
+		table = append(table, workflow.Handler)
+	}
 	for _, subagent := range handlers.HostSubagents {
 		primitives = append(primitives, map[string]any{"kind": "host_subagent", "name": subagent.Descriptor.Name, "has_executor": true, "descriptor": subagent.Descriptor})
 		table = append(table, subagent.Handler)
@@ -435,7 +441,7 @@ func modelArguments(request AgentRunRequest, handlers AgentHandlers) []any {
 
 func agentRoutes(handlers AgentHandlers, order []string, table []ToolHandler) (map[string]route, uint32) {
 	routes := map[string]route{}
-	tools, subagents := splitTable(order, table, len(handlers.Tools))
+	tools, subagents := splitTable(order, table, len(handlers.Tools)+len(handlers.Workflows))
 	for name, handler := range tools {
 		routes[name] = handler.route()
 	}
@@ -500,7 +506,7 @@ func (c Client) launchStream(ctx context.Context, id, payload string, session *s
 		token.release()
 		return nil, err
 	}
-	stream := &AgentStream{client: c, stream: newHandleCell(id, true, "the stream"), session: session, token: token}
+	stream := &AgentStream{client: c, stream: newSubjectCell(id, true, "", "stream"), session: session, token: token}
 	runtime.AddCleanup(stream, releaseToken, token)
 	return stream, nil
 }

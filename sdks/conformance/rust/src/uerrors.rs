@@ -174,7 +174,7 @@ pub fn stream_pull() -> Value {
     std::thread::sleep(Duration::from_millis(100));
     let model_calls_before_first_pull = probe.model_calls.load(Ordering::SeqCst);
     let mut event_types = Vec::new();
-    while let Ok(Some(event)) = stream.next_event() {
+    while let Ok(Some(event)) = stream.next() {
         event_types.push(event.get("event_type").cloned().unwrap_or(Value::Null));
     }
     let _ = stream.result();
@@ -189,11 +189,11 @@ pub fn stream_pull() -> Value {
         }),
     );
     let stream = stream_request(&probe).expect("open the agent stream");
-    let first = stream.next_event();
+    let first = stream.next();
     let events_seen = usize::from(matches!(first, Ok(Some(_))));
     let closed = stream.close().is_ok();
     let code = |error: Option<Error>| error.and_then(|e| e.code().map(str::to_string));
-    let next_after_close = code(stream.next_event().err());
+    let next_after_close = code(stream.next().err());
     let result_after_close = code(stream.result().err());
     json!({
         "model_calls_before_first_pull": model_calls_before_first_pull,

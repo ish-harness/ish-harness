@@ -8,13 +8,16 @@ import java.util.*;
 /** A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method ("no host handler for &lt;name&gt;", "host subagent '&lt;name&gt;' is not registered", "host persistence does not implement &lt;hook&gt;", "the connector does not implement &lt;method&gt;"). */
 public final class HostCallbackNotRegisteredException extends IshException {
   /** A HostCallbackNotRegistered error (code host_callback_not_registered) with its details. */
-  public HostCallbackNotRegisteredException(String message, JsonNode details) {
-    super(message, "host_callback_not_registered", details);
+  public HostCallbackNotRegisteredException(String message, HostCallbackNotRegisteredDetails details) {
+    super(message, "host_callback_not_registered", HostCallbackNotRegisteredDetails.encode(details));
   }
 
   HostCallbackNotRegisteredException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public HostCallbackNotRegisteredDetails typedDetails() {
+    return HostCallbackNotRegisteredDetails.decode(details);
+  }
 }

@@ -67,6 +67,21 @@ public class IshException extends RuntimeException {
       Map.entry("not_implemented", UnimplementedException::new),
       Map.entry("feature_disabled", FeatureDisabledException::new));
 
+  /** The message of the error (Rust's text verbatim). */
+  public String message() {
+    return getMessage();
+  }
+
+  /** The host exception that caused this error, when a host callback failed. */
+  public Optional<Throwable> cause() {
+    return Optional.ofNullable(getCause());
+  }
+
+  /** The class name of the error: `<Type>Exception`, `IshException` for an unknown or absent code. */
+  public String type() {
+    return getClass().getSimpleName();
+  }
+
   /** The stable machine code, when Rust sent one. */
   public final Optional<String> code;
   /** The details object (an empty object when Rust sent none). */

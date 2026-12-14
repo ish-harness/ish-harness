@@ -8,13 +8,16 @@ import java.util.*;
 /** A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'. */
 public final class HandlerTimeoutException extends IshException {
   /** A HandlerTimeout error (code handler_timeout) with its details. */
-  public HandlerTimeoutException(String message, JsonNode details) {
-    super(message, "handler_timeout", details);
+  public HandlerTimeoutException(String message, HandlerTimeoutDetails details) {
+    super(message, "handler_timeout", HandlerTimeoutDetails.encode(details));
   }
 
   HandlerTimeoutException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public HandlerTimeoutDetails typedDetails() {
+    return HandlerTimeoutDetails.decode(details);
+  }
 }

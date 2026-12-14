@@ -8,26 +8,16 @@ import java.util.*;
 /** agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message. */
 public final class CheckpointException extends IshException {
   /** A Checkpoint error (code checkpoint_error) with its details. */
-  public CheckpointException(String message, JsonNode details) {
-    super(message, "checkpoint_error", details);
+  public CheckpointException(String message, CheckpointDetails details) {
+    super(message, "checkpoint_error", CheckpointDetails.encode(details));
   }
 
   CheckpointException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `reason` detail, when present and of its type. */
-  public Optional<String> reason() {
-    return Json.opt(details, "reason", Json::asString);
-  }
-
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public CheckpointDetails typedDetails() {
+    return CheckpointDetails.decode(details);
   }
 }

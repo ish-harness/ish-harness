@@ -19,7 +19,7 @@ public sealed record A2aClearResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record A2aCreateRequest
@@ -52,7 +52,7 @@ public sealed record A2aEndpointRegisterRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record A2aEndpointRegisterResponse
@@ -62,7 +62,7 @@ public sealed record A2aEndpointRegisterResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record A2aEndpointUnregisterRequest
@@ -75,7 +75,7 @@ public sealed record A2aEndpointUnregisterRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record A2aEndpointUnregisterResponse
@@ -85,7 +85,7 @@ public sealed record A2aEndpointUnregisterResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record A2aHistoryRequest
@@ -200,7 +200,7 @@ public sealed record A2aMessageRouteRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record A2aMessageRouteResponse
@@ -213,7 +213,7 @@ public sealed record A2aMessageRouteResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<A2aMessageRouteResponseStatus>))]
@@ -338,7 +338,7 @@ public sealed record AbiSchemaRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AbiSchemaResponse
@@ -369,7 +369,7 @@ public sealed record AbiSchemaResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AbiValidateRequest
@@ -467,7 +467,7 @@ public sealed record AcpCompleteTurnResponseError
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>The completed turn; absent when the turn failed.</summary>
@@ -482,7 +482,7 @@ public sealed record AcpCompleteTurnResponseResult
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AcpCreateRequest
@@ -1219,7 +1219,7 @@ public sealed record AgentRunRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AgentRunRequestApprovedActionsItem
@@ -1232,7 +1232,7 @@ public sealed record AgentRunRequestApprovedActionsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AgentRunRequestContextProjectionsItem
@@ -1257,7 +1257,7 @@ public sealed record AgentRunRequestCostRateProvenance
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`.</summary>
@@ -1518,7 +1518,7 @@ public sealed record AgentRunRequestWorkflowsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>Array combination strategy when multiple argument fields are arrays.</summary>
@@ -1598,7 +1598,7 @@ public sealed record AgentRunResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AgentRunResponseModelUsagesItem
@@ -1611,7 +1611,7 @@ public sealed record AgentRunResponseModelUsagesItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run. The event is null once the stream ended (every event taken, or closed).</summary>
@@ -1660,7 +1660,7 @@ public sealed record AgentStreamCloseRequestFailure
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AgentStreamCloseResponse
@@ -2274,7 +2274,7 @@ public sealed record ApprovalResumeHistoryRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ApprovalResumeHistoryRequestActionResultsItem
@@ -2296,7 +2296,7 @@ public sealed record ApprovalResumeHistoryRequestActionsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ApprovalResumeHistoryResponse
@@ -2306,7 +2306,7 @@ public sealed record ApprovalResumeHistoryResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ApprovalResumeInspectRequest
@@ -2390,7 +2390,7 @@ public sealed record ApprovalResumePersistReapprovalRequestAction
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ApprovalResumePersistReapprovalResponse
@@ -2700,7 +2700,7 @@ public sealed record ApprovalResumeSessionSettleResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ApprovalResumeSessionStateRequest
@@ -2770,7 +2770,7 @@ public sealed record ApprovalResumeSettleRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<ApprovalResumeSettleRequestOutcome>))]
@@ -2819,7 +2819,7 @@ public sealed record ApprovalResumeSettleResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ApprovalSnapshotPrepareRequest
@@ -2835,14 +2835,14 @@ public sealed record ApprovalSnapshotPrepareRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ApprovalSnapshotPrepareResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncFleetCancelRequest
@@ -2875,7 +2875,7 @@ public sealed record AsyncFleetCancelResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).</summary>
@@ -3023,7 +3023,7 @@ public sealed record AsyncFleetLaunchResponseJob
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncFleetListRequest
@@ -3070,7 +3070,7 @@ public sealed record AsyncFleetListResponseJobsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncFleetRegisterSubagentRequest
@@ -3111,7 +3111,7 @@ public sealed record AsyncFleetToolActionRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncFleetToolActionResponse
@@ -3134,7 +3134,7 @@ public sealed record AsyncFleetToolActionResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).</summary>
@@ -3238,7 +3238,7 @@ public sealed record AsyncJob
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobFormatRequest
@@ -3275,7 +3275,7 @@ public sealed record AsyncJobFormatRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobFormatResponse
@@ -3291,7 +3291,7 @@ public sealed record AsyncJobToolDefinitionsRequest
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobToolDefinitionsResponse
@@ -3394,7 +3394,7 @@ public sealed record AsyncJobsCancelClaimedResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsCancelRequest
@@ -3413,7 +3413,7 @@ public sealed record AsyncJobsCancelResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsCancelResponseJob
@@ -3447,7 +3447,7 @@ public sealed record AsyncJobsCancelResponseJob
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsClaimRequest
@@ -3470,7 +3470,7 @@ public sealed record AsyncJobsClaimResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsCompleteClaimedRequest
@@ -3498,7 +3498,7 @@ public sealed record AsyncJobsCompleteClaimedResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsCompleteRequest
@@ -3520,7 +3520,7 @@ public sealed record AsyncJobsCompleteResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsCompleteResponseJob
@@ -3554,7 +3554,7 @@ public sealed record AsyncJobsCompleteResponseJob
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsCreateRequest
@@ -3603,7 +3603,7 @@ public sealed record AsyncJobsFailClaimedResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsFailRequest
@@ -3625,7 +3625,7 @@ public sealed record AsyncJobsFailResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsFailResponseJob
@@ -3659,7 +3659,7 @@ public sealed record AsyncJobsFailResponseJob
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsGetRequest
@@ -3679,7 +3679,7 @@ public sealed record AsyncJobsGetResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsGetResponseJob
@@ -3713,7 +3713,7 @@ public sealed record AsyncJobsGetResponseJob
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsLaunchRequest
@@ -3735,7 +3735,7 @@ public sealed record AsyncJobsLaunchResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsLaunchResponseJob
@@ -3769,7 +3769,7 @@ public sealed record AsyncJobsLaunchResponseJob
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsListRequest
@@ -3785,7 +3785,7 @@ public sealed record AsyncJobsListResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsListResponseJobsItem
@@ -3819,7 +3819,7 @@ public sealed record AsyncJobsListResponseJobsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsOpenFleetRequest
@@ -3911,7 +3911,7 @@ public sealed record AsyncJobsReconcileResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsReconcileResponseJob
@@ -3945,7 +3945,7 @@ public sealed record AsyncJobsReconcileResponseJob
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsReleaseRequest
@@ -3970,7 +3970,7 @@ public sealed record AsyncJobsReleaseResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsRenewRequest
@@ -3998,7 +3998,7 @@ public sealed record AsyncJobsRenewResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsToolActionRequest
@@ -4128,7 +4128,7 @@ public sealed record AsyncJobsUpdateClaimedResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsUpdateRequest
@@ -4150,7 +4150,7 @@ public sealed record AsyncJobsUpdateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record AsyncJobsUpdateResponseJob
@@ -4184,7 +4184,7 @@ public sealed record AsyncJobsUpdateResponseJob
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record Bm25AddRequest
@@ -4339,7 +4339,7 @@ public sealed record CallWithHandlersResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ChatMessage
@@ -4361,7 +4361,7 @@ public sealed record ChatMessage
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>JSON predicate evaluated by Rust against the workflow state. Exactly one variant applies.</summary>
@@ -4580,7 +4580,7 @@ public sealed record ContextBlackboardActionRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<ContextBlackboardActionRequestAction>))]
@@ -4670,7 +4670,7 @@ public sealed record ContextCheckStoragePathResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ContextClearRequest
@@ -4686,7 +4686,7 @@ public sealed record ContextClearResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ContextCompactMessagesRequest
@@ -4861,7 +4861,7 @@ public sealed record ContextDocumentInspectResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ContextDocumentReadRequest
@@ -4956,7 +4956,7 @@ public sealed record ContextDocumentStatsResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ContextEntry
@@ -5210,7 +5210,7 @@ public sealed record ContextOffloadOutputResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ContextPatchRequest
@@ -5564,7 +5564,7 @@ public sealed record ContextToolActionRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<ContextToolActionRequestTool>))]
@@ -5771,7 +5771,7 @@ public sealed record CryptoInfoRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record CryptoInfoResponse
@@ -5804,7 +5804,7 @@ public sealed record CryptoSha256Request
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>Force a hashing backend; backend details are returned.</summary>
@@ -5876,14 +5876,14 @@ public sealed record CycleDetectorBeforeToolRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record CycleDetectorBeforeToolResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record CycleDetectorCreateRequest
@@ -5902,7 +5902,7 @@ public sealed record CycleDetectorCreateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record CycleDetectorHistoryRequest
@@ -5918,7 +5918,7 @@ public sealed record CycleDetectorHistoryResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record CycleDetectorHistoryResponseCyclesItem
@@ -5937,7 +5937,7 @@ public sealed record CycleDetectorHistoryResponseCyclesItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record CycleDetectorRecordEventRequest
@@ -5968,7 +5968,7 @@ public sealed record CycleDetectorRecordEventResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>Present only when a cycle was detected.</summary>
@@ -5988,7 +5988,7 @@ public sealed record CycleDetectorRecordEventResponseRecord
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record CycleDetectorRecordRequest
@@ -6013,7 +6013,7 @@ public sealed record CycleDetectorRecordResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobCacheStatsRequest
@@ -6023,7 +6023,7 @@ public sealed record DataBlobCacheStatsRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobCacheStatsResponse
@@ -6036,7 +6036,7 @@ public sealed record DataBlobCacheStatsResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobClearCacheRequest
@@ -6058,7 +6058,7 @@ public sealed record DataBlobClearRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobClearResponse
@@ -6068,7 +6068,7 @@ public sealed record DataBlobClearResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobContainsRequest
@@ -6081,7 +6081,7 @@ public sealed record DataBlobContainsRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobContainsResponse
@@ -6091,7 +6091,7 @@ public sealed record DataBlobContainsResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobCreateRequest
@@ -6104,7 +6104,7 @@ public sealed record DataBlobCreateRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobCreateResponse
@@ -6114,7 +6114,7 @@ public sealed record DataBlobCreateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobDeleteRequest
@@ -6133,7 +6133,7 @@ public sealed record DataBlobDeleteResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobGetRequest
@@ -6219,7 +6219,7 @@ public sealed record DataBlobPathRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobPathResponse
@@ -6229,7 +6229,7 @@ public sealed record DataBlobPathResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataBlobPurgeRequest
@@ -6296,7 +6296,7 @@ public sealed record DataObjectClearRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectClearResponse
@@ -6306,7 +6306,7 @@ public sealed record DataObjectClearResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectContainsRequest
@@ -6319,7 +6319,7 @@ public sealed record DataObjectContainsRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectContainsResponse
@@ -6329,7 +6329,7 @@ public sealed record DataObjectContainsResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectCreateRequest
@@ -6374,7 +6374,7 @@ public sealed record DataObjectGetRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectGetResponse
@@ -6389,7 +6389,7 @@ public sealed record DataObjectGetResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectGetStrRequest
@@ -6402,7 +6402,7 @@ public sealed record DataObjectGetStrRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectGetStrResponse
@@ -6413,7 +6413,7 @@ public sealed record DataObjectGetStrResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectLenRequest
@@ -6423,7 +6423,7 @@ public sealed record DataObjectLenRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectLenResponse
@@ -6433,7 +6433,7 @@ public sealed record DataObjectLenResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DataObjectStoreRequest
@@ -6762,7 +6762,7 @@ public sealed record DocumentIndexCompareResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DocumentIndexCreateRequest
@@ -6805,7 +6805,7 @@ public sealed record DocumentIndexCreateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DocumentIndexInspectRequest
@@ -6821,7 +6821,7 @@ public sealed record DocumentIndexInspectResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DocumentIndexReadRequest
@@ -6850,7 +6850,7 @@ public sealed record DocumentIndexReadResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DocumentIndexSearchRequest
@@ -6872,7 +6872,7 @@ public sealed record DocumentIndexSearchResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record DocumentIndexStatsRequest
@@ -6915,7 +6915,7 @@ public sealed record DocumentIndexStatsResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>The options of one durable Rust-operation workflow step (workflow.run_step).</summary>
@@ -7060,7 +7060,7 @@ public sealed record EvalAggregateRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalAggregateResponse
@@ -7153,7 +7153,7 @@ public sealed record EvalAssertRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalAssertRequestExpectedToolCallsItem
@@ -7234,7 +7234,7 @@ public sealed record EvalCaseIdRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalCaseIdResponse
@@ -7315,7 +7315,7 @@ public sealed record EvalCaseRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalCaseRequestExpectedToolCallsItem
@@ -7374,7 +7374,7 @@ public sealed record EvalCaseResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalDiffRequest
@@ -7492,7 +7492,7 @@ public sealed record EvalParseJsonlResponseCasesItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalQualityGateRequest
@@ -7605,7 +7605,7 @@ public sealed record EvalRunFinishRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<EvalRunFinishRequestStatus>))]
@@ -7657,7 +7657,7 @@ public sealed record EvalRunFinishResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<EvalRunFinishResponseStatus>))]
@@ -7776,7 +7776,7 @@ public sealed record EvalRunPrepareRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalRunPrepareResponse
@@ -7804,7 +7804,7 @@ public sealed record EvalRunPrepareResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalRunPrepareResponseAssignmentsItem
@@ -7820,7 +7820,7 @@ public sealed record EvalRunPrepareResponseAssignmentsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalRunRecordCaseRequest
@@ -7853,7 +7853,7 @@ public sealed record EvalRunRecordCaseRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalRunRecordCaseResponse
@@ -7878,7 +7878,7 @@ public sealed record EvalRunRecordCaseResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalRunRecordCaseResponseCapture
@@ -7891,7 +7891,7 @@ public sealed record EvalRunRecordCaseResponseCapture
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EvalRunReleaseRequest
@@ -8192,7 +8192,7 @@ public sealed record EventsClearHistoryResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EventsCreateRequest
@@ -8367,7 +8367,7 @@ public sealed record EventsDurableMailboxOpenResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>The flow-control limits in effect, defaults included.</summary>
@@ -8401,7 +8401,7 @@ public sealed record EventsDurableMailboxPopResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EventsDurableMailboxSendRequest
@@ -8425,7 +8425,7 @@ public sealed record EventsDurableMailboxSendResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EventsDurableMailboxStatsRequest
@@ -8452,7 +8452,7 @@ public sealed record EventsDurableMailboxStatsResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>The flow-control limits in effect, defaults included.</summary>
@@ -8896,7 +8896,7 @@ public sealed record EventsMatchesTopicResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record EventsPollRequest
@@ -9271,7 +9271,7 @@ public sealed record GuardrailCheckResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>null when no policy is violated.</summary>
@@ -9285,7 +9285,7 @@ public sealed record GuardrailCheckResponseViolation
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<GuardrailCheckResponseViolationType>))]
@@ -9335,7 +9335,7 @@ public sealed record GuardrailCreateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>Close any handle: Rust performs the teardown of its kind (an agent stream is stopped, an async fleet cancels its jobs and waits for its handlers, an MCP client closes its transport, a control plane server stops with its default timeout, an HTTP server stops, a persistence store flushes, an event bus drops its subscriptions, an OTel exporter cancels its exports, permissions, mailboxes and every other store are dropped) so no SDK chooses a close operation per kind. Idempotent: an unknown or already closed handle is closed false.</summary>
@@ -10092,7 +10092,7 @@ public sealed record IdGenerateRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record IdGenerateResponse
@@ -10443,7 +10443,7 @@ public sealed record McpClientCatalogResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record McpClientNotificationRequest
@@ -10470,7 +10470,7 @@ public sealed record McpClientNotificationResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record McpClientRequestRequest
@@ -10546,7 +10546,7 @@ public sealed record McpClientRouteResponseResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record McpClientToolTextRequest
@@ -10564,7 +10564,7 @@ public sealed record McpClientToolTextResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record McpClientToolsRequest
@@ -10658,7 +10658,7 @@ public sealed record McpServerCompleteResultRequestAction
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<McpServerCompleteResultRequestActionAction>))]
@@ -10735,7 +10735,7 @@ public sealed record McpServerCompleteResultResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record McpServerCompleteToolRequest
@@ -10793,7 +10793,7 @@ public sealed record McpServerCompleteToolResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record McpServerConfigureRequest
@@ -10885,7 +10885,7 @@ public sealed record McpServerDispatchResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record McpServerErrorRequest
@@ -10941,7 +10941,7 @@ public sealed record McpServerErrorResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record McpServerHandleRequest
@@ -11122,7 +11122,7 @@ public sealed record McpTransportCallResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>Call one tool (tools/call); returns its text result (an error result's text included).</summary>
@@ -11637,7 +11637,7 @@ public sealed record MetricsCreateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).</summary>
@@ -11773,7 +11773,7 @@ public sealed record MetricsRecordCallResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record MetricsRecordErrorRequest
@@ -11789,7 +11789,7 @@ public sealed record MetricsRecordErrorResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record MetricsSnapshotRequest
@@ -11811,7 +11811,7 @@ public sealed record MetricsSnapshotResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>The host reports what kind of value it was given for a model argument (a HostModelProvider, a model configuration or name); Rust decides: a wire field (model, speculative_draft_model) refuses a host provider or anything that is not a configuration or name, a host field (model_provider, draft_model_provider) refuses a value that is neither a host provider nor a configuration. Both fail with code invalid_argument and one message in every SDK.</summary>
@@ -11999,7 +11999,7 @@ public sealed record ModelConfig
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 
     /// <summary>The value naming only its `name` (the schema's string shorthand): Rust resolves the rest.</summary>
     public static ModelConfig FromName(string value) => new() { Name = value };
@@ -12027,7 +12027,7 @@ public sealed record ModelConfigCostRateProvenance
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<ModelConfigProvider>))]
@@ -12112,7 +12112,7 @@ public sealed record ModelConfigProvidersItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<ModelConfigProvidersItemProvider>))]
@@ -12398,7 +12398,7 @@ public sealed record ModelDecideResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ModelDecideResponseAnswersItem
@@ -12420,7 +12420,7 @@ public sealed record ModelDecideResponseAnswersItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ModelGenerateRequest
@@ -12468,7 +12468,7 @@ public sealed record ModelGenerateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ModelProviderNormalizeRequest
@@ -12558,7 +12558,7 @@ public sealed record ModelProviderNormalizeResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ModelProviderResolveRequest
@@ -12704,7 +12704,7 @@ public sealed record OtelBuildSpanResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record OtelBuildSpanResponseAttributesItem
@@ -12717,7 +12717,7 @@ public sealed record OtelBuildSpanResponseAttributesItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record OtelBuildSpanResponseAttributesItemValue
@@ -12737,7 +12737,7 @@ public sealed record OtelBuildSpanResponseAttributesItemValue
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record OtelBuildSpanResponseStatus
@@ -12747,7 +12747,7 @@ public sealed record OtelBuildSpanResponseStatus
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record OtelExportPayloadRequest
@@ -12841,7 +12841,7 @@ public sealed record OtelExporterCreateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).</summary>
@@ -13000,7 +13000,7 @@ public sealed record OtelExporterOnLifecycleResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record OtelExporterSpansRequest
@@ -13019,7 +13019,7 @@ public sealed record OtelExporterSpansResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record OtelHexRequest
@@ -13059,7 +13059,7 @@ public sealed record OtelLifecycleSpanRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record OtelLifecycleSpanResponse
@@ -13103,7 +13103,7 @@ public sealed record OtelProjectRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record OtelProjectResponse
@@ -13134,7 +13134,7 @@ public sealed record OtelResolveExporterRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record OtelResolveExporterResponse
@@ -13244,14 +13244,14 @@ public sealed record PermissionsCheckToolCallRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PermissionsCheckToolCallResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PermissionsCreateRequest
@@ -13687,7 +13687,7 @@ public sealed record PersistenceIntentClaimIrreversibleRequestIntent
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier>))]
@@ -13746,7 +13746,7 @@ public sealed record PersistenceIntentGetByKeyResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PersistenceIntentGetByKeyResponseIntent
@@ -13789,7 +13789,7 @@ public sealed record PersistenceIntentGetByKeyResponseIntent
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<PersistenceIntentGetByKeyResponseIntentCapabilityTier>))]
@@ -13882,7 +13882,7 @@ public sealed record PersistenceIntentGetResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PersistenceIntentGetResponseIntent
@@ -13925,7 +13925,7 @@ public sealed record PersistenceIntentGetResponseIntent
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<PersistenceIntentGetResponseIntentCapabilityTier>))]
@@ -14017,7 +14017,7 @@ public sealed record PersistenceIntentSaveResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PersistenceIntentUpdateRequest
@@ -14255,14 +14255,14 @@ public sealed record PersistencePlanRunSpansRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PersistencePlanRunSpansResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>Resolve a persistence argument the way the 0.1.2 Python resolve_persistence did: nothing or a path opens a SQLite store (persistence.create), an existing store handle is used as it is.</summary>
@@ -15204,7 +15204,7 @@ public sealed record PersistenceStepResultResponseStep
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PersistenceStepSaveRequest
@@ -15324,7 +15324,7 @@ public sealed record PersistenceTelemetryResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PersistenceTraceFinishRequest
@@ -15574,7 +15574,7 @@ public sealed record PlanAgentToolsResponseToolsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PlanCreateRequest
@@ -15633,7 +15633,7 @@ public sealed record PlanMarkdownResponseToolsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PlanStepsRequest
@@ -15742,7 +15742,7 @@ public sealed record PlanUpdateRequestStepsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record PlanUpdateResponse
@@ -16240,7 +16240,7 @@ public sealed record SandboxAssessResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SandboxCreateRequest
@@ -16519,14 +16519,14 @@ public sealed record SandboxProcessFormatRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SandboxProcessFormatResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SandboxProcessOptionsRequest
@@ -16545,7 +16545,7 @@ public sealed record SandboxProcessOptionsRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SandboxProcessOptionsResponse
@@ -16576,7 +16576,7 @@ public sealed record SandboxProcessOptionsResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SandboxReadFileRequest
@@ -16717,14 +16717,14 @@ public sealed record SchemaProviderNormalizeRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SchemaProviderNormalizeResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadCreateRequest
@@ -16734,7 +16734,7 @@ public sealed record ScratchpadCreateRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadCreateResponse
@@ -16748,7 +16748,7 @@ public sealed record ScratchpadCreateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadExportRequest
@@ -16758,14 +16758,14 @@ public sealed record ScratchpadExportRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadExportResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadGetRequest
@@ -16778,7 +16778,7 @@ public sealed record ScratchpadGetRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadGetResponse
@@ -16791,7 +16791,7 @@ public sealed record ScratchpadGetResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadMergeRequest
@@ -16808,7 +16808,7 @@ public sealed record ScratchpadMergeRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadMergeResponse
@@ -16822,7 +16822,7 @@ public sealed record ScratchpadMergeResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadNormalizeEntriesRequest
@@ -16835,14 +16835,14 @@ public sealed record ScratchpadNormalizeEntriesRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadNormalizeEntriesResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadSetRequest
@@ -16862,7 +16862,7 @@ public sealed record ScratchpadSetRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ScratchpadSetResponse
@@ -16872,7 +16872,7 @@ public sealed record ScratchpadSetResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SecurityCheckDomainRequest
@@ -16988,7 +16988,7 @@ public sealed record SecurityMaskerMaskResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SecurityMaskerRegisterCapabilityRequest
@@ -17022,7 +17022,7 @@ public sealed record SecurityMaskerRegisterCapabilityResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SecurityMaskerRegisterRequest
@@ -17087,7 +17087,7 @@ public sealed record SecurityMaskerRevokeResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>security.masker.unmask_nested for a host whose policy has its own sanitizer</summary>
@@ -17220,7 +17220,7 @@ public sealed record SecurityMaskerUnmaskResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SecurityMaskerValidRequest
@@ -17257,7 +17257,7 @@ public sealed record SecuritySanitizeResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ServerConfigureWebhooksRequest
@@ -17484,7 +17484,7 @@ public sealed record ServerRouteRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<ServerRouteResponseAction>))]
@@ -17544,7 +17544,7 @@ public sealed record ServerSseFrameRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ServerSseFrameResponse
@@ -17810,7 +17810,7 @@ public sealed record ServerValidateBindRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ServerValidateBindResponse
@@ -17879,7 +17879,7 @@ public sealed record ServerValidateRequestRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ServerValidateRequestResponse
@@ -18100,7 +18100,7 @@ public sealed record SkillsActivateStatelessResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SkillsActivationFormatRequest
@@ -18276,7 +18276,7 @@ public sealed record SkillsBindToolResponseTool
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SkillsCreateRequest
@@ -18603,7 +18603,7 @@ public sealed record SqliteDsnParseResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SqlitePathIsMemoryRequest
@@ -18679,7 +18679,7 @@ public sealed record StatisticsPercentilesResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record StorageCallbackPlanRequest
@@ -19101,14 +19101,14 @@ public sealed record SubagentTaskFormatReportRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SubagentTaskFormatReportResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SubagentTaskNormalizeRequest
@@ -19297,7 +19297,7 @@ public sealed record SubagentTaskSchemaResponseParameters
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SubagentTaskSchemaResponseTool
@@ -19349,14 +19349,14 @@ public sealed record SubagentTaskVirtualizedReferenceRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record SubagentTaskVirtualizedReferenceResponse
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ToolAcceptsSecretPathRequest
@@ -19373,7 +19373,7 @@ public sealed record ToolAcceptsSecretPathRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ToolAcceptsSecretPathResponse
@@ -19396,7 +19396,7 @@ public sealed record ToolCall
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ToolDescriptor
@@ -19473,7 +19473,7 @@ public sealed record ToolDescriptor
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ToolExecutionMetadataNormalizeRequest
@@ -19512,7 +19512,7 @@ public sealed record ToolFromDescriptorsRequestDescriptorsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ToolFromDescriptorsResponse
@@ -19528,7 +19528,7 @@ public sealed record ToolFromDescriptorsResponseToolsItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ToolNamesValidateRequest
@@ -19627,7 +19627,7 @@ public sealed record ToolOperationRequestRequestTool
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ToolOperationRequestResponse
@@ -19669,7 +19669,7 @@ public sealed record ToolOperationResultRequestTool
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ToolOperationResultResponse
@@ -19718,7 +19718,7 @@ public sealed record ToolSchemaFromSignatureRequestFunction
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record ToolSchemaFromSignatureRequestFunctionParametersItem
@@ -19747,7 +19747,7 @@ public sealed record ToolSchemaFromSignatureRequestFunctionParametersItem
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 /// <summary>Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused.</summary>
@@ -19858,7 +19858,7 @@ public sealed record TraceContextFormatResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record TraceContextParseHeadersRequest
@@ -20703,7 +20703,7 @@ public sealed record WorkflowPositionsCreateRequest
 {
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record WorkflowPositionsCreateResponse
@@ -20713,7 +20713,7 @@ public sealed record WorkflowPositionsCreateResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record WorkflowPositionsNextRequest
@@ -20726,7 +20726,7 @@ public sealed record WorkflowPositionsNextRequest
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record WorkflowPositionsNextResponse
@@ -20736,7 +20736,7 @@ public sealed record WorkflowPositionsNextResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record WorkflowReconcileClaimRequest
@@ -20862,7 +20862,7 @@ public sealed record WorkflowRejectResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record WorkflowRetryPolicyRequest
@@ -20893,7 +20893,7 @@ public sealed record WorkflowRetryPolicyResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record WorkflowRunStepRequest
@@ -20960,7 +20960,7 @@ public sealed record WorkflowRunStepResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 public sealed record WorkflowStepCacheKeyRequest
@@ -21022,7 +21022,7 @@ public sealed record WorkflowStepDecisionResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 
 [JsonConverter(typeof(OpenEnumConverter<WorkflowStepDecisionResponseDecision>))]
@@ -21096,6 +21096,6 @@ public sealed record WorkflowStepKeyResponse
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Extra { get; init; }
+    public Dictionary<string, JsonElement> Extra { get; init; } = new();
 }
 

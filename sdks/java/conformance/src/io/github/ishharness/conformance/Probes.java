@@ -485,9 +485,9 @@ public final class Probes {
         case "data_policy.engine.check":
           return Host.toJson(policy.checkWithEngine(Host.typed(DataPolicyEngineCheckRequest.class, payload), handler, null));
         case "data_policy.engine.sanitize":
-          return obj("sanitized", policy.sanitizeWithEngine(Host.typed(DataPolicyEngineSanitizeRequest.class, payload), handler, null));
+          return Host.toJson(policy.sanitizeWithEngine(Host.typed(DataPolicyEngineSanitizeRequest.class, payload), handler, null));
         case "data_policy.engine.unmask":
-          return obj("value", policy.unmaskWithEngine(Host.typed(DataPolicyEngineUnmaskRequest.class, payload), handler, null));
+          return Host.toJson(policy.unmaskWithEngine(Host.typed(DataPolicyEngineUnmaskRequest.class, payload), handler, null));
         default:
           throw hostError("not a policy engine operation: " + op);
       }
@@ -1358,11 +1358,11 @@ public final class Probes {
         }
         return handlers;
       };
-      JsonNode listed = obj("response", v(server.handle(Host.typed(McpServerHandleRequest.class,
-          obj("request", obj("jsonrpc", "2.0", "id", 1, "method", "tools/list"))), tool.get(), null)));
-      JsonNode called = obj("response", v(server.handle(Host.typed(McpServerHandleRequest.class,
+      JsonNode listed = Host.toJson(server.handle(Host.typed(McpServerHandleRequest.class,
+          obj("request", obj("jsonrpc", "2.0", "id", 1, "method", "tools/list"))), tool.get(), null));
+      JsonNode called = Host.toJson(server.handle(Host.typed(McpServerHandleRequest.class,
           obj("request", obj("jsonrpc", "2.0", "id", 2, "method", "tools/call", "params", obj("name", "dup", "arguments", obj())))),
-          tool.get(), null)));
+          tool.get(), null));
       out.set("mcp_duplicate_tools", obj(
           "listed", pluck(g(listed, "response", "result", "tools"), "description"),
           "called", g(called, "response", "result", "content", 0, "text")));
@@ -1380,7 +1380,7 @@ public final class Probes {
         }
         return F.nullNode();
       }));
-      Long served = server.serveStdio(Host.typed(McpServerServeStdioRequest.class, obj()), stdioHandlers, null);
+      Long served = server.serveStdio(Host.typed(McpServerServeStdioRequest.class, obj()), stdioHandlers, null).messages();
       ArrayNode responses = F.arrayNode();
       String text;
       synchronized (written) {

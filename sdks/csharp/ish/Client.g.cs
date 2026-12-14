@@ -6,7 +6,7 @@ using Ish.Harness.Native;
 
 namespace Ish.Harness;
 
-/// <summary>Options of <see cref="IshClient.Open"/>.</summary>
+/// <summary>Options of <see cref="Client.Open"/>.</summary>
 public sealed record ClientOptions
 {
     /// <summary>Path of the native ISH library to load.</summary>
@@ -17,23 +17,23 @@ public sealed record ClientOptions
 internal sealed record Prepared(string Entry, string Payload, IReadOnlyDictionary<string, Route> Routes, Route? Fallback, uint Mask);
 
 /// <summary>The explicit client every class and call belongs to.</summary>
-public sealed partial class IshClient : IDisposable, IAsyncDisposable
+public sealed partial class Client : IDisposable, IAsyncDisposable
 {
     private int _closed;
 
-    private IshClient()
+    private Client()
     {
     }
 
     /// <summary>Opens a client: loads the native library (or checks the one the process already loaded).</summary>
-    public static IshClient Open(ClientOptions? options = null)
+    public static Client Open(ClientOptions? options = null)
     {
         Library.Load(options?.NativeLibrary);
-        return new IshClient();
+        return new Client();
     }
 
     /// <summary>The async form of `Open`.</summary>
-    public static Task<IshClient> OpenAsync(ClientOptions? options = null) => Task.Run(() => Open(options));
+    public static Task<Client> OpenAsync(ClientOptions? options = null) => Task.Run(() => Open(options));
 
     /// <summary>Closes the client; every later call fails with Rust's `client_closed` error. Idempotent.</summary>
     public void Close() => Interlocked.Exchange(ref _closed, 1);
@@ -109,12 +109,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<A2aClearResponse> A2aClearAsync(A2aClearRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<A2aClearResponse>("a2a.clear", request, cancellationToken);
 
-    public A2aCreateResponse A2aCreate(A2aCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<A2aCreateResponse>("a2a.create", request ?? new A2aCreateRequest(), cancellationToken);
+    public A2aCreateResponse A2aCreate(A2aCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<A2aCreateResponse>("a2a.create", request, cancellationToken);
 
     /// <summary>The async form of `A2aCreate`.</summary>
-    public Task<A2aCreateResponse> A2aCreateAsync(A2aCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<A2aCreateResponse>("a2a.create", request ?? new A2aCreateRequest(), cancellationToken);
+    public Task<A2aCreateResponse> A2aCreateAsync(A2aCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<A2aCreateResponse>("a2a.create", request, cancellationToken);
 
     public A2aEndpointRegisterResponse A2aEndpointRegister(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default) =>
         Call<A2aEndpointRegisterResponse>("a2a.endpoint.register", request, cancellationToken);
@@ -137,12 +137,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<A2aHistoryResponse> A2aHistoryAsync(A2aHistoryRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<A2aHistoryResponse>("a2a.history", request, cancellationToken);
 
-    public A2aLimitsResponse A2aLimits(A2aLimitsRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<A2aLimitsResponse>("a2a.limits", request ?? new A2aLimitsRequest(), cancellationToken);
+    public A2aLimitsResponse A2aLimits(A2aLimitsRequest request, CancellationToken cancellationToken = default) =>
+        Call<A2aLimitsResponse>("a2a.limits", request, cancellationToken);
 
     /// <summary>The async form of `A2aLimits`.</summary>
-    public Task<A2aLimitsResponse> A2aLimitsAsync(A2aLimitsRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<A2aLimitsResponse>("a2a.limits", request ?? new A2aLimitsRequest(), cancellationToken);
+    public Task<A2aLimitsResponse> A2aLimitsAsync(A2aLimitsRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<A2aLimitsResponse>("a2a.limits", request, cancellationToken);
 
     public A2aMessageAppendResponse A2aMessageAppend(A2aMessageAppendRequest request, CancellationToken cancellationToken = default) =>
         Call<A2aMessageAppendResponse>("a2a.message.append", request, cancellationToken);
@@ -172,12 +172,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<A2aStatsResponse> A2aStatsAsync(A2aStatsRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<A2aStatsResponse>("a2a.stats", request, cancellationToken);
 
-    public AbiSchemaResponse AbiSchema(AbiSchemaRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<AbiSchemaResponse>("abi.schema", request ?? new AbiSchemaRequest(), cancellationToken);
+    public AbiSchemaResponse AbiSchema(AbiSchemaRequest request, CancellationToken cancellationToken = default) =>
+        Call<AbiSchemaResponse>("abi.schema", request, cancellationToken);
 
     /// <summary>The async form of `AbiSchema`.</summary>
-    public Task<AbiSchemaResponse> AbiSchemaAsync(AbiSchemaRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<AbiSchemaResponse>("abi.schema", request ?? new AbiSchemaRequest(), cancellationToken);
+    public Task<AbiSchemaResponse> AbiSchemaAsync(AbiSchemaRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<AbiSchemaResponse>("abi.schema", request, cancellationToken);
 
     public AbiValidation AbiValidate(AbiValidateRequest request, CancellationToken cancellationToken = default) =>
         Call<AbiValidation>("abi.validate", request, cancellationToken);
@@ -193,12 +193,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<AcpCompleteTurnResponse> AcpCompleteTurnAsync(AcpCompleteTurnRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<AcpCompleteTurnResponse>("acp.complete_turn", request, cancellationToken);
 
-    public AcpCreateResponse AcpCreate(AcpCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<AcpCreateResponse>("acp.create", request ?? new AcpCreateRequest(), cancellationToken);
+    public AcpCreateResponse AcpCreate(AcpCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<AcpCreateResponse>("acp.create", request, cancellationToken);
 
     /// <summary>The async form of `AcpCreate`.</summary>
-    public Task<AcpCreateResponse> AcpCreateAsync(AcpCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<AcpCreateResponse>("acp.create", request ?? new AcpCreateRequest(), cancellationToken);
+    public Task<AcpCreateResponse> AcpCreateAsync(AcpCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<AcpCreateResponse>("acp.create", request, cancellationToken);
 
     public AcpHandleRpcResponse AcpHandleRpc(AcpHandleRpcRequest request, CancellationToken cancellationToken = default) =>
         Call<AcpHandleRpcResponse>("acp.handle_rpc", request, cancellationToken);
@@ -215,12 +215,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
         CallAsync<AcpSessionStatusResponse>("acp.session_status", request, cancellationToken);
 
     /// <summary>Normalises what a host-object runner read off its model, tools and handles into the agent.run request</summary>
-    public AgentHostRunnerPrepareResponse AgentHostRunnerPrepare(AgentHostRunnerPrepareRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<AgentHostRunnerPrepareResponse>("agent.host_runner.prepare", request ?? new AgentHostRunnerPrepareRequest(), cancellationToken);
+    public AgentHostRunnerPrepareResponse AgentHostRunnerPrepare(AgentHostRunnerPrepareRequest request, CancellationToken cancellationToken = default) =>
+        Call<AgentHostRunnerPrepareResponse>("agent.host_runner.prepare", request, cancellationToken);
 
     /// <summary>The async form of `AgentHostRunnerPrepare`.</summary>
-    public Task<AgentHostRunnerPrepareResponse> AgentHostRunnerPrepareAsync(AgentHostRunnerPrepareRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<AgentHostRunnerPrepareResponse>("agent.host_runner.prepare", request ?? new AgentHostRunnerPrepareRequest(), cancellationToken);
+    public Task<AgentHostRunnerPrepareResponse> AgentHostRunnerPrepareAsync(AgentHostRunnerPrepareRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<AgentHostRunnerPrepareResponse>("agent.host_runner.prepare", request, cancellationToken);
 
     public AgentOptionsValidateResponse AgentOptionsValidate(AgentOptionsValidateRequest request, CancellationToken cancellationToken = default) =>
         Call<AgentOptionsValidateResponse>("agent.options.validate", request, cancellationToken);
@@ -284,12 +284,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
         CallAsync<AgentStreamEventResponse>("agent.stream.event", request, cancellationToken);
 
     /// <summary>Open a Rust-owned bounded agent stream (capacity 64 events). Pass the handle as stream_handle of an agent run request; release it with handle.close.</summary>
-    public AgentStreamOpenResponse AgentStreamOpen(AgentStreamOpenRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<AgentStreamOpenResponse>("agent.stream.open", request ?? new AgentStreamOpenRequest(), cancellationToken);
+    public AgentStreamOpenResponse AgentStreamOpen(AgentStreamOpenRequest request, CancellationToken cancellationToken = default) =>
+        Call<AgentStreamOpenResponse>("agent.stream.open", request, cancellationToken);
 
     /// <summary>The async form of `AgentStreamOpen`.</summary>
-    public Task<AgentStreamOpenResponse> AgentStreamOpenAsync(AgentStreamOpenRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<AgentStreamOpenResponse>("agent.stream.open", request ?? new AgentStreamOpenRequest(), cancellationToken);
+    public Task<AgentStreamOpenResponse> AgentStreamOpenAsync(AgentStreamOpenRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<AgentStreamOpenResponse>("agent.stream.open", request, cancellationToken);
 
     /// <summary>The outcome of a stream's run: null while the stream runs; once it ended (or was closed), waits for the run and returns its result, or fails with the run's failure. An early stop's cancellation (close without a failure) is null.</summary>
     public AgentStreamResultResponse AgentStreamResult(AgentStreamResultRequest request, CancellationToken cancellationToken = default) =>
@@ -321,12 +321,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<AgentsMdAppendPitfallResponse> AgentsMdAppendPitfallAsync(AgentsMdAppendPitfallRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<AgentsMdAppendPitfallResponse>("agents_md.append_pitfall", request, cancellationToken);
 
-    public AgentsMdCreateResponse AgentsMdCreate(AgentsMdCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<AgentsMdCreateResponse>("agents_md.create", request ?? new AgentsMdCreateRequest(), cancellationToken);
+    public AgentsMdCreateResponse AgentsMdCreate(AgentsMdCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<AgentsMdCreateResponse>("agents_md.create", request, cancellationToken);
 
     /// <summary>The async form of `AgentsMdCreate`.</summary>
-    public Task<AgentsMdCreateResponse> AgentsMdCreateAsync(AgentsMdCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<AgentsMdCreateResponse>("agents_md.create", request ?? new AgentsMdCreateRequest(), cancellationToken);
+    public Task<AgentsMdCreateResponse> AgentsMdCreateAsync(AgentsMdCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<AgentsMdCreateResponse>("agents_md.create", request, cancellationToken);
 
     public AgentsMdLoadResponse AgentsMdLoad(AgentsMdLoadRequest request, CancellationToken cancellationToken = default) =>
         Call<AgentsMdLoadResponse>("agents_md.load", request, cancellationToken);
@@ -356,12 +356,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<AguiStreamCloseResponse> AguiStreamCloseAsync(AguiStreamCloseRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<AguiStreamCloseResponse>("agui.stream.close", request, cancellationToken);
 
-    public AguiStreamCreateResponse AguiStreamCreate(AguiStreamCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<AguiStreamCreateResponse>("agui.stream.create", request ?? new AguiStreamCreateRequest(), cancellationToken);
+    public AguiStreamCreateResponse AguiStreamCreate(AguiStreamCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<AguiStreamCreateResponse>("agui.stream.create", request, cancellationToken);
 
     /// <summary>The async form of `AguiStreamCreate`.</summary>
-    public Task<AguiStreamCreateResponse> AguiStreamCreateAsync(AguiStreamCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<AguiStreamCreateResponse>("agui.stream.create", request ?? new AguiStreamCreateRequest(), cancellationToken);
+    public Task<AguiStreamCreateResponse> AguiStreamCreateAsync(AguiStreamCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<AguiStreamCreateResponse>("agui.stream.create", request, cancellationToken);
 
     public AguiStreamEmitResponse AguiStreamEmit(AguiStreamEmitRequest request, CancellationToken cancellationToken = default) =>
         Call<AguiStreamEmitResponse>("agui.stream.emit", request, cancellationToken);
@@ -555,12 +555,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<AsyncJobFormatResponse> AsyncJobFormatAsync(AsyncJobFormatRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<AsyncJobFormatResponse>("async_job.format", request, cancellationToken);
 
-    public AsyncJobToolDefinitionsResponse AsyncJobToolDefinitions(AsyncJobToolDefinitionsRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<AsyncJobToolDefinitionsResponse>("async_job.tool_definitions", request ?? new AsyncJobToolDefinitionsRequest(), cancellationToken);
+    public AsyncJobToolDefinitionsResponse AsyncJobToolDefinitions(AsyncJobToolDefinitionsRequest request, CancellationToken cancellationToken = default) =>
+        Call<AsyncJobToolDefinitionsResponse>("async_job.tool_definitions", request, cancellationToken);
 
     /// <summary>The async form of `AsyncJobToolDefinitions`.</summary>
-    public Task<AsyncJobToolDefinitionsResponse> AsyncJobToolDefinitionsAsync(AsyncJobToolDefinitionsRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<AsyncJobToolDefinitionsResponse>("async_job.tool_definitions", request ?? new AsyncJobToolDefinitionsRequest(), cancellationToken);
+    public Task<AsyncJobToolDefinitionsResponse> AsyncJobToolDefinitionsAsync(AsyncJobToolDefinitionsRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<AsyncJobToolDefinitionsResponse>("async_job.tool_definitions", request, cancellationToken);
 
     public AsyncJobsCallbackResultResponse AsyncJobsCallbackResult(AsyncJobsCallbackResultRequest request, CancellationToken cancellationToken = default) =>
         Call<AsyncJobsCallbackResultResponse>("async_jobs.callback_result", request, cancellationToken);
@@ -604,12 +604,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<AsyncJobsCompleteClaimedResponse> AsyncJobsCompleteClaimedAsync(AsyncJobsCompleteClaimedRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<AsyncJobsCompleteClaimedResponse>("async_jobs.complete_claimed", request, cancellationToken);
 
-    public AsyncJobsCreateResponse AsyncJobsCreate(AsyncJobsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<AsyncJobsCreateResponse>("async_jobs.create", request ?? new AsyncJobsCreateRequest(), cancellationToken);
+    public AsyncJobsCreateResponse AsyncJobsCreate(AsyncJobsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<AsyncJobsCreateResponse>("async_jobs.create", request, cancellationToken);
 
     /// <summary>The async form of `AsyncJobsCreate`.</summary>
-    public Task<AsyncJobsCreateResponse> AsyncJobsCreateAsync(AsyncJobsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<AsyncJobsCreateResponse>("async_jobs.create", request ?? new AsyncJobsCreateRequest(), cancellationToken);
+    public Task<AsyncJobsCreateResponse> AsyncJobsCreateAsync(AsyncJobsCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<AsyncJobsCreateResponse>("async_jobs.create", request, cancellationToken);
 
     public AsyncJobsFailResponse AsyncJobsFail(AsyncJobsFailRequest request, CancellationToken cancellationToken = default) =>
         Call<AsyncJobsFailResponse>("async_jobs.fail", request, cancellationToken);
@@ -695,12 +695,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<Bm25AddResponse> Bm25AddAsync(Bm25AddRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<Bm25AddResponse>("bm25.add", request, cancellationToken);
 
-    public Bm25CreateResponse Bm25Create(Bm25CreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<Bm25CreateResponse>("bm25.create", request ?? new Bm25CreateRequest(), cancellationToken);
+    public Bm25CreateResponse Bm25Create(Bm25CreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<Bm25CreateResponse>("bm25.create", request, cancellationToken);
 
     /// <summary>The async form of `Bm25Create`.</summary>
-    public Task<Bm25CreateResponse> Bm25CreateAsync(Bm25CreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<Bm25CreateResponse>("bm25.create", request ?? new Bm25CreateRequest(), cancellationToken);
+    public Task<Bm25CreateResponse> Bm25CreateAsync(Bm25CreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<Bm25CreateResponse>("bm25.create", request, cancellationToken);
 
     public Bm25NumDocsResponse Bm25NumDocs(Bm25NumDocsRequest request, CancellationToken cancellationToken = default) =>
         Call<Bm25NumDocsResponse>("bm25.num_docs", request, cancellationToken);
@@ -758,19 +758,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<ContextClearResponse> ContextClearAsync(ContextClearRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<ContextClearResponse>("context.clear", request, cancellationToken);
 
-    public JsonElement ContextCompactMessages(ContextCompactMessagesRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<JsonElement>("context.compact_messages", request ?? new ContextCompactMessagesRequest(), cancellationToken);
+    public JsonElement ContextCompactMessages(ContextCompactMessagesRequest request, CancellationToken cancellationToken = default) =>
+        Call<JsonElement>("context.compact_messages", request, cancellationToken);
 
     /// <summary>The async form of `ContextCompactMessages`.</summary>
-    public Task<JsonElement> ContextCompactMessagesAsync(ContextCompactMessagesRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<JsonElement>("context.compact_messages", request ?? new ContextCompactMessagesRequest(), cancellationToken);
+    public Task<JsonElement> ContextCompactMessagesAsync(ContextCompactMessagesRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<JsonElement>("context.compact_messages", request, cancellationToken);
 
-    public ContextCreateResponse ContextCreate(ContextCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ContextCreateResponse>("context.create", request ?? new ContextCreateRequest(), cancellationToken);
+    public ContextCreateResponse ContextCreate(ContextCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<ContextCreateResponse>("context.create", request, cancellationToken);
 
     /// <summary>The async form of `ContextCreate`.</summary>
-    public Task<ContextCreateResponse> ContextCreateAsync(ContextCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ContextCreateResponse>("context.create", request ?? new ContextCreateRequest(), cancellationToken);
+    public Task<ContextCreateResponse> ContextCreateAsync(ContextCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ContextCreateResponse>("context.create", request, cancellationToken);
 
     public ContextDeleteResponse ContextDelete(ContextDeleteRequest request, CancellationToken cancellationToken = default) =>
         Call<ContextDeleteResponse>("context.delete", request, cancellationToken);
@@ -969,12 +969,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
         CallAsync<ContextToolActionResponse>("context.tool_action", request, cancellationToken);
 
     /// <summary>Start the ish-server control plane (HTTP/SSE API, SQLite control state, audit chain) on Rust-owned threads in this process. Fails with code invalid_argument for a bad option or missing admin key, and with code feature_disabled when ish-core was built without the server feature.</summary>
-    public ControlPlaneStartResult ControlPlaneStart(ControlPlaneStartRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ControlPlaneStartResult>("control_plane.start", request ?? new ControlPlaneStartRequest(), cancellationToken);
+    public ControlPlaneStartResult ControlPlaneStart(ControlPlaneStartRequest request, CancellationToken cancellationToken = default) =>
+        Call<ControlPlaneStartResult>("control_plane.start", request, cancellationToken);
 
     /// <summary>The async form of `ControlPlaneStart`.</summary>
-    public Task<ControlPlaneStartResult> ControlPlaneStartAsync(ControlPlaneStartRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ControlPlaneStartResult>("control_plane.start", request ?? new ControlPlaneStartRequest(), cancellationToken);
+    public Task<ControlPlaneStartResult> ControlPlaneStartAsync(ControlPlaneStartRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ControlPlaneStartResult>("control_plane.start", request, cancellationToken);
 
     /// <summary>Report a running control plane. An unknown or stopped handle fails with code invalid_argument.</summary>
     public ControlPlaneStatus ControlPlaneStatus(ControlPlaneStatusRequest request, CancellationToken cancellationToken = default) =>
@@ -992,33 +992,33 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<ControlPlaneStopResult> ControlPlaneStopAsync(ControlPlaneStopRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<ControlPlaneStopResult>("control_plane.stop", request, cancellationToken);
 
-    public CryptoInfoResponse CryptoInfo(CryptoInfoRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<CryptoInfoResponse>("crypto.info", request ?? new CryptoInfoRequest(), cancellationToken);
+    public CryptoInfoResponse CryptoInfo(CryptoInfoRequest request, CancellationToken cancellationToken = default) =>
+        Call<CryptoInfoResponse>("crypto.info", request, cancellationToken);
 
     /// <summary>The async form of `CryptoInfo`.</summary>
-    public Task<CryptoInfoResponse> CryptoInfoAsync(CryptoInfoRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<CryptoInfoResponse>("crypto.info", request ?? new CryptoInfoRequest(), cancellationToken);
+    public Task<CryptoInfoResponse> CryptoInfoAsync(CryptoInfoRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<CryptoInfoResponse>("crypto.info", request, cancellationToken);
 
-    public CryptoSha256Response CryptoSha256(CryptoSha256Request? request = null, CancellationToken cancellationToken = default) =>
-        Call<CryptoSha256Response>("crypto.sha256", request ?? new CryptoSha256Request(), cancellationToken);
+    public CryptoSha256Response CryptoSha256(CryptoSha256Request request, CancellationToken cancellationToken = default) =>
+        Call<CryptoSha256Response>("crypto.sha256", request, cancellationToken);
 
     /// <summary>The async form of `CryptoSha256`.</summary>
-    public Task<CryptoSha256Response> CryptoSha256Async(CryptoSha256Request? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<CryptoSha256Response>("crypto.sha256", request ?? new CryptoSha256Request(), cancellationToken);
+    public Task<CryptoSha256Response> CryptoSha256Async(CryptoSha256Request request, CancellationToken cancellationToken = default) =>
+        CallAsync<CryptoSha256Response>("crypto.sha256", request, cancellationToken);
 
-    public CycleDetectorBeforeToolResponse CycleDetectorBeforeTool(CycleDetectorBeforeToolRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<CycleDetectorBeforeToolResponse>("cycle_detector.before_tool", request ?? new CycleDetectorBeforeToolRequest(), cancellationToken);
+    public CycleDetectorBeforeToolResponse CycleDetectorBeforeTool(CycleDetectorBeforeToolRequest request, CancellationToken cancellationToken = default) =>
+        Call<CycleDetectorBeforeToolResponse>("cycle_detector.before_tool", request, cancellationToken);
 
     /// <summary>The async form of `CycleDetectorBeforeTool`.</summary>
-    public Task<CycleDetectorBeforeToolResponse> CycleDetectorBeforeToolAsync(CycleDetectorBeforeToolRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<CycleDetectorBeforeToolResponse>("cycle_detector.before_tool", request ?? new CycleDetectorBeforeToolRequest(), cancellationToken);
+    public Task<CycleDetectorBeforeToolResponse> CycleDetectorBeforeToolAsync(CycleDetectorBeforeToolRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<CycleDetectorBeforeToolResponse>("cycle_detector.before_tool", request, cancellationToken);
 
-    public CycleDetectorCreateResponse CycleDetectorCreate(CycleDetectorCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<CycleDetectorCreateResponse>("cycle_detector.create", request ?? new CycleDetectorCreateRequest(), cancellationToken);
+    public CycleDetectorCreateResponse CycleDetectorCreate(CycleDetectorCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<CycleDetectorCreateResponse>("cycle_detector.create", request, cancellationToken);
 
     /// <summary>The async form of `CycleDetectorCreate`.</summary>
-    public Task<CycleDetectorCreateResponse> CycleDetectorCreateAsync(CycleDetectorCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<CycleDetectorCreateResponse>("cycle_detector.create", request ?? new CycleDetectorCreateRequest(), cancellationToken);
+    public Task<CycleDetectorCreateResponse> CycleDetectorCreateAsync(CycleDetectorCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<CycleDetectorCreateResponse>("cycle_detector.create", request, cancellationToken);
 
     public CycleDetectorHistoryResponse CycleDetectorHistory(CycleDetectorHistoryRequest request, CancellationToken cancellationToken = default) =>
         Call<CycleDetectorHistoryResponse>("cycle_detector.history", request, cancellationToken);
@@ -1069,12 +1069,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<DataBlobContainsResponse> DataBlobContainsAsync(DataBlobContainsRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<DataBlobContainsResponse>("data.blob.contains", request, cancellationToken);
 
-    public DataBlobCreateResponse DataBlobCreate(DataBlobCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<DataBlobCreateResponse>("data.blob.create", request ?? new DataBlobCreateRequest(), cancellationToken);
+    public DataBlobCreateResponse DataBlobCreate(DataBlobCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<DataBlobCreateResponse>("data.blob.create", request, cancellationToken);
 
     /// <summary>The async form of `DataBlobCreate`.</summary>
-    public Task<DataBlobCreateResponse> DataBlobCreateAsync(DataBlobCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<DataBlobCreateResponse>("data.blob.create", request ?? new DataBlobCreateRequest(), cancellationToken);
+    public Task<DataBlobCreateResponse> DataBlobCreateAsync(DataBlobCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<DataBlobCreateResponse>("data.blob.create", request, cancellationToken);
 
     public DataBlobDeleteResponse DataBlobDelete(DataBlobDeleteRequest request, CancellationToken cancellationToken = default) =>
         Call<DataBlobDeleteResponse>("data.blob.delete", request, cancellationToken);
@@ -1139,12 +1139,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<DataObjectContainsResponse> DataObjectContainsAsync(DataObjectContainsRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<DataObjectContainsResponse>("data.object.contains", request, cancellationToken);
 
-    public DataObjectCreateResponse DataObjectCreate(DataObjectCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<DataObjectCreateResponse>("data.object.create", request ?? new DataObjectCreateRequest(), cancellationToken);
+    public DataObjectCreateResponse DataObjectCreate(DataObjectCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<DataObjectCreateResponse>("data.object.create", request, cancellationToken);
 
     /// <summary>The async form of `DataObjectCreate`.</summary>
-    public Task<DataObjectCreateResponse> DataObjectCreateAsync(DataObjectCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<DataObjectCreateResponse>("data.object.create", request ?? new DataObjectCreateRequest(), cancellationToken);
+    public Task<DataObjectCreateResponse> DataObjectCreateAsync(DataObjectCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<DataObjectCreateResponse>("data.object.create", request, cancellationToken);
 
     public DataObjectDeleteResponse DataObjectDelete(DataObjectDeleteRequest request, CancellationToken cancellationToken = default) =>
         Call<DataObjectDeleteResponse>("data.object.delete", request, cancellationToken);
@@ -1188,12 +1188,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<DataPolicyCheckResponse> DataPolicyCheckAsync(DataPolicyCheckRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<DataPolicyCheckResponse>("data_policy.check", request, cancellationToken);
 
-    public DataPolicyCreateResponse DataPolicyCreate(DataPolicyCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<DataPolicyCreateResponse>("data_policy.create", request ?? new DataPolicyCreateRequest(), cancellationToken);
+    public DataPolicyCreateResponse DataPolicyCreate(DataPolicyCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<DataPolicyCreateResponse>("data_policy.create", request, cancellationToken);
 
     /// <summary>The async form of `DataPolicyCreate`.</summary>
-    public Task<DataPolicyCreateResponse> DataPolicyCreateAsync(DataPolicyCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<DataPolicyCreateResponse>("data_policy.create", request ?? new DataPolicyCreateRequest(), cancellationToken);
+    public Task<DataPolicyCreateResponse> DataPolicyCreateAsync(DataPolicyCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<DataPolicyCreateResponse>("data_policy.create", request, cancellationToken);
 
     public DataPolicyDescribeResponse DataPolicyDescribe(DataPolicyDescribeRequest request, CancellationToken cancellationToken = default) =>
         Call<DataPolicyDescribeResponse>("data_policy.describe", request, cancellationToken);
@@ -1209,12 +1209,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<PolicyDecision> DataPolicyNormalizeCallbackResultAsync(DataPolicyNormalizeCallbackResultRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<PolicyDecision>("data_policy.normalize_callback_result", request, cancellationToken);
 
-    public DataPolicyPayloadLengthResponse DataPolicyPayloadLength(DataPolicyPayloadLengthRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<DataPolicyPayloadLengthResponse>("data_policy.payload_length", request ?? new DataPolicyPayloadLengthRequest(), cancellationToken);
+    public DataPolicyPayloadLengthResponse DataPolicyPayloadLength(DataPolicyPayloadLengthRequest request, CancellationToken cancellationToken = default) =>
+        Call<DataPolicyPayloadLengthResponse>("data_policy.payload_length", request, cancellationToken);
 
     /// <summary>The async form of `DataPolicyPayloadLength`.</summary>
-    public Task<DataPolicyPayloadLengthResponse> DataPolicyPayloadLengthAsync(DataPolicyPayloadLengthRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<DataPolicyPayloadLengthResponse>("data_policy.payload_length", request ?? new DataPolicyPayloadLengthRequest(), cancellationToken);
+    public Task<DataPolicyPayloadLengthResponse> DataPolicyPayloadLengthAsync(DataPolicyPayloadLengthRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<DataPolicyPayloadLengthResponse>("data_policy.payload_length", request, cancellationToken);
 
     public DataPolicySanitizeResponse DataPolicySanitize(DataPolicySanitizeRequest request, CancellationToken cancellationToken = default) =>
         Call<DataPolicySanitizeResponse>("data_policy.sanitize", request, cancellationToken);
@@ -1272,26 +1272,26 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<DocumentIndexStatsResponse> DocumentIndexStatsAsync(DocumentIndexStatsRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<DocumentIndexStatsResponse>("document_index.stats", request, cancellationToken);
 
-    public EnvironmentFingerprint EnvFingerprint(EnvFingerprintRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EnvironmentFingerprint>("env.fingerprint", request ?? new EnvFingerprintRequest(), cancellationToken);
+    public EnvironmentFingerprint EnvFingerprint(EnvFingerprintRequest request, CancellationToken cancellationToken = default) =>
+        Call<EnvironmentFingerprint>("env.fingerprint", request, cancellationToken);
 
     /// <summary>The async form of `EnvFingerprint`.</summary>
-    public Task<EnvironmentFingerprint> EnvFingerprintAsync(EnvFingerprintRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EnvironmentFingerprint>("env.fingerprint", request ?? new EnvFingerprintRequest(), cancellationToken);
+    public Task<EnvironmentFingerprint> EnvFingerprintAsync(EnvFingerprintRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EnvironmentFingerprint>("env.fingerprint", request, cancellationToken);
 
-    public EnvVerifyResponse EnvVerify(EnvVerifyRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EnvVerifyResponse>("env.verify", request ?? new EnvVerifyRequest(), cancellationToken);
+    public EnvVerifyResponse EnvVerify(EnvVerifyRequest request, CancellationToken cancellationToken = default) =>
+        Call<EnvVerifyResponse>("env.verify", request, cancellationToken);
 
     /// <summary>The async form of `EnvVerify`.</summary>
-    public Task<EnvVerifyResponse> EnvVerifyAsync(EnvVerifyRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EnvVerifyResponse>("env.verify", request ?? new EnvVerifyRequest(), cancellationToken);
+    public Task<EnvVerifyResponse> EnvVerifyAsync(EnvVerifyRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EnvVerifyResponse>("env.verify", request, cancellationToken);
 
-    public EvalAggregateResponse EvalAggregate(EvalAggregateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EvalAggregateResponse>("eval.aggregate", request ?? new EvalAggregateRequest(), cancellationToken);
+    public EvalAggregateResponse EvalAggregate(EvalAggregateRequest request, CancellationToken cancellationToken = default) =>
+        Call<EvalAggregateResponse>("eval.aggregate", request, cancellationToken);
 
     /// <summary>The async form of `EvalAggregate`.</summary>
-    public Task<EvalAggregateResponse> EvalAggregateAsync(EvalAggregateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EvalAggregateResponse>("eval.aggregate", request ?? new EvalAggregateRequest(), cancellationToken);
+    public Task<EvalAggregateResponse> EvalAggregateAsync(EvalAggregateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EvalAggregateResponse>("eval.aggregate", request, cancellationToken);
 
     public EvalAggregateByTagResponse EvalAggregateByTag(EvalAggregateByTagRequest request, CancellationToken cancellationToken = default) =>
         Call<EvalAggregateByTagResponse>("eval.aggregate_by_tag", request, cancellationToken);
@@ -1300,33 +1300,33 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<EvalAggregateByTagResponse> EvalAggregateByTagAsync(EvalAggregateByTagRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<EvalAggregateByTagResponse>("eval.aggregate_by_tag", request, cancellationToken);
 
-    public EvalAssertResponse EvalAssert(EvalAssertRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EvalAssertResponse>("eval.assert", request ?? new EvalAssertRequest(), cancellationToken);
+    public EvalAssertResponse EvalAssert(EvalAssertRequest request, CancellationToken cancellationToken = default) =>
+        Call<EvalAssertResponse>("eval.assert", request, cancellationToken);
 
     /// <summary>The async form of `EvalAssert`.</summary>
-    public Task<EvalAssertResponse> EvalAssertAsync(EvalAssertRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EvalAssertResponse>("eval.assert", request ?? new EvalAssertRequest(), cancellationToken);
+    public Task<EvalAssertResponse> EvalAssertAsync(EvalAssertRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EvalAssertResponse>("eval.assert", request, cancellationToken);
 
-    public EvalCaseResponse EvalCase(EvalCaseRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EvalCaseResponse>("eval.case", request ?? new EvalCaseRequest(), cancellationToken);
+    public EvalCaseResponse EvalCase(EvalCaseRequest request, CancellationToken cancellationToken = default) =>
+        Call<EvalCaseResponse>("eval.case", request, cancellationToken);
 
     /// <summary>The async form of `EvalCase`.</summary>
-    public Task<EvalCaseResponse> EvalCaseAsync(EvalCaseRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EvalCaseResponse>("eval.case", request ?? new EvalCaseRequest(), cancellationToken);
+    public Task<EvalCaseResponse> EvalCaseAsync(EvalCaseRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EvalCaseResponse>("eval.case", request, cancellationToken);
 
-    public EvalCaseIdResponse EvalCaseId(EvalCaseIdRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EvalCaseIdResponse>("eval.case_id", request ?? new EvalCaseIdRequest(), cancellationToken);
+    public EvalCaseIdResponse EvalCaseId(EvalCaseIdRequest request, CancellationToken cancellationToken = default) =>
+        Call<EvalCaseIdResponse>("eval.case_id", request, cancellationToken);
 
     /// <summary>The async form of `EvalCaseId`.</summary>
-    public Task<EvalCaseIdResponse> EvalCaseIdAsync(EvalCaseIdRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EvalCaseIdResponse>("eval.case_id", request ?? new EvalCaseIdRequest(), cancellationToken);
+    public Task<EvalCaseIdResponse> EvalCaseIdAsync(EvalCaseIdRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EvalCaseIdResponse>("eval.case_id", request, cancellationToken);
 
-    public EvalDiffResponse EvalDiff(EvalDiffRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EvalDiffResponse>("eval.diff", request ?? new EvalDiffRequest(), cancellationToken);
+    public EvalDiffResponse EvalDiff(EvalDiffRequest request, CancellationToken cancellationToken = default) =>
+        Call<EvalDiffResponse>("eval.diff", request, cancellationToken);
 
     /// <summary>The async form of `EvalDiff`.</summary>
-    public Task<EvalDiffResponse> EvalDiffAsync(EvalDiffRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EvalDiffResponse>("eval.diff", request ?? new EvalDiffRequest(), cancellationToken);
+    public Task<EvalDiffResponse> EvalDiffAsync(EvalDiffRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EvalDiffResponse>("eval.diff", request, cancellationToken);
 
     public EvalFormatScoreboardResponse EvalFormatScoreboard(EvalFormatScoreboardRequest request, CancellationToken cancellationToken = default) =>
         Call<EvalFormatScoreboardResponse>("eval.format_scoreboard", request, cancellationToken);
@@ -1335,12 +1335,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<EvalFormatScoreboardResponse> EvalFormatScoreboardAsync(EvalFormatScoreboardRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<EvalFormatScoreboardResponse>("eval.format_scoreboard", request, cancellationToken);
 
-    public EvalNormalizeConcurrencyResponse EvalNormalizeConcurrency(EvalNormalizeConcurrencyRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EvalNormalizeConcurrencyResponse>("eval.normalize_concurrency", request ?? new EvalNormalizeConcurrencyRequest(), cancellationToken);
+    public EvalNormalizeConcurrencyResponse EvalNormalizeConcurrency(EvalNormalizeConcurrencyRequest request, CancellationToken cancellationToken = default) =>
+        Call<EvalNormalizeConcurrencyResponse>("eval.normalize_concurrency", request, cancellationToken);
 
     /// <summary>The async form of `EvalNormalizeConcurrency`.</summary>
-    public Task<EvalNormalizeConcurrencyResponse> EvalNormalizeConcurrencyAsync(EvalNormalizeConcurrencyRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EvalNormalizeConcurrencyResponse>("eval.normalize_concurrency", request ?? new EvalNormalizeConcurrencyRequest(), cancellationToken);
+    public Task<EvalNormalizeConcurrencyResponse> EvalNormalizeConcurrencyAsync(EvalNormalizeConcurrencyRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EvalNormalizeConcurrencyResponse>("eval.normalize_concurrency", request, cancellationToken);
 
     public EvalParseJsonlResponse EvalParseJsonl(EvalParseJsonlRequest request, CancellationToken cancellationToken = default) =>
         Call<EvalParseJsonlResponse>("eval.parse_jsonl", request, cancellationToken);
@@ -1370,12 +1370,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<EvalRunClaimResponse> EvalRunClaimAsync(EvalRunClaimRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<EvalRunClaimResponse>("eval.run.claim", request, cancellationToken);
 
-    public EvalRunFinishResponse EvalRunFinish(EvalRunFinishRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EvalRunFinishResponse>("eval.run.finish", request ?? new EvalRunFinishRequest(), cancellationToken);
+    public EvalRunFinishResponse EvalRunFinish(EvalRunFinishRequest request, CancellationToken cancellationToken = default) =>
+        Call<EvalRunFinishResponse>("eval.run.finish", request, cancellationToken);
 
     /// <summary>The async form of `EvalRunFinish`.</summary>
-    public Task<EvalRunFinishResponse> EvalRunFinishAsync(EvalRunFinishRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EvalRunFinishResponse>("eval.run.finish", request ?? new EvalRunFinishRequest(), cancellationToken);
+    public Task<EvalRunFinishResponse> EvalRunFinishAsync(EvalRunFinishRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EvalRunFinishResponse>("eval.run.finish", request, cancellationToken);
 
     public EvalRunGetResponse EvalRunGet(EvalRunGetRequest request, CancellationToken cancellationToken = default) =>
         Call<EvalRunGetResponse>("eval.run.get", request, cancellationToken);
@@ -1398,12 +1398,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<EvalRunPrepareResponse> EvalRunPrepareAsync(EvalRunPrepareRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<EvalRunPrepareResponse>("eval.run.prepare", request, cancellationToken);
 
-    public EvalRunRecordCaseResponse EvalRunRecordCase(EvalRunRecordCaseRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EvalRunRecordCaseResponse>("eval.run.record_case", request ?? new EvalRunRecordCaseRequest(), cancellationToken);
+    public EvalRunRecordCaseResponse EvalRunRecordCase(EvalRunRecordCaseRequest request, CancellationToken cancellationToken = default) =>
+        Call<EvalRunRecordCaseResponse>("eval.run.record_case", request, cancellationToken);
 
     /// <summary>The async form of `EvalRunRecordCase`.</summary>
-    public Task<EvalRunRecordCaseResponse> EvalRunRecordCaseAsync(EvalRunRecordCaseRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EvalRunRecordCaseResponse>("eval.run.record_case", request ?? new EvalRunRecordCaseRequest(), cancellationToken);
+    public Task<EvalRunRecordCaseResponse> EvalRunRecordCaseAsync(EvalRunRecordCaseRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EvalRunRecordCaseResponse>("eval.run.record_case", request, cancellationToken);
 
     public EvalRunReleaseResponse EvalRunRelease(EvalRunReleaseRequest request, CancellationToken cancellationToken = default) =>
         Call<EvalRunReleaseResponse>("eval.run.release", request, cancellationToken);
@@ -1440,12 +1440,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<EvalValidateCasesResponse> EvalValidateCasesAsync(EvalValidateCasesRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<EvalValidateCasesResponse>("eval.validate_cases", request, cancellationToken);
 
-    public EventsAgentToolsResponse EventsAgentTools(EventsAgentToolsRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EventsAgentToolsResponse>("events.agent_tools", request ?? new EventsAgentToolsRequest(), cancellationToken);
+    public EventsAgentToolsResponse EventsAgentTools(EventsAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        Call<EventsAgentToolsResponse>("events.agent_tools", request, cancellationToken);
 
     /// <summary>The async form of `EventsAgentTools`.</summary>
-    public Task<EventsAgentToolsResponse> EventsAgentToolsAsync(EventsAgentToolsRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EventsAgentToolsResponse>("events.agent_tools", request ?? new EventsAgentToolsRequest(), cancellationToken);
+    public Task<EventsAgentToolsResponse> EventsAgentToolsAsync(EventsAgentToolsRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EventsAgentToolsResponse>("events.agent_tools", request, cancellationToken);
 
     /// <summary>ISH events.clear_failures request/response</summary>
     public EventsClearFailuresResponse EventsClearFailures(EventsClearFailuresRequest request, CancellationToken cancellationToken = default) =>
@@ -1463,12 +1463,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
         CallAsync<EventsClearHistoryResponse>("events.clear_history", request, cancellationToken);
 
     /// <summary>ISH events.create request/response</summary>
-    public EventsCreateResponse EventsCreate(EventsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EventsCreateResponse>("events.create", request ?? new EventsCreateRequest(), cancellationToken);
+    public EventsCreateResponse EventsCreate(EventsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<EventsCreateResponse>("events.create", request, cancellationToken);
 
     /// <summary>The async form of `EventsCreate`.</summary>
-    public Task<EventsCreateResponse> EventsCreateAsync(EventsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EventsCreateResponse>("events.create", request ?? new EventsCreateRequest(), cancellationToken);
+    public Task<EventsCreateResponse> EventsCreateAsync(EventsCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EventsCreateResponse>("events.create", request, cancellationToken);
 
     public EventsDurableMailboxAckResponse EventsDurableMailboxAck(EventsDurableMailboxAckRequest request, CancellationToken cancellationToken = default) =>
         Call<EventsDurableMailboxAckResponse>("events.durable_mailbox.ack", request, cancellationToken);
@@ -1534,12 +1534,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<EventsInboxResponse> EventsInboxAsync(EventsInboxRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<EventsInboxResponse>("events.inbox", request, cancellationToken);
 
-    public EventsMailboxCreateResponse EventsMailboxCreate(EventsMailboxCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<EventsMailboxCreateResponse>("events.mailbox.create", request ?? new EventsMailboxCreateRequest(), cancellationToken);
+    public EventsMailboxCreateResponse EventsMailboxCreate(EventsMailboxCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<EventsMailboxCreateResponse>("events.mailbox.create", request, cancellationToken);
 
     /// <summary>The async form of `EventsMailboxCreate`.</summary>
-    public Task<EventsMailboxCreateResponse> EventsMailboxCreateAsync(EventsMailboxCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<EventsMailboxCreateResponse>("events.mailbox.create", request ?? new EventsMailboxCreateRequest(), cancellationToken);
+    public Task<EventsMailboxCreateResponse> EventsMailboxCreateAsync(EventsMailboxCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EventsMailboxCreateResponse>("events.mailbox.create", request, cancellationToken);
 
     public EventsMailboxDeliveryGapsResponse EventsMailboxDeliveryGaps(EventsMailboxDeliveryGapsRequest request, CancellationToken cancellationToken = default) =>
         Call<EventsMailboxDeliveryGapsResponse>("events.mailbox.delivery_gaps", request, cancellationToken);
@@ -1639,12 +1639,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<GuardrailCheckAllResponse> GuardrailCheckAllAsync(GuardrailCheckAllRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<GuardrailCheckAllResponse>("guardrail.check_all", request, cancellationToken);
 
-    public GuardrailCreateResponse GuardrailCreate(GuardrailCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<GuardrailCreateResponse>("guardrail.create", request ?? new GuardrailCreateRequest(), cancellationToken);
+    public GuardrailCreateResponse GuardrailCreate(GuardrailCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<GuardrailCreateResponse>("guardrail.create", request, cancellationToken);
 
     /// <summary>The async form of `GuardrailCreate`.</summary>
-    public Task<GuardrailCreateResponse> GuardrailCreateAsync(GuardrailCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<GuardrailCreateResponse>("guardrail.create", request ?? new GuardrailCreateRequest(), cancellationToken);
+    public Task<GuardrailCreateResponse> GuardrailCreateAsync(GuardrailCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<GuardrailCreateResponse>("guardrail.create", request, cancellationToken);
 
     /// <summary>Close any handle: Rust performs the teardown of its kind (an agent stream is stopped, an async fleet cancels its jobs and waits for its handlers, an MCP client closes its transport, a control plane server stops with its default timeout, an HTTP server stops, a persistence store flushes, an event bus drops its subscriptions, an OTel exporter cancels its exports, permissions, mailboxes and every other store are dropped) so no SDK chooses a close operation per kind. Idempotent: an unknown or already closed handle is closed false.</summary>
     public HandleCloseResponse HandleClose(HandleCloseRequest request, CancellationToken cancellationToken = default) =>
@@ -1710,12 +1710,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<HttpServerStopResponse> HttpServerStopAsync(HttpServerStopRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<HttpServerStopResponse>("http_server.stop", request, cancellationToken);
 
-    public IdGenerateResponse IdGenerate(IdGenerateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<IdGenerateResponse>("id.generate", request ?? new IdGenerateRequest(), cancellationToken);
+    public IdGenerateResponse IdGenerate(IdGenerateRequest request, CancellationToken cancellationToken = default) =>
+        Call<IdGenerateResponse>("id.generate", request, cancellationToken);
 
     /// <summary>The async form of `IdGenerate`.</summary>
-    public Task<IdGenerateResponse> IdGenerateAsync(IdGenerateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<IdGenerateResponse>("id.generate", request ?? new IdGenerateRequest(), cancellationToken);
+    public Task<IdGenerateResponse> IdGenerateAsync(IdGenerateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<IdGenerateResponse>("id.generate", request, cancellationToken);
 
     public McpClientCatalogResponse McpClientCatalog(McpClientCatalogRequest request, CancellationToken cancellationToken = default) =>
         Call<McpClientCatalogResponse>("mcp.client.catalog", request, cancellationToken);
@@ -1801,12 +1801,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<McpServerConfigureResponse> McpServerConfigureAsync(McpServerConfigureRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<McpServerConfigureResponse>("mcp.server.configure", request, cancellationToken);
 
-    public McpServerCreateResponse McpServerCreate(McpServerCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<McpServerCreateResponse>("mcp.server.create", request ?? new McpServerCreateRequest(), cancellationToken);
+    public McpServerCreateResponse McpServerCreate(McpServerCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<McpServerCreateResponse>("mcp.server.create", request, cancellationToken);
 
     /// <summary>The async form of `McpServerCreate`.</summary>
-    public Task<McpServerCreateResponse> McpServerCreateAsync(McpServerCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<McpServerCreateResponse>("mcp.server.create", request ?? new McpServerCreateRequest(), cancellationToken);
+    public Task<McpServerCreateResponse> McpServerCreateAsync(McpServerCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<McpServerCreateResponse>("mcp.server.create", request, cancellationToken);
 
     public McpServerDispatchResponse McpServerDispatch(McpServerDispatchRequest request, CancellationToken cancellationToken = default) =>
         Call<McpServerDispatchResponse>("mcp.server.dispatch", request, cancellationToken);
@@ -1908,12 +1908,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
         CallAsync<McpTransportRequestResponse>("mcp.transport.request", request, cancellationToken);
 
     /// <summary>Start an MCP client transport: stdio when command is given, streamable HTTP when url is given (exactly one; cwd/env apply to stdio only, headers to HTTP only).</summary>
-    public McpTransportStartResponse McpTransportStart(McpTransportStartRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<McpTransportStartResponse>("mcp.transport.start", request ?? new McpTransportStartRequest(), cancellationToken);
+    public McpTransportStartResponse McpTransportStart(McpTransportStartRequest request, CancellationToken cancellationToken = default) =>
+        Call<McpTransportStartResponse>("mcp.transport.start", request, cancellationToken);
 
     /// <summary>The async form of `McpTransportStart`.</summary>
-    public Task<McpTransportStartResponse> McpTransportStartAsync(McpTransportStartRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<McpTransportStartResponse>("mcp.transport.start", request ?? new McpTransportStartRequest(), cancellationToken);
+    public Task<McpTransportStartResponse> McpTransportStartAsync(McpTransportStartRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<McpTransportStartResponse>("mcp.transport.start", request, cancellationToken);
 
     public McpTransportStartHttpResponse McpTransportStartHttp(McpTransportStartHttpRequest request, CancellationToken cancellationToken = default) =>
         Call<McpTransportStartHttpResponse>("mcp.transport.start_http", request, cancellationToken);
@@ -1943,12 +1943,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<MemoryClearResponse> MemoryClearAsync(MemoryClearRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<MemoryClearResponse>("memory.clear", request, cancellationToken);
 
-    public MemoryCreateResponse MemoryCreate(MemoryCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<MemoryCreateResponse>("memory.create", request ?? new MemoryCreateRequest(), cancellationToken);
+    public MemoryCreateResponse MemoryCreate(MemoryCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<MemoryCreateResponse>("memory.create", request, cancellationToken);
 
     /// <summary>The async form of `MemoryCreate`.</summary>
-    public Task<MemoryCreateResponse> MemoryCreateAsync(MemoryCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<MemoryCreateResponse>("memory.create", request ?? new MemoryCreateRequest(), cancellationToken);
+    public Task<MemoryCreateResponse> MemoryCreateAsync(MemoryCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<MemoryCreateResponse>("memory.create", request, cancellationToken);
 
     public MemoryGetResponse MemoryGet(MemoryGetRequest request, CancellationToken cancellationToken = default) =>
         Call<MemoryGetResponse>("memory.get", request, cancellationToken);
@@ -1985,12 +1985,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<MemoryStoreResponse> MemoryStoreAsync(MemoryStoreRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<MemoryStoreResponse>("memory.store", request, cancellationToken);
 
-    public MetricsCreateResponse MetricsCreate(MetricsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<MetricsCreateResponse>("metrics.create", request ?? new MetricsCreateRequest(), cancellationToken);
+    public MetricsCreateResponse MetricsCreate(MetricsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<MetricsCreateResponse>("metrics.create", request, cancellationToken);
 
     /// <summary>The async form of `MetricsCreate`.</summary>
-    public Task<MetricsCreateResponse> MetricsCreateAsync(MetricsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<MetricsCreateResponse>("metrics.create", request ?? new MetricsCreateRequest(), cancellationToken);
+    public Task<MetricsCreateResponse> MetricsCreateAsync(MetricsCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<MetricsCreateResponse>("metrics.create", request, cancellationToken);
 
     /// <summary>The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).</summary>
     public MetricsObserverResponse MetricsObserver(MetricsObserverRequest request, CancellationToken cancellationToken = default) =>
@@ -2051,12 +2051,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
         CallAsync<ModelCascadeNormalizeResponse>("model.cascade.normalize", request, cancellationToken);
 
     /// <summary>Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider.</summary>
-    public ModelConfigResponse ModelConfig(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ModelConfigResponse>("model.config", request ?? new ModelConfigRequest(), cancellationToken);
+    public ModelConfigResponse ModelConfig(ModelConfigRequest request, CancellationToken cancellationToken = default) =>
+        Call<ModelConfigResponse>("model.config", request, cancellationToken);
 
     /// <summary>The async form of `ModelConfig`.</summary>
-    public Task<ModelConfigResponse> ModelConfigAsync(ModelConfigRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ModelConfigResponse>("model.config", request ?? new ModelConfigRequest(), cancellationToken);
+    public Task<ModelConfigResponse> ModelConfigAsync(ModelConfigRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ModelConfigResponse>("model.config", request, cancellationToken);
 
     public ModelDecideResponse ModelDecide(ModelDecideRequest request, CancellationToken cancellationToken = default) =>
         Call<ModelDecideResponse>("model.decide", request, cancellationToken);
@@ -2093,19 +2093,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<ModelSupportsTemperatureResponse> ModelSupportsTemperatureAsync(ModelSupportsTemperatureRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<ModelSupportsTemperatureResponse>("model.supports_temperature", request, cancellationToken);
 
-    public OtelBuildSpanResponse OtelBuildSpan(OtelBuildSpanRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<OtelBuildSpanResponse>("otel.build_span", request ?? new OtelBuildSpanRequest(), cancellationToken);
+    public OtelBuildSpanResponse OtelBuildSpan(OtelBuildSpanRequest request, CancellationToken cancellationToken = default) =>
+        Call<OtelBuildSpanResponse>("otel.build_span", request, cancellationToken);
 
     /// <summary>The async form of `OtelBuildSpan`.</summary>
-    public Task<OtelBuildSpanResponse> OtelBuildSpanAsync(OtelBuildSpanRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<OtelBuildSpanResponse>("otel.build_span", request ?? new OtelBuildSpanRequest(), cancellationToken);
+    public Task<OtelBuildSpanResponse> OtelBuildSpanAsync(OtelBuildSpanRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<OtelBuildSpanResponse>("otel.build_span", request, cancellationToken);
 
-    public OtelExporterCreateResponse OtelExporterCreate(OtelExporterCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<OtelExporterCreateResponse>("otel.exporter.create", request ?? new OtelExporterCreateRequest(), cancellationToken);
+    public OtelExporterCreateResponse OtelExporterCreate(OtelExporterCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<OtelExporterCreateResponse>("otel.exporter.create", request, cancellationToken);
 
     /// <summary>The async form of `OtelExporterCreate`.</summary>
-    public Task<OtelExporterCreateResponse> OtelExporterCreateAsync(OtelExporterCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<OtelExporterCreateResponse>("otel.exporter.create", request ?? new OtelExporterCreateRequest(), cancellationToken);
+    public Task<OtelExporterCreateResponse> OtelExporterCreateAsync(OtelExporterCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<OtelExporterCreateResponse>("otel.exporter.create", request, cancellationToken);
 
     /// <summary>The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers).</summary>
     public OtelExporterDescribeResponse OtelExporterDescribe(OtelExporterDescribeRequest request, CancellationToken cancellationToken = default) =>
@@ -2144,12 +2144,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<OtelHexResponse> OtelHexAsync(OtelHexRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<OtelHexResponse>("otel.hex", request, cancellationToken);
 
-    public OtelProjectResponse OtelProject(OtelProjectRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<OtelProjectResponse>("otel.project", request ?? new OtelProjectRequest(), cancellationToken);
+    public OtelProjectResponse OtelProject(OtelProjectRequest request, CancellationToken cancellationToken = default) =>
+        Call<OtelProjectResponse>("otel.project", request, cancellationToken);
 
     /// <summary>The async form of `OtelProject`.</summary>
-    public Task<OtelProjectResponse> OtelProjectAsync(OtelProjectRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<OtelProjectResponse>("otel.project", request ?? new OtelProjectRequest(), cancellationToken);
+    public Task<OtelProjectResponse> OtelProjectAsync(OtelProjectRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<OtelProjectResponse>("otel.project", request, cancellationToken);
 
     public OutputExtractStructuredJsonResponse OutputExtractStructuredJson(OutputExtractStructuredJsonRequest request, CancellationToken cancellationToken = default) =>
         Call<OutputExtractStructuredJsonResponse>("output.extract_structured_json", request, cancellationToken);
@@ -2172,19 +2172,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<PermissionsCheckFileToolResponse> PermissionsCheckFileToolAsync(PermissionsCheckFileToolRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<PermissionsCheckFileToolResponse>("permissions.check_file_tool", request, cancellationToken);
 
-    public PermissionsCheckToolCallResponse PermissionsCheckToolCall(PermissionsCheckToolCallRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<PermissionsCheckToolCallResponse>("permissions.check_tool_call", request ?? new PermissionsCheckToolCallRequest(), cancellationToken);
+    public PermissionsCheckToolCallResponse PermissionsCheckToolCall(PermissionsCheckToolCallRequest request, CancellationToken cancellationToken = default) =>
+        Call<PermissionsCheckToolCallResponse>("permissions.check_tool_call", request, cancellationToken);
 
     /// <summary>The async form of `PermissionsCheckToolCall`.</summary>
-    public Task<PermissionsCheckToolCallResponse> PermissionsCheckToolCallAsync(PermissionsCheckToolCallRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<PermissionsCheckToolCallResponse>("permissions.check_tool_call", request ?? new PermissionsCheckToolCallRequest(), cancellationToken);
+    public Task<PermissionsCheckToolCallResponse> PermissionsCheckToolCallAsync(PermissionsCheckToolCallRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PermissionsCheckToolCallResponse>("permissions.check_tool_call", request, cancellationToken);
 
-    public PermissionsCreateResponse PermissionsCreate(PermissionsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<PermissionsCreateResponse>("permissions.create", request ?? new PermissionsCreateRequest(), cancellationToken);
+    public PermissionsCreateResponse PermissionsCreate(PermissionsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<PermissionsCreateResponse>("permissions.create", request, cancellationToken);
 
     /// <summary>The async form of `PermissionsCreate`.</summary>
-    public Task<PermissionsCreateResponse> PermissionsCreateAsync(PermissionsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<PermissionsCreateResponse>("permissions.create", request ?? new PermissionsCreateRequest(), cancellationToken);
+    public Task<PermissionsCreateResponse> PermissionsCreateAsync(PermissionsCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PermissionsCreateResponse>("permissions.create", request, cancellationToken);
 
     public PermissionsDescribeResponse PermissionsDescribe(PermissionsDescribeRequest request, CancellationToken cancellationToken = default) =>
         Call<PermissionsDescribeResponse>("permissions.describe", request, cancellationToken);
@@ -2215,12 +2215,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<PersistenceAwaitDurableAckResponse> PersistenceAwaitDurableAckAsync(PersistenceAwaitDurableAckRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<PersistenceAwaitDurableAckResponse>("persistence.await_durable_ack", request, cancellationToken);
 
-    public PersistenceCreateResponse PersistenceCreate(PersistenceCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<PersistenceCreateResponse>("persistence.create", request ?? new PersistenceCreateRequest(), cancellationToken);
+    public PersistenceCreateResponse PersistenceCreate(PersistenceCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<PersistenceCreateResponse>("persistence.create", request, cancellationToken);
 
     /// <summary>The async form of `PersistenceCreate`.</summary>
-    public Task<PersistenceCreateResponse> PersistenceCreateAsync(PersistenceCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<PersistenceCreateResponse>("persistence.create", request ?? new PersistenceCreateRequest(), cancellationToken);
+    public Task<PersistenceCreateResponse> PersistenceCreateAsync(PersistenceCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PersistenceCreateResponse>("persistence.create", request, cancellationToken);
 
     public PersistenceFlushResponse PersistenceFlush(PersistenceFlushRequest request, CancellationToken cancellationToken = default) =>
         Call<PersistenceFlushResponse>("persistence.flush", request, cancellationToken);
@@ -2278,20 +2278,20 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<PersistenceLatencySamplesResponse> PersistenceLatencySamplesAsync(PersistenceLatencySamplesRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<PersistenceLatencySamplesResponse>("persistence.latency_samples", request, cancellationToken);
 
-    public PersistencePlanRunSpansResponse PersistencePlanRunSpans(PersistencePlanRunSpansRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<PersistencePlanRunSpansResponse>("persistence.plan_run_spans", request ?? new PersistencePlanRunSpansRequest(), cancellationToken);
+    public PersistencePlanRunSpansResponse PersistencePlanRunSpans(PersistencePlanRunSpansRequest request, CancellationToken cancellationToken = default) =>
+        Call<PersistencePlanRunSpansResponse>("persistence.plan_run_spans", request, cancellationToken);
 
     /// <summary>The async form of `PersistencePlanRunSpans`.</summary>
-    public Task<PersistencePlanRunSpansResponse> PersistencePlanRunSpansAsync(PersistencePlanRunSpansRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<PersistencePlanRunSpansResponse>("persistence.plan_run_spans", request ?? new PersistencePlanRunSpansRequest(), cancellationToken);
+    public Task<PersistencePlanRunSpansResponse> PersistencePlanRunSpansAsync(PersistencePlanRunSpansRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PersistencePlanRunSpansResponse>("persistence.plan_run_spans", request, cancellationToken);
 
     /// <summary>Resolve a persistence argument the way the 0.1.2 Python resolve_persistence did: nothing or a path opens a SQLite store (persistence.create), an existing store handle is used as it is.</summary>
-    public PersistenceResolveResponse PersistenceResolve(PersistenceResolveRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<PersistenceResolveResponse>("persistence.resolve", request ?? new PersistenceResolveRequest(), cancellationToken);
+    public PersistenceResolveResponse PersistenceResolve(PersistenceResolveRequest request, CancellationToken cancellationToken = default) =>
+        Call<PersistenceResolveResponse>("persistence.resolve", request, cancellationToken);
 
     /// <summary>The async form of `PersistenceResolve`.</summary>
-    public Task<PersistenceResolveResponse> PersistenceResolveAsync(PersistenceResolveRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<PersistenceResolveResponse>("persistence.resolve", request ?? new PersistenceResolveRequest(), cancellationToken);
+    public Task<PersistenceResolveResponse> PersistenceResolveAsync(PersistenceResolveRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PersistenceResolveResponse>("persistence.resolve", request, cancellationToken);
 
     public PersistenceRingBufferStatsResponse PersistenceRingBufferStats(PersistenceRingBufferStatsRequest request, CancellationToken cancellationToken = default) =>
         Call<PersistenceRingBufferStatsResponse>("persistence.ring_buffer_stats", request, cancellationToken);
@@ -2454,12 +2454,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<PlanAgentToolsResponse> PlanAgentToolsAsync(PlanAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<PlanAgentToolsResponse>("plan.agent_tools", request, cancellationToken);
 
-    public PlanCreateResponse PlanCreate(PlanCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<PlanCreateResponse>("plan.create", request ?? new PlanCreateRequest(), cancellationToken);
+    public PlanCreateResponse PlanCreate(PlanCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<PlanCreateResponse>("plan.create", request, cancellationToken);
 
     /// <summary>The async form of `PlanCreate`.</summary>
-    public Task<PlanCreateResponse> PlanCreateAsync(PlanCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<PlanCreateResponse>("plan.create", request ?? new PlanCreateRequest(), cancellationToken);
+    public Task<PlanCreateResponse> PlanCreateAsync(PlanCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PlanCreateResponse>("plan.create", request, cancellationToken);
 
     public PlanMarkdownResponse PlanMarkdown(PlanMarkdownRequest request, CancellationToken cancellationToken = default) =>
         Call<PlanMarkdownResponse>("plan.markdown", request, cancellationToken);
@@ -2482,12 +2482,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<PlanUpdateResponse> PlanUpdateAsync(PlanUpdateRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<PlanUpdateResponse>("plan.update", request, cancellationToken);
 
-    public PromptAssembleResponse PromptAssemble(PromptAssembleRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<PromptAssembleResponse>("prompt.assemble", request ?? new PromptAssembleRequest(), cancellationToken);
+    public PromptAssembleResponse PromptAssemble(PromptAssembleRequest request, CancellationToken cancellationToken = default) =>
+        Call<PromptAssembleResponse>("prompt.assemble", request, cancellationToken);
 
     /// <summary>The async form of `PromptAssemble`.</summary>
-    public Task<PromptAssembleResponse> PromptAssembleAsync(PromptAssembleRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<PromptAssembleResponse>("prompt.assemble", request ?? new PromptAssembleRequest(), cancellationToken);
+    public Task<PromptAssembleResponse> PromptAssembleAsync(PromptAssembleRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PromptAssembleResponse>("prompt.assemble", request, cancellationToken);
 
     public RemoteAgentRunResponse RemoteAgentRun(RemoteAgentRunRequest request, CancellationToken cancellationToken = default) =>
         Call<RemoteAgentRunResponse>("remote_agent.run", request, cancellationToken);
@@ -2496,12 +2496,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<RemoteAgentRunResponse> RemoteAgentRunAsync(RemoteAgentRunRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<RemoteAgentRunResponse>("remote_agent.run", request, cancellationToken);
 
-    public RunnerCheckpointFingerprintResponse RunnerCheckpointFingerprint(RunnerCheckpointFingerprintRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<RunnerCheckpointFingerprintResponse>("runner.checkpoint.fingerprint", request ?? new RunnerCheckpointFingerprintRequest(), cancellationToken);
+    public RunnerCheckpointFingerprintResponse RunnerCheckpointFingerprint(RunnerCheckpointFingerprintRequest request, CancellationToken cancellationToken = default) =>
+        Call<RunnerCheckpointFingerprintResponse>("runner.checkpoint.fingerprint", request, cancellationToken);
 
     /// <summary>The async form of `RunnerCheckpointFingerprint`.</summary>
-    public Task<RunnerCheckpointFingerprintResponse> RunnerCheckpointFingerprintAsync(RunnerCheckpointFingerprintRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<RunnerCheckpointFingerprintResponse>("runner.checkpoint.fingerprint", request ?? new RunnerCheckpointFingerprintRequest(), cancellationToken);
+    public Task<RunnerCheckpointFingerprintResponse> RunnerCheckpointFingerprintAsync(RunnerCheckpointFingerprintRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<RunnerCheckpointFingerprintResponse>("runner.checkpoint.fingerprint", request, cancellationToken);
 
     public RunnerCheckpointGetResponse RunnerCheckpointGet(RunnerCheckpointGetRequest request, CancellationToken cancellationToken = default) =>
         Call<RunnerCheckpointGetResponse>("runner.checkpoint.get", request, cancellationToken);
@@ -2517,19 +2517,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<RunnerCheckpointReconcileResponse> RunnerCheckpointReconcileAsync(RunnerCheckpointReconcileRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<RunnerCheckpointReconcileResponse>("runner.checkpoint.reconcile", request, cancellationToken);
 
-    public RunnerCheckpointValidateControlsResponse RunnerCheckpointValidateControls(RunnerCheckpointValidateControlsRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<RunnerCheckpointValidateControlsResponse>("runner.checkpoint.validate_controls", request ?? new RunnerCheckpointValidateControlsRequest(), cancellationToken);
+    public RunnerCheckpointValidateControlsResponse RunnerCheckpointValidateControls(RunnerCheckpointValidateControlsRequest request, CancellationToken cancellationToken = default) =>
+        Call<RunnerCheckpointValidateControlsResponse>("runner.checkpoint.validate_controls", request, cancellationToken);
 
     /// <summary>The async form of `RunnerCheckpointValidateControls`.</summary>
-    public Task<RunnerCheckpointValidateControlsResponse> RunnerCheckpointValidateControlsAsync(RunnerCheckpointValidateControlsRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<RunnerCheckpointValidateControlsResponse>("runner.checkpoint.validate_controls", request ?? new RunnerCheckpointValidateControlsRequest(), cancellationToken);
+    public Task<RunnerCheckpointValidateControlsResponse> RunnerCheckpointValidateControlsAsync(RunnerCheckpointValidateControlsRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<RunnerCheckpointValidateControlsResponse>("runner.checkpoint.validate_controls", request, cancellationToken);
 
-    public RunnerOptionsValidateResponse RunnerOptionsValidate(RunnerOptionsValidateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<RunnerOptionsValidateResponse>("runner.options.validate", request ?? new RunnerOptionsValidateRequest(), cancellationToken);
+    public RunnerOptionsValidateResponse RunnerOptionsValidate(RunnerOptionsValidateRequest request, CancellationToken cancellationToken = default) =>
+        Call<RunnerOptionsValidateResponse>("runner.options.validate", request, cancellationToken);
 
     /// <summary>The async form of `RunnerOptionsValidate`.</summary>
-    public Task<RunnerOptionsValidateResponse> RunnerOptionsValidateAsync(RunnerOptionsValidateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<RunnerOptionsValidateResponse>("runner.options.validate", request ?? new RunnerOptionsValidateRequest(), cancellationToken);
+    public Task<RunnerOptionsValidateResponse> RunnerOptionsValidateAsync(RunnerOptionsValidateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<RunnerOptionsValidateResponse>("runner.options.validate", request, cancellationToken);
 
     public RunnerRegistersCloneResponse RunnerRegistersClone(RunnerRegistersCloneRequest request, CancellationToken cancellationToken = default) =>
         Call<RunnerRegistersCloneResponse>("runner.registers.clone", request, cancellationToken);
@@ -2538,12 +2538,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<RunnerRegistersCloneResponse> RunnerRegistersCloneAsync(RunnerRegistersCloneRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<RunnerRegistersCloneResponse>("runner.registers.clone", request, cancellationToken);
 
-    public RunnerRegistersCreateResponse RunnerRegistersCreate(RunnerRegistersCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<RunnerRegistersCreateResponse>("runner.registers.create", request ?? new RunnerRegistersCreateRequest(), cancellationToken);
+    public RunnerRegistersCreateResponse RunnerRegistersCreate(RunnerRegistersCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<RunnerRegistersCreateResponse>("runner.registers.create", request, cancellationToken);
 
     /// <summary>The async form of `RunnerRegistersCreate`.</summary>
-    public Task<RunnerRegistersCreateResponse> RunnerRegistersCreateAsync(RunnerRegistersCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<RunnerRegistersCreateResponse>("runner.registers.create", request ?? new RunnerRegistersCreateRequest(), cancellationToken);
+    public Task<RunnerRegistersCreateResponse> RunnerRegistersCreateAsync(RunnerRegistersCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<RunnerRegistersCreateResponse>("runner.registers.create", request, cancellationToken);
 
     public RunnerRegistersDeferResponse RunnerRegistersDefer(RunnerRegistersDeferRequest request, CancellationToken cancellationToken = default) =>
         Call<RunnerRegistersDeferResponse>("runner.registers.defer", request, cancellationToken);
@@ -2601,12 +2601,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SandboxAssessResponse> SandboxAssessAsync(SandboxAssessRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SandboxAssessResponse>("sandbox.assess", request, cancellationToken);
 
-    public SandboxCreateResponse SandboxCreate(SandboxCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SandboxCreateResponse>("sandbox.create", request ?? new SandboxCreateRequest(), cancellationToken);
+    public SandboxCreateResponse SandboxCreate(SandboxCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<SandboxCreateResponse>("sandbox.create", request, cancellationToken);
 
     /// <summary>The async form of `SandboxCreate`.</summary>
-    public Task<SandboxCreateResponse> SandboxCreateAsync(SandboxCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SandboxCreateResponse>("sandbox.create", request ?? new SandboxCreateRequest(), cancellationToken);
+    public Task<SandboxCreateResponse> SandboxCreateAsync(SandboxCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SandboxCreateResponse>("sandbox.create", request, cancellationToken);
 
     public SandboxDeleteResponse SandboxDelete(SandboxDeleteRequest request, CancellationToken cancellationToken = default) =>
         Call<SandboxDeleteResponse>("sandbox.delete", request, cancellationToken);
@@ -2665,19 +2665,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<ProcessExecution> SandboxProcessExecuteAsync(SandboxProcessExecuteRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<ProcessExecution>("sandbox.process.execute", request, cancellationToken);
 
-    public SandboxProcessFormatResponse SandboxProcessFormat(SandboxProcessFormatRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SandboxProcessFormatResponse>("sandbox.process.format", request ?? new SandboxProcessFormatRequest(), cancellationToken);
+    public SandboxProcessFormatResponse SandboxProcessFormat(SandboxProcessFormatRequest request, CancellationToken cancellationToken = default) =>
+        Call<SandboxProcessFormatResponse>("sandbox.process.format", request, cancellationToken);
 
     /// <summary>The async form of `SandboxProcessFormat`.</summary>
-    public Task<SandboxProcessFormatResponse> SandboxProcessFormatAsync(SandboxProcessFormatRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SandboxProcessFormatResponse>("sandbox.process.format", request ?? new SandboxProcessFormatRequest(), cancellationToken);
+    public Task<SandboxProcessFormatResponse> SandboxProcessFormatAsync(SandboxProcessFormatRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SandboxProcessFormatResponse>("sandbox.process.format", request, cancellationToken);
 
-    public SandboxProcessOptionsResponse SandboxProcessOptions(SandboxProcessOptionsRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SandboxProcessOptionsResponse>("sandbox.process.options", request ?? new SandboxProcessOptionsRequest(), cancellationToken);
+    public SandboxProcessOptionsResponse SandboxProcessOptions(SandboxProcessOptionsRequest request, CancellationToken cancellationToken = default) =>
+        Call<SandboxProcessOptionsResponse>("sandbox.process.options", request, cancellationToken);
 
     /// <summary>The async form of `SandboxProcessOptions`.</summary>
-    public Task<SandboxProcessOptionsResponse> SandboxProcessOptionsAsync(SandboxProcessOptionsRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SandboxProcessOptionsResponse>("sandbox.process.options", request ?? new SandboxProcessOptionsRequest(), cancellationToken);
+    public Task<SandboxProcessOptionsResponse> SandboxProcessOptionsAsync(SandboxProcessOptionsRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SandboxProcessOptionsResponse>("sandbox.process.options", request, cancellationToken);
 
     public SandboxReadFileResponse SandboxReadFile(SandboxReadFileRequest request, CancellationToken cancellationToken = default) =>
         Call<SandboxReadFileResponse>("sandbox.read_file", request, cancellationToken);
@@ -2693,12 +2693,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SandboxResolveResponse> SandboxResolveAsync(SandboxResolveRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SandboxResolveResponse>("sandbox.resolve", request, cancellationToken);
 
-    public SandboxToolsResponse SandboxTools(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SandboxToolsResponse>("sandbox.tools", request ?? new SandboxToolsRequest(), cancellationToken);
+    public SandboxToolsResponse SandboxTools(SandboxToolsRequest request, CancellationToken cancellationToken = default) =>
+        Call<SandboxToolsResponse>("sandbox.tools", request, cancellationToken);
 
     /// <summary>The async form of `SandboxTools`.</summary>
-    public Task<SandboxToolsResponse> SandboxToolsAsync(SandboxToolsRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SandboxToolsResponse>("sandbox.tools", request ?? new SandboxToolsRequest(), cancellationToken);
+    public Task<SandboxToolsResponse> SandboxToolsAsync(SandboxToolsRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SandboxToolsResponse>("sandbox.tools", request, cancellationToken);
 
     public SandboxWasmExecuteResponse SandboxWasmExecute(SandboxWasmExecuteRequest request, CancellationToken cancellationToken = default) =>
         Call<SandboxWasmExecuteResponse>("sandbox.wasm.execute", request, cancellationToken);
@@ -2721,19 +2721,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SchemaMinifyResponse> SchemaMinifyAsync(SchemaMinifyRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SchemaMinifyResponse>("schema.minify", request, cancellationToken);
 
-    public SchemaProviderNormalizeResponse SchemaProviderNormalize(SchemaProviderNormalizeRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SchemaProviderNormalizeResponse>("schema.provider.normalize", request ?? new SchemaProviderNormalizeRequest(), cancellationToken);
+    public SchemaProviderNormalizeResponse SchemaProviderNormalize(SchemaProviderNormalizeRequest request, CancellationToken cancellationToken = default) =>
+        Call<SchemaProviderNormalizeResponse>("schema.provider.normalize", request, cancellationToken);
 
     /// <summary>The async form of `SchemaProviderNormalize`.</summary>
-    public Task<SchemaProviderNormalizeResponse> SchemaProviderNormalizeAsync(SchemaProviderNormalizeRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SchemaProviderNormalizeResponse>("schema.provider.normalize", request ?? new SchemaProviderNormalizeRequest(), cancellationToken);
+    public Task<SchemaProviderNormalizeResponse> SchemaProviderNormalizeAsync(SchemaProviderNormalizeRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SchemaProviderNormalizeResponse>("schema.provider.normalize", request, cancellationToken);
 
-    public ScratchpadCreateResponse ScratchpadCreate(ScratchpadCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ScratchpadCreateResponse>("scratchpad.create", request ?? new ScratchpadCreateRequest(), cancellationToken);
+    public ScratchpadCreateResponse ScratchpadCreate(ScratchpadCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<ScratchpadCreateResponse>("scratchpad.create", request, cancellationToken);
 
     /// <summary>The async form of `ScratchpadCreate`.</summary>
-    public Task<ScratchpadCreateResponse> ScratchpadCreateAsync(ScratchpadCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ScratchpadCreateResponse>("scratchpad.create", request ?? new ScratchpadCreateRequest(), cancellationToken);
+    public Task<ScratchpadCreateResponse> ScratchpadCreateAsync(ScratchpadCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ScratchpadCreateResponse>("scratchpad.create", request, cancellationToken);
 
     public ScratchpadExportResponse ScratchpadExport(ScratchpadExportRequest request, CancellationToken cancellationToken = default) =>
         Call<ScratchpadExportResponse>("scratchpad.export", request, cancellationToken);
@@ -2763,26 +2763,26 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<ScratchpadSetResponse> ScratchpadSetAsync(ScratchpadSetRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<ScratchpadSetResponse>("scratchpad.set", request, cancellationToken);
 
-    public SecurityCheckDomainResponse SecurityCheckDomain(SecurityCheckDomainRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SecurityCheckDomainResponse>("security.check_domain", request ?? new SecurityCheckDomainRequest(), cancellationToken);
+    public SecurityCheckDomainResponse SecurityCheckDomain(SecurityCheckDomainRequest request, CancellationToken cancellationToken = default) =>
+        Call<SecurityCheckDomainResponse>("security.check_domain", request, cancellationToken);
 
     /// <summary>The async form of `SecurityCheckDomain`.</summary>
-    public Task<SecurityCheckDomainResponse> SecurityCheckDomainAsync(SecurityCheckDomainRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SecurityCheckDomainResponse>("security.check_domain", request ?? new SecurityCheckDomainRequest(), cancellationToken);
+    public Task<SecurityCheckDomainResponse> SecurityCheckDomainAsync(SecurityCheckDomainRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SecurityCheckDomainResponse>("security.check_domain", request, cancellationToken);
 
-    public SecurityFindForgedSecretResponse SecurityFindForgedSecret(SecurityFindForgedSecretRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SecurityFindForgedSecretResponse>("security.find_forged_secret", request ?? new SecurityFindForgedSecretRequest(), cancellationToken);
+    public SecurityFindForgedSecretResponse SecurityFindForgedSecret(SecurityFindForgedSecretRequest request, CancellationToken cancellationToken = default) =>
+        Call<SecurityFindForgedSecretResponse>("security.find_forged_secret", request, cancellationToken);
 
     /// <summary>The async form of `SecurityFindForgedSecret`.</summary>
-    public Task<SecurityFindForgedSecretResponse> SecurityFindForgedSecretAsync(SecurityFindForgedSecretRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SecurityFindForgedSecretResponse>("security.find_forged_secret", request ?? new SecurityFindForgedSecretRequest(), cancellationToken);
+    public Task<SecurityFindForgedSecretResponse> SecurityFindForgedSecretAsync(SecurityFindForgedSecretRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SecurityFindForgedSecretResponse>("security.find_forged_secret", request, cancellationToken);
 
-    public SecurityMaskerCreateResponse SecurityMaskerCreate(SecurityMaskerCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SecurityMaskerCreateResponse>("security.masker.create", request ?? new SecurityMaskerCreateRequest(), cancellationToken);
+    public SecurityMaskerCreateResponse SecurityMaskerCreate(SecurityMaskerCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<SecurityMaskerCreateResponse>("security.masker.create", request, cancellationToken);
 
     /// <summary>The async form of `SecurityMaskerCreate`.</summary>
-    public Task<SecurityMaskerCreateResponse> SecurityMaskerCreateAsync(SecurityMaskerCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SecurityMaskerCreateResponse>("security.masker.create", request ?? new SecurityMaskerCreateRequest(), cancellationToken);
+    public Task<SecurityMaskerCreateResponse> SecurityMaskerCreateAsync(SecurityMaskerCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SecurityMaskerCreateResponse>("security.masker.create", request, cancellationToken);
 
     public SecurityMaskerHasResponse SecurityMaskerHas(SecurityMaskerHasRequest request, CancellationToken cancellationToken = default) =>
         Call<SecurityMaskerHasResponse>("security.masker.has", request, cancellationToken);
@@ -2862,19 +2862,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SecurityMaskerValidResponse> SecurityMaskerValidAsync(SecurityMaskerValidRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SecurityMaskerValidResponse>("security.masker.valid", request, cancellationToken);
 
-    public SecuritySanitizeResponse SecuritySanitize(SecuritySanitizeRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SecuritySanitizeResponse>("security.sanitize", request ?? new SecuritySanitizeRequest(), cancellationToken);
+    public SecuritySanitizeResponse SecuritySanitize(SecuritySanitizeRequest request, CancellationToken cancellationToken = default) =>
+        Call<SecuritySanitizeResponse>("security.sanitize", request, cancellationToken);
 
     /// <summary>The async form of `SecuritySanitize`.</summary>
-    public Task<SecuritySanitizeResponse> SecuritySanitizeAsync(SecuritySanitizeRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SecuritySanitizeResponse>("security.sanitize", request ?? new SecuritySanitizeRequest(), cancellationToken);
+    public Task<SecuritySanitizeResponse> SecuritySanitizeAsync(SecuritySanitizeRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SecuritySanitizeResponse>("security.sanitize", request, cancellationToken);
 
-    public ServerConfigureWebhooksResponse ServerConfigureWebhooks(ServerConfigureWebhooksRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ServerConfigureWebhooksResponse>("server.configure_webhooks", request ?? new ServerConfigureWebhooksRequest(), cancellationToken);
+    public ServerConfigureWebhooksResponse ServerConfigureWebhooks(ServerConfigureWebhooksRequest request, CancellationToken cancellationToken = default) =>
+        Call<ServerConfigureWebhooksResponse>("server.configure_webhooks", request, cancellationToken);
 
     /// <summary>The async form of `ServerConfigureWebhooks`.</summary>
-    public Task<ServerConfigureWebhooksResponse> ServerConfigureWebhooksAsync(ServerConfigureWebhooksRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ServerConfigureWebhooksResponse>("server.configure_webhooks", request ?? new ServerConfigureWebhooksRequest(), cancellationToken);
+    public Task<ServerConfigureWebhooksResponse> ServerConfigureWebhooksAsync(ServerConfigureWebhooksRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ServerConfigureWebhooksResponse>("server.configure_webhooks", request, cancellationToken);
 
     public ServerJsonBodyResponse ServerJsonBody(ServerJsonBodyRequest request, CancellationToken cancellationToken = default) =>
         Call<ServerJsonBodyResponse>("server.json_body", request, cancellationToken);
@@ -2890,12 +2890,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<ServerNotifyWebhookResponse> ServerNotifyWebhookAsync(ServerNotifyWebhookRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<ServerNotifyWebhookResponse>("server.notify_webhook", request, cancellationToken);
 
-    public ServerResponsePlanResponse ServerResponsePlan(ServerResponsePlanRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ServerResponsePlanResponse>("server.response_plan", request ?? new ServerResponsePlanRequest(), cancellationToken);
+    public ServerResponsePlanResponse ServerResponsePlan(ServerResponsePlanRequest request, CancellationToken cancellationToken = default) =>
+        Call<ServerResponsePlanResponse>("server.response_plan", request, cancellationToken);
 
     /// <summary>The async form of `ServerResponsePlan`.</summary>
-    public Task<ServerResponsePlanResponse> ServerResponsePlanAsync(ServerResponsePlanRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ServerResponsePlanResponse>("server.response_plan", request ?? new ServerResponsePlanRequest(), cancellationToken);
+    public Task<ServerResponsePlanResponse> ServerResponsePlanAsync(ServerResponsePlanRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ServerResponsePlanResponse>("server.response_plan", request, cancellationToken);
 
     public HttpRoutePlan ServerRoute(ServerRouteRequest request, CancellationToken cancellationToken = default) =>
         Call<HttpRoutePlan>("server.route", request, cancellationToken);
@@ -2905,12 +2905,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
         CallAsync<HttpRoutePlan>("server.route", request, cancellationToken);
 
     /// <summary>Use either comment alone or event_type with data. Rust rejects mixed payloads.</summary>
-    public ServerSseFrameResponse ServerSseFrame(ServerSseFrameRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ServerSseFrameResponse>("server.sse_frame", request ?? new ServerSseFrameRequest(), cancellationToken);
+    public ServerSseFrameResponse ServerSseFrame(ServerSseFrameRequest request, CancellationToken cancellationToken = default) =>
+        Call<ServerSseFrameResponse>("server.sse_frame", request, cancellationToken);
 
     /// <summary>The async form of `ServerSseFrame`.</summary>
-    public Task<ServerSseFrameResponse> ServerSseFrameAsync(ServerSseFrameRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ServerSseFrameResponse>("server.sse_frame", request ?? new ServerSseFrameRequest(), cancellationToken);
+    public Task<ServerSseFrameResponse> ServerSseFrameAsync(ServerSseFrameRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ServerSseFrameResponse>("server.sse_frame", request, cancellationToken);
 
     public ServerStreamPlanResponse ServerStreamPlan(ServerStreamPlanRequest request, CancellationToken cancellationToken = default) =>
         Call<ServerStreamPlanResponse>("server.stream_plan", request, cancellationToken);
@@ -2926,19 +2926,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<ServerStreamRecordResponse> ServerStreamRecordAsync(ServerStreamRecordRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<ServerStreamRecordResponse>("server.stream_record", request, cancellationToken);
 
-    public ServerValidateBindResponse ServerValidateBind(ServerValidateBindRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ServerValidateBindResponse>("server.validate_bind", request ?? new ServerValidateBindRequest(), cancellationToken);
+    public ServerValidateBindResponse ServerValidateBind(ServerValidateBindRequest request, CancellationToken cancellationToken = default) =>
+        Call<ServerValidateBindResponse>("server.validate_bind", request, cancellationToken);
 
     /// <summary>The async form of `ServerValidateBind`.</summary>
-    public Task<ServerValidateBindResponse> ServerValidateBindAsync(ServerValidateBindRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ServerValidateBindResponse>("server.validate_bind", request ?? new ServerValidateBindRequest(), cancellationToken);
+    public Task<ServerValidateBindResponse> ServerValidateBindAsync(ServerValidateBindRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ServerValidateBindResponse>("server.validate_bind", request, cancellationToken);
 
-    public ServerValidateRequestResponse ServerValidateRequest(ServerValidateRequestRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ServerValidateRequestResponse>("server.validate_request", request ?? new ServerValidateRequestRequest(), cancellationToken);
+    public ServerValidateRequestResponse ServerValidateRequest(ServerValidateRequestRequest request, CancellationToken cancellationToken = default) =>
+        Call<ServerValidateRequestResponse>("server.validate_request", request, cancellationToken);
 
     /// <summary>The async form of `ServerValidateRequest`.</summary>
-    public Task<ServerValidateRequestResponse> ServerValidateRequestAsync(ServerValidateRequestRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ServerValidateRequestResponse>("server.validate_request", request ?? new ServerValidateRequestRequest(), cancellationToken);
+    public Task<ServerValidateRequestResponse> ServerValidateRequestAsync(ServerValidateRequestRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ServerValidateRequestResponse>("server.validate_request", request, cancellationToken);
 
     public SkillActivation SkillsActivate(SkillsActivateRequest request, CancellationToken cancellationToken = default) =>
         Call<SkillActivation>("skills.activate", request, cancellationToken);
@@ -2954,12 +2954,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SkillsActivateStatelessResponse> SkillsActivateStatelessAsync(SkillsActivateStatelessRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SkillsActivateStatelessResponse>("skills.activate_stateless", request, cancellationToken);
 
-    public SkillsActivationFormatResponse SkillsActivationFormat(SkillsActivationFormatRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SkillsActivationFormatResponse>("skills.activation.format", request ?? new SkillsActivationFormatRequest(), cancellationToken);
+    public SkillsActivationFormatResponse SkillsActivationFormat(SkillsActivationFormatRequest request, CancellationToken cancellationToken = default) =>
+        Call<SkillsActivationFormatResponse>("skills.activation.format", request, cancellationToken);
 
     /// <summary>The async form of `SkillsActivationFormat`.</summary>
-    public Task<SkillsActivationFormatResponse> SkillsActivationFormatAsync(SkillsActivationFormatRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SkillsActivationFormatResponse>("skills.activation.format", request ?? new SkillsActivationFormatRequest(), cancellationToken);
+    public Task<SkillsActivationFormatResponse> SkillsActivationFormatAsync(SkillsActivationFormatRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SkillsActivationFormatResponse>("skills.activation.format", request, cancellationToken);
 
     public SkillsActivationTransitionResponse SkillsActivationTransition(SkillsActivationTransitionRequest request, CancellationToken cancellationToken = default) =>
         Call<SkillsActivationTransitionResponse>("skills.activation.transition", request, cancellationToken);
@@ -2989,12 +2989,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SkillsAgentToolsResponse> SkillsAgentToolsAsync(SkillsAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SkillsAgentToolsResponse>("skills.agent_tools", request, cancellationToken);
 
-    public SkillsAttachPromptResponse SkillsAttachPrompt(SkillsAttachPromptRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SkillsAttachPromptResponse>("skills.attach_prompt", request ?? new SkillsAttachPromptRequest(), cancellationToken);
+    public SkillsAttachPromptResponse SkillsAttachPrompt(SkillsAttachPromptRequest request, CancellationToken cancellationToken = default) =>
+        Call<SkillsAttachPromptResponse>("skills.attach_prompt", request, cancellationToken);
 
     /// <summary>The async form of `SkillsAttachPrompt`.</summary>
-    public Task<SkillsAttachPromptResponse> SkillsAttachPromptAsync(SkillsAttachPromptRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SkillsAttachPromptResponse>("skills.attach_prompt", request ?? new SkillsAttachPromptRequest(), cancellationToken);
+    public Task<SkillsAttachPromptResponse> SkillsAttachPromptAsync(SkillsAttachPromptRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SkillsAttachPromptResponse>("skills.attach_prompt", request, cancellationToken);
 
     /// <summary>Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active.</summary>
     public SkillsBindToolResponse SkillsBindTool(SkillsBindToolRequest request, CancellationToken cancellationToken = default) =>
@@ -3004,12 +3004,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SkillsBindToolResponse> SkillsBindToolAsync(SkillsBindToolRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SkillsBindToolResponse>("skills.bind_tool", request, cancellationToken);
 
-    public SkillsCreateResponse SkillsCreate(SkillsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SkillsCreateResponse>("skills.create", request ?? new SkillsCreateRequest(), cancellationToken);
+    public SkillsCreateResponse SkillsCreate(SkillsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<SkillsCreateResponse>("skills.create", request, cancellationToken);
 
     /// <summary>The async form of `SkillsCreate`.</summary>
-    public Task<SkillsCreateResponse> SkillsCreateAsync(SkillsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SkillsCreateResponse>("skills.create", request ?? new SkillsCreateRequest(), cancellationToken);
+    public Task<SkillsCreateResponse> SkillsCreateAsync(SkillsCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SkillsCreateResponse>("skills.create", request, cancellationToken);
 
     public SkillsDeactivateResponse SkillsDeactivate(SkillsDeactivateRequest request, CancellationToken cancellationToken = default) =>
         Call<SkillsDeactivateResponse>("skills.deactivate", request, cancellationToken);
@@ -3032,19 +3032,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SkillsListResponse> SkillsListAsync(SkillsListRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SkillsListResponse>("skills.list", request, cancellationToken);
 
-    public SkillsListFilesResponse SkillsListFiles(SkillsListFilesRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SkillsListFilesResponse>("skills.list_files", request ?? new SkillsListFilesRequest(), cancellationToken);
+    public SkillsListFilesResponse SkillsListFiles(SkillsListFilesRequest request, CancellationToken cancellationToken = default) =>
+        Call<SkillsListFilesResponse>("skills.list_files", request, cancellationToken);
 
     /// <summary>The async form of `SkillsListFiles`.</summary>
-    public Task<SkillsListFilesResponse> SkillsListFilesAsync(SkillsListFilesRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SkillsListFilesResponse>("skills.list_files", request ?? new SkillsListFilesRequest(), cancellationToken);
+    public Task<SkillsListFilesResponse> SkillsListFilesAsync(SkillsListFilesRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SkillsListFilesResponse>("skills.list_files", request, cancellationToken);
 
-    public SkillsParseMarkdownResponse SkillsParseMarkdown(SkillsParseMarkdownRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SkillsParseMarkdownResponse>("skills.parse_markdown", request ?? new SkillsParseMarkdownRequest(), cancellationToken);
+    public SkillsParseMarkdownResponse SkillsParseMarkdown(SkillsParseMarkdownRequest request, CancellationToken cancellationToken = default) =>
+        Call<SkillsParseMarkdownResponse>("skills.parse_markdown", request, cancellationToken);
 
     /// <summary>The async form of `SkillsParseMarkdown`.</summary>
-    public Task<SkillsParseMarkdownResponse> SkillsParseMarkdownAsync(SkillsParseMarkdownRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SkillsParseMarkdownResponse>("skills.parse_markdown", request ?? new SkillsParseMarkdownRequest(), cancellationToken);
+    public Task<SkillsParseMarkdownResponse> SkillsParseMarkdownAsync(SkillsParseMarkdownRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SkillsParseMarkdownResponse>("skills.parse_markdown", request, cancellationToken);
 
     public SkillsPromptResponse SkillsPrompt(SkillsPromptRequest request, CancellationToken cancellationToken = default) =>
         Call<SkillsPromptResponse>("skills.prompt", request, cancellationToken);
@@ -3053,12 +3053,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SkillsPromptResponse> SkillsPromptAsync(SkillsPromptRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SkillsPromptResponse>("skills.prompt", request, cancellationToken);
 
-    public SkillsReadReferenceResponse SkillsReadReference(SkillsReadReferenceRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SkillsReadReferenceResponse>("skills.read_reference", request ?? new SkillsReadReferenceRequest(), cancellationToken);
+    public SkillsReadReferenceResponse SkillsReadReference(SkillsReadReferenceRequest request, CancellationToken cancellationToken = default) =>
+        Call<SkillsReadReferenceResponse>("skills.read_reference", request, cancellationToken);
 
     /// <summary>The async form of `SkillsReadReference`.</summary>
-    public Task<SkillsReadReferenceResponse> SkillsReadReferenceAsync(SkillsReadReferenceRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SkillsReadReferenceResponse>("skills.read_reference", request ?? new SkillsReadReferenceRequest(), cancellationToken);
+    public Task<SkillsReadReferenceResponse> SkillsReadReferenceAsync(SkillsReadReferenceRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SkillsReadReferenceResponse>("skills.read_reference", request, cancellationToken);
 
     public SkillsRegisterResponse SkillsRegister(SkillsRegisterRequest request, CancellationToken cancellationToken = default) =>
         Call<SkillsRegisterResponse>("skills.register", request, cancellationToken);
@@ -3088,12 +3088,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SqliteDsnParseResponse> SqliteDsnParseAsync(SqliteDsnParseRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SqliteDsnParseResponse>("sqlite.dsn.parse", request, cancellationToken);
 
-    public SqlitePathIsMemoryResponse SqlitePathIsMemory(SqlitePathIsMemoryRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SqlitePathIsMemoryResponse>("sqlite.path_is_memory", request ?? new SqlitePathIsMemoryRequest(), cancellationToken);
+    public SqlitePathIsMemoryResponse SqlitePathIsMemory(SqlitePathIsMemoryRequest request, CancellationToken cancellationToken = default) =>
+        Call<SqlitePathIsMemoryResponse>("sqlite.path_is_memory", request, cancellationToken);
 
     /// <summary>The async form of `SqlitePathIsMemory`.</summary>
-    public Task<SqlitePathIsMemoryResponse> SqlitePathIsMemoryAsync(SqlitePathIsMemoryRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SqlitePathIsMemoryResponse>("sqlite.path_is_memory", request ?? new SqlitePathIsMemoryRequest(), cancellationToken);
+    public Task<SqlitePathIsMemoryResponse> SqlitePathIsMemoryAsync(SqlitePathIsMemoryRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SqlitePathIsMemoryResponse>("sqlite.path_is_memory", request, cancellationToken);
 
     public StorageCallbackPlanResponse StorageCallbackPlan(StorageCallbackPlanRequest request, CancellationToken cancellationToken = default) =>
         Call<StorageCallbackPlanResponse>("storage.callback.plan", request, cancellationToken);
@@ -3139,19 +3139,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<SubagentTaskPrepareResponse> SubagentTaskPrepareAsync(SubagentTaskPrepareRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SubagentTaskPrepareResponse>("subagent.task.prepare", request, cancellationToken);
 
-    public SubagentTaskSchemaResponse SubagentTaskSchema(SubagentTaskSchemaRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<SubagentTaskSchemaResponse>("subagent.task.schema", request ?? new SubagentTaskSchemaRequest(), cancellationToken);
+    public SubagentTaskSchemaResponse SubagentTaskSchema(SubagentTaskSchemaRequest request, CancellationToken cancellationToken = default) =>
+        Call<SubagentTaskSchemaResponse>("subagent.task.schema", request, cancellationToken);
 
     /// <summary>The async form of `SubagentTaskSchema`.</summary>
-    public Task<SubagentTaskSchemaResponse> SubagentTaskSchemaAsync(SubagentTaskSchemaRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<SubagentTaskSchemaResponse>("subagent.task.schema", request ?? new SubagentTaskSchemaRequest(), cancellationToken);
+    public Task<SubagentTaskSchemaResponse> SubagentTaskSchemaAsync(SubagentTaskSchemaRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SubagentTaskSchemaResponse>("subagent.task.schema", request, cancellationToken);
 
-    public ToolAcceptsSecretPathResponse ToolAcceptsSecretPath(ToolAcceptsSecretPathRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ToolAcceptsSecretPathResponse>("tool.accepts_secret_path", request ?? new ToolAcceptsSecretPathRequest(), cancellationToken);
+    public ToolAcceptsSecretPathResponse ToolAcceptsSecretPath(ToolAcceptsSecretPathRequest request, CancellationToken cancellationToken = default) =>
+        Call<ToolAcceptsSecretPathResponse>("tool.accepts_secret_path", request, cancellationToken);
 
     /// <summary>The async form of `ToolAcceptsSecretPath`.</summary>
-    public Task<ToolAcceptsSecretPathResponse> ToolAcceptsSecretPathAsync(ToolAcceptsSecretPathRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ToolAcceptsSecretPathResponse>("tool.accepts_secret_path", request ?? new ToolAcceptsSecretPathRequest(), cancellationToken);
+    public Task<ToolAcceptsSecretPathResponse> ToolAcceptsSecretPathAsync(ToolAcceptsSecretPathRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ToolAcceptsSecretPathResponse>("tool.accepts_secret_path", request, cancellationToken);
 
     public ToolExecutionMetadataNormalizeResponse ToolExecutionMetadataNormalize(ToolExecutionMetadataNormalizeRequest request, CancellationToken cancellationToken = default) =>
         Call<ToolExecutionMetadataNormalizeResponse>("tool.execution_metadata.normalize", request, cancellationToken);
@@ -3168,12 +3168,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<ToolFromDescriptorsResponse> ToolFromDescriptorsAsync(ToolFromDescriptorsRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<ToolFromDescriptorsResponse>("tool.from_descriptors", request, cancellationToken);
 
-    public ToolNamesValidateResponse ToolNamesValidate(ToolNamesValidateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ToolNamesValidateResponse>("tool.names.validate", request ?? new ToolNamesValidateRequest(), cancellationToken);
+    public ToolNamesValidateResponse ToolNamesValidate(ToolNamesValidateRequest request, CancellationToken cancellationToken = default) =>
+        Call<ToolNamesValidateResponse>("tool.names.validate", request, cancellationToken);
 
     /// <summary>The async form of `ToolNamesValidate`.</summary>
-    public Task<ToolNamesValidateResponse> ToolNamesValidateAsync(ToolNamesValidateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ToolNamesValidateResponse>("tool.names.validate", request ?? new ToolNamesValidateRequest(), cancellationToken);
+    public Task<ToolNamesValidateResponse> ToolNamesValidateAsync(ToolNamesValidateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ToolNamesValidateResponse>("tool.names.validate", request, cancellationToken);
 
     /// <summary>A tool definition as an OpenAI function tool.</summary>
     public ToolOpenaiToolResponse ToolOpenaiTool(ToolOpenaiToolRequest request, CancellationToken cancellationToken = default) =>
@@ -3200,12 +3200,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
         CallAsync<ToolOperationResultResponse>("tool.operation.result", request, cancellationToken);
 
     /// <summary>Name, description and parameters JSON Schema of a host function tool from the facts a host reads off its function; explicit values always win. Defaults: the function name (else 'primitive'), the docstring (else '&lt;entity_type&gt;: &lt;name&gt;'). self/cls and variadic parameters are skipped; a parameter whose name contains token, secret, key, password, auth or credential is marked x-ish-secret-input; one without a default is required; a non-null default becomes the property default.</summary>
-    public ToolSchemaFromSignatureResponse ToolSchemaFromSignature(ToolSchemaFromSignatureRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<ToolSchemaFromSignatureResponse>("tool.schema_from_signature", request ?? new ToolSchemaFromSignatureRequest(), cancellationToken);
+    public ToolSchemaFromSignatureResponse ToolSchemaFromSignature(ToolSchemaFromSignatureRequest request, CancellationToken cancellationToken = default) =>
+        Call<ToolSchemaFromSignatureResponse>("tool.schema_from_signature", request, cancellationToken);
 
     /// <summary>The async form of `ToolSchemaFromSignature`.</summary>
-    public Task<ToolSchemaFromSignatureResponse> ToolSchemaFromSignatureAsync(ToolSchemaFromSignatureRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<ToolSchemaFromSignatureResponse>("tool.schema_from_signature", request ?? new ToolSchemaFromSignatureRequest(), cancellationToken);
+    public Task<ToolSchemaFromSignatureResponse> ToolSchemaFromSignatureAsync(ToolSchemaFromSignatureRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ToolSchemaFromSignatureResponse>("tool.schema_from_signature", request, cancellationToken);
 
     public TraceContextChildResponse TraceContextChild(TraceContextChildRequest request, CancellationToken cancellationToken = default) =>
         Call<TraceContextChildResponse>("trace.context.child", request, cancellationToken);
@@ -3242,12 +3242,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<WebFetchPageResponse> WebFetchPageAsync(WebFetchPageRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<WebFetchPageResponse>("web.fetch_page", request, cancellationToken);
 
-    public WebToolsResponse WebTools(WebToolsRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<WebToolsResponse>("web.tools", request ?? new WebToolsRequest(), cancellationToken);
+    public WebToolsResponse WebTools(WebToolsRequest request, CancellationToken cancellationToken = default) =>
+        Call<WebToolsResponse>("web.tools", request, cancellationToken);
 
     /// <summary>The async form of `WebTools`.</summary>
-    public Task<WebToolsResponse> WebToolsAsync(WebToolsRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<WebToolsResponse>("web.tools", request ?? new WebToolsRequest(), cancellationToken);
+    public Task<WebToolsResponse> WebToolsAsync(WebToolsRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<WebToolsResponse>("web.tools", request, cancellationToken);
 
     public WorkflowApproveResponse WorkflowApprove(WorkflowApproveRequest request, CancellationToken cancellationToken = default) =>
         Call<WorkflowApproveResponse>("workflow.approve", request, cancellationToken);
@@ -3319,12 +3319,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<WorkflowGraphConfigureResponse> WorkflowGraphConfigureAsync(WorkflowGraphConfigureRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<WorkflowGraphConfigureResponse>("workflow.graph.configure", request, cancellationToken);
 
-    public WorkflowGraphCreateResponse WorkflowGraphCreate(WorkflowGraphCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<WorkflowGraphCreateResponse>("workflow.graph.create", request ?? new WorkflowGraphCreateRequest(), cancellationToken);
+    public WorkflowGraphCreateResponse WorkflowGraphCreate(WorkflowGraphCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<WorkflowGraphCreateResponse>("workflow.graph.create", request, cancellationToken);
 
     /// <summary>The async form of `WorkflowGraphCreate`.</summary>
-    public Task<WorkflowGraphCreateResponse> WorkflowGraphCreateAsync(WorkflowGraphCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<WorkflowGraphCreateResponse>("workflow.graph.create", request ?? new WorkflowGraphCreateRequest(), cancellationToken);
+    public Task<WorkflowGraphCreateResponse> WorkflowGraphCreateAsync(WorkflowGraphCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<WorkflowGraphCreateResponse>("workflow.graph.create", request, cancellationToken);
 
     public WorkflowGraphSetReducerResponse WorkflowGraphSetReducer(WorkflowGraphSetReducerRequest request, CancellationToken cancellationToken = default) =>
         Call<WorkflowGraphSetReducerResponse>("workflow.graph.set_reducer", request, cancellationToken);
@@ -3334,19 +3334,19 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
         CallAsync<WorkflowGraphSetReducerResponse>("workflow.graph.set_reducer", request, cancellationToken);
 
     /// <summary>Give exactly one of graph and handle.</summary>
-    public WorkflowGraphValidateResponse WorkflowGraphValidate(WorkflowGraphValidateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<WorkflowGraphValidateResponse>("workflow.graph.validate", request ?? new WorkflowGraphValidateRequest(), cancellationToken);
+    public WorkflowGraphValidateResponse WorkflowGraphValidate(WorkflowGraphValidateRequest request, CancellationToken cancellationToken = default) =>
+        Call<WorkflowGraphValidateResponse>("workflow.graph.validate", request, cancellationToken);
 
     /// <summary>The async form of `WorkflowGraphValidate`.</summary>
-    public Task<WorkflowGraphValidateResponse> WorkflowGraphValidateAsync(WorkflowGraphValidateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<WorkflowGraphValidateResponse>("workflow.graph.validate", request ?? new WorkflowGraphValidateRequest(), cancellationToken);
+    public Task<WorkflowGraphValidateResponse> WorkflowGraphValidateAsync(WorkflowGraphValidateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<WorkflowGraphValidateResponse>("workflow.graph.validate", request, cancellationToken);
 
-    public WorkflowPositionsCreateResponse WorkflowPositionsCreate(WorkflowPositionsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<WorkflowPositionsCreateResponse>("workflow.positions.create", request ?? new WorkflowPositionsCreateRequest(), cancellationToken);
+    public WorkflowPositionsCreateResponse WorkflowPositionsCreate(WorkflowPositionsCreateRequest request, CancellationToken cancellationToken = default) =>
+        Call<WorkflowPositionsCreateResponse>("workflow.positions.create", request, cancellationToken);
 
     /// <summary>The async form of `WorkflowPositionsCreate`.</summary>
-    public Task<WorkflowPositionsCreateResponse> WorkflowPositionsCreateAsync(WorkflowPositionsCreateRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<WorkflowPositionsCreateResponse>("workflow.positions.create", request ?? new WorkflowPositionsCreateRequest(), cancellationToken);
+    public Task<WorkflowPositionsCreateResponse> WorkflowPositionsCreateAsync(WorkflowPositionsCreateRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<WorkflowPositionsCreateResponse>("workflow.positions.create", request, cancellationToken);
 
     public WorkflowPositionsNextResponse WorkflowPositionsNext(WorkflowPositionsNextRequest request, CancellationToken cancellationToken = default) =>
         Call<WorkflowPositionsNextResponse>("workflow.positions.next", request, cancellationToken);
@@ -3369,12 +3369,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<WorkflowRejectResponse> WorkflowRejectAsync(WorkflowRejectRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<WorkflowRejectResponse>("workflow.reject", request, cancellationToken);
 
-    public WorkflowRetryPolicyResponse WorkflowRetryPolicy(WorkflowRetryPolicyRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<WorkflowRetryPolicyResponse>("workflow.retry_policy", request ?? new WorkflowRetryPolicyRequest(), cancellationToken);
+    public WorkflowRetryPolicyResponse WorkflowRetryPolicy(WorkflowRetryPolicyRequest request, CancellationToken cancellationToken = default) =>
+        Call<WorkflowRetryPolicyResponse>("workflow.retry_policy", request, cancellationToken);
 
     /// <summary>The async form of `WorkflowRetryPolicy`.</summary>
-    public Task<WorkflowRetryPolicyResponse> WorkflowRetryPolicyAsync(WorkflowRetryPolicyRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<WorkflowRetryPolicyResponse>("workflow.retry_policy", request ?? new WorkflowRetryPolicyRequest(), cancellationToken);
+    public Task<WorkflowRetryPolicyResponse> WorkflowRetryPolicyAsync(WorkflowRetryPolicyRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<WorkflowRetryPolicyResponse>("workflow.retry_policy", request, cancellationToken);
 
     public WorkflowRunStepResponse WorkflowRunStep(WorkflowRunStepRequest request, CancellationToken cancellationToken = default) =>
         Call<WorkflowRunStepResponse>("workflow.run_step", request, cancellationToken);
@@ -3390,12 +3390,12 @@ public sealed partial class IshClient : IDisposable, IAsyncDisposable
     public Task<WorkflowStepCacheKeyResponse> WorkflowStepCacheKeyAsync(WorkflowStepCacheKeyRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<WorkflowStepCacheKeyResponse>("workflow.step_cache_key", request, cancellationToken);
 
-    public WorkflowStepDecisionResponse WorkflowStepDecision(WorkflowStepDecisionRequest? request = null, CancellationToken cancellationToken = default) =>
-        Call<WorkflowStepDecisionResponse>("workflow.step_decision", request ?? new WorkflowStepDecisionRequest(), cancellationToken);
+    public WorkflowStepDecisionResponse WorkflowStepDecision(WorkflowStepDecisionRequest request, CancellationToken cancellationToken = default) =>
+        Call<WorkflowStepDecisionResponse>("workflow.step_decision", request, cancellationToken);
 
     /// <summary>The async form of `WorkflowStepDecision`.</summary>
-    public Task<WorkflowStepDecisionResponse> WorkflowStepDecisionAsync(WorkflowStepDecisionRequest? request = null, CancellationToken cancellationToken = default) =>
-        CallAsync<WorkflowStepDecisionResponse>("workflow.step_decision", request ?? new WorkflowStepDecisionRequest(), cancellationToken);
+    public Task<WorkflowStepDecisionResponse> WorkflowStepDecisionAsync(WorkflowStepDecisionRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<WorkflowStepDecisionResponse>("workflow.step_decision", request, cancellationToken);
 
     public WorkflowStepInputMatchesResponse WorkflowStepInputMatches(WorkflowStepInputMatchesRequest request, CancellationToken cancellationToken = default) =>
         Call<WorkflowStepInputMatchesResponse>("workflow.step_input_matches", request, cancellationToken);

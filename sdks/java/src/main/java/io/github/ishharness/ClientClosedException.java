@@ -8,13 +8,16 @@ import java.util.*;
 /** A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK. */
 public final class ClientClosedException extends IshException {
   /** A ClientClosed error (code client_closed) with its details. */
-  public ClientClosedException(String message, JsonNode details) {
-    super(message, "client_closed", details);
+  public ClientClosedException(String message, ClientClosedDetails details) {
+    super(message, "client_closed", ClientClosedDetails.encode(details));
   }
 
   ClientClosedException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ClientClosedDetails typedDetails() {
+    return ClientClosedDetails.decode(details);
+  }
 }

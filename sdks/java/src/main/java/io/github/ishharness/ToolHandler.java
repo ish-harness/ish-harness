@@ -13,13 +13,13 @@ public final class ToolHandler {
   /** The handler as a blocking function: it runs to completion on the worker that serves the request. */
   @FunctionalInterface
   public interface Blocking {
-    JsonNode handle(String name, JsonNode arguments, CompletableFuture<Void> cancel) throws Exception;
+    JsonNode handle(String name, JsonNode arguments, Cancellation cancel) throws Exception;
   }
 
   /** The handler as an asynchronous function: it answers with a future (usable with the async forms of the calls). */
   @FunctionalInterface
   public interface Async {
-    CompletableFuture<JsonNode> handleAsync(String name, JsonNode arguments, CompletableFuture<Void> cancel) throws Exception;
+    CompletableFuture<JsonNode> handleAsync(String name, JsonNode arguments, Cancellation cancel) throws Exception;
   }
 
   private final Async function;
@@ -43,17 +43,17 @@ public final class ToolHandler {
   }
 
   /** The route that serves this handler's requests. */
-  Session.Route route(IshClient client) {
+  Session.Route route(Client client) {
     return (name, arguments, cancel, id) -> Session.work(function.handleAsync(name, arguments, cancel).thenApply(value -> value), asynchronous);
   }
 
   /** A route serving every callback name from a table of handlers (a name not in the table is not registered). */
-  static Session.Route table(IshClient client, Map<String, ToolHandler> handlers) {
+  static Session.Route table(Client client, Map<String, ToolHandler> handlers) {
     return (name, arguments, cancel, id) -> Optional.ofNullable(handlers.get(name)).orElseThrow(() -> client.require("handler", "not_registered", name)).route(client).serve(name, arguments, cancel, id);
   }
 
   /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */
-  static Session.Route selected(IshClient client, Map<String, ToolHandler> handlers, String field, String subject) {
+  static Session.Route selected(Client client, Map<String, ToolHandler> handlers, String field, String subject) {
     return (name, arguments, cancel, id) -> {
       String key = arguments.path(field).asText("");
       return Optional.ofNullable(handlers.get(key)).orElseThrow(() -> client.require(subject, "not_registered", key)).route(client).serve(key, arguments, cancel, id);

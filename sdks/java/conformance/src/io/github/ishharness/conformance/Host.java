@@ -17,14 +17,14 @@ import java.util.function.Function;
 public final class Host {
   public static final ObjectMapper MAPPER = new ObjectMapper();
   public static final JsonNodeFactory F = JsonNodeFactory.instance;
-  private static IshClient client;
+  private static Client client;
 
   private Host() {}
 
   /** The one client of the runner. */
-  public static synchronized IshClient client() {
+  public static synchronized Client client() {
     if (client == null) {
-      client = IshClient.open(ClientOptions.builder().build());
+      client = Client.open(ClientOptions.builder().build());
     }
     return client;
   }
@@ -136,7 +136,7 @@ public final class Host {
   }
 
   /** One agent run with the handlers given; the typed response as JSON. */
-  public static JsonNode runAgent(JsonNode request, AgentHandlers handlers, CompletableFuture<Void> cancel) {
+  public static JsonNode runAgent(JsonNode request, AgentHandlers handlers, Cancellation cancel) {
     AgentRunRequest typedRequest;
     try {
       typedRequest = agentRequest(request);
@@ -147,7 +147,7 @@ public final class Host {
   }
 
   /** One streamed agent run: `onEvent` sees every event as it is pulled; the run's response (null node after an early stop). */
-  public static JsonNode streamAgent(JsonNode request, AgentHandlers handlers, CompletableFuture<Void> cancel, java.util.function.Consumer<JsonNode> onEvent) {
+  public static JsonNode streamAgent(JsonNode request, AgentHandlers handlers, Cancellation cancel, java.util.function.Consumer<JsonNode> onEvent) {
     AgentStream stream = client().agentStream(agentRequest(request), handlers, cancel);
     IshException failure = null;
     try {

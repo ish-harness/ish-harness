@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from csharp_util import BANNER, camel, doc, lit, member, pascal
+from pathlib import Path
+
+from csharp_util import BANNER, camel, doc, lit, member, pascal, tpl
+
+HERE = Path(__file__).resolve().parent
 
 USINGS = ("#nullable enable\n\nusing System.Text.Json;\nusing System.Text.Json.Nodes;\nusing System.Text.Json.Serialization;\n\nnamespace Ish.Harness;\n\n")
 RESERVED_FACADE_MEMBERS = {"Create", "CreateAsync", "Attach", "Borrow", "HandleId", "Close", "CloseAsync", "Dispose", "WithEngine"}
@@ -66,12 +70,9 @@ class ClassesMixin:
                 lines.append(f"request = request with {{ {m} = Codec.Or(request.{m}, {value}) }};")
         return "".join(f"{indent}{line}\n" for line in lines)
 
-    def request_param(self, rq: str | None, last_required: bool = False) -> tuple[str, str]:
-        """(parameter text, statement that defaults it): a request with no required member may be left out."""
-        t = rq or "JsonElement"
-        if rq and not last_required and self.optional_request(rq):
-            return f"{t}? request = null", f"        request ??= new {t}();\n"
-        return f"{t} request", ""
+    def request_param(self, rq: str | None) -> tuple[str, str]:
+        """(parameter text, statement that defaults it): every call takes its one typed request, never optional."""
+        return f"{rq or 'JsonElement'} request", ""
 
     # ---- facades ----
     def facade_cs(self, f: dict) -> str:
@@ -84,9 +85,9 @@ class ClassesMixin:
             fields = "".join(f"    public {self.opt_ty(i['type'])}? {pascal(i['name'])} {{ get; init; }}\n\n" for i in opt_items)
             out.append(f"/// <summary>Values the constructor of `{n}` carries and a request that leaves them unset gets.</summary>\npublic sealed record {n}Options\n{{\n{fields.rstrip(chr(10))}\n}}\n\n")
         opts_ty = f"{n}Options"
-        opts_param = f", {opts_ty}? options = null" if has_opts else ""
+        opts_param = f", {opts_ty} options" if has_opts else ""
         created_ty = creator["response"] if f["properties"] else None
-        fields = ["    private readonly IshClient _client;\n", "    private readonly HandleCell _handle;\n"]
+        fields = ["    private readonly Client _client;\n", "    private readonly HandleCell _handle;\n"]
         if has_opts:
             fields.append(f"    private readonly {opts_ty} _options;\n")
         if created_ty:
@@ -98,31 +99,31 @@ class ClassesMixin:
         handleless = not f["handle_kind"] and not f["uses_handle"]
         ctor_init = ["        _client = client;", "        _handle = handle;"]
         if has_opts:
-            ctor_init.append(f"        _options = options ?? new {opts_ty}();")
+            ctor_init.append("        _options = options;")
         if created_ty:
             ctor_init.append("        _created = created;")
         body = []
         if handleless:
-            body.append(f"    /// <summary>A {n} of this client: it needs no handle.</summary>\n    public {n}(IshClient client{opts_param})\n    {{\n"
+            body.append(f"    /// <summary>A {n} of this client: it needs no handle.</summary>\n    public {n}(Client client{opts_param})\n    {{\n"
                         + "\n".join(x.replace("handle;", f"new HandleCell(\"\", false, {lit(n)});") for x in ctor_init) + "\n    }\n")
         else:
-            body.append(f"    private {n}(IshClient client, HandleCell handle, {opts_ty + '?' if has_opts else 'object?'} options, {(created_ty or 'object') + '?'} created)\n    {{\n" + "\n".join(ctor_init) + "\n    }\n")
+            body.append(f"    private {n}(Client client, HandleCell handle, {opts_ty if has_opts else 'object?'} options, {(created_ty or 'object') + '?'} created)\n    {{\n" + "\n".join(ctor_init) + "\n    }\n")
         if creator:
             rq, rs = creator["request"], creator["response"]
             hf = self.fld(rs, "handle")
             hm = member(hf["name"], rs)
             _, optional = self.field_ty(self.T[rs], hf)
             handle_expr = f'response.{hm} ?? Errors.Host<string>(null, "the creator answered no handle")' if optional else f"response.{hm}"
-            param, default = self.request_param(rq, False)
-            body.append(f"\n    /// <summary>Creates the handle (`{creator['op']}`) and owns it.</summary>\n    public static {n} Create(IshClient client, {param}{opts_param}, CancellationToken cancellationToken = default)\n    {{\n{default}"
+            param, default = self.request_param(rq)
+            body.append(f"\n    /// <summary>Creates the handle (`{creator['op']}`) and owns it.</summary>\n    public static {n} Create(Client client, {param}{opts_param}, CancellationToken cancellationToken = default)\n    {{\n{default}"
                         f"        var response = client.Call<{rs}>({lit(creator['op'])}, request, cancellationToken);\n"
                         f"        return new {n}(client, new HandleCell({handle_expr}, true, {lit(n)}), {'options' if has_opts else 'null'}, {'response' if created_ty else 'null'});\n    }}\n\n"
-                        f"    /// <summary>The async form of `Create`.</summary>\n    public static Task<{n}> CreateAsync(IshClient client, {param}{opts_param}, CancellationToken cancellationToken = default) =>\n        Task.Run(() => Create(client, request{', options' if has_opts else ''}, cancellationToken));\n")
+                        f"    /// <summary>The async form of `Create`.</summary>\n    public static Task<{n}> CreateAsync(Client client, {param}{opts_param}, CancellationToken cancellationToken = default) =>\n        Task.Run(() => Create(client, request{', options' if has_opts else ''}, cancellationToken));\n")
         if f["handle_kind"]:
-            body.append(f"\n    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>\n    public static {n} Attach(IshClient client, string handle{opts_param}) =>\n"
+            body.append(f"\n    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>\n    public static {n} Attach(Client client, string handle{opts_param}) =>\n"
                         f"        new(client, new HandleCell(handle, true, {lit(n)}), {'options' if has_opts else 'null'}, null);\n")
         if f["uses_handle"]:
-            body.append(f"\n    /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>\n    public static {n} Borrow(IshClient client, string handle{opts_param}) =>\n"
+            body.append(f"\n    /// <summary>Borrows a handle another class owns; `Close` never releases it.</summary>\n    public static {n} Borrow(Client client, string handle{opts_param}) =>\n"
                         f"        new(client, new HandleCell(handle, false, {lit(n)}), {'options' if has_opts else 'null'}, null);\n")
         body.append(f"\n    /// <summary>The handle this class is bound to.</summary>\n    public string HandleId() => _handle.Id();\n\n"
                     f"    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>\n    public void Close() => _handle.Close();\n\n"
@@ -194,7 +195,7 @@ class ClassesMixin:
             src = f"({camel(h)} ?? _engine)" if f["host_engine"] == h else camel(h)
             routes += f"        if ({src} is {{ }} {camel(h)}Handler)\n        {{\n            routes[{lit(h)}] = {camel(h)}Handler.AsRoute();\n            names.Add({lit(h)});\n        }}\n"
         prepare = (f"    private Prepared {n}Prepare({rq} request{decl_params})\n    {{\n{fills}{clear}        var routes = new Dictionary<string, Route>();\n        var names = new List<string>();\n{routes}"
-                   f"        return new Prepared(\"ish_ffi_call_with_completion_handlers\", IshClient.HandlersPayload({lit(m['op'])}, request, names), routes, null, 0);\n    }}\n")
+                   f"        return new Prepared(\"ish_ffi_call_with_completion_handlers\", Client.HandlersPayload({lit(m['op'])}, request, names), routes, null, 0);\n    }}\n")
         param, default = self.request_param(rq)
         blocking_ret, async_ret = ("void", "Task") if rt is None else (rt, f"Task<{rt}>")
         tail = "" if rt is None else f"        return {extract};\n"
@@ -248,7 +249,7 @@ class ClassesMixin:
         prepare = (f"    private Prepared {n}Prepare({rq} request, IReadOnlyDictionary<string, ToolHandler> handlers)\n    {{\n{fills}"
                    "        var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();\n"
                    "        var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());\n"
-                   f"        return new Prepared(\"ish_ffi_call_with_completion_handlers\", IshClient.HandlersPayload({lit(m['op'])}, request, names), routes, null, 0);\n    }}\n")
+                   f"        return new Prepared(\"ish_ffi_call_with_completion_handlers\", Client.HandlersPayload({lit(m['op'])}, request, names), routes, null, 0);\n    }}\n")
         blocking_ret, async_ret = ("void", "Task") if rt is None else (rt, f"Task<{rt}>")
         tail = "" if rt is None else f"        return {extract};\n"
         return (doc(f"Runs `{m['op']}` with one host handler per registered name (the names `Register` answered).", "    ")
@@ -308,8 +309,8 @@ class ClassesMixin:
         names = (f"handlers.Keys{listed}.OrderBy(k => k, StringComparer.Ordinal).ToList()" if names_ty["k"] == "string"
                  else f"handlers.Keys{listed}.OrderBy(k => k, StringComparer.Ordinal).Select(k => new {names_ty['name']}(k)).ToList()")
         names_member = member(names_field["name"], c["request"])
-        cls = (doc(c["doc"]) + f"public sealed class {n} : IDisposable, IAsyncDisposable\n{{\n    private readonly IshClient _client;\n    private readonly HandleCell _handle;\n\n"
-               f"    internal {n}(IshClient client, HandleCell handle)\n    {{\n        _client = client;\n        _handle = handle;\n    }}\n\n"
+        cls = (doc(c["doc"]) + f"public sealed class {n} : IDisposable, IAsyncDisposable\n{{\n    private readonly Client _client;\n    private readonly HandleCell _handle;\n\n"
+               f"    internal {n}(Client client, HandleCell handle)\n    {{\n        _client = client;\n        _handle = handle;\n    }}\n\n"
                f"    /// <summary>The handle of the opened object.</summary>\n    public string HandleId() => _handle.Id();\n\n"
                f"    /// <summary>Releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.</summary>\n    public void Close() => _handle.Close();\n\n"
                f"    /// <summary>The async form of `Close`.</summary>\n    public Task CloseAsync() => Task.Run(Close);\n\n"
@@ -342,8 +343,8 @@ class ClassesMixin:
 
     def agent_cs(self) -> str:
         ah = self.d["runtime"]["agent_handlers"]
-        mask_lines = "".join(
-            f"        if (handlers.{pascal(f['name'])} is {{ }} {camel(f['name'])})\n        {{\n            mask |= {f['mask']};\n            routes[{lit(f['callback'])}] = {camel(f['name'])}.AsRoute();\n        }}\n"
+        mask_table = "".join(
+            f"            ({f['mask']}u, {lit(f['callback'])}, handlers.{pascal(f['name'])}?.AsRoute()),\n"
             for f in ah["fields"] if f.get("mask"))
         classes, openers = [], []
         for c in self.d["entry_classes"]:
@@ -351,59 +352,10 @@ class ClassesMixin:
             classes.append(cls)
             openers.append(opener)
         event_ty = self.cs(self.fld("AgentStreamAdvanceResponse", "event")["type"])
-        return (BANNER + USINGS + f'''public sealed partial class IshClient
+        compose = tpl((HERE / "csharp" / "Compose.cs").read_text(encoding="utf-8"), mask_table=mask_table)
+        return (BANNER + USINGS + f'''public sealed partial class Client
 {{
-    /// <summary>Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names.</summary>
-    private (string Request, Dictionary<string, Route> Routes, uint Mask) ComposeAgent(AgentRunRequest request, AgentHandlers handlers, CancellationToken cancel)
-    {{
-        var primitives = new List<object>();
-        var table = new List<ToolHandler>();
-        var served = handlers.Tools.Select(t => ("tool", t.Descriptor.Name, (object)t.Descriptor, t.Handler))
-            .Concat(handlers.Workflows.Select(w => ("workflow", w.Descriptor.Name, (object)w.Descriptor, w.Handler)))
-            .Concat(handlers.HostSubagents.Select(s => ("host_subagent", s.Descriptor.Name, (object)s.Descriptor, s.Handler)));
-        foreach (var (kind, name, descriptor, handler) in served)
-        {{
-            primitives.Add(new Dictionary<string, object?> {{ ["kind"] = kind, ["name"] = name, ["has_executor"] = true, ["descriptor"] = descriptor }});
-            table.Add(handler);
-        }}
-        var host = new Dictionary<string, object?> {{ ["primitives"] = primitives }};
-        if (handlers.HostPersistence.Count > 0) host["persistence_hooks"] = handlers.HostPersistence.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
-        var modelArguments = new List<object>();
-        foreach (var (field, given) in new[] {{ ("model_provider", handlers.Model is not null), ("draft_model_provider", handlers.DraftModel is not null) }})
-        {{
-            if (given) modelArguments.Add(new Dictionary<string, object?> {{ ["field"] = field, ["host_provider"] = true, ["config"] = request.Model is not null }});
-        }}
-        if (modelArguments.Count > 0)
-        {{
-            host["model_arguments"] = modelArguments;
-            host["model_provider_options"] = request.Model;
-        }}
-        RequireOpen();
-        var composed = Runtime.NativeCall("agent.request.compose", Codec.Encode(new Dictionary<string, object?> {{ ["request"] = request, ["host"] = host }}), cancel);
-        var order = new List<string>();
-        if (composed.ValueKind == JsonValueKind.Object && composed.TryGetProperty("primitive_order", out var listed) && listed.ValueKind == JsonValueKind.Array)
-        {{
-            foreach (var item in listed.EnumerateArray())
-            {{
-                if (item.ValueKind == JsonValueKind.String) order.Add(item.GetString()!);
-            }}
-        }}
-        var routes = new Dictionary<string, Route>();
-        var subagents = new Dictionary<string, ToolHandler>();
-        var tools = new Dictionary<string, ToolHandler>();
-        for (var index = 0; index < table.Count && index < order.Count; index++)
-        {{
-            if (index < handlers.Tools.Count + handlers.Workflows.Count) tools[order[index]] = table[index];
-            else subagents[order[index]] = table[index];
-        }}
-        foreach (var (name, handler) in tools) routes[name] = handler.AsRoute();
-        if (subagents.Count > 0) routes["__ish_host_subagent"] = ToolHandler.Selected(subagents, "subagent_name", "subagent");
-        if (handlers.HostPersistence.Count > 0) routes["__ish_host_persistence"] = ToolHandler.Selected(handlers.HostPersistence, "hook", "host_persistence");
-        uint mask = 0;
-{mask_lines}        var requestText = composed.ValueKind == JsonValueKind.Object && composed.TryGetProperty("request", out var composedRequest) ? composedRequest.GetRawText() : "null";
-        return (requestText, routes, mask);
-    }}
-
+{compose}
     /// <summary>Runs the agent (`agent.run`): the request, the handlers and the cancellation token.</summary>
     public AgentRunResponse AgentRun(AgentRunRequest request, AgentHandlers handlers, CancellationToken cancellationToken = default)
     {{
@@ -447,12 +399,12 @@ class ClassesMixin:
 /// <summary>One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration, `Result` and `Close`.</summary>
 public sealed class AgentStream : IEnumerable<{event_ty}>, IAsyncEnumerable<{event_ty}>, IDisposable, IAsyncDisposable
 {{
-    private readonly IshClient _client;
+    private readonly Client _client;
     private readonly HandleCell _stream;
     private readonly Task<string> _done;
     private int _ended;
 
-    internal AgentStream(IshClient client, HandleCell stream, Task<string> done)
+    internal AgentStream(Client client, HandleCell stream, Task<string> done)
     {{
         _client = client;
         _stream = stream;

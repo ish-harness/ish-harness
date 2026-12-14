@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The SecretMasker class: secret_masker. */
 public final class SecretMasker implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private SecretMasker(IshClient client, HandleCell handle) {
+  private SecretMasker(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`security.masker.create`) and owns it. */
-  public static SecretMasker create(IshClient client, SecurityMaskerCreateRequest request) {
+  public static SecretMasker create(Client client, SecurityMaskerCreateRequest request) {
     SecurityMaskerCreateResponse response = client.call("security.masker.create", Json.enc(request, SecurityMaskerCreateRequest::encode), SecurityMaskerCreateResponse::decode);
     return new SecretMasker(client, new HandleCell(client, response.handle(), true, "SecretMasker"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<SecretMasker> createAsync(IshClient client, SecurityMaskerCreateRequest request) {
+  public static CompletableFuture<SecretMasker> createAsync(Client client, SecurityMaskerCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static SecretMasker attach(IshClient client, String handle) {
+  public static SecretMasker attach(Client client, String handle) {
     return new SecretMasker(client, new HandleCell(client, handle, true, "SecretMasker"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

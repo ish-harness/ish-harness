@@ -59,61 +59,66 @@ public class IshException : Exception
 
 internal static class Errors
 {
-    /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown code is the base error).</summary>
-    internal static IshException Create(string? code, string message, JsonElement details, Exception? cause) => code switch
+    private delegate IshException Make(string code, string message, JsonElement details, Exception? cause);
+
+    /// <summary>The class the catalogue gives each stable code.</summary>
+    private static readonly IReadOnlyDictionary<string, Make> Classes = new Dictionary<string, Make>
     {
-            "approval_required" => new ApprovalRequiredException("approval_required", message, details, cause),
-            "budget_exceeded" => new BudgetExceededException("budget_exceeded", message, details, cause),
-            "guardrail_violation" => new GuardrailViolationException("guardrail_violation", message, details, cause),
-            "guardrail_configuration" => new GuardrailConfigurationException("guardrail_configuration", message, details, cause),
-            "cost_configuration" => new CostConfigurationException("cost_configuration", message, details, cause),
-            "structured_output_configuration" => new StructuredOutputConfigurationException("structured_output_configuration", message, details, cause),
-            "session_history" => new SessionPersistenceException("session_history", message, details, cause),
-            "trace_error" => new TraceException("trace_error", message, details, cause),
-            "tool_execution" => new ToolExecutionException("tool_execution", message, details, cause),
-            "tool_dispatch_error" => new ToolDispatchException("tool_dispatch_error", message, details, cause),
-            "model_usage_error" => new ModelUsageException("model_usage_error", message, details, cause),
-            "model_failure" => new ModelFailureException("model_failure", message, details, cause),
-            "checkpoint_error" => new CheckpointException("checkpoint_error", message, details, cause),
-            "subagent_depth_exceeded" => new RecursionDepthExceededException("subagent_depth_exceeded", message, details, cause),
-            "subagent_cycle" => new CircularDelegationException("subagent_cycle", message, details, cause),
-            "invalid_delegation" => new InvalidDelegationException("invalid_delegation", message, details, cause),
-            "host_handle_access_denied" => new DataPlanePolicyViolationException("host_handle_access_denied", message, details, cause),
-            "data_plane_policy_violation" => new DataPlanePolicyViolationException("data_plane_policy_violation", message, details, cause),
-            "source_register_missing" => new MissingHandleException("source_register_missing", message, details, cause),
-            "missing_handle" => new MissingHandleException("missing_handle", message, details, cause),
-            "source_register_ambiguous_local" => new AmbiguityException("source_register_ambiguous_local", message, details, cause),
-            "source_register_ambiguous_inherited" => new AmbiguityException("source_register_ambiguous_inherited", message, details, cause),
-            "ambiguity" => new AmbiguityException("ambiguity", message, details, cause),
-            "source_register_policy_error" => new DataPlanePolicyException("source_register_policy_error", message, details, cause),
-            "security_policy_violation" => new SecurityPolicyException("security_policy_violation", message, details, cause),
-            "stream_cancelled" => new CancelledException("stream_cancelled", message, details, cause),
-            "handler_timeout" => new HandlerTimeoutException("handler_timeout", message, details, cause),
-            "async_handler_in_sync_call" => new AsyncHandlerInSyncCallException("async_handler_in_sync_call", message, details, cause),
-            "stream_handler_failed" => new StreamHandlerFailedException("stream_handler_failed", message, details, cause),
-            "host_callback_failed" => new HostCallbackFailedException("host_callback_failed", message, details, cause),
-            "host_callback_not_registered" => new HostCallbackNotRegisteredException("host_callback_not_registered", message, details, cause),
-            "client_closed" => new ClientClosedException("client_closed", message, details, cause),
-            "runner_closed" => new RunnerClosedException("runner_closed", message, details, cause),
-            "stream_closed" => new StreamClosedException("stream_closed", message, details, cause),
-            "stream_not_open" => new StreamNotOpenException("stream_not_open", message, details, cause),
-            "handle_closed" => new HandleClosedException("handle_closed", message, details, cause),
-            "status_lookup_not_provided" => new StatusLookupNotProvidedException("status_lookup_not_provided", message, details, cause),
-            "catalog_page_limit" => new McpCatalogException("catalog_page_limit", message, details, cause),
-            "catalog_cursor_repeated" => new McpCatalogException("catalog_cursor_repeated", message, details, cause),
-            "lifecycle_hook_failed" => new LifecycleHookFailedException("lifecycle_hook_failed", message, details, cause),
-            "manual_reconciliation_required" => new ManualReconciliationRequiredException("manual_reconciliation_required", message, details, cause),
-            "invalid_argument" => new InvalidArgumentException("invalid_argument", message, details, cause),
-            "invalid_type" => new InvalidTypeException("invalid_type", message, details, cause),
-            "revision_conflict" => new RevisionConflictException("revision_conflict", message, details, cause),
-            "blob_not_found" => new BlobNotFoundException("blob_not_found", message, details, cause),
-            "context_key_not_found" => new ContextKeyNotFoundException("context_key_not_found", message, details, cause),
-            "file_not_found" => new FileNotFoundException("file_not_found", message, details, cause),
-            "permission_denied" => new PermissionDeniedException("permission_denied", message, details, cause),
-            "not_implemented" => new UnimplementedException("not_implemented", message, details, cause),
-            "feature_disabled" => new FeatureDisabledException("feature_disabled", message, details, cause),
-        _ => new IshException(code, message, details, cause),
+        ["approval_required"] = (code, message, details, cause) => new ApprovalRequiredException(code, message, details, cause),
+        ["budget_exceeded"] = (code, message, details, cause) => new BudgetExceededException(code, message, details, cause),
+        ["guardrail_violation"] = (code, message, details, cause) => new GuardrailViolationException(code, message, details, cause),
+        ["guardrail_configuration"] = (code, message, details, cause) => new GuardrailConfigurationException(code, message, details, cause),
+        ["cost_configuration"] = (code, message, details, cause) => new CostConfigurationException(code, message, details, cause),
+        ["structured_output_configuration"] = (code, message, details, cause) => new StructuredOutputConfigurationException(code, message, details, cause),
+        ["session_history"] = (code, message, details, cause) => new SessionPersistenceException(code, message, details, cause),
+        ["trace_error"] = (code, message, details, cause) => new TraceException(code, message, details, cause),
+        ["tool_execution"] = (code, message, details, cause) => new ToolExecutionException(code, message, details, cause),
+        ["tool_dispatch_error"] = (code, message, details, cause) => new ToolDispatchException(code, message, details, cause),
+        ["model_usage_error"] = (code, message, details, cause) => new ModelUsageException(code, message, details, cause),
+        ["model_failure"] = (code, message, details, cause) => new ModelFailureException(code, message, details, cause),
+        ["checkpoint_error"] = (code, message, details, cause) => new CheckpointException(code, message, details, cause),
+        ["subagent_depth_exceeded"] = (code, message, details, cause) => new RecursionDepthExceededException(code, message, details, cause),
+        ["subagent_cycle"] = (code, message, details, cause) => new CircularDelegationException(code, message, details, cause),
+        ["invalid_delegation"] = (code, message, details, cause) => new InvalidDelegationException(code, message, details, cause),
+        ["host_handle_access_denied"] = (code, message, details, cause) => new DataPlanePolicyViolationException(code, message, details, cause),
+        ["data_plane_policy_violation"] = (code, message, details, cause) => new DataPlanePolicyViolationException(code, message, details, cause),
+        ["source_register_missing"] = (code, message, details, cause) => new MissingHandleException(code, message, details, cause),
+        ["missing_handle"] = (code, message, details, cause) => new MissingHandleException(code, message, details, cause),
+        ["source_register_ambiguous_local"] = (code, message, details, cause) => new AmbiguityException(code, message, details, cause),
+        ["source_register_ambiguous_inherited"] = (code, message, details, cause) => new AmbiguityException(code, message, details, cause),
+        ["ambiguity"] = (code, message, details, cause) => new AmbiguityException(code, message, details, cause),
+        ["source_register_policy_error"] = (code, message, details, cause) => new DataPlanePolicyException(code, message, details, cause),
+        ["security_policy_violation"] = (code, message, details, cause) => new SecurityPolicyException(code, message, details, cause),
+        ["stream_cancelled"] = (code, message, details, cause) => new CancelledException(code, message, details, cause),
+        ["handler_timeout"] = (code, message, details, cause) => new HandlerTimeoutException(code, message, details, cause),
+        ["async_handler_in_sync_call"] = (code, message, details, cause) => new AsyncHandlerInSyncCallException(code, message, details, cause),
+        ["stream_handler_failed"] = (code, message, details, cause) => new StreamHandlerFailedException(code, message, details, cause),
+        ["host_callback_failed"] = (code, message, details, cause) => new HostCallbackFailedException(code, message, details, cause),
+        ["host_callback_not_registered"] = (code, message, details, cause) => new HostCallbackNotRegisteredException(code, message, details, cause),
+        ["client_closed"] = (code, message, details, cause) => new ClientClosedException(code, message, details, cause),
+        ["runner_closed"] = (code, message, details, cause) => new RunnerClosedException(code, message, details, cause),
+        ["stream_closed"] = (code, message, details, cause) => new StreamClosedException(code, message, details, cause),
+        ["stream_not_open"] = (code, message, details, cause) => new StreamNotOpenException(code, message, details, cause),
+        ["handle_closed"] = (code, message, details, cause) => new HandleClosedException(code, message, details, cause),
+        ["status_lookup_not_provided"] = (code, message, details, cause) => new StatusLookupNotProvidedException(code, message, details, cause),
+        ["catalog_page_limit"] = (code, message, details, cause) => new McpCatalogException(code, message, details, cause),
+        ["catalog_cursor_repeated"] = (code, message, details, cause) => new McpCatalogException(code, message, details, cause),
+        ["lifecycle_hook_failed"] = (code, message, details, cause) => new LifecycleHookFailedException(code, message, details, cause),
+        ["manual_reconciliation_required"] = (code, message, details, cause) => new ManualReconciliationRequiredException(code, message, details, cause),
+        ["invalid_argument"] = (code, message, details, cause) => new InvalidArgumentException(code, message, details, cause),
+        ["invalid_type"] = (code, message, details, cause) => new InvalidTypeException(code, message, details, cause),
+        ["revision_conflict"] = (code, message, details, cause) => new RevisionConflictException(code, message, details, cause),
+        ["blob_not_found"] = (code, message, details, cause) => new BlobNotFoundException(code, message, details, cause),
+        ["context_key_not_found"] = (code, message, details, cause) => new ContextKeyNotFoundException(code, message, details, cause),
+        ["file_not_found"] = (code, message, details, cause) => new FileNotFoundException(code, message, details, cause),
+        ["permission_denied"] = (code, message, details, cause) => new PermissionDeniedException(code, message, details, cause),
+        ["not_implemented"] = (code, message, details, cause) => new UnimplementedException(code, message, details, cause),
+        ["feature_disabled"] = (code, message, details, cause) => new FeatureDisabledException(code, message, details, cause),
     };
+
+    /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown code is the base error).</summary>
+    internal static IshException Create(string? code, string message, JsonElement details, Exception? cause) =>
+        Classes.TryGetValue(code ?? "", out var make) ? make(code!, message, details, cause) : new IshException(code, message, details, cause);
 
     internal static IshException InvalidArgument(string message) => Create("invalid_argument", message, default, null);
 
@@ -138,15 +143,14 @@ internal static class Errors
     /// <summary>The typed error of a failed envelope; when the call failed because of a host request, that request's host error is the cause.</summary>
     internal static IshException FromEnvelope(JsonElement envelope, Session? session, Exception? hostCause = null)
     {
-        var message = envelope.ValueKind == JsonValueKind.Object && envelope.TryGetProperty("error", out var text) && text.ValueKind == JsonValueKind.String
-            ? text.GetString()! : "native call failed";
-        var code = envelope.ValueKind == JsonValueKind.Object && envelope.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-        var details = envelope.ValueKind == JsonValueKind.Object && envelope.TryGetProperty("details", out var d) && d.ValueKind == JsonValueKind.Object ? d : default;
-        var cause = hostCause;
-        if (session is not null && details.ValueKind == JsonValueKind.Object && details.TryGetProperty("callback_id", out var id) && id.TryGetUInt64(out var number))
-            cause = session.Failure(number);
-        return Create(code, message, details, cause);
+        var details = Codec.Member(envelope, "details", JsonValueKind.Object) ?? default;
+        var message = Codec.Member(envelope, "error", JsonValueKind.String)?.GetString() ?? "native call failed";
+        var code = Codec.Member(envelope, "code", JsonValueKind.String)?.GetString();
+        return Create(code, message, details, Cause(session, details, hostCause));
     }
+
+    private static Exception? Cause(Session? session, JsonElement details, Exception? hostCause) =>
+        session is not null && Codec.Member(details, "callback_id", JsonValueKind.Number) is { } id && id.TryGetUInt64(out var number) ? session.Failure(number) : hostCause;
 }
 
 /// <summary>The details members of an ApprovalRequired error.</summary>
@@ -226,7 +230,7 @@ public sealed record GuardrailViolationDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an GuardrailConfiguration error.</summary>
@@ -238,7 +242,7 @@ public sealed record GuardrailConfigurationDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an CostConfiguration error.</summary>
@@ -250,7 +254,7 @@ public sealed record CostConfigurationDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an StructuredOutputConfiguration error.</summary>
@@ -262,7 +266,7 @@ public sealed record StructuredOutputConfigurationDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an SessionPersistence error.</summary>
@@ -274,7 +278,7 @@ public sealed record SessionPersistenceDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an Trace error.</summary>
@@ -286,7 +290,7 @@ public sealed record TraceDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an ToolExecution error.</summary>
@@ -298,7 +302,7 @@ public sealed record ToolExecutionDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an ToolDispatch error.</summary>
@@ -342,7 +346,7 @@ public sealed record ModelUsageDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an ModelFailure error.</summary>
@@ -354,7 +358,7 @@ public sealed record ModelFailureDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an Checkpoint error.</summary>
@@ -370,7 +374,7 @@ public sealed record CheckpointDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an RecursionDepthExceeded error.</summary>
@@ -458,7 +462,7 @@ public sealed record DataPlanePolicyViolationDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an MissingHandle error.</summary>
@@ -486,7 +490,7 @@ public sealed record MissingHandleDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an Ambiguity error.</summary>
@@ -514,7 +518,7 @@ public sealed record AmbiguityDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an DataPlanePolicy error.</summary>
@@ -530,7 +534,7 @@ public sealed record DataPlanePolicyDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an SecurityPolicy error.</summary>
@@ -554,7 +558,7 @@ public sealed record SecurityPolicyDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an HostCallbackFailed error.</summary>
@@ -562,7 +566,7 @@ public sealed record HostCallbackFailedDetails
 {
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an LifecycleHookFailed error.</summary>
@@ -574,7 +578,7 @@ public sealed record LifecycleHookFailedDetails
 
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an InvalidType error.</summary>
@@ -582,7 +586,7 @@ public sealed record InvalidTypeDetails
 {
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an ContextKeyNotFound error.</summary>
@@ -590,7 +594,7 @@ public sealed record ContextKeyNotFoundDetails
 {
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an FileNotFound error.</summary>
@@ -598,7 +602,7 @@ public sealed record FileNotFoundDetails
 {
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The details members of an PermissionDenied error.</summary>
@@ -606,7 +610,7 @@ public sealed record PermissionDeniedDetails
 {
     /// <summary>The details.message member.</summary>
     [JsonPropertyName("message")]
-    public string? DetailMessage { get; init; }
+    public string? Message { get; init; }
 }
 
 /// <summary>The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: &lt;reason&gt;'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state.</summary>
@@ -649,6 +653,9 @@ public sealed class ApprovalRequiredException : IshException
 
     /// <summary>The error's details.state member (absent or of another type: null).</summary>
     public JsonElement? State => DetailJson("state");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ApprovalRequiredDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, SnapshotId = SnapshotId, Action = Action, History = History, SourceData = SourceData, InheritedSourceData = InheritedSourceData, StepName = StepName, State = State };
 }
 
 /// <summary>agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: &lt;reason&gt; (tokens: &lt;n&gt;, cost: $&lt;x.xxxx&gt;)'. details: kind, reason, total_tokens, total_cost_usd.</summary>
@@ -676,6 +683,9 @@ public sealed class BudgetExceededException : IshException
 
     /// <summary>The error's details.total_cost_usd member (absent or of another type: null).</summary>
     public double? TotalCostUsd => DetailDouble("total_cost_usd");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public BudgetExceededDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, TotalTokens = TotalTokens, TotalCostUsd = TotalCostUsd };
 }
 
 /// <summary>agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message.</summary>
@@ -703,6 +713,9 @@ public sealed class GuardrailViolationException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public GuardrailViolationDetails TypedDetails() => new() { Kind = Kind, Stage = Stage, ViolationType = ViolationType, Message = DetailMessage };
 }
 
 /// <summary>agent.run: invalid guardrail configuration. details: kind, message.</summary>
@@ -724,6 +737,9 @@ public sealed class GuardrailConfigurationException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public GuardrailConfigurationDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
 }
 
 /// <summary>agent.run: invalid cost configuration. details: kind, message.</summary>
@@ -745,6 +761,9 @@ public sealed class CostConfigurationException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public CostConfigurationDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
 }
 
 /// <summary>agent.run: invalid structured output configuration. details: kind, message.</summary>
@@ -766,6 +785,9 @@ public sealed class StructuredOutputConfigurationException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public StructuredOutputConfigurationDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
 }
 
 /// <summary>agent.run: session history could not be read or written. details: kind, message.</summary>
@@ -787,6 +809,9 @@ public sealed class SessionPersistenceException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public SessionPersistenceDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
 }
 
 /// <summary>agent.run: a trace could not be recorded. details: kind='trace', message.</summary>
@@ -808,6 +833,9 @@ public sealed class TraceException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public TraceDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
 }
 
 /// <summary>agent.run: a tool failed fatally. details: kind, message.</summary>
@@ -829,6 +857,9 @@ public sealed class ToolExecutionException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ToolExecutionDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
 }
 
 /// <summary>agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit).</summary>
@@ -862,6 +893,9 @@ public sealed class ToolDispatchException : IshException
 
     /// <summary>The error's details.limit member (absent or of another type: null).</summary>
     public long? Limit => DetailLong("limit");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ToolDispatchDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, ToolName = ToolName, ParameterName = ParameterName, CallCount = CallCount, Limit = Limit };
 }
 
 /// <summary>agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message.</summary>
@@ -886,6 +920,9 @@ public sealed class ModelUsageException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ModelUsageDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, Message = DetailMessage };
 }
 
 /// <summary>agent.run: the model backend failed. details: kind, message.</summary>
@@ -907,6 +944,9 @@ public sealed class ModelFailureException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ModelFailureDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
 }
 
 /// <summary>agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message.</summary>
@@ -931,6 +971,9 @@ public sealed class CheckpointException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public CheckpointDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, Message = DetailMessage };
 }
 
 /// <summary>A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth &lt;depth&gt; exceeded max_depth=&lt;max_depth&gt;. Delegation chain: &lt;a -&gt; b&gt;'. details: depth, max_depth, chain.</summary>
@@ -955,6 +998,9 @@ public sealed class RecursionDepthExceededException : IshException
 
     /// <summary>The error's details.chain member (absent or of another type: null).</summary>
     public IReadOnlyList<JsonElement>? Chain => DetailArray("chain");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public RecursionDepthExceededDetails TypedDetails() => new() { Depth = Depth, MaxDepth = MaxDepth, Chain = Chain };
 }
 
 /// <summary>A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it.</summary>
@@ -982,6 +1028,9 @@ public sealed class CircularDelegationException : IshException
 
     /// <summary>The error's details.target_agent member (absent or of another type: null).</summary>
     public string? TargetAgent => DetailString("target_agent");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public CircularDelegationDetails TypedDetails() => new() { Depth = Depth, MaxDepth = MaxDepth, Chain = Chain, TargetAgent = TargetAgent };
 }
 
 /// <summary>A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: &lt;reason&gt;'). details: depth, max_depth, chain.</summary>
@@ -1006,6 +1055,9 @@ public sealed class InvalidDelegationException : IshException
 
     /// <summary>The error's details.chain member (absent or of another type: null).</summary>
     public IReadOnlyList<JsonElement>? Chain => DetailArray("chain");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public InvalidDelegationDetails TypedDetails() => new() { Depth = Depth, MaxDepth = MaxDepth, Chain = Chain };
 }
 
 /// <summary>agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle.</summary>
@@ -1045,6 +1097,9 @@ public sealed class DataPlanePolicyViolationException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public DataPlanePolicyViolationDetails TypedDetails() => new() { Kind = Kind, Access = Access, CallingAgent = CallingAgent, TargetTool = TargetTool, Resource = Resource, Handle = Handle, ErrorClass = ErrorClass, Message = DetailMessage };
 }
 
 /// <summary>agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool.</summary>
@@ -1078,6 +1133,9 @@ public sealed class MissingHandleException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public MissingHandleDetails TypedDetails() => new() { Kind = Kind, Resolution = Resolution, Reference = Reference, TargetTool = TargetTool, ErrorClass = ErrorClass, Message = DetailMessage };
 }
 
 /// <summary>agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources.</summary>
@@ -1111,6 +1169,9 @@ public sealed class AmbiguityException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public AmbiguityDetails TypedDetails() => new() { Kind = Kind, Resolution = Resolution, Reference = Reference, Sources = Sources, ErrorClass = ErrorClass, Message = DetailMessage };
 }
 
 /// <summary>agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message.</summary>
@@ -1135,6 +1196,9 @@ public sealed class DataPlanePolicyException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public DataPlanePolicyDetails TypedDetails() => new() { Kind = Kind, Resolution = Resolution, Message = DetailMessage };
 }
 
 /// <summary>agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it).</summary>
@@ -1165,6 +1229,9 @@ public sealed class SecurityPolicyException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public SecurityPolicyDetails TypedDetails() => new() { Kind = Kind, TargetTool = TargetTool, ArgumentPath = ArgumentPath, Marker = Marker, Message = DetailMessage };
 }
 
 /// <summary>The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'.</summary>
@@ -1251,6 +1318,9 @@ public sealed class HostCallbackFailedException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public HostCallbackFailedDetails TypedDetails() => new() { Message = DetailMessage };
 }
 
 /// <summary>A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method ("no host handler for &lt;name&gt;", "host subagent '&lt;name&gt;' is not registered", "host persistence does not implement &lt;hook&gt;", "the connector does not implement &lt;method&gt;").</summary>
@@ -1408,6 +1478,9 @@ public sealed class LifecycleHookFailedException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public LifecycleHookFailedDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
 }
 
 /// <summary>A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message.</summary>
@@ -1460,6 +1533,9 @@ public sealed class InvalidTypeException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public InvalidTypeDetails TypedDetails() => new() { Message = DetailMessage };
 }
 
 /// <summary>A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '.</summary>
@@ -1512,6 +1588,9 @@ public sealed class ContextKeyNotFoundException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public ContextKeyNotFoundDetails TypedDetails() => new() { Message = DetailMessage };
 }
 
 /// <summary>context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message).</summary>
@@ -1530,6 +1609,9 @@ public sealed class FileNotFoundException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public FileNotFoundDetails TypedDetails() => new() { Message = DetailMessage };
 }
 
 /// <summary>skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: &lt;message&gt;'; details.message is the bare message.</summary>
@@ -1548,6 +1630,9 @@ public sealed class PermissionDeniedException : IshException
 
     /// <summary>The error's details.message member (absent or of another type: null).</summary>
     public string? DetailMessage => DetailString("message");
+
+    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
+    public PermissionDeniedDetails TypedDetails() => new() { Message = DetailMessage };
 }
 
 /// <summary>The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '&lt;scheme&gt;' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.</summary>

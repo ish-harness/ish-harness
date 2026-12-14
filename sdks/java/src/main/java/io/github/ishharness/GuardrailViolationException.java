@@ -8,31 +8,16 @@ import java.util.*;
 /** agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message. */
 public final class GuardrailViolationException extends IshException {
   /** A GuardrailViolation error (code guardrail_violation) with its details. */
-  public GuardrailViolationException(String message, JsonNode details) {
-    super(message, "guardrail_violation", details);
+  public GuardrailViolationException(String message, GuardrailViolationDetails details) {
+    super(message, "guardrail_violation", GuardrailViolationDetails.encode(details));
   }
 
   GuardrailViolationException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `stage` detail, when present and of its type. */
-  public Optional<String> stage() {
-    return Json.opt(details, "stage", Json::asString);
-  }
-
-  /** The `violation_type` detail, when present and of its type. */
-  public Optional<String> violationType() {
-    return Json.opt(details, "violation_type", Json::asString);
-  }
-
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public GuardrailViolationDetails typedDetails() {
+    return GuardrailViolationDetails.decode(details);
   }
 }

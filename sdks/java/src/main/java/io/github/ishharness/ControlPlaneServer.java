@@ -10,34 +10,34 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ControlPlaneServer class: control_plane. */
 public final class ControlPlaneServer implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
   private final ControlPlaneStartResult created;
 
-  private ControlPlaneServer(IshClient client, HandleCell handle, ControlPlaneStartResult created) {
+  private ControlPlaneServer(Client client, HandleCell handle, ControlPlaneStartResult created) {
     this.client = client;
     this.handle = handle;
     this.created = created;
   }
 
   /** Creates the handle (`control_plane.start`) and owns it. */
-  public static ControlPlaneServer create(IshClient client, ControlPlaneStartRequest request) {
+  public static ControlPlaneServer create(Client client, ControlPlaneStartRequest request) {
     ControlPlaneStartResult response = client.call("control_plane.start", Json.enc(request, ControlPlaneStartRequest::encode), ControlPlaneStartResult::decode);
     return new ControlPlaneServer(client, new HandleCell(client, response.handle(), true, "ControlPlaneServer"), response);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<ControlPlaneServer> createAsync(IshClient client, ControlPlaneStartRequest request) {
+  public static CompletableFuture<ControlPlaneServer> createAsync(Client client, ControlPlaneStartRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static ControlPlaneServer attach(IshClient client, String handle) {
+  public static ControlPlaneServer attach(Client client, String handle) {
     return new ControlPlaneServer(client, new HandleCell(client, handle, true, "ControlPlaneServer"), null);
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The McpToolSet class: uses the handle of mcp_transport. */
 public final class McpToolSet implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private McpToolSet(IshClient client, HandleCell handle) {
+  private McpToolSet(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`mcp.transport.start`) and owns it. */
-  public static McpToolSet create(IshClient client, McpTransportStartRequest request) {
+  public static McpToolSet create(Client client, McpTransportStartRequest request) {
     McpTransportStartResponse response = client.call("mcp.transport.start", Json.enc(request, McpTransportStartRequest::encode), McpTransportStartResponse::decode);
     return new McpToolSet(client, new HandleCell(client, response.handle(), true, "McpToolSet"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<McpToolSet> createAsync(IshClient client, McpTransportStartRequest request) {
+  public static CompletableFuture<McpToolSet> createAsync(Client client, McpTransportStartRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Borrows a handle another class owns; `close` never releases it. */
-  public static McpToolSet borrow(IshClient client, String handle) {
+  public static McpToolSet borrow(Client client, String handle) {
     return new McpToolSet(client, new HandleCell(client, handle, false, "McpToolSet"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

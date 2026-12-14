@@ -549,7 +549,7 @@ func callAgentSDK(
 		if err != nil {
 			return nil, err
 		}
-		req.Model = &config
+		req.Model = &config.Config
 		delete(req.AdditionalProperties, "model")
 	}
 	ctx := context.Background()
@@ -2360,9 +2360,9 @@ func runCase() (_ map[string]any, closeErr error) {
 						return nil, err
 					}
 					storageConnectorResults = map[string]any{
-						"trace_count": len(traces), "span_count": len(storedSpans), "session_message_count": len(messages),
+						"trace_count": len(traces.Traces), "span_count": len(storedSpans.Spans), "session_message_count": len(messages.Messages),
 						"snapshot_first_claim_saved": first.Saved, "snapshot_stale_claim_rejected": !stale.Saved,
-						"approval_resume_claimed": approvalClaimed, "approval_resume_duplicate_rejected": !approvalDuplicate,
+						"approval_resume_claimed": approvalClaimed, "approval_resume_duplicate_rejected": !approvalDuplicate.Claimed,
 						"approval_resume_finished": approvalFinished,
 					}
 					runID := asString(asMap(testCase["agent_options"])["checkpoint_run_id"])

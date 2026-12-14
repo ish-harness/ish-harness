@@ -10,21 +10,21 @@ import java.util.concurrent.CompletableFuture;
 
 /** The TransactionalSideEffect class: uses the handle of persistence. */
 public final class TransactionalSideEffect implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private TransactionalSideEffect(IshClient client, HandleCell handle) {
+  private TransactionalSideEffect(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Borrows a handle another class owns; `close` never releases it. */
-  public static TransactionalSideEffect borrow(IshClient client, String handle) {
+  public static TransactionalSideEffect borrow(Client client, String handle) {
     return new TransactionalSideEffect(client, new HandleCell(client, handle, false, "TransactionalSideEffect"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 
@@ -42,22 +42,32 @@ public final class TransactionalSideEffect implements AutoCloseable {
     });
   }
 
-  private JsonNode executeImpl(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler statusLookup, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private JsonNode executeImpl(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler statusLookup, Cancellation cancel, boolean allowAsync) {
     TransactionalSideEffectRunRequest prepared = Optional.ofNullable(request).orElseGet(() -> TransactionalSideEffectRunRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     Map<String, Session.Route> routes = new HashMap<>();
-    IshClient.put(routes, "__ish_status_lookup", statusLookup, client);
-    JsonNode response = Calls.run(client, "ish_ffi_transactional_side_effect_run_completion", IshClient.withNames(Json.enc(prepared, TransactionalSideEffectRunRequest::encode), "registered_handlers", IshClient.names(prepared.toolName(), statusLookup == null ? null : "__ish_status_lookup")), new Session(client, routes, handler.route(client), allowAsync, List.of()), cancel, 0);
+    Client.put(routes, "__ish_status_lookup", statusLookup, client);
+    JsonNode response = Calls.run(client, "ish_ffi_transactional_side_effect_run_completion", Client.withNames(Json.enc(prepared, TransactionalSideEffectRunRequest::encode), "registered_handlers", Client.names(prepared.toolName(), statusLookup == null ? null : "__ish_status_lookup")), new Session(client, routes, handler.route(client), allowAsync, List.of()), cancel, 0);
     return response;
   }
 
   /** `execute`: the request, the host handler that serves every callback and the cancellation primitive. */
-  public JsonNode execute(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler statusLookup, CompletableFuture<Void> cancel) {
+  public JsonNode execute(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler statusLookup, Cancellation cancel) {
     return executeImpl(request, handler, statusLookup, cancel, false);
   }
 
   /** The async counterpart of `execute`. */
-  public CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler statusLookup, CompletableFuture<Void> cancel) {
+  public CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler statusLookup, Cancellation cancel) {
     return client.async(() -> executeImpl(request, handler, statusLookup, cancel, true));
+  }
+
+  /** `execute` with only the first reserved handlers given. */
+  public JsonNode execute(TransactionalSideEffectRunRequest request, ToolHandler handler, Cancellation cancel) {
+    return execute(request, handler, null, cancel);
+  }
+
+  /** The async counterpart of `execute`. */
+  public CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest request, ToolHandler handler, Cancellation cancel) {
+    return executeAsync(request, handler, null, cancel);
   }
 }

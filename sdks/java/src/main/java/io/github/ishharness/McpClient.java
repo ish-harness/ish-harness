@@ -10,34 +10,34 @@ import java.util.concurrent.CompletableFuture;
 
 /** The McpClient class: mcp_transport. */
 public final class McpClient implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
   private final McpTransportStartResponse created;
 
-  private McpClient(IshClient client, HandleCell handle, McpTransportStartResponse created) {
+  private McpClient(Client client, HandleCell handle, McpTransportStartResponse created) {
     this.client = client;
     this.handle = handle;
     this.created = created;
   }
 
   /** Creates the handle (`mcp.transport.start`) and owns it. */
-  public static McpClient create(IshClient client, McpTransportStartRequest request) {
+  public static McpClient create(Client client, McpTransportStartRequest request) {
     McpTransportStartResponse response = client.call("mcp.transport.start", Json.enc(request, McpTransportStartRequest::encode), McpTransportStartResponse::decode);
     return new McpClient(client, new HandleCell(client, response.handle(), true, "McpClient"), response);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<McpClient> createAsync(IshClient client, McpTransportStartRequest request) {
+  public static CompletableFuture<McpClient> createAsync(Client client, McpTransportStartRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static McpClient attach(IshClient client, String handle) {
+  public static McpClient attach(Client client, String handle) {
     return new McpClient(client, new HandleCell(client, handle, true, "McpClient"), null);
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

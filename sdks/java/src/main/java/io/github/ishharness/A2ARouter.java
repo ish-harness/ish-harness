@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The A2ARouter class: a2a. */
 public final class A2ARouter implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private A2ARouter(IshClient client, HandleCell handle) {
+  private A2ARouter(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`a2a.create`) and owns it. */
-  public static A2ARouter create(IshClient client, A2aCreateRequest request) {
+  public static A2ARouter create(Client client, A2aCreateRequest request) {
     A2aCreateResponse response = client.call("a2a.create", Json.enc(request, A2aCreateRequest::encode), A2aCreateResponse::decode);
     return new A2ARouter(client, new HandleCell(client, response.handle(), true, "A2ARouter"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<A2ARouter> createAsync(IshClient client, A2aCreateRequest request) {
+  public static CompletableFuture<A2ARouter> createAsync(Client client, A2aCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static A2ARouter attach(IshClient client, String handle) {
+  public static A2ARouter attach(Client client, String handle) {
     return new A2ARouter(client, new HandleCell(client, handle, true, "A2ARouter"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 
@@ -159,7 +159,7 @@ public final class A2ARouter implements AutoCloseable {
     return client.async(() -> clear(request));
   }
 
-  private A2aMessageSendResponse sendImpl(A2aMessageSendRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private A2aMessageSendResponse sendImpl(A2aMessageSendRequest request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {
     A2aMessageSendRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aMessageSendRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     A2aMessageSendResponse response = A2aMessageSendResponse.decode(client.runHandlers("a2a.message.send", Json.enc(prepared, A2aMessageSendRequest::encode), handlers, cancel, allowAsync));
@@ -167,12 +167,12 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   /** `send`: the request, the handlers by registered name and the cancellation primitive. */
-  public A2aMessageSendResponse send(A2aMessageSendRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public A2aMessageSendResponse send(A2aMessageSendRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
     return sendImpl(request, handlers, cancel, false);
   }
 
   /** The async counterpart of `send`. */
-  public CompletableFuture<A2aMessageSendResponse> sendAsync(A2aMessageSendRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public CompletableFuture<A2aMessageSendResponse> sendAsync(A2aMessageSendRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
     return client.async(() -> sendImpl(request, handlers, cancel, true));
   }
 }

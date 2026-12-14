@@ -7,9 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from . import _native
-from ._runtime import Route, decode, encode
-from .cancellation import Cancellation
+from ._kernel import Cancellation, Route, decode, encode, native_library
 from .types import *
 
 
@@ -21,7 +19,7 @@ class ModelChunks:
 
     def send(self, text: str) -> None:
         """Sends one partial text of the answer."""
-        _native.library().ish_ffi_callback_chunk(self._id, text.encode())
+        native_library().ish_ffi_callback_chunk(self._id, text.encode())
 
 
 @dataclass(frozen=True)
@@ -195,8 +193,16 @@ class HostTool:
 
 
 @dataclass
+class HostWorkflow:
+    """A host workflow: its descriptor and the handler that runs it."""
+
+    descriptor: ToolDescriptor
+    handler: ToolHandler
+
+
+@dataclass
 class HostSubagent:
-    """A host subagent: its descriptor and the handler that runs it."""
+    """A host host subagent: its descriptor and the handler that runs it."""
 
     descriptor: HostSubagentDescriptor
     handler: ToolHandler
@@ -253,6 +259,7 @@ __all__ = [
     "StorageHandler",
     "StorageCloseHandler",
     "HostTool",
+    "HostWorkflow",
     "HostSubagent",
     "AgentHandlers",
 ]

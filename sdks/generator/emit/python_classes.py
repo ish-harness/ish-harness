@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from python_util import BANNER, docstring, ident, pascal_words
+from python_util import BANNER, context_methods, docstring, ident, pascal_words
 
 
 class ClassesMixin:
@@ -85,7 +85,7 @@ class ClassesMixin:
                         f"        response = client._call({json.dumps(creator['op'])}, request, {rs})\n"
                         f"        return bind(cls, client, created_handle(response), True, response{opts_arg})\n\n"
                         f"    @classmethod\n    async def create_async(cls, client: Client, request: {rq}{opts_param}) -> {n}:\n"
-                        f"        \"\"\"The async version of `create`.\"\"\"\n        return await asyncio.to_thread(cls.create, client, request{opts_arg})\n\n")
+                        f"        \"\"\"The async version of `create`.\"\"\"\n        return await in_thread(cls.create, client, request{opts_arg})\n\n")
         if f["handle_kind"]:
             body.append(f"    @classmethod\n    def attach(cls, client: Client, handle: str{opts_param}) -> {n}:\n"
                         f"        \"\"\"Wraps a handle the host already holds; `close` releases it.\"\"\"\n        return bind(cls, client, handle, True, None{opts_arg})\n\n")
@@ -97,7 +97,7 @@ class ClassesMixin:
                         f"        \"\"\"A {n} over the client: it has no handle of its own, so `close` releases nothing.\"\"\"\n        return bind(cls, client, \"\", False, None{opts_arg})\n\n")
         body.append("    def handle_id(self) -> str:\n        \"\"\"The handle this class is bound to.\"\"\"\n        return self._cell.id()\n\n"
                     "    def close(self) -> None:\n        \"\"\"Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.\"\"\"\n        self._cell.close()\n\n"
-                    "    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        await asyncio.to_thread(self.close)\n\n")
+                    "    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        await in_thread(self.close)\n\n" + context_methods(n))
         if f["host_engine"]:
             body.append(f"    def with_engine(self, engine: ToolHandler) -> {n}:\n        \"\"\"Installs the `{f['host_engine']}` handler the methods that take one use when given none.\"\"\"\n"
                         f"        self._engine = engine\n        return self\n\n")
@@ -126,7 +126,7 @@ class ClassesMixin:
         call = f"self._client._call({json.dumps(m['op'])}, {self.fill(m['request'], m['fixed'], f)}, {self.resp_ty(m['response'])})"
         tail = f"        {call}\n        return None\n\n" if extract == "None" else (f"        response = {call}\n        return {extract}\n\n" if extract != "response" else f"        return {call}\n\n")
         return (f"    def {name}(self, request: {rq}) -> {rt}:\n{docstring(m['doc'] or f'Calls `{m['op']}`.', '        ')}{tail}"
-                f"    async def {name}_async(self, request: {rq}) -> {rt}:\n        \"\"\"The async version of `{m['name']}`.\"\"\"\n        return await asyncio.to_thread(self.{name}, request)\n\n")
+                f"    async def {name}_async(self, request: {rq}) -> {rt}:\n        \"\"\"The async version of `{m['name']}`.\"\"\"\n        return await in_thread(self.{name}, request)\n\n")
 
     def handler_params(self, names: list[str]) -> tuple[str, str]:
         """(the optional handler parameters of a signature, the same names as arguments)."""
@@ -193,7 +193,7 @@ class ClassesMixin:
         completion = self.d["entries"][g["run_entry"].removeprefix("ish_ffi_")]["completion_entry"] or g["run_entry"] + "_completion"
         return (f"    def validate_graph(self, request: {vrq}) -> {vrs}:\n        \"\"\"Validates a graph definition or a graph builder handle (`{g['validate_op']}`).\"\"\"\n"
                 f"        return self._client._call({json.dumps(g['validate_op'])}, {self.fill(vrq, {}, f)}, {vrs})\n\n"
-                f"    async def validate_graph_async(self, request: {vrq}) -> {vrs}:\n        \"\"\"The async version of `validate_graph`.\"\"\"\n        return await asyncio.to_thread(self.validate_graph, request)\n\n"
+                f"    async def validate_graph_async(self, request: {vrq}) -> {vrs}:\n        \"\"\"The async version of `validate_graph`.\"\"\"\n        return await in_thread(self.validate_graph, request)\n\n"
                 f"    def _run_graph_impl(self, request: {rq}, handlers: dict[str, ToolHandler], fallback: ToolHandler | None, cancellation: Cancellation | None, loop: Any) -> {rs}:\n"
                 f"        request = dataclasses.replace({self.fill(rq, {}, f)}, {reg}=None if fallback is not None else list(handlers))\n"
                 f"        data = run_call(self._client, {json.dumps(completion)}, request, route_or_none(fallback), routes_of(handlers), cancellation, loop)\n"
@@ -206,9 +206,9 @@ class ClassesMixin:
 
     def facades_py(self) -> str:
         head = (BANNER + '# ruff: noqa\n"""The facade classes: one class per Rust handle kind (and the stateless helpers), with the typed methods of its operations."""\n\n'
-                "from __future__ import annotations\n\nimport asyncio\nimport dataclasses\nfrom dataclasses import dataclass\nfrom typing import TYPE_CHECKING, Any\n\n"
-                "from ._runtime import bind, created_handle, decode, filled, offload, registered, route_or_none, routes_of, run_call, run_handlers\n"
-                "from .cancellation import Cancellation\nfrom .handlers import ToolHandler\nfrom .types import *\n\n"
+                "from __future__ import annotations\n\nimport dataclasses\nfrom dataclasses import dataclass\nfrom typing import TYPE_CHECKING, Any\n\n"
+                "from ._kernel import Cancellation, bind, created_handle, decode, filled, in_thread, offload, registered, route_or_none, routes_of, run_call, run_handlers\n"
+                "from .handlers import ToolHandler\nfrom .types import *\n\n"
                 "if TYPE_CHECKING:\n    from .client import Client\n")
         return head + "".join(self.facade_py(f) for f in self.d["facades"].values())
 
@@ -223,12 +223,13 @@ class ClassesMixin:
             call = f"self._client._call({json.dumps(m['op'])}, {self.fill(m['request'], {}, owner)}, {self.resp_ty(m['response'])})"
             tail = f"        {call}\n        return None\n\n" if extract == "None" else (f"        response = {call}\n        return {extract}\n\n" if extract != "response" else f"        return {call}\n\n")
             methods.append(f"    def {ident(m['name'])}(self, request: {rq}) -> {rt}:\n{docstring(m['doc'] or f'Calls `{m['op']}`.', '        ')}{tail}"
-                           f"    async def {ident(m['name'])}_async(self, request: {rq}) -> {rt}:\n        \"\"\"The async version of `{m['name']}`.\"\"\"\n        return await asyncio.to_thread(self.{ident(m['name'])}, request)\n\n")
+                           f"    async def {ident(m['name'])}_async(self, request: {rq}) -> {rt}:\n        \"\"\"The async version of `{m['name']}`.\"\"\"\n        return await in_thread(self.{ident(m['name'])}, request)\n\n")
         return (f"\n\nclass {n}:\n{docstring(c['doc'], '    ')}\n"
+                f"    @property\n    def opened(self) -> {c['response']}:\n        \"\"\"The typed answer of the open call, as Rust answered it.\"\"\"\n        return self._created\n\n"
                 "    def handle_id(self) -> str:\n        \"\"\"The handle of the opened object.\"\"\"\n        return self._cell.id()\n\n"
                 "    def close(self) -> None:\n        \"\"\"Releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.\"\"\"\n        self._cell.close()\n\n"
-                "    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        await asyncio.to_thread(self.close)\n\n"
-                + "".join(methods).rstrip() + "\n")
+                "    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        await in_thread(self.close)\n\n"
+                + context_methods(n) + "".join(methods).rstrip() + "\n")
 
     def entry_open_method(self, c: dict) -> str:
         n, h = c["name"], c["handlers"]
@@ -238,7 +239,7 @@ class ClassesMixin:
                 f"{docstring(f'{c['doc']} The handlers names are the request {h['names_field']}.', '        ')}"
                 f"        return _open_entry(self, {n}, {json.dumps(c['entry'])}, dataclasses.replace(request, {names}=list(handlers)), handlers, {fixed}, {json.dumps(c['close_notice'])}, {c['response']})\n\n"
                 f"    async def {c['open']}_async(self, request: {c['request']}, handlers: dict[str, ToolHandler]) -> {n}:\n        \"\"\"The async version of `{c['open']}`.\"\"\"\n"
-                f"        return await asyncio.to_thread(self.{c['open']}, request, handlers)\n\n")
+                f"        return await in_thread(self.{c['open']}, request, handlers)\n\n")
 
     def connector_open_method(self) -> str:
         c = self.d["connector"]
@@ -247,7 +248,7 @@ class ClassesMixin:
                 f"        \"\"\"{c['doc']}\"\"\"\n"
                 f"        return _open_connector(self, PersistenceStore, {json.dumps(c['entry'])}, request, storage, storage_close, {json.dumps(c['close_notice'])}, {resp})\n\n"
                 f"    async def {c['open']}_async(self, request: {c['request']}, storage: StorageHandler, storage_close: StorageCloseHandler | None = None) -> PersistenceStore:\n"
-                f"        \"\"\"The async version of `{c['open']}`.\"\"\"\n        return await asyncio.to_thread(self.{c['open']}, request, storage, storage_close)\n\n")
+                f"        \"\"\"The async version of `{c['open']}`.\"\"\"\n        return await in_thread(self.{c['open']}, request, storage, storage_close)\n\n")
 
     def agent_client_methods(self) -> str:
         out = ["\n\n"]
@@ -272,20 +273,25 @@ class ClassesMixin:
         event_ty = self.pty(stream_resp["type"])
         e = self.d["runtime"]["agent_handlers"]["entries"]
         classes = "".join(self.entry_class_py(c) for c in self.d["entry_classes"])
-        return (BANNER + "# ruff: noqa\n" + AGENT_HEAD + f"\n_MASKED = {tuple(masked)!r}\n_RUN_ENTRY = {json.dumps(e['run'])}\n\n" + AGENT_BODY.replace("__EVENT__", event_ty) + classes)
+        lists = [f for f in ah["fields"] if f.get("list")]
+        direct = [f for f in lists if not f.get("callback")]
+        if lists[: len(direct)] != direct or [f for f in lists if f.get("callback")] != lists[len(direct):] or len(lists) - len(direct) != 1:
+            raise SystemExit("python emitter: the agent handler lists are the direct (name-routed) lists, then one selected list")
+        primitives = " + ".join(f"[(_primitive({f['fact']!r}, item.descriptor), item.handler) for item in handlers.{f['name']}]" for f in lists)
+        count = " + ".join(f"len(handlers.{f['name']})" for f in direct)
+        body = AGENT_BODY.replace("__CONTEXT__", context_methods("AgentStream").lstrip() + "    ").replace("__EVENT__", event_ty).replace("__PRIMITIVES__", primitives).replace("__DIRECT__", count)
+        return (BANNER + "# ruff: noqa\n" + AGENT_HEAD + f"\n_MASKED = {tuple(masked)!r}\n_RUN_ENTRY = {json.dumps(e['run'])}\n\n" + body + classes)
 
 
 AGENT_HEAD = '''"""The agent entry points (run and stream), the stream, the entry classes (fleet, HTTP server) and the persistence connector."""
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any, Callable
 
 from . import _ops
-from ._runtime import (HandleCell, filled, NativeToken, Session, adopt, bind, created_handle, decode, encode, open_call, open_retained, require,
+from ._kernel import (Cancellation, HandleCell, in_thread, filled, NativeToken, Session, adopt, bind, created_handle, decode, encode, open_call, open_retained, require,
                        run_call, selected_route, table_route)
-from .cancellation import Cancellation
 from .errors import IshError
 from .handlers import AgentHandlers, StorageCloseHandler, StorageHandler, ToolHandler
 from .types import *
@@ -301,9 +307,7 @@ def _primitive(kind: str, descriptor: Any) -> dict[str, Any]:
 
 
 def _primitives(handlers: AgentHandlers) -> list[tuple[dict[str, Any], ToolHandler]]:
-    tools = [(_primitive("tool", tool.descriptor), tool.handler) for tool in handlers.tools]
-    subagents = [(_primitive("host_subagent", sub.descriptor), sub.handler) for sub in handlers.host_subagents]
-    return tools + subagents
+    return __PRIMITIVES__
 
 
 def _model_arguments(request: AgentRunRequest, handlers: AgentHandlers) -> list[dict[str, Any]]:
@@ -331,7 +335,7 @@ def _selected(callback: str, table: dict[str, Any], field: str, subject: str) ->
 
 def _routes(handlers: AgentHandlers, order: list[str], primitives: list) -> dict[str, Callable]:
     named = list(zip(order, primitives))
-    count = len(handlers.tools)
+    count = __DIRECT__
     tools = {name: handler._route() for name, (_, handler) in named[:count]}
     subagents = {name: handler for name, (_, handler) in named[count:]}
     hooks = _selected("__ish_host_persistence", handlers.host_persistence, "hook", "host_persistence")
@@ -348,7 +352,7 @@ def _masked(handlers: AgentHandlers) -> tuple[dict[str, Callable], int]:
 
 
 def _compose(client: Client, request: AgentRunRequest, handlers: AgentHandlers) -> tuple[Any, dict[str, Callable], int]:
-    """Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names."""
+    """Reports the handlers' facts to Rust's request composition and builds the table of handlers Rust's answer names."""
     primitives = _primitives(handlers)
     composed = client._call_value(_ops.AGENT_REQUEST_COMPOSE, {"request": request, "host": _host_facts(request, handlers, primitives)})
     routes = _routes(handlers, [str(name) for name in composed.get("primitive_order") or []], primitives)
@@ -369,7 +373,7 @@ def _stream(client: Client, request: AgentRunRequest, handlers: AgentHandlers, c
     session, token = Session(routes, None, loop), NativeToken(cancellation)
     session.spawn(_RUN_ENTRY, encode({**composed, "stream_handle": opened.stream}), token, 0, mask)
     stream = AgentStream.__new__(AgentStream)
-    stream._client, stream._stream, stream._session, stream._token, stream._ended = client, HandleCell(opened.stream, True, "the stream"), session, token, False
+    stream._client, stream._stream, stream._session, stream._token, stream._ended = client, HandleCell(opened.stream, True, "", "stream"), session, token, False
     return stream
 
 
@@ -384,7 +388,7 @@ class AgentStream:
 
     async def next_async(self) -> __EVENT__ | None:
         """The async version of `next`."""
-        return await asyncio.to_thread(self.next)
+        return await in_thread(self.next)
 
     def request(self, n: int) -> AgentStreamDemandResponse:
         """Adds `n` to the outstanding demand (`agent.stream.demand`)."""
@@ -392,7 +396,7 @@ class AgentStream:
 
     async def request_async(self, n: int) -> AgentStreamDemandResponse:
         """The async version of `request`."""
-        return await asyncio.to_thread(self.request, n)
+        return await in_thread(self.request, n)
 
     def result(self) -> AgentRunResponse | None:
         """Waits for the run and returns its response; None after an early stop (`agent.stream.result`)."""
@@ -401,7 +405,7 @@ class AgentStream:
 
     async def result_async(self) -> AgentRunResponse | None:
         """The async version of `result`."""
-        return await asyncio.to_thread(self.result)
+        return await in_thread(self.result)
 
     def close(self) -> None:
         """Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent."""
@@ -412,9 +416,9 @@ class AgentStream:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
 
-    def __iter__(self) -> AgentStream:
+    __CONTEXT__def __iter__(self) -> AgentStream:
         return self
 
     def __next__(self) -> __EVENT__:
@@ -444,7 +448,8 @@ def _open_entry(client: Client, cls: type, entry: str, request: Any, handlers: d
     """Opens an entry class: the handlers' names are the request's, the session lives until Rust's closed notice."""
     _check_names(handlers, fixed)
     data, session = open_call(client, entry, request, table_route(handlers), {}, (closed,))
-    return bind(cls, client, created_handle(adopt(response_type, data, session)), True)
+    opened = adopt(response_type, data, session)
+    return bind(cls, client, created_handle(opened), True, opened)
 
 
 def _closer(handler: StorageCloseHandler | None) -> Callable[[], None] | None:

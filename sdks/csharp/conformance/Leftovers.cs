@@ -418,7 +418,7 @@ public static class Leftovers
                 return Host.RunAgent(request, handlers, null);
             }
             var typed = Host.AgentRequest(request);
-            return Host.ToJson(Host.Client().AgentRunAsync(typed, handlers).GetAwaiter().GetResult());
+            return Host.ToJson(Host.SharedClient().AgentRunAsync(typed, handlers).GetAwaiter().GetResult());
         });
     }
 

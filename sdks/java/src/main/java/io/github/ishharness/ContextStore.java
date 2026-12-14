@@ -10,34 +10,34 @@ import java.util.concurrent.CompletableFuture;
 
 /** The ContextStore class: context. */
 public final class ContextStore implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
   private final ContextCreateResponse created;
 
-  private ContextStore(IshClient client, HandleCell handle, ContextCreateResponse created) {
+  private ContextStore(Client client, HandleCell handle, ContextCreateResponse created) {
     this.client = client;
     this.handle = handle;
     this.created = created;
   }
 
   /** Creates the handle (`context.create`) and owns it. */
-  public static ContextStore create(IshClient client, ContextCreateRequest request) {
+  public static ContextStore create(Client client, ContextCreateRequest request) {
     ContextCreateResponse response = client.call("context.create", Json.enc(request, ContextCreateRequest::encode), ContextCreateResponse::decode);
     return new ContextStore(client, new HandleCell(client, response.handle(), true, "ContextStore"), response);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<ContextStore> createAsync(IshClient client, ContextCreateRequest request) {
+  public static CompletableFuture<ContextStore> createAsync(Client client, ContextCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static ContextStore attach(IshClient client, String handle) {
+  public static ContextStore attach(Client client, String handle) {
     return new ContextStore(client, new HandleCell(client, handle, true, "ContextStore"), null);
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

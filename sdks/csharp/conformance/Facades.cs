@@ -96,7 +96,7 @@ public static partial class Runner
     /// <summary>One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps.</summary>
     public static JsonNode? GraphRun(JsonNode? request, WorkflowGraphProbeState probe)
     {
-        var workflow = DurableWorkflow.Borrow(Host.Client(), HandleText(request), new DurableWorkflowOptions());
+        var workflow = DurableWorkflow.Borrow(Host.SharedClient(), HandleText(request), new DurableWorkflowOptions());
         WorkflowGraphRunRequest typedRequest;
         try
         {
@@ -140,7 +140,7 @@ public static partial class Runner
     /// response data or the error.</summary>
     public static JsonNode? FacadeEntry(bool graph, JsonNode? request, FacadeStepProbe probe)
     {
-        var workflow = DurableWorkflow.Borrow(Host.Client(), HandleText(request), new DurableWorkflowOptions());
+        var workflow = DurableWorkflow.Borrow(Host.SharedClient(), HandleText(request), new DurableWorkflowOptions());
         var handler = FacadeStepProbeHandler(probe);
         if (graph)
         {
@@ -439,14 +439,12 @@ public static partial class Runner
                 case "data_policy.engine.sanitize":
                 {
                     var request = Host.Typed<DataPolicyEngineSanitizeRequest>(payload);
-                    var sanitized = policy.SanitizeWithEngine(request, handler);
-                    return Js.Obj(("sanitized", sanitized));
+                    return Host.ToJson(policy.SanitizeWithEngine(request, handler));
                 }
                 case "data_policy.engine.unmask":
                 {
                     var request = Host.Typed<DataPolicyEngineUnmaskRequest>(payload);
-                    var value = Js.FromEl(policy.UnmaskWithEngine(request, handler));
-                    return Js.Obj(("value", value));
+                    return Host.ToJson(policy.UnmaskWithEngine(request, handler));
                 }
                 default:
                     throw new IshException(null, $"not a policy engine operation: {op}");
@@ -468,7 +466,7 @@ public static partial class Runner
             registered = removed;
         }
         var hasLookup = Js.AsArray(registered) is { } names && names.Any(name => Js.Str(name) == "__ish_status_lookup");
-        var effect = TransactionalSideEffect.Borrow(Host.Client(), HandleText(requestCopy));
+        var effect = TransactionalSideEffect.Borrow(Host.SharedClient(), HandleText(requestCopy));
         var tool = Host.ToolHandlerOf((name, input) =>
         {
             lock (probe.Gate)

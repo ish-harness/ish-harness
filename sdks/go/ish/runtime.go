@@ -370,13 +370,19 @@ type handleState struct {
 }
 
 type handleCell struct {
-	state *handleState
-	label string
+	state   *handleState
+	label   string
+	subject string
 }
 
 // newHandleCell holds a handle; the cleanup releases an owned handle that was never closed.
 func newHandleCell(id string, owned bool, label string) *handleCell {
-	cell := &handleCell{state: &handleState{id: id, owned: owned}, label: label}
+	return newSubjectCell(id, owned, label, "handle")
+}
+
+// newSubjectCell holds a handle whose closed state Rust words by the subject (handle, stream).
+func newSubjectCell(id string, owned bool, label, subject string) *handleCell {
+	cell := &handleCell{state: &handleState{id: id, owned: owned}, label: label, subject: subject}
 	runtime.AddCleanup(cell, releaseHandle, cell.state)
 	return cell
 }
@@ -393,7 +399,7 @@ func (s *handleState) close() error {
 
 func (c *handleCell) id() (string, error) {
 	if c.state.closed.Load() {
-		return "", require("handle", "closed", c.label)
+		return "", require(c.subject, "closed", c.label)
 	}
 	return c.state.id, nil
 }

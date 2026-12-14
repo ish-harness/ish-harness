@@ -332,7 +332,7 @@ func runConformanceSections(
 				return out, err
 			}
 			entryRec, err := reopened.Get(gen.ContextGetRequest{Key: ref("profile")})
-			entry, found := entryMap(entryRec)
+			entry, found := entryMap(entryRec.Entry)
 			if err != nil {
 				return out, err
 			}
@@ -341,18 +341,18 @@ func runConformanceSections(
 				return out, err
 			}
 			localeRec, err := first.Get(gen.ContextGetRequest{Key: ref("locale")})
-			locale, localeFound := entryMap(localeRec)
+			locale, localeFound := entryMap(localeRec.Entry)
 			if err != nil {
 				return out, err
 			}
 			profileRec, err := second.Get(gen.ContextGetRequest{Key: ref("profile")})
-			profile, profileFound := entryMap(profileRec)
+			profile, profileFound := entryMap(profileRec.Entry)
 			if err != nil {
 				return out, err
 			}
 			out.durableStateResults = map[string]any{
 				"context_reopened_value":              entry["value"],
-				"context_namespace_isolated":          !otherFound,
+				"context_namespace_isolated":          !otherFound.Exists,
 				"context_multi_handle_shared_entries": localeFound && profileFound && locale["value"] == "en-US" && asMap(profile["value"])["theme"] == "dark",
 			}
 			if !found {
@@ -798,9 +798,9 @@ func runConformanceSections(
 				return out, err
 			}
 			results := mr.(map[string]any)
-			results["durable_reopened_value"] = value
+			results["durable_reopened_value"] = value.Value
 			results["durable_search_count"] = len(search.Results)
-			results["durable_namespace_isolated"] = other == nil
+			results["durable_namespace_isolated"] = other.Value == nil
 			out.memoryResults = results
 			first.Close()
 			reopened.Close()
@@ -2004,11 +2004,11 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 		return nil, err
 	}
 	descriptions := []any{}
-	for _, item := range asSlice(asMap(listed["result"])["tools"]) {
+	for _, item := range asSlice(asMap(listed.Response["result"])["tools"]) {
 		descriptions = append(descriptions, asMap(item)["description"])
 	}
 	var calledText any
-	if content := asSlice(asMap(called["result"])["content"]); len(content) > 0 {
+	if content := asSlice(asMap(called.Response["result"])["content"]); len(content) > 0 {
 		calledText = asMap(content[0])["text"]
 	}
 	stdioHandlers := func(written *strings.Builder) map[string]gen.ToolHandler {
@@ -2057,8 +2057,8 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 	}
 	return map[string]any{
 		"mcp_duplicate_tools": map[string]any{"listed": descriptions, "called": calledText},
-		"mcp_stdio":           map[string]any{"handled": handled, "responses": decode(output.String())},
-		"mcp_stdio_async":     map[string]any{"handled": asyncHandled, "responses": decode(asyncOutput.String())},
+		"mcp_stdio":           map[string]any{"handled": handled.Messages, "responses": decode(output.String())},
+		"mcp_stdio_async":     map[string]any{"handled": asyncHandled.Messages, "responses": decode(asyncOutput.String())},
 	}, nil
 }
 
@@ -2967,11 +2967,12 @@ func runPortableHelpersSection(client *IshClient, tempDirs *[]string, probes []a
 	if err != nil {
 		return nil, err
 	}
-	skillGetDefault, err := invoke(client, "skills.get", map[string]any{"handle": skillHandle, "name": "release"})
+	// Member presence (an absent member against a null one) is what these two probes observe: read the answer as Rust gave it, as the Rust runner does.
+	skillGetDefault, err := rawProbe(client, "skills.get", map[string]any{"handle": skillHandle, "name": "release"})
 	if err != nil {
 		return nil, err
 	}
-	skillGetDirectory, err := invoke(client, "skills.get", map[string]any{"handle": skillHandle, "name": "release", "include_directory": true})
+	skillGetDirectory, err := rawProbe(client, "skills.get", map[string]any{"handle": skillHandle, "name": "release", "include_directory": true})
 	if err != nil {
 		return nil, err
 	}
@@ -4575,28 +4576,18 @@ func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any
 	if err != nil {
 		return nil, err
 	}
-	if _, err := defaultsServer.Address(gen.HttpServerAddressRequest{}); err != nil {
-		return nil, err
-	}
+	defaultBind := defaultsServer.Opened()
 	if _, err := defaultsServer.Stop(gen.HttpServerStopRequest{}); err != nil {
 		return nil, err
 	}
 	if err := defaultsServer.Close(); err != nil {
 		return nil, err
 	}
-	// The address of a server that was never started carries no bind facts and OpenHttpServer drops the open answer
-	// (host, port, max_body_bytes), so Rust's effective defaults come from server.validate_bind.
-	defaultBind, err := client.c.ServerValidateBind(gen.ServerValidateBindRequest{})
-	if err != nil {
-		return nil, err
-	}
 	options, err := viaJSON[gen.HttpServerOptions](spec["options"])
 	if err != nil {
 		return nil, err
 	}
-	// Like the Rust runner, the server is opened with the run and stream handlers only: the SDK lists every table
-	// name as a route handler and Rust refuses stream_next and stream_close there.
-	server, err := client.c.OpenHttpServer(gen.HttpServerOpenRequest{Options: &options}, map[string]gen.ToolHandler{"run": handlers["run"], "stream": handlers["stream"]})
+	server, err := client.c.OpenHttpServer(gen.HttpServerOpenRequest{Options: &options}, handlers)
 	if err != nil {
 		return nil, err
 	}

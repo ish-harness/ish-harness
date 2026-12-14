@@ -421,11 +421,12 @@ public final class CaseProbes {
         Host.toolHandler((name, message) -> Host.F.textNode("received: " + s(at(message, "payload", "task")))));
     BiFunction<A2ARouter, String[], JsonNode> request = (r, recipientTask) -> {
       A2aMessageCreateResponseMessage created = r.createMessage(Host.typed(A2aMessageCreateRequest.class, o(
-          "sender", "client", "recipient", recipientTask[0], "action", "delegate", "payload", o("task", recipientTask[1]))));
+          "sender", "client", "recipient", recipientTask[0], "action", "delegate", "payload", o("task", recipientTask[1]))))
+          .message();
       JsonNode message = Host.toJson(created);
       return Host.toJson(r.send(Host.typed(A2aMessageSendRequest.class, o("message", message)), endpoints.get(), null));
     };
-    Function<A2ARouter, List<JsonNode>> history = r -> arr(j(r.history(Host.typed(A2aHistoryRequest.class, o()))));
+    Function<A2ARouter, List<JsonNode>> history = r -> arr(at(Host.toJson(r.history(Host.typed(A2aHistoryRequest.class, o()))), "messages"));
     JsonNode a2aSend = request.apply(router, new String[] {"worker", "review"});
     JsonNode unknownRoute = request.apply(router, new String[] {"missing", "review"});
     boolean a2aUnknownRecipientRejected = is(at(unknownRoute, "status"), "unknown_recipient") && history.apply(router).size() == 1;
@@ -446,7 +447,7 @@ public final class CaseProbes {
       Map<String, ToolHandler> turn = Map.of(
           "agent_prompt",
           Host.toolHandler((name, args) -> Host.F.textNode("handled: " + s(at(args, "prompt")))));
-      return j(acp.serveRpc(Host.typed(AcpServeRpcRequest.class, o("request", text(line))), turn, null));
+      return acp.serveRpc(Host.typed(AcpServeRpcRequest.class, o("request", text(line))), turn, null).response();
     };
     serve.apply(o("id", 3, "jsonrpc", "2.0", "method", "initialize"));
     JsonNode acpCreated = serve.apply(o("id", 4, "jsonrpc", "2.0", "method", "session/create"));
@@ -463,7 +464,7 @@ public final class CaseProbes {
     JsonNode acpTurnResult = o(
         "keys", acpKeys,
         "session_id_echoed", sid.equals(str(at(acpPrompted, "result", "sessionId"))));
-    JsonNode acpStatus = j(acp.sessionStatus(Host.typed(AcpSessionStatusRequest.class, o("session_id", sid))));
+    JsonNode acpStatus = at(Host.toJson(acp.sessionStatus(Host.typed(AcpSessionStatusRequest.class, o("session_id", sid)))), "status");
     acp.close();
 
     for (String[] event : new String[][] {{"thought", "Analyzing"}, {"token", "ok"}}) {
@@ -1083,7 +1084,7 @@ public final class CaseProbes {
         graphConnector.handler(),
         null);
     try {
-      String persistenceHandle = graphStore.handle();
+      String persistenceHandle = graphStore.handleId();
       JsonNode graph = parse("""
           {
             "entry": "start", "max_steps": 24,
@@ -1566,7 +1567,7 @@ public final class CaseProbes {
         adapter,
         null);
     try {
-      String handle = adapterStore.handle();
+      String handle = adapterStore.handleId();
       JsonNode request = o("handle", handle, "workflow_id", "adapter-workflow", "step_name", "work",
           "step_key", "fixed", "input", o("value", 1));
       JsonNode prepared = inv("workflow.callback_step.prepare", request.deepCopy());

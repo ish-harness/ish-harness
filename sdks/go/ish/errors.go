@@ -18,27 +18,43 @@ type Error struct {
 }
 
 // Error is Rust's message, verbatim.
-func (e *Error) Error() string { return e.message }
+func (e *Error) Error() string {
+	return e.message
+}
 
 // Message is Rust's message, verbatim.
-func (e *Error) Message() string { return e.message }
+func (e *Error) Message() string {
+	return e.message
+}
 
 // Code is the stable machine code, empty when Rust sent none.
-func (e *Error) Code() string { return e.code }
+func (e *Error) Code() string {
+	return e.code
+}
 
 // Details is the details object ({} when Rust sent none).
-func (e *Error) Details() map[string]any { return orEmpty(e.details) }
+func (e *Error) Details() map[string]any {
+	return orEmpty(e.details)
+}
 
 // Cause is the host error that caused this one, when a host callback failed.
-func (e *Error) Cause() error { return e.cause }
+func (e *Error) Cause() error {
+	return e.cause
+}
 
 // Unwrap is the host error that caused this one.
-func (e *Error) Unwrap() error { return e.cause }
+func (e *Error) Unwrap() error {
+	return e.cause
+}
 
 // Type is the class name of the error's code (<Type>Error), or Error for a code the catalogue does not know.
-func (e *Error) Type() string { return e.typeName() }
+func (e *Error) Type() string {
+	return e.typeName()
+}
 
-func (e *Error) base() *Error { return e }
+func (e *Error) base() *Error {
+	return e
+}
 
 func (e *Error) typeName() string {
 	if name, ok := errorTypeNames[e.code]; ok {
@@ -94,14 +110,30 @@ func detailsOf[D any](e *Error) D {
 // ApprovalRequiredError (approval_required): The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: <reason>'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state.
 type ApprovalRequiredError struct{ root *Error }
 
-func (e *ApprovalRequiredError) Error() string           { return e.root.message }
-func (e *ApprovalRequiredError) Message() string         { return e.root.message }
-func (e *ApprovalRequiredError) Code() string            { return e.root.code }
-func (e *ApprovalRequiredError) Details() map[string]any { return e.root.Details() }
-func (e *ApprovalRequiredError) Cause() error            { return e.root.cause }
-func (e *ApprovalRequiredError) Unwrap() error           { return e.root.cause }
-func (e *ApprovalRequiredError) Type() string            { return e.root.typeName() }
-func (e *ApprovalRequiredError) base() *Error            { return e.root }
+func (e *ApprovalRequiredError) Error() string {
+	return e.root.message
+}
+func (e *ApprovalRequiredError) Message() string {
+	return e.root.message
+}
+func (e *ApprovalRequiredError) Code() string {
+	return e.root.code
+}
+func (e *ApprovalRequiredError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *ApprovalRequiredError) Cause() error {
+	return e.root.cause
+}
+func (e *ApprovalRequiredError) Unwrap() error {
+	return e.root.cause
+}
+func (e *ApprovalRequiredError) Type() string {
+	return e.root.typeName()
+}
+func (e *ApprovalRequiredError) base() *Error {
+	return e.root
+}
 
 // ApprovalRequiredDetails are the details members of a ApprovalRequiredError.
 type ApprovalRequiredDetails struct {
@@ -129,14 +161,30 @@ func (e *ApprovalRequiredError) TypedDetails() ApprovalRequiredDetails {
 // BudgetExceededError (budget_exceeded): agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: <reason> (tokens: <n>, cost: $<x.xxxx>)'. details: kind, reason, total_tokens, total_cost_usd.
 type BudgetExceededError struct{ root *Error }
 
-func (e *BudgetExceededError) Error() string           { return e.root.message }
-func (e *BudgetExceededError) Message() string         { return e.root.message }
-func (e *BudgetExceededError) Code() string            { return e.root.code }
-func (e *BudgetExceededError) Details() map[string]any { return e.root.Details() }
-func (e *BudgetExceededError) Cause() error            { return e.root.cause }
-func (e *BudgetExceededError) Unwrap() error           { return e.root.cause }
-func (e *BudgetExceededError) Type() string            { return e.root.typeName() }
-func (e *BudgetExceededError) base() *Error            { return e.root }
+func (e *BudgetExceededError) Error() string {
+	return e.root.message
+}
+func (e *BudgetExceededError) Message() string {
+	return e.root.message
+}
+func (e *BudgetExceededError) Code() string {
+	return e.root.code
+}
+func (e *BudgetExceededError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *BudgetExceededError) Cause() error {
+	return e.root.cause
+}
+func (e *BudgetExceededError) Unwrap() error {
+	return e.root.cause
+}
+func (e *BudgetExceededError) Type() string {
+	return e.root.typeName()
+}
+func (e *BudgetExceededError) base() *Error {
+	return e.root
+}
 
 // BudgetExceededDetails are the details members of a BudgetExceededError.
 type BudgetExceededDetails struct {
@@ -159,14 +207,30 @@ func (e *BudgetExceededError) TypedDetails() BudgetExceededDetails {
 // GuardrailViolationError (guardrail_violation): agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message.
 type GuardrailViolationError struct{ root *Error }
 
-func (e *GuardrailViolationError) Error() string           { return e.root.message }
-func (e *GuardrailViolationError) Message() string         { return e.root.message }
-func (e *GuardrailViolationError) Code() string            { return e.root.code }
-func (e *GuardrailViolationError) Details() map[string]any { return e.root.Details() }
-func (e *GuardrailViolationError) Cause() error            { return e.root.cause }
-func (e *GuardrailViolationError) Unwrap() error           { return e.root.cause }
-func (e *GuardrailViolationError) Type() string            { return e.root.typeName() }
-func (e *GuardrailViolationError) base() *Error            { return e.root }
+func (e *GuardrailViolationError) Error() string {
+	return e.root.message
+}
+func (e *GuardrailViolationError) Message() string {
+	return e.root.message
+}
+func (e *GuardrailViolationError) Code() string {
+	return e.root.code
+}
+func (e *GuardrailViolationError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *GuardrailViolationError) Cause() error {
+	return e.root.cause
+}
+func (e *GuardrailViolationError) Unwrap() error {
+	return e.root.cause
+}
+func (e *GuardrailViolationError) Type() string {
+	return e.root.typeName()
+}
+func (e *GuardrailViolationError) base() *Error {
+	return e.root
+}
 
 // GuardrailViolationDetails are the details members of a GuardrailViolationError.
 type GuardrailViolationDetails struct {
@@ -189,14 +253,30 @@ func (e *GuardrailViolationError) TypedDetails() GuardrailViolationDetails {
 // GuardrailConfigurationError (guardrail_configuration): agent.run: invalid guardrail configuration. details: kind, message.
 type GuardrailConfigurationError struct{ root *Error }
 
-func (e *GuardrailConfigurationError) Error() string           { return e.root.message }
-func (e *GuardrailConfigurationError) Message() string         { return e.root.message }
-func (e *GuardrailConfigurationError) Code() string            { return e.root.code }
-func (e *GuardrailConfigurationError) Details() map[string]any { return e.root.Details() }
-func (e *GuardrailConfigurationError) Cause() error            { return e.root.cause }
-func (e *GuardrailConfigurationError) Unwrap() error           { return e.root.cause }
-func (e *GuardrailConfigurationError) Type() string            { return e.root.typeName() }
-func (e *GuardrailConfigurationError) base() *Error            { return e.root }
+func (e *GuardrailConfigurationError) Error() string {
+	return e.root.message
+}
+func (e *GuardrailConfigurationError) Message() string {
+	return e.root.message
+}
+func (e *GuardrailConfigurationError) Code() string {
+	return e.root.code
+}
+func (e *GuardrailConfigurationError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *GuardrailConfigurationError) Cause() error {
+	return e.root.cause
+}
+func (e *GuardrailConfigurationError) Unwrap() error {
+	return e.root.cause
+}
+func (e *GuardrailConfigurationError) Type() string {
+	return e.root.typeName()
+}
+func (e *GuardrailConfigurationError) base() *Error {
+	return e.root
+}
 
 // GuardrailConfigurationDetails are the details members of a GuardrailConfigurationError.
 type GuardrailConfigurationDetails struct {
@@ -217,14 +297,30 @@ func (e *GuardrailConfigurationError) TypedDetails() GuardrailConfigurationDetai
 // CostConfigurationError (cost_configuration): agent.run: invalid cost configuration. details: kind, message.
 type CostConfigurationError struct{ root *Error }
 
-func (e *CostConfigurationError) Error() string           { return e.root.message }
-func (e *CostConfigurationError) Message() string         { return e.root.message }
-func (e *CostConfigurationError) Code() string            { return e.root.code }
-func (e *CostConfigurationError) Details() map[string]any { return e.root.Details() }
-func (e *CostConfigurationError) Cause() error            { return e.root.cause }
-func (e *CostConfigurationError) Unwrap() error           { return e.root.cause }
-func (e *CostConfigurationError) Type() string            { return e.root.typeName() }
-func (e *CostConfigurationError) base() *Error            { return e.root }
+func (e *CostConfigurationError) Error() string {
+	return e.root.message
+}
+func (e *CostConfigurationError) Message() string {
+	return e.root.message
+}
+func (e *CostConfigurationError) Code() string {
+	return e.root.code
+}
+func (e *CostConfigurationError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *CostConfigurationError) Cause() error {
+	return e.root.cause
+}
+func (e *CostConfigurationError) Unwrap() error {
+	return e.root.cause
+}
+func (e *CostConfigurationError) Type() string {
+	return e.root.typeName()
+}
+func (e *CostConfigurationError) base() *Error {
+	return e.root
+}
 
 // CostConfigurationDetails are the details members of a CostConfigurationError.
 type CostConfigurationDetails struct {
@@ -245,14 +341,30 @@ func (e *CostConfigurationError) TypedDetails() CostConfigurationDetails {
 // StructuredOutputConfigurationError (structured_output_configuration): agent.run: invalid structured output configuration. details: kind, message.
 type StructuredOutputConfigurationError struct{ root *Error }
 
-func (e *StructuredOutputConfigurationError) Error() string           { return e.root.message }
-func (e *StructuredOutputConfigurationError) Message() string         { return e.root.message }
-func (e *StructuredOutputConfigurationError) Code() string            { return e.root.code }
-func (e *StructuredOutputConfigurationError) Details() map[string]any { return e.root.Details() }
-func (e *StructuredOutputConfigurationError) Cause() error            { return e.root.cause }
-func (e *StructuredOutputConfigurationError) Unwrap() error           { return e.root.cause }
-func (e *StructuredOutputConfigurationError) Type() string            { return e.root.typeName() }
-func (e *StructuredOutputConfigurationError) base() *Error            { return e.root }
+func (e *StructuredOutputConfigurationError) Error() string {
+	return e.root.message
+}
+func (e *StructuredOutputConfigurationError) Message() string {
+	return e.root.message
+}
+func (e *StructuredOutputConfigurationError) Code() string {
+	return e.root.code
+}
+func (e *StructuredOutputConfigurationError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *StructuredOutputConfigurationError) Cause() error {
+	return e.root.cause
+}
+func (e *StructuredOutputConfigurationError) Unwrap() error {
+	return e.root.cause
+}
+func (e *StructuredOutputConfigurationError) Type() string {
+	return e.root.typeName()
+}
+func (e *StructuredOutputConfigurationError) base() *Error {
+	return e.root
+}
 
 // StructuredOutputConfigurationDetails are the details members of a StructuredOutputConfigurationError.
 type StructuredOutputConfigurationDetails struct {
@@ -273,14 +385,30 @@ func (e *StructuredOutputConfigurationError) TypedDetails() StructuredOutputConf
 // SessionPersistenceError (session_history): agent.run: session history could not be read or written. details: kind, message.
 type SessionPersistenceError struct{ root *Error }
 
-func (e *SessionPersistenceError) Error() string           { return e.root.message }
-func (e *SessionPersistenceError) Message() string         { return e.root.message }
-func (e *SessionPersistenceError) Code() string            { return e.root.code }
-func (e *SessionPersistenceError) Details() map[string]any { return e.root.Details() }
-func (e *SessionPersistenceError) Cause() error            { return e.root.cause }
-func (e *SessionPersistenceError) Unwrap() error           { return e.root.cause }
-func (e *SessionPersistenceError) Type() string            { return e.root.typeName() }
-func (e *SessionPersistenceError) base() *Error            { return e.root }
+func (e *SessionPersistenceError) Error() string {
+	return e.root.message
+}
+func (e *SessionPersistenceError) Message() string {
+	return e.root.message
+}
+func (e *SessionPersistenceError) Code() string {
+	return e.root.code
+}
+func (e *SessionPersistenceError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *SessionPersistenceError) Cause() error {
+	return e.root.cause
+}
+func (e *SessionPersistenceError) Unwrap() error {
+	return e.root.cause
+}
+func (e *SessionPersistenceError) Type() string {
+	return e.root.typeName()
+}
+func (e *SessionPersistenceError) base() *Error {
+	return e.root
+}
 
 // SessionPersistenceDetails are the details members of a SessionPersistenceError.
 type SessionPersistenceDetails struct {
@@ -301,14 +429,30 @@ func (e *SessionPersistenceError) TypedDetails() SessionPersistenceDetails {
 // TraceError (trace_error): agent.run: a trace could not be recorded. details: kind='trace', message.
 type TraceError struct{ root *Error }
 
-func (e *TraceError) Error() string           { return e.root.message }
-func (e *TraceError) Message() string         { return e.root.message }
-func (e *TraceError) Code() string            { return e.root.code }
-func (e *TraceError) Details() map[string]any { return e.root.Details() }
-func (e *TraceError) Cause() error            { return e.root.cause }
-func (e *TraceError) Unwrap() error           { return e.root.cause }
-func (e *TraceError) Type() string            { return e.root.typeName() }
-func (e *TraceError) base() *Error            { return e.root }
+func (e *TraceError) Error() string {
+	return e.root.message
+}
+func (e *TraceError) Message() string {
+	return e.root.message
+}
+func (e *TraceError) Code() string {
+	return e.root.code
+}
+func (e *TraceError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *TraceError) Cause() error {
+	return e.root.cause
+}
+func (e *TraceError) Unwrap() error {
+	return e.root.cause
+}
+func (e *TraceError) Type() string {
+	return e.root.typeName()
+}
+func (e *TraceError) base() *Error {
+	return e.root
+}
 
 // TraceDetails are the details members of a TraceError.
 type TraceDetails struct {
@@ -329,14 +473,30 @@ func (e *TraceError) TypedDetails() TraceDetails {
 // ToolExecutionError (tool_execution): agent.run: a tool failed fatally. details: kind, message.
 type ToolExecutionError struct{ root *Error }
 
-func (e *ToolExecutionError) Error() string           { return e.root.message }
-func (e *ToolExecutionError) Message() string         { return e.root.message }
-func (e *ToolExecutionError) Code() string            { return e.root.code }
-func (e *ToolExecutionError) Details() map[string]any { return e.root.Details() }
-func (e *ToolExecutionError) Cause() error            { return e.root.cause }
-func (e *ToolExecutionError) Unwrap() error           { return e.root.cause }
-func (e *ToolExecutionError) Type() string            { return e.root.typeName() }
-func (e *ToolExecutionError) base() *Error            { return e.root }
+func (e *ToolExecutionError) Error() string {
+	return e.root.message
+}
+func (e *ToolExecutionError) Message() string {
+	return e.root.message
+}
+func (e *ToolExecutionError) Code() string {
+	return e.root.code
+}
+func (e *ToolExecutionError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *ToolExecutionError) Cause() error {
+	return e.root.cause
+}
+func (e *ToolExecutionError) Unwrap() error {
+	return e.root.cause
+}
+func (e *ToolExecutionError) Type() string {
+	return e.root.typeName()
+}
+func (e *ToolExecutionError) base() *Error {
+	return e.root
+}
 
 // ToolExecutionDetails are the details members of a ToolExecutionError.
 type ToolExecutionDetails struct {
@@ -357,14 +517,30 @@ func (e *ToolExecutionError) TypedDetails() ToolExecutionDetails {
 // ToolDispatchError (tool_dispatch_error): agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit).
 type ToolDispatchError struct{ root *Error }
 
-func (e *ToolDispatchError) Error() string           { return e.root.message }
-func (e *ToolDispatchError) Message() string         { return e.root.message }
-func (e *ToolDispatchError) Code() string            { return e.root.code }
-func (e *ToolDispatchError) Details() map[string]any { return e.root.Details() }
-func (e *ToolDispatchError) Cause() error            { return e.root.cause }
-func (e *ToolDispatchError) Unwrap() error           { return e.root.cause }
-func (e *ToolDispatchError) Type() string            { return e.root.typeName() }
-func (e *ToolDispatchError) base() *Error            { return e.root }
+func (e *ToolDispatchError) Error() string {
+	return e.root.message
+}
+func (e *ToolDispatchError) Message() string {
+	return e.root.message
+}
+func (e *ToolDispatchError) Code() string {
+	return e.root.code
+}
+func (e *ToolDispatchError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *ToolDispatchError) Cause() error {
+	return e.root.cause
+}
+func (e *ToolDispatchError) Unwrap() error {
+	return e.root.cause
+}
+func (e *ToolDispatchError) Type() string {
+	return e.root.typeName()
+}
+func (e *ToolDispatchError) base() *Error {
+	return e.root
+}
 
 // ToolDispatchDetails are the details members of a ToolDispatchError.
 type ToolDispatchDetails struct {
@@ -389,14 +565,30 @@ func (e *ToolDispatchError) TypedDetails() ToolDispatchDetails {
 // ModelUsageError (model_usage_error): agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message.
 type ModelUsageError struct{ root *Error }
 
-func (e *ModelUsageError) Error() string           { return e.root.message }
-func (e *ModelUsageError) Message() string         { return e.root.message }
-func (e *ModelUsageError) Code() string            { return e.root.code }
-func (e *ModelUsageError) Details() map[string]any { return e.root.Details() }
-func (e *ModelUsageError) Cause() error            { return e.root.cause }
-func (e *ModelUsageError) Unwrap() error           { return e.root.cause }
-func (e *ModelUsageError) Type() string            { return e.root.typeName() }
-func (e *ModelUsageError) base() *Error            { return e.root }
+func (e *ModelUsageError) Error() string {
+	return e.root.message
+}
+func (e *ModelUsageError) Message() string {
+	return e.root.message
+}
+func (e *ModelUsageError) Code() string {
+	return e.root.code
+}
+func (e *ModelUsageError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *ModelUsageError) Cause() error {
+	return e.root.cause
+}
+func (e *ModelUsageError) Unwrap() error {
+	return e.root.cause
+}
+func (e *ModelUsageError) Type() string {
+	return e.root.typeName()
+}
+func (e *ModelUsageError) base() *Error {
+	return e.root
+}
 
 // ModelUsageDetails are the details members of a ModelUsageError.
 type ModelUsageDetails struct {
@@ -418,14 +610,30 @@ func (e *ModelUsageError) TypedDetails() ModelUsageDetails {
 // ModelFailureError (model_failure): agent.run: the model backend failed. details: kind, message.
 type ModelFailureError struct{ root *Error }
 
-func (e *ModelFailureError) Error() string           { return e.root.message }
-func (e *ModelFailureError) Message() string         { return e.root.message }
-func (e *ModelFailureError) Code() string            { return e.root.code }
-func (e *ModelFailureError) Details() map[string]any { return e.root.Details() }
-func (e *ModelFailureError) Cause() error            { return e.root.cause }
-func (e *ModelFailureError) Unwrap() error           { return e.root.cause }
-func (e *ModelFailureError) Type() string            { return e.root.typeName() }
-func (e *ModelFailureError) base() *Error            { return e.root }
+func (e *ModelFailureError) Error() string {
+	return e.root.message
+}
+func (e *ModelFailureError) Message() string {
+	return e.root.message
+}
+func (e *ModelFailureError) Code() string {
+	return e.root.code
+}
+func (e *ModelFailureError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *ModelFailureError) Cause() error {
+	return e.root.cause
+}
+func (e *ModelFailureError) Unwrap() error {
+	return e.root.cause
+}
+func (e *ModelFailureError) Type() string {
+	return e.root.typeName()
+}
+func (e *ModelFailureError) base() *Error {
+	return e.root
+}
 
 // ModelFailureDetails are the details members of a ModelFailureError.
 type ModelFailureDetails struct {
@@ -446,14 +654,30 @@ func (e *ModelFailureError) TypedDetails() ModelFailureDetails {
 // CheckpointError (checkpoint_error): agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message.
 type CheckpointError struct{ root *Error }
 
-func (e *CheckpointError) Error() string           { return e.root.message }
-func (e *CheckpointError) Message() string         { return e.root.message }
-func (e *CheckpointError) Code() string            { return e.root.code }
-func (e *CheckpointError) Details() map[string]any { return e.root.Details() }
-func (e *CheckpointError) Cause() error            { return e.root.cause }
-func (e *CheckpointError) Unwrap() error           { return e.root.cause }
-func (e *CheckpointError) Type() string            { return e.root.typeName() }
-func (e *CheckpointError) base() *Error            { return e.root }
+func (e *CheckpointError) Error() string {
+	return e.root.message
+}
+func (e *CheckpointError) Message() string {
+	return e.root.message
+}
+func (e *CheckpointError) Code() string {
+	return e.root.code
+}
+func (e *CheckpointError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *CheckpointError) Cause() error {
+	return e.root.cause
+}
+func (e *CheckpointError) Unwrap() error {
+	return e.root.cause
+}
+func (e *CheckpointError) Type() string {
+	return e.root.typeName()
+}
+func (e *CheckpointError) base() *Error {
+	return e.root
+}
 
 // CheckpointDetails are the details members of a CheckpointError.
 type CheckpointDetails struct {
@@ -475,14 +699,30 @@ func (e *CheckpointError) TypedDetails() CheckpointDetails {
 // RecursionDepthExceededError (subagent_depth_exceeded): A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth <depth> exceeded max_depth=<max_depth>. Delegation chain: <a -> b>'. details: depth, max_depth, chain.
 type RecursionDepthExceededError struct{ root *Error }
 
-func (e *RecursionDepthExceededError) Error() string           { return e.root.message }
-func (e *RecursionDepthExceededError) Message() string         { return e.root.message }
-func (e *RecursionDepthExceededError) Code() string            { return e.root.code }
-func (e *RecursionDepthExceededError) Details() map[string]any { return e.root.Details() }
-func (e *RecursionDepthExceededError) Cause() error            { return e.root.cause }
-func (e *RecursionDepthExceededError) Unwrap() error           { return e.root.cause }
-func (e *RecursionDepthExceededError) Type() string            { return e.root.typeName() }
-func (e *RecursionDepthExceededError) base() *Error            { return e.root }
+func (e *RecursionDepthExceededError) Error() string {
+	return e.root.message
+}
+func (e *RecursionDepthExceededError) Message() string {
+	return e.root.message
+}
+func (e *RecursionDepthExceededError) Code() string {
+	return e.root.code
+}
+func (e *RecursionDepthExceededError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *RecursionDepthExceededError) Cause() error {
+	return e.root.cause
+}
+func (e *RecursionDepthExceededError) Unwrap() error {
+	return e.root.cause
+}
+func (e *RecursionDepthExceededError) Type() string {
+	return e.root.typeName()
+}
+func (e *RecursionDepthExceededError) base() *Error {
+	return e.root
+}
 
 // RecursionDepthExceededDetails are the details members of a RecursionDepthExceededError.
 type RecursionDepthExceededDetails struct {
@@ -504,14 +744,30 @@ func (e *RecursionDepthExceededError) TypedDetails() RecursionDepthExceededDetai
 // CircularDelegationError (subagent_cycle): A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: <a -> b -> a>'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it.
 type CircularDelegationError struct{ root *Error }
 
-func (e *CircularDelegationError) Error() string           { return e.root.message }
-func (e *CircularDelegationError) Message() string         { return e.root.message }
-func (e *CircularDelegationError) Code() string            { return e.root.code }
-func (e *CircularDelegationError) Details() map[string]any { return e.root.Details() }
-func (e *CircularDelegationError) Cause() error            { return e.root.cause }
-func (e *CircularDelegationError) Unwrap() error           { return e.root.cause }
-func (e *CircularDelegationError) Type() string            { return e.root.typeName() }
-func (e *CircularDelegationError) base() *Error            { return e.root }
+func (e *CircularDelegationError) Error() string {
+	return e.root.message
+}
+func (e *CircularDelegationError) Message() string {
+	return e.root.message
+}
+func (e *CircularDelegationError) Code() string {
+	return e.root.code
+}
+func (e *CircularDelegationError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *CircularDelegationError) Cause() error {
+	return e.root.cause
+}
+func (e *CircularDelegationError) Unwrap() error {
+	return e.root.cause
+}
+func (e *CircularDelegationError) Type() string {
+	return e.root.typeName()
+}
+func (e *CircularDelegationError) base() *Error {
+	return e.root
+}
 
 // CircularDelegationDetails are the details members of a CircularDelegationError.
 type CircularDelegationDetails struct {
@@ -534,14 +790,30 @@ func (e *CircularDelegationError) TypedDetails() CircularDelegationDetails {
 // InvalidDelegationError (invalid_delegation): A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: <reason>'). details: depth, max_depth, chain.
 type InvalidDelegationError struct{ root *Error }
 
-func (e *InvalidDelegationError) Error() string           { return e.root.message }
-func (e *InvalidDelegationError) Message() string         { return e.root.message }
-func (e *InvalidDelegationError) Code() string            { return e.root.code }
-func (e *InvalidDelegationError) Details() map[string]any { return e.root.Details() }
-func (e *InvalidDelegationError) Cause() error            { return e.root.cause }
-func (e *InvalidDelegationError) Unwrap() error           { return e.root.cause }
-func (e *InvalidDelegationError) Type() string            { return e.root.typeName() }
-func (e *InvalidDelegationError) base() *Error            { return e.root }
+func (e *InvalidDelegationError) Error() string {
+	return e.root.message
+}
+func (e *InvalidDelegationError) Message() string {
+	return e.root.message
+}
+func (e *InvalidDelegationError) Code() string {
+	return e.root.code
+}
+func (e *InvalidDelegationError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *InvalidDelegationError) Cause() error {
+	return e.root.cause
+}
+func (e *InvalidDelegationError) Unwrap() error {
+	return e.root.cause
+}
+func (e *InvalidDelegationError) Type() string {
+	return e.root.typeName()
+}
+func (e *InvalidDelegationError) base() *Error {
+	return e.root
+}
 
 // InvalidDelegationDetails are the details members of a InvalidDelegationError.
 type InvalidDelegationDetails struct {
@@ -563,14 +835,30 @@ func (e *InvalidDelegationError) TypedDetails() InvalidDelegationDetails {
 // DataPlanePolicyViolationError (host_handle_access_denied, data_plane_policy_violation): agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle.
 type DataPlanePolicyViolationError struct{ root *Error }
 
-func (e *DataPlanePolicyViolationError) Error() string           { return e.root.message }
-func (e *DataPlanePolicyViolationError) Message() string         { return e.root.message }
-func (e *DataPlanePolicyViolationError) Code() string            { return e.root.code }
-func (e *DataPlanePolicyViolationError) Details() map[string]any { return e.root.Details() }
-func (e *DataPlanePolicyViolationError) Cause() error            { return e.root.cause }
-func (e *DataPlanePolicyViolationError) Unwrap() error           { return e.root.cause }
-func (e *DataPlanePolicyViolationError) Type() string            { return e.root.typeName() }
-func (e *DataPlanePolicyViolationError) base() *Error            { return e.root }
+func (e *DataPlanePolicyViolationError) Error() string {
+	return e.root.message
+}
+func (e *DataPlanePolicyViolationError) Message() string {
+	return e.root.message
+}
+func (e *DataPlanePolicyViolationError) Code() string {
+	return e.root.code
+}
+func (e *DataPlanePolicyViolationError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *DataPlanePolicyViolationError) Cause() error {
+	return e.root.cause
+}
+func (e *DataPlanePolicyViolationError) Unwrap() error {
+	return e.root.cause
+}
+func (e *DataPlanePolicyViolationError) Type() string {
+	return e.root.typeName()
+}
+func (e *DataPlanePolicyViolationError) base() *Error {
+	return e.root
+}
 
 // DataPlanePolicyViolationDetails are the details members of a DataPlanePolicyViolationError.
 type DataPlanePolicyViolationDetails struct {
@@ -597,14 +885,30 @@ func (e *DataPlanePolicyViolationError) TypedDetails() DataPlanePolicyViolationD
 // MissingHandleError (source_register_missing, missing_handle): agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool.
 type MissingHandleError struct{ root *Error }
 
-func (e *MissingHandleError) Error() string           { return e.root.message }
-func (e *MissingHandleError) Message() string         { return e.root.message }
-func (e *MissingHandleError) Code() string            { return e.root.code }
-func (e *MissingHandleError) Details() map[string]any { return e.root.Details() }
-func (e *MissingHandleError) Cause() error            { return e.root.cause }
-func (e *MissingHandleError) Unwrap() error           { return e.root.cause }
-func (e *MissingHandleError) Type() string            { return e.root.typeName() }
-func (e *MissingHandleError) base() *Error            { return e.root }
+func (e *MissingHandleError) Error() string {
+	return e.root.message
+}
+func (e *MissingHandleError) Message() string {
+	return e.root.message
+}
+func (e *MissingHandleError) Code() string {
+	return e.root.code
+}
+func (e *MissingHandleError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *MissingHandleError) Cause() error {
+	return e.root.cause
+}
+func (e *MissingHandleError) Unwrap() error {
+	return e.root.cause
+}
+func (e *MissingHandleError) Type() string {
+	return e.root.typeName()
+}
+func (e *MissingHandleError) base() *Error {
+	return e.root
+}
 
 // MissingHandleDetails are the details members of a MissingHandleError.
 type MissingHandleDetails struct {
@@ -629,14 +933,30 @@ func (e *MissingHandleError) TypedDetails() MissingHandleDetails {
 // AmbiguityError (source_register_ambiguous_local, source_register_ambiguous_inherited, ambiguity): agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources.
 type AmbiguityError struct{ root *Error }
 
-func (e *AmbiguityError) Error() string           { return e.root.message }
-func (e *AmbiguityError) Message() string         { return e.root.message }
-func (e *AmbiguityError) Code() string            { return e.root.code }
-func (e *AmbiguityError) Details() map[string]any { return e.root.Details() }
-func (e *AmbiguityError) Cause() error            { return e.root.cause }
-func (e *AmbiguityError) Unwrap() error           { return e.root.cause }
-func (e *AmbiguityError) Type() string            { return e.root.typeName() }
-func (e *AmbiguityError) base() *Error            { return e.root }
+func (e *AmbiguityError) Error() string {
+	return e.root.message
+}
+func (e *AmbiguityError) Message() string {
+	return e.root.message
+}
+func (e *AmbiguityError) Code() string {
+	return e.root.code
+}
+func (e *AmbiguityError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *AmbiguityError) Cause() error {
+	return e.root.cause
+}
+func (e *AmbiguityError) Unwrap() error {
+	return e.root.cause
+}
+func (e *AmbiguityError) Type() string {
+	return e.root.typeName()
+}
+func (e *AmbiguityError) base() *Error {
+	return e.root
+}
 
 // AmbiguityDetails are the details members of a AmbiguityError.
 type AmbiguityDetails struct {
@@ -661,14 +981,30 @@ func (e *AmbiguityError) TypedDetails() AmbiguityDetails {
 // DataPlanePolicyError (source_register_policy_error): agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message.
 type DataPlanePolicyError struct{ root *Error }
 
-func (e *DataPlanePolicyError) Error() string           { return e.root.message }
-func (e *DataPlanePolicyError) Message() string         { return e.root.message }
-func (e *DataPlanePolicyError) Code() string            { return e.root.code }
-func (e *DataPlanePolicyError) Details() map[string]any { return e.root.Details() }
-func (e *DataPlanePolicyError) Cause() error            { return e.root.cause }
-func (e *DataPlanePolicyError) Unwrap() error           { return e.root.cause }
-func (e *DataPlanePolicyError) Type() string            { return e.root.typeName() }
-func (e *DataPlanePolicyError) base() *Error            { return e.root }
+func (e *DataPlanePolicyError) Error() string {
+	return e.root.message
+}
+func (e *DataPlanePolicyError) Message() string {
+	return e.root.message
+}
+func (e *DataPlanePolicyError) Code() string {
+	return e.root.code
+}
+func (e *DataPlanePolicyError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *DataPlanePolicyError) Cause() error {
+	return e.root.cause
+}
+func (e *DataPlanePolicyError) Unwrap() error {
+	return e.root.cause
+}
+func (e *DataPlanePolicyError) Type() string {
+	return e.root.typeName()
+}
+func (e *DataPlanePolicyError) base() *Error {
+	return e.root
+}
 
 // DataPlanePolicyDetails are the details members of a DataPlanePolicyError.
 type DataPlanePolicyDetails struct {
@@ -690,14 +1026,30 @@ func (e *DataPlanePolicyError) TypedDetails() DataPlanePolicyDetails {
 // SecurityPolicyError (security_policy_violation): agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it).
 type SecurityPolicyError struct{ root *Error }
 
-func (e *SecurityPolicyError) Error() string           { return e.root.message }
-func (e *SecurityPolicyError) Message() string         { return e.root.message }
-func (e *SecurityPolicyError) Code() string            { return e.root.code }
-func (e *SecurityPolicyError) Details() map[string]any { return e.root.Details() }
-func (e *SecurityPolicyError) Cause() error            { return e.root.cause }
-func (e *SecurityPolicyError) Unwrap() error           { return e.root.cause }
-func (e *SecurityPolicyError) Type() string            { return e.root.typeName() }
-func (e *SecurityPolicyError) base() *Error            { return e.root }
+func (e *SecurityPolicyError) Error() string {
+	return e.root.message
+}
+func (e *SecurityPolicyError) Message() string {
+	return e.root.message
+}
+func (e *SecurityPolicyError) Code() string {
+	return e.root.code
+}
+func (e *SecurityPolicyError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *SecurityPolicyError) Cause() error {
+	return e.root.cause
+}
+func (e *SecurityPolicyError) Unwrap() error {
+	return e.root.cause
+}
+func (e *SecurityPolicyError) Type() string {
+	return e.root.typeName()
+}
+func (e *SecurityPolicyError) base() *Error {
+	return e.root
+}
 
 // SecurityPolicyDetails are the details members of a SecurityPolicyError.
 type SecurityPolicyDetails struct {
@@ -721,62 +1073,142 @@ func (e *SecurityPolicyError) TypedDetails() SecurityPolicyDetails {
 // CancelledError (stream_cancelled): The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'.
 type CancelledError struct{ root *Error }
 
-func (e *CancelledError) Error() string           { return e.root.message }
-func (e *CancelledError) Message() string         { return e.root.message }
-func (e *CancelledError) Code() string            { return e.root.code }
-func (e *CancelledError) Details() map[string]any { return e.root.Details() }
-func (e *CancelledError) Cause() error            { return e.root.cause }
-func (e *CancelledError) Unwrap() error           { return e.root.cause }
-func (e *CancelledError) Type() string            { return e.root.typeName() }
-func (e *CancelledError) base() *Error            { return e.root }
+func (e *CancelledError) Error() string {
+	return e.root.message
+}
+func (e *CancelledError) Message() string {
+	return e.root.message
+}
+func (e *CancelledError) Code() string {
+	return e.root.code
+}
+func (e *CancelledError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *CancelledError) Cause() error {
+	return e.root.cause
+}
+func (e *CancelledError) Unwrap() error {
+	return e.root.cause
+}
+func (e *CancelledError) Type() string {
+	return e.root.typeName()
+}
+func (e *CancelledError) base() *Error {
+	return e.root
+}
 
 // HandlerTimeoutError (handler_timeout): A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'.
 type HandlerTimeoutError struct{ root *Error }
 
-func (e *HandlerTimeoutError) Error() string           { return e.root.message }
-func (e *HandlerTimeoutError) Message() string         { return e.root.message }
-func (e *HandlerTimeoutError) Code() string            { return e.root.code }
-func (e *HandlerTimeoutError) Details() map[string]any { return e.root.Details() }
-func (e *HandlerTimeoutError) Cause() error            { return e.root.cause }
-func (e *HandlerTimeoutError) Unwrap() error           { return e.root.cause }
-func (e *HandlerTimeoutError) Type() string            { return e.root.typeName() }
-func (e *HandlerTimeoutError) base() *Error            { return e.root }
+func (e *HandlerTimeoutError) Error() string {
+	return e.root.message
+}
+func (e *HandlerTimeoutError) Message() string {
+	return e.root.message
+}
+func (e *HandlerTimeoutError) Code() string {
+	return e.root.code
+}
+func (e *HandlerTimeoutError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *HandlerTimeoutError) Cause() error {
+	return e.root.cause
+}
+func (e *HandlerTimeoutError) Unwrap() error {
+	return e.root.cause
+}
+func (e *HandlerTimeoutError) Type() string {
+	return e.root.typeName()
+}
+func (e *HandlerTimeoutError) base() *Error {
+	return e.root
+}
 
 // AsyncHandlerInSyncCallError (async_handler_in_sync_call): A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers.
 type AsyncHandlerInSyncCallError struct{ root *Error }
 
-func (e *AsyncHandlerInSyncCallError) Error() string           { return e.root.message }
-func (e *AsyncHandlerInSyncCallError) Message() string         { return e.root.message }
-func (e *AsyncHandlerInSyncCallError) Code() string            { return e.root.code }
-func (e *AsyncHandlerInSyncCallError) Details() map[string]any { return e.root.Details() }
-func (e *AsyncHandlerInSyncCallError) Cause() error            { return e.root.cause }
-func (e *AsyncHandlerInSyncCallError) Unwrap() error           { return e.root.cause }
-func (e *AsyncHandlerInSyncCallError) Type() string            { return e.root.typeName() }
-func (e *AsyncHandlerInSyncCallError) base() *Error            { return e.root }
+func (e *AsyncHandlerInSyncCallError) Error() string {
+	return e.root.message
+}
+func (e *AsyncHandlerInSyncCallError) Message() string {
+	return e.root.message
+}
+func (e *AsyncHandlerInSyncCallError) Code() string {
+	return e.root.code
+}
+func (e *AsyncHandlerInSyncCallError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *AsyncHandlerInSyncCallError) Cause() error {
+	return e.root.cause
+}
+func (e *AsyncHandlerInSyncCallError) Unwrap() error {
+	return e.root.cause
+}
+func (e *AsyncHandlerInSyncCallError) Type() string {
+	return e.root.typeName()
+}
+func (e *AsyncHandlerInSyncCallError) base() *Error {
+	return e.root
+}
 
 // StreamHandlerFailedError (stream_handler_failed): The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: <message>'; the run was cancelled because of it.
 type StreamHandlerFailedError struct{ root *Error }
 
-func (e *StreamHandlerFailedError) Error() string           { return e.root.message }
-func (e *StreamHandlerFailedError) Message() string         { return e.root.message }
-func (e *StreamHandlerFailedError) Code() string            { return e.root.code }
-func (e *StreamHandlerFailedError) Details() map[string]any { return e.root.Details() }
-func (e *StreamHandlerFailedError) Cause() error            { return e.root.cause }
-func (e *StreamHandlerFailedError) Unwrap() error           { return e.root.cause }
-func (e *StreamHandlerFailedError) Type() string            { return e.root.typeName() }
-func (e *StreamHandlerFailedError) base() *Error            { return e.root }
+func (e *StreamHandlerFailedError) Error() string {
+	return e.root.message
+}
+func (e *StreamHandlerFailedError) Message() string {
+	return e.root.message
+}
+func (e *StreamHandlerFailedError) Code() string {
+	return e.root.code
+}
+func (e *StreamHandlerFailedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *StreamHandlerFailedError) Cause() error {
+	return e.root.cause
+}
+func (e *StreamHandlerFailedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *StreamHandlerFailedError) Type() string {
+	return e.root.typeName()
+}
+func (e *StreamHandlerFailedError) base() *Error {
+	return e.root
+}
 
 // HostCallbackFailedError (host_callback_failed): A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '<name>': <message>".
 type HostCallbackFailedError struct{ root *Error }
 
-func (e *HostCallbackFailedError) Error() string           { return e.root.message }
-func (e *HostCallbackFailedError) Message() string         { return e.root.message }
-func (e *HostCallbackFailedError) Code() string            { return e.root.code }
-func (e *HostCallbackFailedError) Details() map[string]any { return e.root.Details() }
-func (e *HostCallbackFailedError) Cause() error            { return e.root.cause }
-func (e *HostCallbackFailedError) Unwrap() error           { return e.root.cause }
-func (e *HostCallbackFailedError) Type() string            { return e.root.typeName() }
-func (e *HostCallbackFailedError) base() *Error            { return e.root }
+func (e *HostCallbackFailedError) Error() string {
+	return e.root.message
+}
+func (e *HostCallbackFailedError) Message() string {
+	return e.root.message
+}
+func (e *HostCallbackFailedError) Code() string {
+	return e.root.code
+}
+func (e *HostCallbackFailedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *HostCallbackFailedError) Cause() error {
+	return e.root.cause
+}
+func (e *HostCallbackFailedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *HostCallbackFailedError) Type() string {
+	return e.root.typeName()
+}
+func (e *HostCallbackFailedError) base() *Error {
+	return e.root
+}
 
 // HostCallbackFailedDetails are the details members of a HostCallbackFailedError.
 type HostCallbackFailedDetails struct {
@@ -796,110 +1228,254 @@ func (e *HostCallbackFailedError) TypedDetails() HostCallbackFailedDetails {
 // HostCallbackNotRegisteredError (host_callback_not_registered): A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '<name>'", "no callback registered for workflow step '<handler>'"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method ("no host handler for <name>", "host subagent '<name>' is not registered", "host persistence does not implement <hook>", "the connector does not implement <method>").
 type HostCallbackNotRegisteredError struct{ root *Error }
 
-func (e *HostCallbackNotRegisteredError) Error() string           { return e.root.message }
-func (e *HostCallbackNotRegisteredError) Message() string         { return e.root.message }
-func (e *HostCallbackNotRegisteredError) Code() string            { return e.root.code }
-func (e *HostCallbackNotRegisteredError) Details() map[string]any { return e.root.Details() }
-func (e *HostCallbackNotRegisteredError) Cause() error            { return e.root.cause }
-func (e *HostCallbackNotRegisteredError) Unwrap() error           { return e.root.cause }
-func (e *HostCallbackNotRegisteredError) Type() string            { return e.root.typeName() }
-func (e *HostCallbackNotRegisteredError) base() *Error            { return e.root }
+func (e *HostCallbackNotRegisteredError) Error() string {
+	return e.root.message
+}
+func (e *HostCallbackNotRegisteredError) Message() string {
+	return e.root.message
+}
+func (e *HostCallbackNotRegisteredError) Code() string {
+	return e.root.code
+}
+func (e *HostCallbackNotRegisteredError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *HostCallbackNotRegisteredError) Cause() error {
+	return e.root.cause
+}
+func (e *HostCallbackNotRegisteredError) Unwrap() error {
+	return e.root.cause
+}
+func (e *HostCallbackNotRegisteredError) Type() string {
+	return e.root.typeName()
+}
+func (e *HostCallbackNotRegisteredError) base() *Error {
+	return e.root
+}
 
 // ClientClosedError (client_closed): A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK.
 type ClientClosedError struct{ root *Error }
 
-func (e *ClientClosedError) Error() string           { return e.root.message }
-func (e *ClientClosedError) Message() string         { return e.root.message }
-func (e *ClientClosedError) Code() string            { return e.root.code }
-func (e *ClientClosedError) Details() map[string]any { return e.root.Details() }
-func (e *ClientClosedError) Cause() error            { return e.root.cause }
-func (e *ClientClosedError) Unwrap() error           { return e.root.cause }
-func (e *ClientClosedError) Type() string            { return e.root.typeName() }
-func (e *ClientClosedError) base() *Error            { return e.root }
+func (e *ClientClosedError) Error() string {
+	return e.root.message
+}
+func (e *ClientClosedError) Message() string {
+	return e.root.message
+}
+func (e *ClientClosedError) Code() string {
+	return e.root.code
+}
+func (e *ClientClosedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *ClientClosedError) Cause() error {
+	return e.root.cause
+}
+func (e *ClientClosedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *ClientClosedError) Type() string {
+	return e.root.typeName()
+}
+func (e *ClientClosedError) base() *Error {
+	return e.root
+}
 
 // RunnerClosedError (runner_closed): A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed).
 type RunnerClosedError struct{ root *Error }
 
-func (e *RunnerClosedError) Error() string           { return e.root.message }
-func (e *RunnerClosedError) Message() string         { return e.root.message }
-func (e *RunnerClosedError) Code() string            { return e.root.code }
-func (e *RunnerClosedError) Details() map[string]any { return e.root.Details() }
-func (e *RunnerClosedError) Cause() error            { return e.root.cause }
-func (e *RunnerClosedError) Unwrap() error           { return e.root.cause }
-func (e *RunnerClosedError) Type() string            { return e.root.typeName() }
-func (e *RunnerClosedError) base() *Error            { return e.root }
+func (e *RunnerClosedError) Error() string {
+	return e.root.message
+}
+func (e *RunnerClosedError) Message() string {
+	return e.root.message
+}
+func (e *RunnerClosedError) Code() string {
+	return e.root.code
+}
+func (e *RunnerClosedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *RunnerClosedError) Cause() error {
+	return e.root.cause
+}
+func (e *RunnerClosedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *RunnerClosedError) Type() string {
+	return e.root.typeName()
+}
+func (e *RunnerClosedError) base() *Error {
+	return e.root
+}
 
 // StreamClosedError (stream_closed): A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed).
 type StreamClosedError struct{ root *Error }
 
-func (e *StreamClosedError) Error() string           { return e.root.message }
-func (e *StreamClosedError) Message() string         { return e.root.message }
-func (e *StreamClosedError) Code() string            { return e.root.code }
-func (e *StreamClosedError) Details() map[string]any { return e.root.Details() }
-func (e *StreamClosedError) Cause() error            { return e.root.cause }
-func (e *StreamClosedError) Unwrap() error           { return e.root.cause }
-func (e *StreamClosedError) Type() string            { return e.root.typeName() }
-func (e *StreamClosedError) base() *Error            { return e.root }
+func (e *StreamClosedError) Error() string {
+	return e.root.message
+}
+func (e *StreamClosedError) Message() string {
+	return e.root.message
+}
+func (e *StreamClosedError) Code() string {
+	return e.root.code
+}
+func (e *StreamClosedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *StreamClosedError) Cause() error {
+	return e.root.cause
+}
+func (e *StreamClosedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *StreamClosedError) Type() string {
+	return e.root.typeName()
+}
+func (e *StreamClosedError) base() *Error {
+	return e.root
+}
 
 // StreamNotOpenError (stream_not_open): The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request <request_id>'. Raised through host.state.require (subject http_stream, state missing).
 type StreamNotOpenError struct{ root *Error }
 
-func (e *StreamNotOpenError) Error() string           { return e.root.message }
-func (e *StreamNotOpenError) Message() string         { return e.root.message }
-func (e *StreamNotOpenError) Code() string            { return e.root.code }
-func (e *StreamNotOpenError) Details() map[string]any { return e.root.Details() }
-func (e *StreamNotOpenError) Cause() error            { return e.root.cause }
-func (e *StreamNotOpenError) Unwrap() error           { return e.root.cause }
-func (e *StreamNotOpenError) Type() string            { return e.root.typeName() }
-func (e *StreamNotOpenError) base() *Error            { return e.root }
+func (e *StreamNotOpenError) Error() string {
+	return e.root.message
+}
+func (e *StreamNotOpenError) Message() string {
+	return e.root.message
+}
+func (e *StreamNotOpenError) Code() string {
+	return e.root.code
+}
+func (e *StreamNotOpenError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *StreamNotOpenError) Cause() error {
+	return e.root.cause
+}
+func (e *StreamNotOpenError) Unwrap() error {
+	return e.root.cause
+}
+func (e *StreamNotOpenError) Type() string {
+	return e.root.typeName()
+}
+func (e *StreamNotOpenError) base() *Error {
+	return e.root
+}
 
 // HandleClosedError (handle_closed): A call was made on a facade object whose handle the host closed. The error text is '<name> is closed'. Raised through host.state.require (subject handle, state closed, name the object's name).
 type HandleClosedError struct{ root *Error }
 
-func (e *HandleClosedError) Error() string           { return e.root.message }
-func (e *HandleClosedError) Message() string         { return e.root.message }
-func (e *HandleClosedError) Code() string            { return e.root.code }
-func (e *HandleClosedError) Details() map[string]any { return e.root.Details() }
-func (e *HandleClosedError) Cause() error            { return e.root.cause }
-func (e *HandleClosedError) Unwrap() error           { return e.root.cause }
-func (e *HandleClosedError) Type() string            { return e.root.typeName() }
-func (e *HandleClosedError) base() *Error            { return e.root }
+func (e *HandleClosedError) Error() string {
+	return e.root.message
+}
+func (e *HandleClosedError) Message() string {
+	return e.root.message
+}
+func (e *HandleClosedError) Code() string {
+	return e.root.code
+}
+func (e *HandleClosedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *HandleClosedError) Cause() error {
+	return e.root.cause
+}
+func (e *HandleClosedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *HandleClosedError) Type() string {
+	return e.root.typeName()
+}
+func (e *HandleClosedError) base() *Error {
+	return e.root
+}
 
 // StatusLookupNotProvidedError (status_lookup_not_provided): A StatusLookup side effect needs the __ish_status_lookup callback and none was registered.
 type StatusLookupNotProvidedError struct{ root *Error }
 
-func (e *StatusLookupNotProvidedError) Error() string           { return e.root.message }
-func (e *StatusLookupNotProvidedError) Message() string         { return e.root.message }
-func (e *StatusLookupNotProvidedError) Code() string            { return e.root.code }
-func (e *StatusLookupNotProvidedError) Details() map[string]any { return e.root.Details() }
-func (e *StatusLookupNotProvidedError) Cause() error            { return e.root.cause }
-func (e *StatusLookupNotProvidedError) Unwrap() error           { return e.root.cause }
-func (e *StatusLookupNotProvidedError) Type() string            { return e.root.typeName() }
-func (e *StatusLookupNotProvidedError) base() *Error            { return e.root }
+func (e *StatusLookupNotProvidedError) Error() string {
+	return e.root.message
+}
+func (e *StatusLookupNotProvidedError) Message() string {
+	return e.root.message
+}
+func (e *StatusLookupNotProvidedError) Code() string {
+	return e.root.code
+}
+func (e *StatusLookupNotProvidedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *StatusLookupNotProvidedError) Cause() error {
+	return e.root.cause
+}
+func (e *StatusLookupNotProvidedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *StatusLookupNotProvidedError) Type() string {
+	return e.root.typeName()
+}
+func (e *StatusLookupNotProvidedError) base() *Error {
+	return e.root
+}
 
 // McpCatalogError (catalog_page_limit, catalog_cursor_repeated): MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the <n>-page limit'.
 type McpCatalogError struct{ root *Error }
 
-func (e *McpCatalogError) Error() string           { return e.root.message }
-func (e *McpCatalogError) Message() string         { return e.root.message }
-func (e *McpCatalogError) Code() string            { return e.root.code }
-func (e *McpCatalogError) Details() map[string]any { return e.root.Details() }
-func (e *McpCatalogError) Cause() error            { return e.root.cause }
-func (e *McpCatalogError) Unwrap() error           { return e.root.cause }
-func (e *McpCatalogError) Type() string            { return e.root.typeName() }
-func (e *McpCatalogError) base() *Error            { return e.root }
+func (e *McpCatalogError) Error() string {
+	return e.root.message
+}
+func (e *McpCatalogError) Message() string {
+	return e.root.message
+}
+func (e *McpCatalogError) Code() string {
+	return e.root.code
+}
+func (e *McpCatalogError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *McpCatalogError) Cause() error {
+	return e.root.cause
+}
+func (e *McpCatalogError) Unwrap() error {
+	return e.root.cause
+}
+func (e *McpCatalogError) Type() string {
+	return e.root.typeName()
+}
+func (e *McpCatalogError) base() *Error {
+	return e.root
+}
 
 // LifecycleHookFailedError (lifecycle_hook_failed): agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message.
 type LifecycleHookFailedError struct{ root *Error }
 
-func (e *LifecycleHookFailedError) Error() string           { return e.root.message }
-func (e *LifecycleHookFailedError) Message() string         { return e.root.message }
-func (e *LifecycleHookFailedError) Code() string            { return e.root.code }
-func (e *LifecycleHookFailedError) Details() map[string]any { return e.root.Details() }
-func (e *LifecycleHookFailedError) Cause() error            { return e.root.cause }
-func (e *LifecycleHookFailedError) Unwrap() error           { return e.root.cause }
-func (e *LifecycleHookFailedError) Type() string            { return e.root.typeName() }
-func (e *LifecycleHookFailedError) base() *Error            { return e.root }
+func (e *LifecycleHookFailedError) Error() string {
+	return e.root.message
+}
+func (e *LifecycleHookFailedError) Message() string {
+	return e.root.message
+}
+func (e *LifecycleHookFailedError) Code() string {
+	return e.root.code
+}
+func (e *LifecycleHookFailedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *LifecycleHookFailedError) Cause() error {
+	return e.root.cause
+}
+func (e *LifecycleHookFailedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *LifecycleHookFailedError) Type() string {
+	return e.root.typeName()
+}
+func (e *LifecycleHookFailedError) base() *Error {
+	return e.root
+}
 
 // LifecycleHookFailedDetails are the details members of a LifecycleHookFailedError.
 type LifecycleHookFailedDetails struct {
@@ -920,38 +1496,86 @@ func (e *LifecycleHookFailedError) TypedDetails() LifecycleHookFailedDetails {
 // ManualReconciliationRequiredError (manual_reconciliation_required): A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message.
 type ManualReconciliationRequiredError struct{ root *Error }
 
-func (e *ManualReconciliationRequiredError) Error() string           { return e.root.message }
-func (e *ManualReconciliationRequiredError) Message() string         { return e.root.message }
-func (e *ManualReconciliationRequiredError) Code() string            { return e.root.code }
-func (e *ManualReconciliationRequiredError) Details() map[string]any { return e.root.Details() }
-func (e *ManualReconciliationRequiredError) Cause() error            { return e.root.cause }
-func (e *ManualReconciliationRequiredError) Unwrap() error           { return e.root.cause }
-func (e *ManualReconciliationRequiredError) Type() string            { return e.root.typeName() }
-func (e *ManualReconciliationRequiredError) base() *Error            { return e.root }
+func (e *ManualReconciliationRequiredError) Error() string {
+	return e.root.message
+}
+func (e *ManualReconciliationRequiredError) Message() string {
+	return e.root.message
+}
+func (e *ManualReconciliationRequiredError) Code() string {
+	return e.root.code
+}
+func (e *ManualReconciliationRequiredError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *ManualReconciliationRequiredError) Cause() error {
+	return e.root.cause
+}
+func (e *ManualReconciliationRequiredError) Unwrap() error {
+	return e.root.cause
+}
+func (e *ManualReconciliationRequiredError) Type() string {
+	return e.root.typeName()
+}
+func (e *ManualReconciliationRequiredError) base() *Error {
+	return e.root
+}
 
 // InvalidArgumentError (invalid_argument): A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'.
 type InvalidArgumentError struct{ root *Error }
 
-func (e *InvalidArgumentError) Error() string           { return e.root.message }
-func (e *InvalidArgumentError) Message() string         { return e.root.message }
-func (e *InvalidArgumentError) Code() string            { return e.root.code }
-func (e *InvalidArgumentError) Details() map[string]any { return e.root.Details() }
-func (e *InvalidArgumentError) Cause() error            { return e.root.cause }
-func (e *InvalidArgumentError) Unwrap() error           { return e.root.cause }
-func (e *InvalidArgumentError) Type() string            { return e.root.typeName() }
-func (e *InvalidArgumentError) base() *Error            { return e.root }
+func (e *InvalidArgumentError) Error() string {
+	return e.root.message
+}
+func (e *InvalidArgumentError) Message() string {
+	return e.root.message
+}
+func (e *InvalidArgumentError) Code() string {
+	return e.root.code
+}
+func (e *InvalidArgumentError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *InvalidArgumentError) Cause() error {
+	return e.root.cause
+}
+func (e *InvalidArgumentError) Unwrap() error {
+	return e.root.cause
+}
+func (e *InvalidArgumentError) Type() string {
+	return e.root.typeName()
+}
+func (e *InvalidArgumentError) base() *Error {
+	return e.root
+}
 
 // InvalidTypeError (invalid_type): A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message.
 type InvalidTypeError struct{ root *Error }
 
-func (e *InvalidTypeError) Error() string           { return e.root.message }
-func (e *InvalidTypeError) Message() string         { return e.root.message }
-func (e *InvalidTypeError) Code() string            { return e.root.code }
-func (e *InvalidTypeError) Details() map[string]any { return e.root.Details() }
-func (e *InvalidTypeError) Cause() error            { return e.root.cause }
-func (e *InvalidTypeError) Unwrap() error           { return e.root.cause }
-func (e *InvalidTypeError) Type() string            { return e.root.typeName() }
-func (e *InvalidTypeError) base() *Error            { return e.root }
+func (e *InvalidTypeError) Error() string {
+	return e.root.message
+}
+func (e *InvalidTypeError) Message() string {
+	return e.root.message
+}
+func (e *InvalidTypeError) Code() string {
+	return e.root.code
+}
+func (e *InvalidTypeError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *InvalidTypeError) Cause() error {
+	return e.root.cause
+}
+func (e *InvalidTypeError) Unwrap() error {
+	return e.root.cause
+}
+func (e *InvalidTypeError) Type() string {
+	return e.root.typeName()
+}
+func (e *InvalidTypeError) base() *Error {
+	return e.root
+}
 
 // InvalidTypeDetails are the details members of a InvalidTypeError.
 type InvalidTypeDetails struct {
@@ -971,38 +1595,86 @@ func (e *InvalidTypeError) TypedDetails() InvalidTypeDetails {
 // RevisionConflictError (revision_conflict): A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '.
 type RevisionConflictError struct{ root *Error }
 
-func (e *RevisionConflictError) Error() string           { return e.root.message }
-func (e *RevisionConflictError) Message() string         { return e.root.message }
-func (e *RevisionConflictError) Code() string            { return e.root.code }
-func (e *RevisionConflictError) Details() map[string]any { return e.root.Details() }
-func (e *RevisionConflictError) Cause() error            { return e.root.cause }
-func (e *RevisionConflictError) Unwrap() error           { return e.root.cause }
-func (e *RevisionConflictError) Type() string            { return e.root.typeName() }
-func (e *RevisionConflictError) base() *Error            { return e.root }
+func (e *RevisionConflictError) Error() string {
+	return e.root.message
+}
+func (e *RevisionConflictError) Message() string {
+	return e.root.message
+}
+func (e *RevisionConflictError) Code() string {
+	return e.root.code
+}
+func (e *RevisionConflictError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *RevisionConflictError) Cause() error {
+	return e.root.cause
+}
+func (e *RevisionConflictError) Unwrap() error {
+	return e.root.cause
+}
+func (e *RevisionConflictError) Type() string {
+	return e.root.typeName()
+}
+func (e *RevisionConflictError) base() *Error {
+	return e.root
+}
 
 // BlobNotFoundError (blob_not_found): data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'.
 type BlobNotFoundError struct{ root *Error }
 
-func (e *BlobNotFoundError) Error() string           { return e.root.message }
-func (e *BlobNotFoundError) Message() string         { return e.root.message }
-func (e *BlobNotFoundError) Code() string            { return e.root.code }
-func (e *BlobNotFoundError) Details() map[string]any { return e.root.Details() }
-func (e *BlobNotFoundError) Cause() error            { return e.root.cause }
-func (e *BlobNotFoundError) Unwrap() error           { return e.root.cause }
-func (e *BlobNotFoundError) Type() string            { return e.root.typeName() }
-func (e *BlobNotFoundError) base() *Error            { return e.root }
+func (e *BlobNotFoundError) Error() string {
+	return e.root.message
+}
+func (e *BlobNotFoundError) Message() string {
+	return e.root.message
+}
+func (e *BlobNotFoundError) Code() string {
+	return e.root.code
+}
+func (e *BlobNotFoundError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *BlobNotFoundError) Cause() error {
+	return e.root.cause
+}
+func (e *BlobNotFoundError) Unwrap() error {
+	return e.root.cause
+}
+func (e *BlobNotFoundError) Type() string {
+	return e.root.typeName()
+}
+func (e *BlobNotFoundError) base() *Error {
+	return e.root
+}
 
 // ContextKeyNotFoundError (context_key_not_found): context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '<key>' not found in context store"; details.message is "Key '<key>' not found.".
 type ContextKeyNotFoundError struct{ root *Error }
 
-func (e *ContextKeyNotFoundError) Error() string           { return e.root.message }
-func (e *ContextKeyNotFoundError) Message() string         { return e.root.message }
-func (e *ContextKeyNotFoundError) Code() string            { return e.root.code }
-func (e *ContextKeyNotFoundError) Details() map[string]any { return e.root.Details() }
-func (e *ContextKeyNotFoundError) Cause() error            { return e.root.cause }
-func (e *ContextKeyNotFoundError) Unwrap() error           { return e.root.cause }
-func (e *ContextKeyNotFoundError) Type() string            { return e.root.typeName() }
-func (e *ContextKeyNotFoundError) base() *Error            { return e.root }
+func (e *ContextKeyNotFoundError) Error() string {
+	return e.root.message
+}
+func (e *ContextKeyNotFoundError) Message() string {
+	return e.root.message
+}
+func (e *ContextKeyNotFoundError) Code() string {
+	return e.root.code
+}
+func (e *ContextKeyNotFoundError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *ContextKeyNotFoundError) Cause() error {
+	return e.root.cause
+}
+func (e *ContextKeyNotFoundError) Unwrap() error {
+	return e.root.cause
+}
+func (e *ContextKeyNotFoundError) Type() string {
+	return e.root.typeName()
+}
+func (e *ContextKeyNotFoundError) base() *Error {
+	return e.root
+}
 
 // ContextKeyNotFoundDetails are the details members of a ContextKeyNotFoundError.
 type ContextKeyNotFoundDetails struct {
@@ -1022,14 +1694,30 @@ func (e *ContextKeyNotFoundError) TypedDetails() ContextKeyNotFoundDetails {
 // FileNotFoundError (file_not_found): context.file.read: the artifact does not exist ("Artifact '<name>' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: <message>', details.message is the bare message).
 type FileNotFoundError struct{ root *Error }
 
-func (e *FileNotFoundError) Error() string           { return e.root.message }
-func (e *FileNotFoundError) Message() string         { return e.root.message }
-func (e *FileNotFoundError) Code() string            { return e.root.code }
-func (e *FileNotFoundError) Details() map[string]any { return e.root.Details() }
-func (e *FileNotFoundError) Cause() error            { return e.root.cause }
-func (e *FileNotFoundError) Unwrap() error           { return e.root.cause }
-func (e *FileNotFoundError) Type() string            { return e.root.typeName() }
-func (e *FileNotFoundError) base() *Error            { return e.root }
+func (e *FileNotFoundError) Error() string {
+	return e.root.message
+}
+func (e *FileNotFoundError) Message() string {
+	return e.root.message
+}
+func (e *FileNotFoundError) Code() string {
+	return e.root.code
+}
+func (e *FileNotFoundError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *FileNotFoundError) Cause() error {
+	return e.root.cause
+}
+func (e *FileNotFoundError) Unwrap() error {
+	return e.root.cause
+}
+func (e *FileNotFoundError) Type() string {
+	return e.root.typeName()
+}
+func (e *FileNotFoundError) base() *Error {
+	return e.root
+}
 
 // FileNotFoundDetails are the details members of a FileNotFoundError.
 type FileNotFoundDetails struct {
@@ -1049,14 +1737,30 @@ func (e *FileNotFoundError) TypedDetails() FileNotFoundDetails {
 // PermissionDeniedError (permission_denied): skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: <message>'; details.message is the bare message.
 type PermissionDeniedError struct{ root *Error }
 
-func (e *PermissionDeniedError) Error() string           { return e.root.message }
-func (e *PermissionDeniedError) Message() string         { return e.root.message }
-func (e *PermissionDeniedError) Code() string            { return e.root.code }
-func (e *PermissionDeniedError) Details() map[string]any { return e.root.Details() }
-func (e *PermissionDeniedError) Cause() error            { return e.root.cause }
-func (e *PermissionDeniedError) Unwrap() error           { return e.root.cause }
-func (e *PermissionDeniedError) Type() string            { return e.root.typeName() }
-func (e *PermissionDeniedError) base() *Error            { return e.root }
+func (e *PermissionDeniedError) Error() string {
+	return e.root.message
+}
+func (e *PermissionDeniedError) Message() string {
+	return e.root.message
+}
+func (e *PermissionDeniedError) Code() string {
+	return e.root.code
+}
+func (e *PermissionDeniedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *PermissionDeniedError) Cause() error {
+	return e.root.cause
+}
+func (e *PermissionDeniedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *PermissionDeniedError) Type() string {
+	return e.root.typeName()
+}
+func (e *PermissionDeniedError) base() *Error {
+	return e.root
+}
 
 // PermissionDeniedDetails are the details members of a PermissionDeniedError.
 type PermissionDeniedDetails struct {
@@ -1076,26 +1780,58 @@ func (e *PermissionDeniedError) TypedDetails() PermissionDeniedDetails {
 // UnimplementedError (not_implemented): The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.
 type UnimplementedError struct{ root *Error }
 
-func (e *UnimplementedError) Error() string           { return e.root.message }
-func (e *UnimplementedError) Message() string         { return e.root.message }
-func (e *UnimplementedError) Code() string            { return e.root.code }
-func (e *UnimplementedError) Details() map[string]any { return e.root.Details() }
-func (e *UnimplementedError) Cause() error            { return e.root.cause }
-func (e *UnimplementedError) Unwrap() error           { return e.root.cause }
-func (e *UnimplementedError) Type() string            { return e.root.typeName() }
-func (e *UnimplementedError) base() *Error            { return e.root }
+func (e *UnimplementedError) Error() string {
+	return e.root.message
+}
+func (e *UnimplementedError) Message() string {
+	return e.root.message
+}
+func (e *UnimplementedError) Code() string {
+	return e.root.code
+}
+func (e *UnimplementedError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *UnimplementedError) Cause() error {
+	return e.root.cause
+}
+func (e *UnimplementedError) Unwrap() error {
+	return e.root.cause
+}
+func (e *UnimplementedError) Type() string {
+	return e.root.typeName()
+}
+func (e *UnimplementedError) base() *Error {
+	return e.root
+}
 
 // FeatureDisabledError (feature_disabled): The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature.
 type FeatureDisabledError struct{ root *Error }
 
-func (e *FeatureDisabledError) Error() string           { return e.root.message }
-func (e *FeatureDisabledError) Message() string         { return e.root.message }
-func (e *FeatureDisabledError) Code() string            { return e.root.code }
-func (e *FeatureDisabledError) Details() map[string]any { return e.root.Details() }
-func (e *FeatureDisabledError) Cause() error            { return e.root.cause }
-func (e *FeatureDisabledError) Unwrap() error           { return e.root.cause }
-func (e *FeatureDisabledError) Type() string            { return e.root.typeName() }
-func (e *FeatureDisabledError) base() *Error            { return e.root }
+func (e *FeatureDisabledError) Error() string {
+	return e.root.message
+}
+func (e *FeatureDisabledError) Message() string {
+	return e.root.message
+}
+func (e *FeatureDisabledError) Code() string {
+	return e.root.code
+}
+func (e *FeatureDisabledError) Details() map[string]any {
+	return e.root.Details()
+}
+func (e *FeatureDisabledError) Cause() error {
+	return e.root.cause
+}
+func (e *FeatureDisabledError) Unwrap() error {
+	return e.root.cause
+}
+func (e *FeatureDisabledError) Type() string {
+	return e.root.typeName()
+}
+func (e *FeatureDisabledError) base() *Error {
+	return e.root
+}
 
 var errorTypeNames = map[string]string{
 	"approval_required":                   "ApprovalRequiredError",

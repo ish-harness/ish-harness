@@ -8,20 +8,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** The RemoteAgent class: uses the handle of None. */
+/** The RemoteAgent class: has no handle of its own. */
 public final class RemoteAgent implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
   private final RemoteAgentOptions options;
 
-  private RemoteAgent(IshClient client, HandleCell handle, RemoteAgentOptions options) {
+  private RemoteAgent(Client client, HandleCell handle, RemoteAgentOptions options) {
     this.client = client;
     this.handle = handle;
     this.options = Optional.ofNullable(options).orElseGet(() -> RemoteAgentOptions.builder().build());
   }
 
+  /** A RemoteAgent over the client: it has no handle of its own, so `close` releases nothing. */
+  public RemoteAgent(Client client, RemoteAgentOptions options) {
+    this(client, new HandleCell(client, "", false, "RemoteAgent"), options);
+  }
+
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

@@ -321,9 +321,7 @@ export function* pump(core: Core, call: Call, tokenId: bigint): Generator<string
   const native = core.native;
   const id = native.ish_ffi_pump_create();
   try {
-    if (call.routed) native.ish_ffi_pump_route(id, core.host.trampoline, call.routed.id);
-    const status = native.ish_ffi_pump_spawn(id, call.entry, call.payload, call.events ? 1 : 0, tokenId, 0, call.mask) as number;
-    if (status !== 0) spawnFailed(core, call.session, status);
+    spawnPump(core, call, id, tokenId);
     for (;;) {
       const item = decode(native.ish_ffi_pump_next(id) as string) as Item;
       if (item.event !== undefined) yield item.event;
@@ -333,6 +331,13 @@ export function* pump(core: Core, call: Call, tokenId: bigint): Generator<string
   } finally {
     native.ish_ffi_pump_release(id);
   }
+}
+
+function spawnPump(core: Core, call: Call, id: unknown, tokenId: bigint): void {
+  const native = core.native;
+  if (call.routed) native.ish_ffi_pump_route(id, core.host.trampoline, call.routed.id);
+  const status = native.ish_ffi_pump_spawn(id, call.entry, call.payload, call.events ? 1 : 0, tokenId, 0, call.mask) as number;
+  if (status !== 0) spawnFailed(core, call.session, status);
 }
 
 function serveItem(core: Core, call: Call, item: Item): void {

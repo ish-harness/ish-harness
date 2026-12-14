@@ -10,34 +10,34 @@ import java.util.concurrent.CompletableFuture;
 
 /** The Scratchpad class: scratchpad. */
 public final class Scratchpad implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
   private final ScratchpadCreateResponse created;
 
-  private Scratchpad(IshClient client, HandleCell handle, ScratchpadCreateResponse created) {
+  private Scratchpad(Client client, HandleCell handle, ScratchpadCreateResponse created) {
     this.client = client;
     this.handle = handle;
     this.created = created;
   }
 
   /** Creates the handle (`scratchpad.create`) and owns it. */
-  public static Scratchpad create(IshClient client, ScratchpadCreateRequest request) {
+  public static Scratchpad create(Client client, ScratchpadCreateRequest request) {
     ScratchpadCreateResponse response = client.call("scratchpad.create", Json.enc(request, ScratchpadCreateRequest::encode), ScratchpadCreateResponse::decode);
     return new Scratchpad(client, new HandleCell(client, response.handle(), true, "Scratchpad"), response);
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<Scratchpad> createAsync(IshClient client, ScratchpadCreateRequest request) {
+  public static CompletableFuture<Scratchpad> createAsync(Client client, ScratchpadCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static Scratchpad attach(IshClient client, String handle) {
+  public static Scratchpad attach(Client client, String handle) {
     return new Scratchpad(client, new HandleCell(client, handle, true, "Scratchpad"), null);
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

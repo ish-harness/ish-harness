@@ -1300,6 +1300,7 @@ dependencies = [
 name = "ish-harness"
 version = "0.1.6"
 dependencies = [
+ "futures",
  "ish-core",
  "serde",
  "serde_json",

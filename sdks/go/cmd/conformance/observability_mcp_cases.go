@@ -57,19 +57,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err != nil {
 			return nil, err
 		}
-		full := snapshot
-		calls, err := metrics.CallCounts(gen.MetricsSnapshotRequest{})
-		if err != nil {
-			return nil, err
-		}
-		errorsCount, err := metrics.ErrorsCount(gen.MetricsSnapshotRequest{})
-		if err != nil {
-			return nil, err
-		}
-		total, err := metrics.TotalDurationMs(gen.MetricsSnapshotRequest{})
-		if err != nil {
-			return nil, err
-		}
+		full, calls, errorsCount, total := snapshot, snapshot.Calls, snapshot.Errors, snapshot.TotalDurationMs
 		observer, err := metrics.Observer(gen.MetricsObserverRequest{
 			Events:      []gen.MetricsObserverRequestEventsItem{"after_model"},
 			EntityTypes: []gen.MetricsObserverRequestEntityTypesItem{"model"},
@@ -82,7 +70,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return nil, err
 		}
 		keys := []string{}
-		for key := range asMap(plain(unfiltered)) {
+		for key := range asMap(plain(unfiltered.Observer)) {
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
@@ -94,8 +82,8 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		return map[string]any{
 			"snapshot": plain(snapshot), "metrics": plain(full), "call_counts": plain(calls),
 			"errors_count": errorsCount, "total_duration_ms": total,
-			"observer_kind": plain(observer.Kind), "observer_events": plain(observer.Events),
-			"observer_entity_types": plain(observer.EntityTypes), "observer_handle_matches": observer.Handle != nil && *observer.Handle == metricsHandle,
+			"observer_kind": plain(observer.Observer.Kind), "observer_events": plain(observer.Observer.Events),
+			"observer_entity_types": plain(observer.Observer.EntityTypes), "observer_handle_matches": observer.Observer.Handle != nil && *observer.Observer.Handle == metricsHandle,
 			"unfiltered_observer_keys": keys, "closed_rejected": closedErr != nil,
 		}, nil
 	case "otel_interceptor_facade":
@@ -122,10 +110,6 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err != nil {
 			return nil, err
 		}
-		headers, err := exporter.Headers(gen.OtelExporterDescribeRequest{})
-		if err != nil {
-			return nil, err
-		}
 		spans, err := exporter.ExportedSpans(gen.OtelExporterSpansRequest{})
 		if err != nil {
 			return nil, err
@@ -134,19 +118,19 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err != nil {
 			return nil, err
 		}
-		presetHeaders, err := preset.Headers(gen.OtelExporterDescribeRequest{})
+		presetDescribed, err := preset.Describe(gen.OtelExporterDescribeRequest{})
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{
 			"endpoint": plain(exporter.Endpoint()), "service_name": plain(exporter.ServiceName()), "trace_export_data": plain(exporter.TraceExportData()),
 			"export_to_memory": plain(exporter.ExportToMemory()), "disabled": plain(exporter.Disabled()), "genai": plain(exporter.Genai()),
-			"preset": plain(exporter.Preset()), "headers": plain(headers),
+			"preset": plain(exporter.Preset()), "headers": plain(described.Headers),
 			"describe_service_name": described.ServiceName, "describe_genai": described.Genai, "describe_headers": plain(described.Headers),
-			"exported_span_count": len(spans),
-			"observer_kind":       plain(observer.Kind), "observer_entity_types": plain(observer.EntityTypes),
-			"observer_handle_matches": observer.Handle != nil && *observer.Handle == hid(exporter),
-			"preset_name":             plain(preset.Preset()), "preset_endpoint": plain(preset.Endpoint()), "preset_headers": plain(presetHeaders),
+			"exported_span_count": len(spans.Spans),
+			"observer_kind":       plain(observer.Observer.Kind), "observer_entity_types": plain(observer.Observer.EntityTypes),
+			"observer_handle_matches": observer.Observer.Handle != nil && *observer.Observer.Handle == hid(exporter),
+			"preset_name":             plain(preset.Preset()), "preset_endpoint": plain(preset.Endpoint()), "preset_headers": plain(presetDescribed.Headers),
 		}, nil
 	case "mcp_client_facade":
 		command, err := mcpServerCommand()
@@ -200,7 +184,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return nil, err
 		}
 		agentToolNames := []any{}
-		for _, item := range agentTools {
+		for _, item := range agentTools.Tools {
 			agentToolNames = append(agentToolNames, item.Name)
 		}
 		if err := mcp.Notify(gen.McpTransportNotifyRequest{Method: ref("notifications/progress"), Params: map[string]any{"token": "facade"}}); err != nil {
@@ -210,17 +194,17 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return nil, err
 		}
 		_, closedErr := mcp.ListTools(gen.McpTransportListToolsRequest{})
-		resourceContents := asSlice(asMap(resource)["contents"])
-		promptMessages := asSlice(asMap(prompt)["messages"])
+		resourceContents := asSlice(asMap(resource.Resource)["contents"])
+		promptMessages := asSlice(asMap(prompt.Prompt)["messages"])
 		return map[string]any{
 			"transport":              plain(mcp.Transport()),
-			"tool_names":             fieldList(tools, "name"),
-			"tool_result":            toolResult,
-			"resource_uris":          fieldList(resources, "uri"),
+			"tool_names":             fieldList(tools.Tools, "name"),
+			"tool_result":            toolResult.Text,
+			"resource_uris":          fieldList(resources.Resources, "uri"),
 			"resource_text":          asMap(resourceContents[0])["text"],
-			"prompt_names":           fieldList(prompts, "name"),
+			"prompt_names":           fieldList(prompts.Prompts, "name"),
 			"prompt_text":            asMap(asMap(promptMessages[0])["content"])["text"],
-			"request_pong":           asMap(pong)["pong"] == true,
+			"request_pong":           asMap(pong.Result)["pong"] == true,
 			"agent_tool_names":       agentToolNames,
 			"missing_transport_code": refusals[0], "both_transports_code": refusals[1],
 			"closed_rejected": closedErr != nil,
@@ -231,27 +215,27 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		out := map[string]any{}
 		for _, item := range []struct {
 			key   string
-			build func() (gen.ModelConfig, error)
+			build func() (gen.ModelConfigResponse, error)
 		}{
-			{"anthropic", func() (gen.ModelConfig, error) {
+			{"anthropic", func() (gen.ModelConfigResponse, error) {
 				return providers.Anthropic(gen.ModelConfigRequest{Model: ref("claude-sonnet-4-5"), MaxOutputTokens: ref(int64(256))})
 			}},
-			{"gemini", func() (gen.ModelConfig, error) {
+			{"gemini", func() (gen.ModelConfigResponse, error) {
 				return providers.Gemini(gen.ModelConfigRequest{Model: ref("gemini-2.5-flash"), Temperature: ref(0.5)})
 			}},
-			{"openai_chat", func() (gen.ModelConfig, error) {
+			{"openai_chat", func() (gen.ModelConfigResponse, error) {
 				return providers.OpenaiChat(gen.ModelConfigRequest{Model: ref("gpt-4.1-mini"), RetryAttempts: ref(int64(2))})
 			}},
-			{"openai_responses", func() (gen.ModelConfig, error) {
+			{"openai_responses", func() (gen.ModelConfigResponse, error) {
 				return providers.OpenaiResponses(gen.ModelConfigRequest{Model: ref("gpt-4.1"), Store: ref(false)})
 			}},
-			{"openai_compatible", func() (gen.ModelConfig, error) {
+			{"openai_compatible", func() (gen.ModelConfigResponse, error) {
 				return providers.OpenaiCompatible(gen.ModelConfigRequest{Model: ref("llama3"), BaseUrl: ref("http://localhost:11434/v1")})
 			}},
-			{"resolved_anthropic", func() (gen.ModelConfig, error) {
+			{"resolved_anthropic", func() (gen.ModelConfigResponse, error) {
 				return providers.Resolve(gen.ModelConfigRequest{Model: ref("claude-3-5-haiku")})
 			}},
-			{"resolved_gemini", func() (gen.ModelConfig, error) {
+			{"resolved_gemini", func() (gen.ModelConfigResponse, error) {
 				return providers.Resolve(gen.ModelConfigRequest{Model: ref("gemini-2.0-flash")})
 			}},
 		} {
@@ -259,7 +243,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			if err != nil {
 				return nil, err
 			}
-			out[item.key] = plain(config)
+			out[item.key] = plain(config.Config)
 		}
 		_, missingBaseURL := providers.OpenaiCompatible(gen.ModelConfigRequest{Model: ref("llama3")})
 		_, missingModel := providers.Resolve(gen.ModelConfigRequest{})
@@ -308,10 +292,10 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 			return out
 		}
 		return map[string]any{
-			"owned_tool_names":                 names(ownedTools),
-			"owned_required":                   ownedTools[0].Parameters["required"],
-			"borrowed_tool_names":              names(borrowedTools),
-			"client_open_after_borrowed_close": asMap(pong)["pong"] == true,
+			"owned_tool_names":                 names(ownedTools.Tools),
+			"owned_required":                   ownedTools.Tools[0].Parameters["required"],
+			"borrowed_tool_names":              names(borrowedTools.Tools),
+			"client_open_after_borrowed_close": asMap(pong.Result)["pong"] == true,
 		}, nil
 	}
 	return nil, nil

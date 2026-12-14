@@ -8,31 +8,16 @@ import java.util.*;
 /** A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it. */
 public final class CircularDelegationException extends IshException {
   /** A CircularDelegation error (code subagent_cycle) with its details. */
-  public CircularDelegationException(String message, JsonNode details) {
-    super(message, "subagent_cycle", details);
+  public CircularDelegationException(String message, CircularDelegationDetails details) {
+    super(message, "subagent_cycle", CircularDelegationDetails.encode(details));
   }
 
   CircularDelegationException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `depth` detail, when present and of its type. */
-  public Optional<Long> depth() {
-    return Json.opt(details, "depth", Json::asLong);
-  }
-
-  /** The `max_depth` detail, when present and of its type. */
-  public Optional<Long> maxDepth() {
-    return Json.opt(details, "max_depth", Json::asLong);
-  }
-
-  /** The `chain` detail, when present and of its type. */
-  public Optional<List<JsonNode>> chain() {
-    return Json.opt(details, "chain", Json.readList(Json::asJson));
-  }
-
-  /** The `target_agent` detail, when present and of its type. */
-  public Optional<String> targetAgent() {
-    return Json.opt(details, "target_agent", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public CircularDelegationDetails typedDetails() {
+    return CircularDelegationDetails.decode(details);
   }
 }

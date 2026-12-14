@@ -13,13 +13,13 @@ public final class LifecycleHandler {
   /** The handler as a blocking function: it runs to completion on the worker that serves the request. */
   @FunctionalInterface
   public interface Blocking {
-    JsonNode handle(LifecycleRequest request, CompletableFuture<Void> cancel) throws Exception;
+    JsonNode handle(LifecycleRequest request, Cancellation cancel) throws Exception;
   }
 
   /** The handler as an asynchronous function: it answers with a future (usable with the async forms of the calls). */
   @FunctionalInterface
   public interface Async {
-    CompletableFuture<JsonNode> handleAsync(LifecycleRequest request, CompletableFuture<Void> cancel) throws Exception;
+    CompletableFuture<JsonNode> handleAsync(LifecycleRequest request, Cancellation cancel) throws Exception;
   }
 
   private final Async function;
@@ -43,7 +43,7 @@ public final class LifecycleHandler {
   }
 
   /** The route that serves this handler's requests. */
-  Session.Route route(IshClient client) {
+  Session.Route route(Client client) {
     return (name, arguments, cancel, id) -> Session.work(function.handleAsync(LifecycleRequest.decode(arguments), cancel).thenApply(value -> value), asynchronous);
   }
 }

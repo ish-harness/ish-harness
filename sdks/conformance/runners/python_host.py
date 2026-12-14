@@ -2,7 +2,7 @@
 the typed call of an operation from a JSON payload (python_dispatch.py, generated), the coded error shape every probe reads and the
 host handlers (tools, host model, lifecycle, policy decision) every agent probe builds from a plain function.
 
-Everything here goes through the public SDK; the JSON <-> typed conversions use the SDK's own codec (`ish._runtime`).
+Everything here goes through the public SDK; the JSON <-> typed conversions use the SDK's own codec (`ish._kernel`).
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from ish import (
     ClientOptions,
     HostSubagent,
     HostTool,
+    HostWorkflow,
     IshError,
     LifecycleHandler,
     ModelHandler,
@@ -26,7 +27,7 @@ from ish import (
     ToolHandler,
 )
 from ish import HostSubagentDescriptor, ToolDescriptor
-from ish._runtime import decode, encode, parse
+from ish._kernel import decode, encode, parse
 
 import python_dispatch
 
@@ -132,7 +133,7 @@ class _RawRequest:
 
 def _raw_run(request: _RawRequest) -> Any:
     from ish.agent import _RUN_ENTRY
-    from ish._runtime import run_call
+    from ish._kernel import run_call
 
     return run_call(client(), _RUN_ENTRY, request.payload, None, {}, None, None)
 
@@ -187,7 +188,7 @@ def policy_handler(handler: Callable[[Any], Any]) -> PolicyDecisionHandler:
 
 
 def host_primitives(request: dict, handlers: AgentHandlers, tool: ToolHandler, subagent: ToolHandler) -> None:
-    """Moves the host tools (descriptors without an `operation`) and the host subagents out of the request into the handlers;
+    """Moves the host tools and host workflows (descriptors without an `operation`) and the host subagents out of the request into the handlers;
     the SDK composes `registered_tools` and the callback order from them."""
     kept = []
     for descriptor in request.get("tools") or []:
@@ -197,6 +198,14 @@ def host_primitives(request: dict, handlers: AgentHandlers, tool: ToolHandler, s
             handlers.tools.append(HostTool(descriptor=typed(ToolDescriptor, descriptor), handler=tool))
     if isinstance(request.get("tools"), list):
         request["tools"] = kept
+    workflows = []
+    for descriptor in request.get("workflows") or []:
+        if descriptor.get("operation") is not None:
+            workflows.append(descriptor)
+        else:
+            handlers.workflows.append(HostWorkflow(descriptor=typed(ToolDescriptor, descriptor), handler=tool))
+    if isinstance(request.get("workflows"), list):
+        request["workflows"] = workflows
     for descriptor in request.pop("host_subagents", None) or []:
         handlers.host_subagents.append(HostSubagent(descriptor=typed(HostSubagentDescriptor, descriptor), handler=subagent))
     request.pop("registered_tools", None)

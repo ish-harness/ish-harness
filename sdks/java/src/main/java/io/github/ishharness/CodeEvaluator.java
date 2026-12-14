@@ -8,18 +8,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** The CodeEvaluator class: uses the handle of None. */
+/** The CodeEvaluator class: has no handle of its own. */
 public final class CodeEvaluator implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private CodeEvaluator(IshClient client, HandleCell handle) {
+  private CodeEvaluator(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
+  /** A CodeEvaluator over the client: it has no handle of its own, so `close` releases nothing. */
+  public CodeEvaluator(Client client) {
+    this(client, new HandleCell(client, "", false, "CodeEvaluator"));
+  }
+
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

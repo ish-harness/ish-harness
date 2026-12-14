@@ -215,27 +215,22 @@ def stream_pull() -> dict:
         events_seen = 0
     try:
         stream.close()
+        closed = True
     except IshError:
-        pass
-    ended = False
-    for _ in range(1000):
+        closed = False
+
+    def code_of(call: Callable[[], Any]) -> Any:
         try:
-            event = stream.next()
-        except IshError:
-            break
-        if event is None:
-            ended = True
-            break
-    # A cancelled early stop is not raised; any other failure is.
-    try:
-        stream.result()
-        error = None
-    except IshError as failure:
-        error = None if failure.code == "stream_cancelled" else failure.message
+            call()
+            return None
+        except IshError as failure:
+            return failure.code
+
     return {
         "model_calls_before_first_pull": model_calls_before_first_pull,
         "event_types": event_types,
-        "early_stop": {"events_seen": events_seen, "error": error, "run_stopped": ended},
+        "early_stop": {"events_seen": events_seen, "closed": closed, "next_after_close": code_of(stream.next),
+                       "result_after_close": code_of(stream.result)},
     }
 
 
@@ -320,7 +315,7 @@ def event_bus_wait() -> dict:
     bus = _get(_ucall("events.create", {}), "data", "handle")
     subscription = _get(_ucall("events.subscribe", {"handle": bus}), "data", "subscription")
     from ish import Cancellation
-    from ish._runtime import NativeToken
+    from ish._kernel import NativeToken
 
     cancellation = Cancellation()
     token = NativeToken(cancellation)

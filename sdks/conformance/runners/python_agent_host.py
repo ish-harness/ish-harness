@@ -172,8 +172,8 @@ def protocol_host_probes() -> dict:
         tool(),
         None,
     )
-    listed = {"response": listed}
-    called = {"response": called}
+    listed = python_host.to_json(listed)
+    called = python_host.to_json(called)
     listed_tools = _get(_get(listed["response"], "result"), "tools")
     out["mcp_duplicate_tools"] = {
         "listed": [_get(t, "description") for t in (listed_tools if isinstance(listed_tools, list) else [])],
@@ -207,7 +207,7 @@ def protocol_host_probes() -> dict:
             responses.append(json.loads(line))
         except ValueError:
             responses.append(None)
-    stdio_result = {"handled": served, "responses": responses}
+    stdio_result = {"handled": served.messages, "responses": responses}
     out["mcp_stdio_async"] = stdio_result
     out["mcp_stdio"] = dict(stdio_result)
     server.close()
@@ -460,7 +460,8 @@ def call_agent(
     tool = tool_handler(tool_fn)
     subagent = tool_handler(subagent_fn)
     try:
-        python_host.host_primitives(request, handlers, tool, subagent)
+        if state.kind != "host_tool_unregistered":  # that case hands Rust a tool descriptor no handler serves
+            python_host.host_primitives(request, handlers, tool, subagent)
     except IshError as error:
         raise InvokeError.from_error(error) from error
     if has_policy:

@@ -8,18 +8,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
-/** The EvaluationClient class: uses the handle of None. */
+/** The EvaluationClient class: has no handle of its own. */
 public final class EvaluationClient implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private EvaluationClient(IshClient client, HandleCell handle) {
+  private EvaluationClient(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
+  /** A EvaluationClient over the client: it has no handle of its own, so `close` releases nothing. */
+  public EvaluationClient(Client client) {
+    this(client, new HandleCell(client, "", false, "EvaluationClient"));
+  }
+
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

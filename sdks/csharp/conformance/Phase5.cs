@@ -497,7 +497,7 @@ public static partial class Runner
         string handle;
         try
         {
-            adapterStore = Host.Client().OpenPersistenceConnector(
+            adapterStore = Host.SharedClient().OpenPersistenceConnector(
                 Host.Typed<PersistenceOpenConnectorRequest>(Js.Obj(("mode", "Memory"), ("workflow_adapter", true),
                     ("connector_methods", Js.Arr("get_step_result", "claim_workflow_step", "save_step_result")))),
                 adapter,
@@ -549,7 +549,7 @@ public static partial class Runner
         var state = new WorkflowCallbackStepProbeState();
         JsonNode? Call(JsonNode? req)
         {
-            var workflow = DurableWorkflow.Borrow(Host.Client(), HandleText(req), new DurableWorkflowOptions());
+            var workflow = DurableWorkflow.Borrow(Host.SharedClient(), HandleText(req), new DurableWorkflowOptions());
             WorkflowCallbackStepRunRequest typedRequest;
             try
             {

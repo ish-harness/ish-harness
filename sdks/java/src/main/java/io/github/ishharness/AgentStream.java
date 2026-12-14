@@ -9,17 +9,20 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 import java.util.Iterator;
+import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
 /** One Rust pull stream of an agent run: synchronous iteration (iterator), asynchronous iteration (nextAsync), result and close. */
 public final class AgentStream implements Iterable<Map<String, JsonNode>>, AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell stream;
   private final Session session;
   private final NativeToken token;
   private volatile boolean ended;
 
-  AgentStream(IshClient client, HandleCell stream, Session session, NativeToken token) {
+  AgentStream(Client client, HandleCell stream, Session session, NativeToken token) {
     this.client = client;
     this.stream = stream;
     this.session = session;
@@ -80,5 +83,58 @@ public final class AgentStream implements Iterable<Map<String, JsonNode>>, AutoC
   @Override
   public Iterator<Map<String, JsonNode>> iterator() {
     return Stream.generate(this::next).takeWhile(Optional::isPresent).map(Optional::get).iterator();
+  }
+
+  /** Asynchronous iteration: a publisher whose subscriber pulls one event through `nextAsync` for every unit it requests. */
+  public Flow.Publisher<Map<String, JsonNode>> aiter() {
+    return subscriber -> subscriber.onSubscribe(new Pulls(subscriber));
+  }
+
+  /** One subscriber's pulls: each unit of demand is one `nextAsync`; the end of the stream completes the subscriber. */
+  private final class Pulls implements Flow.Subscription {
+    private final Flow.Subscriber<? super Map<String, JsonNode>> subscriber;
+    private final AtomicLong demand = new AtomicLong();
+    private final AtomicBoolean running = new AtomicBoolean();
+    private volatile boolean stopped;
+
+    Pulls(Flow.Subscriber<? super Map<String, JsonNode>> subscriber) {
+      this.subscriber = subscriber;
+    }
+
+    @Override
+    public void request(long n) {
+      demand.addAndGet(n);
+      drain();
+    }
+
+    @Override
+    public void cancel() {
+      stopped = true;
+    }
+
+    private void drain() {
+      Optional.of(running).filter(flag -> flag.compareAndSet(false, true)).ifPresent(flag -> nextAsync().whenComplete(this::deliver));
+    }
+
+    private void deliver(Optional<Map<String, JsonNode>> event, Throwable error) {
+      Optional.ofNullable(error).ifPresentOrElse(this::fail, () -> event.ifPresentOrElse(this::emit, this::finish));
+    }
+
+    private void emit(Map<String, JsonNode> item) {
+      Optional.of(this).filter(pulls -> !pulls.stopped).ifPresent(pulls -> subscriber.onNext(item));
+      boolean more = !stopped && demand.decrementAndGet() > 0;
+      running.set(false);
+      Optional.of(more).filter(again -> again).ifPresent(again -> drain());
+    }
+
+    private void fail(Throwable error) {
+      stopped = true;
+      subscriber.onError(error);
+    }
+
+    private void finish() {
+      stopped = true;
+      subscriber.onComplete();
+    }
   }
 }

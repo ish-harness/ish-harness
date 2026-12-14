@@ -121,7 +121,7 @@ def native_cs(description: dict, header_text: str) -> str:
         binds.append(f"        _{short} = (delegate* unmanaged[Cdecl]<{', '.join(ptypes)}>)Export(handle, \"{name}\");\n")
         wrappers.append(wrapper(name, ret, ps, callbacks))
     notify = pointer_type("ish_completion_callback", callbacks)
-    arms = "".join(f"            \"{e}\" => {pascal(e.removeprefix('ish_ffi_'))}(payload, notify, userData, timeoutMs),\n" for e in entries)
+    arms = "".join(f"        [\"{e}\"] = {pascal(e.removeprefix('ish_ffi_'))},\n" for e in entries)
     abi = description["abi"]
     return BANNER + f'''#nullable enable
 {"".join("// " + line + chr(10) for line in nl.ORDER)}
@@ -144,15 +144,30 @@ internal static unsafe class Library
     public static string FileName => OperatingSystem.IsWindows() ? "{nl.FILES['windows']}"
         : OperatingSystem.IsMacOS() ? "{nl.FILES['macos']}" : "{nl.FILES['linux']}";
 
-    /// <summary>The library to load for explicitPath (null: none); the bundled library sits next to the application.</summary>
-    private static string Locate(string? explicitPath)
+    /// <summary>The trimmed text, or null when it is empty or blank.</summary>
+    private static string? Present(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
+    /// <summary>The library ISH_NATIVE_LIBRARY names (null when unset); it must be an existing file.</summary>
+    private static string? Configured()
     {{
-        if (!string.IsNullOrWhiteSpace(explicitPath)) return explicitPath.Trim();
-        var configured = Environment.GetEnvironmentVariable(Env)?.Trim();
-        if (!string.IsNullOrEmpty(configured))
-            return File.Exists(configured) ? configured : Errors.Host<string>(null, $"{nl.NOT_FILE.replace('%s', '{configured}')}");
-        var bundled = Path.Combine(AppContext.BaseDirectory, FileName);
-        return File.Exists(bundled) ? bundled : FileName;
+        var configured = Present(Environment.GetEnvironmentVariable(Env));
+        return configured is null || new FileInfo(configured).Exists ? configured : Errors.Host<string>(null, $"{nl.NOT_FILE.replace('%s', '{configured}')}");
+    }}
+
+    /// <summary>The library to load: the explicit path, else the environment's, else the platform file name, which the system loader finds
+    /// (the copy bundled next to the assembly first).</summary>
+    private static string Locate(string? explicitPath) => Present(explicitPath) ?? Configured() ?? FileName;
+
+    private static nint Open(string path)
+    {{
+        try
+        {{
+            return NativeLibrary.Load(path, typeof(Library).Assembly, null);
+        }}
+        catch (Exception error) when (error is DllNotFoundException or BadImageFormatException)
+        {{
+            return Errors.Host<nint>(null, error.Message + "{nl.HINT}", error);
+        }}
     }}
 
     /// <summary>Loads the process's library (the first load decides) and checks its ABI version.</summary>
@@ -160,41 +175,48 @@ internal static unsafe class Library
     {{
         lock (Gate)
         {{
-            if (_library != 0)
-            {{
-                if (!string.IsNullOrWhiteSpace(explicitPath) && !SameFile(explicitPath.Trim(), _path!))
-                    Errors.Fail(null, $"{nl.ALREADY.replace('%s', '{_path}', 1).replace('%s', '{explicitPath.Trim()}', 1)}");
-                return;
-            }}
-            var path = Locate(explicitPath);
-            nint handle;
-            try
-            {{
-                handle = NativeLibrary.Load(path);
-            }}
-            catch (Exception error) when (error is DllNotFoundException or BadImageFormatException)
-            {{
-                handle = Errors.Host<nint>(null, error.Message + "{nl.HINT}", error);
-            }}
-            try
-            {{
-                Bind(handle);
-                var abi = _abi_version();
-                if (abi >> 16 != {abi['major']}u || (abi & 0xFFFF) < {abi['minor']}u)
-                    Errors.Fail(null, $"unsupported ISH ABI version 0x{{abi:X8}}; this SDK needs major {abi['major']}, minor >= {abi['minor']}");
-            }}
-            catch
-            {{
-                NativeLibrary.Free(handle);
-                throw;
-            }}
-            _library = handle;
-            _path = path;
+            if (_library != 0) Reuse(Present(explicitPath));
+            else Adopt(Locate(explicitPath));
         }}
     }}
 
-    private static bool SameFile(string a, string b) =>
-        a == b || (File.Exists(a) && File.Exists(b) && Path.GetFullPath(new FileInfo(a).ResolveLinkTarget(true)?.FullName ?? a) == Path.GetFullPath(new FileInfo(b).ResolveLinkTarget(true)?.FullName ?? b));
+    private static void Adopt(string path)
+    {{
+        var handle = Open(path);
+        try
+        {{
+            Bind(handle);
+            CheckAbi();
+        }}
+        catch
+        {{
+            NativeLibrary.Free(handle);
+            throw;
+        }}
+        _library = handle;
+        _path = path;
+    }}
+
+    private static void CheckAbi()
+    {{
+        var abi = _abi_version();
+        if (abi >> 16 != {abi['major']}u || (abi & 0xFFFF) < {abi['minor']}u)
+            Errors.Fail(null, $"unsupported ISH ABI version 0x{{abi:X8}}; this SDK needs major {abi['major']}, minor >= {abi['minor']}");
+    }}
+
+    /// <summary>A later explicit path must name the file already loaded; the system loader answers that by handing back the same module.</summary>
+    private static void Reuse(string? asked)
+    {{
+        if (asked is not null && !Same(asked))
+            Errors.Fail(null, $"{nl.ALREADY.replace('%s', '{_path}', 1).replace('%s', '{asked}', 1)}");
+    }}
+
+    private static bool Same(string path)
+    {{
+        var found = NativeLibrary.TryLoad(path, out var module);
+        if (found) NativeLibrary.Free(module);
+        return found && module == _library;
+    }}
 
     private static void* Export(nint handle, string name) =>
         NativeLibrary.TryGetExport(handle, name, out var address) ? (void*)address : (void*)Errors.Host<nint>(null, $"missing ISH native symbol '{{name}}'");
@@ -233,10 +255,14 @@ internal static unsafe class Library
     }}
 
 {chr(10).join(wrappers)}
-    /// <summary>Runs one retained-session open entry point by name.</summary>
-    public static string? OpenCompletion(string entry, string? payload, {notify} notify, void* userData, uint timeoutMs) => entry switch
+    private delegate string? OpenEntry(string? payload, {notify} notify, void* userData, uint timeoutMs);
+
+    private static readonly IReadOnlyDictionary<string, OpenEntry> OpenEntries = new Dictionary<string, OpenEntry>
     {{
-{arms}        _ => Errors.Host<string?>(null, $"unknown open entry point {{entry}}"),
-    }};
+{arms}    }};
+
+    /// <summary>Runs one retained-session open entry point by name.</summary>
+    public static string? OpenCompletion(string entry, string? payload, {notify} notify, void* userData, uint timeoutMs) =>
+        OpenEntries.TryGetValue(entry, out var open) ? open(payload, notify, userData, timeoutMs) : Errors.Host<string?>(null, $"unknown open entry point {{entry}}");
 }}
 '''

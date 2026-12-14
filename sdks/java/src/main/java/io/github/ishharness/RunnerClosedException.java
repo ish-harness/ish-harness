@@ -8,13 +8,16 @@ import java.util.*;
 /** A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed). */
 public final class RunnerClosedException extends IshException {
   /** A RunnerClosed error (code runner_closed) with its details. */
-  public RunnerClosedException(String message, JsonNode details) {
-    super(message, "runner_closed", details);
+  public RunnerClosedException(String message, RunnerClosedDetails details) {
+    super(message, "runner_closed", RunnerClosedDetails.encode(details));
   }
 
   RunnerClosedException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public RunnerClosedDetails typedDetails() {
+    return RunnerClosedDetails.decode(details);
+  }
 }

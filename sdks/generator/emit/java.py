@@ -17,7 +17,7 @@ from java_native import native_java
 from java_util import BANNER, PKG, SCALARS, camel, const_name, ident, javadoc, lit, pascal
 
 HERE = Path(__file__).resolve().parent
-RUNTIME_FILES = ("Json", "Session", "NativeToken", "Calls", "HandleCell", "ModelChunks", "Kernel")
+RUNTIME_FILES = ("Cancellation", "Json", "Session", "NativeToken", "Calls", "HandleCell", "ModelChunks", "Kernel")
 
 HEAD = BANNER + f"package {PKG};\n\n"
 TYPE_IMPORTS = "import com.fasterxml.jackson.databind.JsonNode;\nimport com.fasterxml.jackson.databind.node.ObjectNode;\nimport java.util.*;\n\n"
@@ -211,6 +211,9 @@ class Emitter(ClassesMixin):
             "public class IshException extends RuntimeException {\n"
             "  /** How the class of a code is built from an error answer. */\n  @FunctionalInterface\n  interface Maker {\n    IshException make(String message, String code, JsonNode details);\n  }\n\n"
             f"  private static final Map<String, Maker> MAKERS = Map.ofEntries(\n      {rows});\n\n"
+            "  /** The message of the error (Rust's text verbatim). */\n  public String message() {\n    return getMessage();\n  }\n\n"
+            "  /** The host exception that caused this error, when a host callback failed. */\n  public Optional<Throwable> cause() {\n    return Optional.ofNullable(getCause());\n  }\n\n"
+            "  /** The class name of the error: `<Type>Exception`, `IshException` for an unknown or absent code. */\n  public String type() {\n    return getClass().getSimpleName();\n  }\n\n"
             "  /** The stable machine code, when Rust sent one. */\n  public final Optional<String> code;\n"
             "  /** The details object (an empty object when Rust sent none). */\n  public final JsonNode details;\n\n"
             "  /** An error with a message, a code (or none) and details. */\n"
@@ -233,20 +236,36 @@ class Emitter(ClassesMixin):
             "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
             "    Optional.of(error).filter(IshException.class::isInstance).map(IshException.class::cast).ifPresent(typed -> typed.code.ifPresent(code -> {\n"
             "      report.put(\"code\", code);\n      report.set(\"details\", typed.details);\n    }));\n    return report;\n  }\n}\n")
-        kinds = {"string": ("String", "Json::asString"), "integer": ("Long", "Json::asLong"), "number": ("Double", "Json::asDouble"),
-                 "boolean": ("Boolean", "Json::asBool"), "object": ("Map<String, JsonNode>", "Json.readMap(Json::asJson)"), "array": ("List<JsonNode>", "Json.readList(Json::asJson)")}
+        kinds = {"string": ("String", "Json::asString", "Json::str"), "integer": ("Long", "Json::asLong", "Json::integer"), "number": ("Double", "Json::asDouble", "Json::real"),
+                 "boolean": ("Boolean", "Json::asBool", "Json::bool"), "object": ("Map<String, JsonNode>", "Json.readMap(Json::asJson)", "Json.mapOf(Json::same)"),
+                 "array": ("List<JsonNode>", "Json.readList(Json::asJson)", "Json.listOf(Json::same)")}
         for cls, v in classes.items():
             n = f"{pascal(cls)}Exception"
-            accessors = []
+            d = f"{pascal(cls)}Details"
+            comps = []
             for member, spec in v["details"].items():
                 ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
                 ts = [x for x in ts if x != "null"]
-                ty, dec = kinds[ts[0]] if len(ts) == 1 else ("JsonNode", "Json::asJson")
-                accessors.append(f"  /** The `{member}` detail, when present and of its type. */\n  public Optional<{ty}> {ident(member)}() {{\n    return Json.opt(details, {lit(member)}, {dec});\n  }}\n\n")
+                ty, dec, enc = kinds[ts[0]] if len(ts) == 1 else ("JsonNode", "Json::asJson", "Json::same")
+                comps.append((ident(member), member, ty, dec, enc, spec.get("description", "")))
+            header = ", ".join(f"Optional<{ty}> {name}" for name, _, ty, _, _, _ in comps)
+            fields = "".join(f"    private {ty} {name};\n" for name, _, ty, _, _, _ in comps)
+            setters = "".join(f"    /** The `{key}` detail. */\n    public Builder {name}({ty} value) {{\n      this.{name} = value;\n      return this;\n    }}\n\n" for name, key, ty, _, _, _ in comps)
+            build = ", ".join(f"Optional.ofNullable({name})" for name, _, _, _, _, _ in comps)
+            puts = "".join(f"    Json.putOpt(object, {lit(key)}, value.{name}(), {enc});\n" for name, key, _, _, enc, _ in comps)
+            reads = ",\n        ".join(f"Json.opt(node, {lit(key)}, {dec})" for _, key, _, dec, _, _ in comps)
+            files[f"{d}.java"] = (
+                HEAD + TYPE_IMPORTS + javadoc(f"The details members of a {cls} error: each is present when Rust sent it and it has its type.") + f"public record {d}({header}) {{\n"
+                "  /** A builder with every member unset. */\n  public static Builder builder() {\n    return new Builder();\n  }\n\n"
+                f"  /** Builds {d}: every member unset until given. */\n  public static final class Builder {{\n{fields}\n    private Builder() {{}}\n\n{setters}"
+                f"    /** The value. */\n    public {d} build() {{\n      return new {d}({build});\n    }}\n  }}\n\n"
+                f"  static JsonNode encode({d} value) {{\n    ObjectNode object = Json.object();\n{puts}    return object;\n  }}\n\n"
+                f"  static {d} decode(JsonNode node) {{\n    return new {d}(\n        {reads});\n  }}\n}}\n")
             files[f"{n}.java"] = (
                 HEAD + TYPE_IMPORTS + javadoc(v["doc"]) + f"public final class {n} extends IshException {{\n"
-                f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, JsonNode details) {{\n    super(message, {lit(v['codes'][0])}, details);\n  }}\n\n"
-                f"  {n}(String message, String code, JsonNode details) {{\n    super(message, code, details);\n  }}\n\n" + "".join(accessors).rstrip() + "\n}\n")
+                f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, {d} details) {{\n    super(message, {lit(v['codes'][0])}, {d}.encode(details));\n  }}\n\n"
+                f"  {n}(String message, String code, JsonNode details) {{\n    super(message, code, details);\n  }}\n\n"
+                f"  /** The details of this error, typed; a member that is absent or of another type stays absent. */\n  public {d} typedDetails() {{\n    return {d}.decode(details);\n  }}\n}}\n")
         return files
 
     # ---- handlers ----
@@ -266,7 +285,7 @@ class Emitter(ClassesMixin):
         n = pascal(kind) + "Handler"
         params = [(ident(p["name"]), self.hty(p["type"]), p["type"]) for p in h["params"]]
         ret = self.hty(h["returns"])
-        sig = ", ".join([f"{t} {p}" for p, t, _ in params] + ["CompletableFuture<Void> cancel"])
+        sig = ", ".join([f"{t} {p}" for p, t, _ in params] + ["Cancellation cancel"])
         names = ", ".join([p for p, _, _ in params] + ["cancel"])
         if kind == "tool":
             decoded = ["name", "arguments"]
@@ -293,15 +312,15 @@ class Emitter(ClassesMixin):
                 f"  private final Async function;\n  private final boolean asynchronous;\n\n  private {n}(Async function, boolean asynchronous) {{\n    this.function = function;\n    this.asynchronous = asynchronous;\n  }}\n\n"
                 f"  /** A handler that runs to completion on the calling worker. */\n  public static {n} blocking(Blocking function) {{\n    return new {n}(({', '.join(p for p, _, _ in params + [('cancel', '', None)])}) -> {{\n{wrap_blocking}    }}, false);\n  }}\n\n"
                 f"  /** An asynchronous handler (usable with the async forms of the calls). */\n  public static {n} asynchronous(Async function) {{\n    return new {n}(function, true);\n  }}\n\n"
-                f"  /** The route that serves this handler's requests. */\n  Session.Route route(IshClient client) {{\n    return (name, arguments, cancel, id) -> Session.work(function.handleAsync({decoded_args}).thenApply({encode}), asynchronous);\n  }}\n"
+                f"  /** The route that serves this handler's requests. */\n  Session.Route route(Client client) {{\n    return (name, arguments, cancel, id) -> Session.work(function.handleAsync({decoded_args}).thenApply({encode}), asynchronous);\n  }}\n"
                 + (self.tool_tables() if kind == "tool" else "") + "}\n")
 
     def tool_tables(self) -> str:
         return ("\n  /** A route serving every callback name from a table of handlers (a name not in the table is not registered). */\n"
-                "  static Session.Route table(IshClient client, Map<String, ToolHandler> handlers) {\n"
+                "  static Session.Route table(Client client, Map<String, ToolHandler> handlers) {\n"
                 "    return (name, arguments, cancel, id) -> Optional.ofNullable(handlers.get(name)).orElseThrow(() -> client.require(\"handler\", \"not_registered\", name)).route(client).serve(name, arguments, cancel, id);\n  }\n\n"
                 "  /** A route for one reserved callback name whose requests pick the handler by the member `field` of their arguments. */\n"
-                "  static Session.Route selected(IshClient client, Map<String, ToolHandler> handlers, String field, String subject) {\n"
+                "  static Session.Route selected(Client client, Map<String, ToolHandler> handlers, String field, String subject) {\n"
                 "    return (name, arguments, cancel, id) -> {\n      String key = arguments.path(field).asText(\"\");\n"
                 "      return Optional.ofNullable(handlers.get(key)).orElseThrow(() -> client.require(subject, \"not_registered\", key)).route(client).serve(key, arguments, cancel, id);\n    };\n  }\n")
 
@@ -364,7 +383,7 @@ def dispatch_java(description: dict) -> str:
             "  public static final String UNREPRESENTABLE = \"runner_unrepresentable\";\n\n"
             "  private static <T> T representable(Function<JsonNode, T> decoder, JsonNode payload) {\n    try {\n      return decoder.apply(payload);\n    } catch (IshException error) {\n      throw new IshException(error.getMessage(), Optional.of(UNREPRESENTABLE), error.details);\n    }\n  }\n\n"
             "  /** One operation sent to the Rust core as the JSON it was given: Rust's own answer, or its own refusal. */\n"
-            "  public static JsonNode raw(IshClient client, String operation, JsonNode payload) {\n    return client.callValue(operation, payload);\n  }\n\n"
+            "  public static JsonNode raw(Client client, String operation, JsonNode payload) {\n    return client.callValue(operation, payload);\n  }\n\n"
             "  /** The answer of the typed client method of `operation`; empty when the SDK has no client method for it. */\n"
-            "  public static Optional<JsonNode> call(IshClient client, String operation, JsonNode payload) {\n    return Optional.ofNullable(switch (operation) {\n"
+            "  public static Optional<JsonNode> call(Client client, String operation, JsonNode payload) {\n    return Optional.ofNullable(switch (operation) {\n"
             + "".join(arms) + "      default -> null;\n    });\n  }\n}\n")

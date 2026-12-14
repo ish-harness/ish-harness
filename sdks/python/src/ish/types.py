@@ -1180,18 +1180,18 @@ class A2aClearResponse:
     """The A2aClearResponse value."""
 
     cleared: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class A2aCreateRequest:
     """The A2aCreateRequest value."""
 
+    #: Message log capacity; null/absent = default
     max_messages: int | None = None
-    """Message log capacity; null/absent = default"""
+    #: Byte budget; null/absent = default
     max_bytes: int | None = None
-    """Byte budget; null/absent = default"""
 
 
 @dataclass(kw_only=True)
@@ -1208,8 +1208,8 @@ class A2aEndpointRegisterRequest:
     handle: str | None = None
     has_handler: bool | None = None
     name: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1217,8 +1217,8 @@ class A2aEndpointRegisterResponse:
     """The A2aEndpointRegisterResponse value."""
 
     registered: bool | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1227,8 +1227,8 @@ class A2aEndpointUnregisterRequest:
 
     handle: str | None = None
     name: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1236,8 +1236,8 @@ class A2aEndpointUnregisterResponse:
     """The A2aEndpointUnregisterResponse value."""
 
     removed: bool | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1246,8 +1246,8 @@ class A2aHistoryRequest:
 
     handle: str | None = None
     correlation_id: str | None = None
+    #: Newest N matching messages; null/absent = all retained
     limit: int | None = None
-    """Newest N matching messages; null/absent = all retained"""
 
 
 @dataclass(kw_only=True)
@@ -1296,8 +1296,8 @@ class A2aMessageCreateRequest:
     recipient: str | None = None
     action: str | None = None
     payload: Any | None = None
+    #: Empty string generates a corr_ id; null stays null
     correlation_id: str | None = None
-    """Empty string generates a corr_ id; null stays null"""
 
 
 @dataclass(kw_only=True)
@@ -1326,8 +1326,8 @@ class A2aMessageRouteRequest:
 
     handle: str | None = None
     message: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1336,22 +1336,21 @@ class A2aMessageRouteResponse:
 
     status: A2aMessageRouteResponseStatus | None = None
     error: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class A2aMessageSendRequest:
     """The A2aMessageSendRequest value."""
 
+    #: A2A message log handle.
     handle: str | None = None
-    """A2A message log handle."""
+    #: Message from a2a.message.create. Its recipient names the host handler.
     message: dict[str, Any] | None = None
-    """Message from a2a.message.create. Its recipient names the host handler."""
+    #: Handler names the host can service. When present, Rust never calls the host for another name. Omit it when
+    #: the host answers every name.
     registered_handlers: list[str] | None = None
-    """Handler names the host can service. When present, Rust never calls the host for another name. Omit it when
-    the host answers every name.
-    """
 
 
 @dataclass(kw_only=True)
@@ -1359,10 +1358,10 @@ class A2aMessageSendResponse:
     """The A2aMessageSendResponse value."""
 
     status: A2aMessageSendResponseStatus
+    #: Rust's routing error when status is not dispatched.
     error: str | None = None
-    """Rust's routing error when status is not dispatched."""
+    #: The recipient handler's JSON result when status is dispatched.
     result: Any | None = None
-    """The recipient handler's JSON result when status is dispatched."""
 
 
 @dataclass(kw_only=True)
@@ -1385,10 +1384,10 @@ class A2aStatsResponse:
 class AbiSchemaRequest:
     """The AbiSchemaRequest value."""
 
+    #: Return only the named operation schema; omit to return the full catalog.
     operation: str | None = None
-    """Return only the named operation schema; omit to return the full catalog."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1403,8 +1402,8 @@ class AbiSchemaResponse:
     enforcement: str | None = None
     covered_operation_count: int | None = None
     operations: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1437,19 +1436,18 @@ class AbiVersion:
 class AcpCompleteTurnRequest:
     """The AcpCompleteTurnRequest value."""
 
+    #: Ignored by Rust; accepted so the call can be made through an acp handle.
     handle: str | None = None
-    """Ignored by Rust; accepted so the call can be made through an acp handle."""
     id: Any | None = None
     id_json: str | None = None
     request: str | None = None
     response: Any | None = None
     session_id: str | None = None
+    #: The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain
+    #: text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed:
+    #: <message>', data {sessionId, code}; code host_callback_failed when the error has none) instead of a
+    #: result, and the server keeps serving.
     error: str | None = None
-    """The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain
-    text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed:
-    <message>', data {sessionId, code}; code host_callback_failed when the error has none) instead of a
-    result, and the server keeps serving.
-    """
 
 
 @dataclass(kw_only=True)
@@ -1458,10 +1456,10 @@ class AcpCompleteTurnResponse:
 
     jsonrpc: str
     id: Any
+    #: The completed turn; absent when the turn failed.
     result: AcpCompleteTurnResponseResult | None = None
-    """The completed turn; absent when the turn failed."""
+    #: JSON-RPC error for a failed agent turn (code -32603; data carries sessionId).
     error: AcpCompleteTurnResponseError | None = None
-    """JSON-RPC error for a failed agent turn (code -32603; data carries sessionId)."""
 
 
 @dataclass(kw_only=True)
@@ -1471,8 +1469,8 @@ class AcpCompleteTurnResponseError:
     code: int
     message: str
     data: Any | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1481,8 +1479,8 @@ class AcpCompleteTurnResponseResult:
 
     response: Any
     session_id: str | None = field(default=None, metadata={"key": "sessionId"})
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1504,8 +1502,8 @@ class AcpHandleRpcRequest:
     """The AcpHandleRpcRequest value."""
 
     handle: str | None = None
+    #: JSON-RPC 2.0 request line
     request: str | None = None
-    """JSON-RPC 2.0 request line"""
 
 
 @dataclass(kw_only=True)
@@ -1513,10 +1511,10 @@ class AcpHandleRpcResponse:
     """The AcpHandleRpcResponse value."""
 
     needs_agent_prompt: bool
+    #: JSON-RPC response object, or the request id when needs_agent_prompt
     response: Any
-    """JSON-RPC response object, or the request id when needs_agent_prompt"""
+    #: Request id when needs_agent_prompt, else null
     id: Any
-    """Request id when needs_agent_prompt, else null"""
     session_id: str | None = None
     prompt: str
 
@@ -1525,24 +1523,22 @@ class AcpHandleRpcResponse:
 class AcpServeRpcRequest:
     """The AcpServeRpcRequest value."""
 
+    #: ACP session manager handle.
     handle: str | None = None
-    """ACP session manager handle."""
+    #: JSON-RPC 2.0 request line.
     request: str | None = None
-    """JSON-RPC 2.0 request line."""
+    #: Handler names the host can service. When present, Rust never calls the host for another name. Omit it when
+    #: the host answers every name.
     registered_handlers: list[str] | None = None
-    """Handler names the host can service. When present, Rust never calls the host for another name. Omit it when
-    the host answers every name.
-    """
 
 
 @dataclass(kw_only=True)
 class AcpServeRpcResponse:
     """The AcpServeRpcResponse value."""
 
+    #: The JSON-RPC response to write: Rust's own answer, the completed agent turn, or a JSON-RPC error (code
+    #: -32603) when the agent_prompt handler failed.
     response: Any
-    """The JSON-RPC response to write: Rust's own answer, the completed agent turn, or a JSON-RPC error (code
-    -32603) when the agent_prompt handler failed.
-    """
 
 
 @dataclass(kw_only=True)
@@ -1564,46 +1560,41 @@ class AcpSessionStatusResponse:
 class AgentHostRunnerPrepareRequest:
     """Normalises what a host-object runner read off its model, tools and handles into the agent.run request"""
 
+    #: Base agent.run request (the runner's configuration); absent = {}
     config: dict[str, Any] | None = None
-    """Base agent.run request (the runner's configuration); absent = {}"""
+    #: The provider configuration the host model object reported (null when it reported none or a non-object). A
+    #: Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a
+    #: defaults-only object becomes the request model; anything else means the host serves the model
     model_config: Any | None = None
-    """The provider configuration the host model object reported (null when it reported none or a non-object). A
-    Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a
-    defaults-only object becomes the request model; anything else means the host serves the model
-    """
+    #: The host model object is a host model provider whose options are sent as the model options
     host_model_provider: bool | None = None
-    """The host model object is a host model provider whose options are sent as the model options"""
+    #: Options of a host model provider (used only when the host serves the model)
     host_model_options: dict[str, Any] | None = None
-    """Options of a host model provider (used only when the host serves the model)"""
+    #: Positive finite seconds applied to a single-provider or default model configuration; validated as
+    #: runner.options.validate timeout_seconds
     model_timeout_override: Any | None = None
-    """Positive finite seconds applied to a single-provider or default model configuration; validated as
-    runner.options.validate timeout_seconds
-    """
+    #: Copied into the request when not null
     max_turns: Any | None = None
-    """Copied into the request when not null"""
     artifact_barrier: bool | None = None
+    #: Used with artifact_barrier (absent = [])
     expected_artifacts: list[Any] | None = None
-    """Used with artifact_barrier (absent = [])"""
+    #: Used with artifact_barrier when not null
     max_artifact_retries: Any | None = None
-    """Used with artifact_barrier when not null"""
+    #: Native handle fields of the request (null = not attached)
     handles: AgentHostRunnerPrepareRequestHandles | None = None
-    """Native handle fields of the request (null = not attached)"""
+    #: The host serves a speculative draft model (the request gets {"host": true})
     speculative_draft_model: bool | None = None
-    """The host serves a speculative draft model (the request gets {"host": true})"""
+    #: Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when
+    #: it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model,
+    #: return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged The
+    #: host's tools are sorted by name (stable).
     tools: list[dict[str, Any]] | None = None
-    """Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when
-    it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model,
-    return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged The
-    host's tools are sorted by name (stable).
-    """
+    #: Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2
+    #: NativeRunner config_json)
     config_text: str | None = None
-    """Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2
-    NativeRunner config_json)
-    """
+    #: The run is given a policy engine: it answers the data policy, so a data_policy_handle in handles is not
+    #: sent.
     has_policy_engine: bool | None = None
-    """The run is given a policy engine: it answers the data policy, so a data_policy_handle in handles is not
-    sent.
-    """
 
 
 @dataclass(kw_only=True)
@@ -1622,26 +1613,24 @@ class AgentHostRunnerPrepareRequestHandles:
 class AgentHostRunnerPrepareResponse:
     """The AgentHostRunnerPrepareResponse value."""
 
+    #: The agent.run request (null fields dropped except system_prompt)
     request: dict[str, Any]
-    """The agent.run request (null fields dropped except system_prompt)"""
+    #: The host must serve the model (__ish_model)
     host_model: bool
-    """The host must serve the model (__ish_model)"""
+    #: Descriptor name of each host tool, in input order
     tool_names: list[Any]
-    """Descriptor name of each host tool, in input order"""
+    #: Always present (empty when none): the host passes them in its run request as host_warnings and Rust
+    #: returns them as warnings on the run result.
     warnings: list[str]
-    """Always present (empty when none): the host passes them in its run request as host_warnings and Rust
-    returns them as warnings on the run result.
-    """
 
 
 @dataclass(kw_only=True)
 class AgentOptionsValidateRequest:
     """The AgentOptionsValidateRequest value."""
 
+    #: Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded,
+    #: max_turns, output limits, ...).
     options: dict[str, Any] | None = None
-    """Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded,
-    max_turns, output limits, ...).
-    """
 
 
 @dataclass(kw_only=True)
@@ -1649,42 +1638,39 @@ class AgentOptionsValidateResponse:
     """The AgentOptionsValidateResponse value."""
 
     valid: bool
+    #: The agent name the options resolve to: a non-empty options.agent_name, else Rust's default (agent).
     agent_name: str
-    """The agent name the options resolve to: a non-empty options.agent_name, else Rust's default (agent)."""
+    #: The delegation depth bound the options resolve to: options.max_depth, else Rust's default (3).
     max_depth: int
-    """The delegation depth bound the options resolve to: options.max_depth, else Rust's default (3)."""
+    #: Accepted options that do not take effect as named (an unknown on_budget_exceeded: as in 0.1.2 an exceeded
+    #: budget then neither raises nor ends the run)
     warnings: list[str] | None = None
-    """Accepted options that do not take effect as named (an unknown on_budget_exceeded: as in 0.1.2 an exceeded
-    budget then neither raises nor ends the run)
-    """
 
 
 @dataclass(kw_only=True)
 class AgentRequestComposeRequest:
     """The AgentRequestComposeRequest value."""
 
+    #: The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object.
     request: dict[str, Any] | None = None
-    """The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object."""
+    #: Host-adapter metadata (for example prompt previews) used for planning only. These fields override request
+    #: fields for planning only.
     planner: dict[str, Any] | None = None
-    """Host-adapter metadata (for example prompt previews) used for planning only. These fields override request
-    fields for planning only.
-    """
+    #: The facts the host reports about what it was given; Rust decides from them. primitives: [{kind:
+    #: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a
+    #: tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context,
+    #: function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and
+    #: host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name,
+    #: else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate
+    #: name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are
+    #: refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field,
+    #: host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by
+    #: the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is
+    #: {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's
+    #: order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset
+    #: context_handle and context_storage_dir. handles {<handle field>: handle} fill unset handle fields.
+    #: system_prompt wins over its alias instructions.
     host: AgentRequestComposeRequestHost | None = None
-    """The facts the host reports about what it was given; Rust decides from them. primitives: [{kind:
-    tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a
-    tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context,
-    function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and
-    host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name,
-    else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate
-    name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are
-    refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field,
-    host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by
-    the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is
-    {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's
-    order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset
-    context_handle and context_storage_dir. handles {<handle field>: handle} fill unset handle fields.
-    system_prompt wins over its alias instructions.
-    """
 
 
 @dataclass(kw_only=True)
@@ -1749,18 +1735,16 @@ class AgentRequestComposeRequestHostPrimitivesItem:
 class AgentRequestComposeResponse:
     """The AgentRequestComposeResponse value."""
 
+    #: The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and
+    #: registered_tools is Rust's host callback order.
     request: dict[str, Any]
-    """The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and
-    registered_tools is Rust's host callback order.
-    """
     host_subagent_names: list[str]
     context_tool_names: list[str]
+    #: The names of every primitive the host sent (subagents included) in Rust's order: the order of the host's
+    #: table of callables.
     primitive_order: list[str]
-    """The names of every primitive the host sent (subagents included) in Rust's order: the order of the host's
-    table of callables.
-    """
+    #: How each host subagent runs: through its execute handler or its agent instance.
     subagent_runs: list[AgentRequestComposeResponseSubagentRunsItem]
-    """How each host subagent runs: through its execute handler or its agent instance."""
 
 
 @dataclass(kw_only=True)
@@ -1816,35 +1800,32 @@ class AgentResumePlanResponse:
 class AgentRunRequest:
     """The AgentRunRequest value."""
 
+    #: Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3).
     circuit_breaker_threshold: int | None = None
-    """Identical consecutive tool calls that trip the circuit breaker; omitted/null keeps the Rust default (3)."""
     lifecycle_observers: list[LifecycleObserver] | None = None
     model: ModelConfig | None = None
+    #: Agent-level reasoning effort: replaces the model configuration's reasoning_effort for this run (on every
+    #: member of a `providers` cascade). Omitted/null keeps the model configuration's own value.
     reasoning_effort: str | None = None
-    """Agent-level reasoning effort: replaces the model configuration's reasoning_effort for this run (on every
-    member of a `providers` cascade). Omitted/null keeps the model configuration's own value.
-    """
     tools: list[ToolDescriptor] | None = None
+    #: Agent-callable workflows: host tool descriptors (the shape of a `tools` entry without a Rust `operation`)
+    #: served by the host tool callback like tools. Rust appends them to the model's tools after `tools` (a name
+    #: may not repeat a tool's) and reports each call's lifecycle events with entity_type `workflow` instead of
+    #: `tool`. Omitted/null: none.
     workflows: list[AgentRunRequestWorkflowsItem] | None = None
-    """Agent-callable workflows: host tool descriptors (the shape of a `tools` entry without a Rust `operation`)
-    served by the host tool callback like tools. Rust appends them to the model's tools after `tools` (a name
-    may not repeat a tool's) and reports each call's lifecycle events with entity_type `workflow` instead of
-    `tool`. Omitted/null: none.
-    """
     max_turns: int | None = None
     agent_name: str | None = None
+    #: Shared agent configuration preset. Currently supported preset: nano.
     preset: str | None = None
-    """Shared agent configuration preset. Currently supported preset: nano."""
+    #: Use local in-memory persistence and default secret masking when explicit handles are not supplied.
     sovereign: bool | None = None
-    """Use local in-memory persistence and default secret masking when explicit handles are not supplied."""
+    #: Optional provider-backed model configuration for one speculative read-only tool prefetch. `{"host": true}`
+    #: serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the
+    #: `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {"name":
+    #: <string>}, resolved by agent.run.
     speculative_draft_model: ModelConfig | None = None
-    """Optional provider-backed model configuration for one speculative read-only tool prefetch. `{"host": true}`
-    serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the
-    `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {"name":
-    <string>}, resolved by agent.run.
-    """
+    #: Speculative tool execution gate. Only read_only tools without approval requirements are eligible.
     speculative_gate: str | None = None
-    """Speculative tool execution gate. Only read_only tools without approval requirements are eligible."""
     subagents: list[AgentRunRequestSubagentsItem] | None = None
     max_depth: int | None = None
     pass_by_reference: bool | None = None
@@ -1861,27 +1842,25 @@ class AgentRunRequest:
     cached_prompt_cost_per_million_tokens: float | None = None
     cache_write_cost_per_million_tokens: float | None = None
     max_total_tokens: int | None = None
+    #: JSON Schema used by the Rust runner to validate final structured output and construct bounded repair
+    #: prompts.
     structured_output_schema: dict[str, Any] | None = None
-    """JSON Schema used by the Rust runner to validate final structured output and construct bounded repair
-    prompts.
-    """
+    #: Maximum Rust-owned structured-output repair attempts after the initial model response.
     structured_output_retries: int | None = None
-    """Maximum Rust-owned structured-output repair attempts after the initial model response."""
     on_budget_exceeded: AgentRunRequestOnBudgetExceeded | None = None
+    #: What a failed host tool callback does. "report" (the default): the model sees "Error executing tool
+    #: '<name>': <message>" (an unfolded child counts as a failed call) and the run continues; Rust still ends
+    #: the run for a fatal failure (a reported code approval_required, data_plane_policy_violation,
+    #: host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle,
+    #: subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded or
+    #: stream_cancelled). "raise": every host tool failure ends the run with code host_callback_failed (a fatal
+    #: code is kept); the error names the failed callback (details.callback_id), so the SDK attaches the host's
+    #: error as the cause.
     tool_errors: AgentRunRequestToolErrors | None = None
-    """What a failed host tool callback does. "report" (the default): the model sees "Error executing tool
-    '<name>': <message>" (an unfolded child counts as a failed call) and the run continues; Rust still ends
-    the run for a fatal failure (a reported code approval_required, data_plane_policy_violation,
-    host_handle_access_denied, security_policy_violation, guardrail_violation, subagent_cycle,
-    subagent_depth_exceeded, missing_handle, source_register_*, ambiguity, budget_exceeded or
-    stream_cancelled). "raise": every host tool failure ends the run with code host_callback_failed (a fatal
-    code is kept); the error names the failed callback (details.callback_id), so the SDK attaches the host's
-    error as the cause.
-    """
     auto_virtualize: bool | None = None
     virtualize_threshold: int | None = None
+    #: Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults.
     context_offload: Any | None = None
-    """Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults."""
     tombstone_observations: bool | None = None
     tombstone_threshold: int | None = None
     context_compaction: bool | None = None
@@ -1889,10 +1868,9 @@ class AgentRunRequest:
     enable_circuit_breaker: bool | None = None
     skip_rust_deref: bool | None = None
     resolve_source_data_in_rust: bool | None = None
+    #: Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle
+    #: resolution.
     sanitize_literal_arguments: bool | None = None
-    """Apply the configured custom data-policy sanitizer to literal string values in tool arguments before handle
-    resolution.
-    """
     max_unfolded_calls: int | None = None
     known_secrets: list[str] | None = None
     expected_artifacts: list[str] | None = None
@@ -1900,88 +1878,81 @@ class AgentRunRequest:
     max_artifact_retries: int | None = None
     initial_source_data: dict[str, str] | None = None
     inherited_source_data: dict[str, str] | None = None
+    #: Optional execution worker scope used to isolate source registers.
     worker_id: int | None = None
-    """Optional execution worker scope used to isolate source registers."""
     guardrails: AgentRunRequestGuardrails | None = None
     blob_table_handle: str | None = None
     object_table_handle: str | None = None
     persistence_handle: str | None = None
+    #: Optional durable conversation history key. Session load and append are handled by the Rust core when
+    #: persistence_handle is supplied, or through the host's hooks when host_persistence is.
     session_id: str | None = None
-    """Optional durable conversation history key. Session load and append are handled by the Rust core when
-    persistence_handle is supplied, or through the host's hooks when host_persistence is.
-    """
+    #: A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks,
+    #: or {"hooks": [...]} for those the host implements (at least one: an empty list is refused with
+    #: invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence`
+    #: (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust
+    #: store. Not with persistence_handle.
     host_persistence: Any | None = None
-    """A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks,
-    or {"hooks": [...]} for those the host implements (at least one: an empty list is refused with
-    invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence`
-    (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust
-    store. Not with persistence_handle.
-    """
     data_policy_handle: str | None = None
     secret_masker_handle: str | None = None
     data_plane_policy: dict[str, Any] | None = None
+    #: Stable identifier for a durable runner checkpoint.
     checkpoint_run_id: str | None = None
-    """Stable identifier for a durable runner checkpoint."""
     resume_checkpoint: bool | None = None
+    #: Stable host callback/model identity; secrets must not be included.
     execution_fingerprint: str | None = None
-    """Stable host callback/model identity; secrets must not be included."""
     trace_context: AgentRunRequestTraceContext | None = None
     context_window_tokens: int | None = None
+    #: Optional handle to an active SkillCatalog for skill-gated tools.
     skill_catalog_handle: str | None = None
-    """Optional handle to an active SkillCatalog for skill-gated tools."""
+    #: Alias of system_prompt used when system_prompt is absent.
     instructions: str | None = None
-    """Alias of system_prompt used when system_prompt is absent."""
+    #: Child agents executed by the host. When present, Rust exposes one model-facing `task` tool, normalises its
+    #: arguments (including the legacy aliases), answers unknown names itself with "Error: Unknown subagent
+    #: '<name>'. Available: <names>", refuses circular delegation, and calls the host tool callback under the
+    #: reserved name `__ish_host_subagent` with the invocation object published as `callbacks.host_subagent` in
+    #: host-callbacks.json. A tool named `task` cannot be declared alongside ("Host subagents reserve the
+    #: model-facing tool name 'task'"), and combining host subagents with `subagents` fails the run. Hosts
+    #: forward the descriptors exactly as the caller gave them: Rust treats a missing, null or blank description
+    #: as 'Subagent <name>' in the prompt and a missing return_direct or requires_approval as false.
     host_subagents: list[HostSubagentDescriptor] | None = None
-    """Child agents executed by the host. When present, Rust exposes one model-facing `task` tool, normalises its
-    arguments (including the legacy aliases), answers unknown names itself with "Error: Unknown subagent
-    '<name>'. Available: <names>", refuses circular delegation, and calls the host tool callback under the
-    reserved name `__ish_host_subagent` with the invocation object published as `callbacks.host_subagent` in
-    host-callbacks.json. A tool named `task` cannot be declared alongside ("Host subagents reserve the
-    model-facing tool name 'task'"), and combining host subagents with `subagents` fails the run. Hosts
-    forward the descriptors exactly as the caller gave them: Rust treats a missing, null or blank description
-    as 'Subagent <name>' in the prompt and a missing return_direct or requires_approval as false.
-    """
+    #: Tool names the host tool callback can service. When present, Rust fails with "no callback registered for
+    #: tool '<name>'" before the first model call if a planned tool without an `operation` is not listed (the
+    #: host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty
+    #: result reports the same text. Omit it when the host answers every name. A tool whose name is listed here
+    #: is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error
+    #: 'Duplicate tool name: <name>').
     registered_tools: list[str] | None = None
-    """Tool names the host tool callback can service. When present, Rust fails with "no callback registered for
-    tool '<name>'" before the first model call if a planned tool without an `operation` is not listed (the
-    host subagent `task` tool is exempt), and a tool callback that returns a nonzero status with an empty
-    result reports the same text. Omit it when the host answers every name. A tool whose name is listed here
-    is served by the host even when its descriptor carries an `operation`. Tool names must be unique (error
-    'Duplicate tool name: <name>').
-    """
+    #: Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested
+    #: run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or
+    #: `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth,
+    #: max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded
+    #: `max_depth`.
     delegation: AgentRunRequestDelegation | None = None
-    """Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested
-    run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or
-    `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth,
-    max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded
-    `max_depth`.
-    """
+    #: ContextStore handle. Rust adds the shared context tools and the context prompt block, and uses the storage
+    #: directory the handle was created with; hosts send only the handle.
     context_handle: str | None = None
-    """ContextStore handle. Rust adds the shared context tools and the context prompt block, and uses the storage
-    directory the handle was created with; hosts send only the handle.
-    """
+    #: Context keys projected into the system prompt instead of the full context block.
     context_keys: list[str] | None = None
-    """Context keys projected into the system prompt instead of the full context block."""
+    #: Optional override. Omit it: Rust resolves the directory from context_handle.
     context_storage_dir: str | None = None
-    """Optional override. Omit it: Rust resolves the directory from context_handle."""
     context_default_key: str | None = None
     max_active_skills: int | None = None
     max_skill_prompt_items: int | None = None
     catalog_format: str | None = None
+    #: An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at
+    #: the first agent.stream.advance, blocks while the stream is full and marks it done when it ends;
+    #: agent.stream.close cancels it. Works with every agent run entry point.
     stream_handle: str | None = None
-    """An agent stream handle (agent.stream.open): the run delivers its stream events into that stream, starts at
-    the first agent.stream.advance, blocks while the stream is full and marks it done when it ends;
-    agent.stream.close cancels it. Works with every agent run entry point.
-    """
     context_tools: list[dict[str, Any]] | None = None
     context_host_entries: list[dict[str, Any]] | None = None
     context_projections: list[AgentRunRequestContextProjectionsItem] | None = None
     context_prompt: str | None = None
     skill_prompt: str | None = None
+    #: Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.
     host_warnings: list[str] | None = None
-    """Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -1990,8 +1961,8 @@ class AgentRunRequestApprovedActionsItem:
 
     name: str | None = None
     arguments: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2009,8 +1980,8 @@ class AgentRunRequestCostRateProvenance:
     source: str | None = None
     revision: str | None = None
     expires_at_unix: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2076,14 +2047,14 @@ class AgentRunRequestSubagentsItem:
     name: str | None = None
     description: str | None = None
     instructions: str | None = None
+    #: Optional child provider/model configuration; omitted children inherit the parent model.
     model: dict[str, Any] | None = None
-    """Optional child provider/model configuration; omitted children inherit the parent model."""
     tools: list[str] | None = None
     max_turns: int | None = None
     max_depth: int | None = None
     pass_by_reference: bool | None = None
+    #: Return this child result directly when it is the only configured child.
     return_direct: bool | None = None
-    """Return this child result directly when it is the only configured child."""
     subagents: list[dict[str, Any]] | None = None
 
 
@@ -2110,22 +2081,21 @@ class AgentRunRequestWorkflowsItem:
     return_direct: bool | None = None
     parallel_safe: bool | None = None
     mutates: bool | None = None
+    #: Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after,
+    #: discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`.
+    #: Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host
+    #: keeps its invocation state under it and every later stage carries it (a token in the prepare answer is
+    #: ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of
+    #: ish_ffi_agent_*_completion_v2.
     staged: bool | None = None
-    """Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after,
-    discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`.
-    Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host
-    keeps its invocation state under it and every later stage carries it (a token in the prepare answer is
-    ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of
-    ish_ffi_agent_*_completion_v2.
-    """
+    #: Allow the Rust runner to fan array-valued arguments into multiple tool calls.
     unfoldable: bool | None = None
-    """Allow the Rust runner to fan array-valued arguments into multiple tool calls."""
+    #: Array combination strategy when multiple argument fields are arrays.
     unfold_strategy: AgentRunRequestWorkflowsItemUnfoldStrategy | None = None
-    """Array combination strategy when multiple argument fields are arrays."""
     requires_skill: str | None = None
     skill_catalog_handle: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2144,10 +2114,10 @@ class AgentRunResponse:
     cost_is_estimate: bool | None = None
     model_usages: list[AgentRunResponseModelUsagesItem] | None = None
     data: Any | None = None
+    #: The request's host_warnings (an empty array when none).
     warnings: list[str] | None = None
-    """The request's host_warnings (an empty array when none)."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2156,8 +2126,8 @@ class AgentRunResponseModelUsagesItem:
 
     estimated_cost_usd: float | None = None
     cost_rate_provenance: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2167,20 +2137,19 @@ class AgentStreamAdvanceRequest:
     """
 
     stream: str | None = None
+    #: Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a
+    #: request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.
     demanded: bool | None = None
-    """Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a
-    request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.
-    """
 
 
 @dataclass(kw_only=True)
 class AgentStreamAdvanceResponse:
     """The AgentStreamAdvanceResponse value."""
 
+    #: A stream event, as Rust emits it.
     event: dict[str, Any] | None = None
-    """A stream event, as Rust emits it."""
+    #: The demand still outstanding after this pull; present only when the request set demanded.
     pending: int | None = None
-    """The demand still outstanding after this pull; present only when the request set demanded."""
 
 
 @dataclass(kw_only=True)
@@ -2190,19 +2159,19 @@ class AgentStreamCloseRequest:
     """
 
     stream: str | None = None
+    #: A consumer failure: the run then ends with code stream_handler_failed instead of stream_cancelled.
     failure: AgentStreamCloseRequestFailure | None = None
-    """A consumer failure: the run then ends with code stream_handler_failed instead of stream_cancelled."""
 
 
 @dataclass(kw_only=True)
 class AgentStreamCloseRequestFailure:
     """A consumer failure: the run then ends with code stream_handler_failed instead of stream_cancelled."""
 
+    #: The host's error class name; informational, never read or shown.
     type: str | None = None
-    """The host's error class name; informational, never read or shown."""
     message: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2221,18 +2190,18 @@ class AgentStreamDemandRequest:
     """
 
     stream: str | None = None
+    #: The number of events the consumer asks for.
     n: int | None = None
-    """The number of events the consumer asks for."""
 
 
 @dataclass(kw_only=True)
 class AgentStreamDemandResponse:
     """The AgentStreamDemandResponse value."""
 
+    #: n, as accepted.
     requested: int
-    """n, as accepted."""
+    #: The demand outstanding after this request, saturating at 9223372036854775807.
     pending: int
-    """The demand outstanding after this request, saturating at 9223372036854775807."""
 
 
 @dataclass(kw_only=True)
@@ -2246,8 +2215,8 @@ class AgentStreamEventRequest:
 class AgentStreamEventResponse:
     """The AgentStreamEventResponse value."""
 
+    #: A stream event, as Rust emits it.
     event: dict[str, Any]
-    """A stream event, as Rust emits it."""
 
 
 @dataclass(kw_only=True)
@@ -2263,8 +2232,8 @@ class AgentStreamOpenRequest:
 class AgentStreamOpenResponse:
     """The AgentStreamOpenResponse value."""
 
+    #: The agent stream handle.
     stream: str
-    """The agent stream handle."""
 
 
 @dataclass(kw_only=True)
@@ -2281,8 +2250,8 @@ class AgentStreamResultRequest:
 class AgentStreamResultResponse:
     """The AgentStreamResultResponse value."""
 
+    #: The run's result (the agent.run response), or null.
     result: dict[str, Any] | None = None
-    """The run's result (the agent.run response), or null."""
 
 
 @dataclass(kw_only=True)
@@ -2292,10 +2261,10 @@ class AgentSubagentRequireExecutorRequest:
     handler or an agent instance', the same in every SDK.
     """
 
+    #: The host fact: whether the subagent has an execute handler.
     execute: bool | None = None
-    """The host fact: whether the subagent has an execute handler."""
+    #: The host fact: whether the subagent has an agent instance.
     agent: bool | None = None
-    """The host fact: whether the subagent has an agent instance."""
 
 
 @dataclass(kw_only=True)
@@ -2310,8 +2279,8 @@ class AgentSubagentRequireExecutorResponse:
 class AgentsMdAppendPitfallRequest:
     """The AgentsMdAppendPitfallRequest value."""
 
+    #: Handle returned by the matching create operation.
     handle: str | None = None
-    """Handle returned by the matching create operation."""
     pitfall: str | None = None
     context: str | None = None
 
@@ -2327,8 +2296,8 @@ class AgentsMdAppendPitfallResponse:
 class AgentsMdAppendRequest:
     """The AgentsMdAppendRequest value."""
 
+    #: Handle returned by the matching create operation.
     handle: str | None = None
-    """Handle returned by the matching create operation."""
     content: str | None = None
 
 
@@ -2343,10 +2312,10 @@ class AgentsMdAppendResponse:
 class AgentsMdCreateRequest:
     """The AgentsMdCreateRequest value."""
 
+    #: AGENTS.md file path.
     path: str | None = None
-    """AGENTS.md file path."""
+    #: Alternative alias for path.
     file_path: str | None = None
-    """Alternative alias for path."""
 
 
 @dataclass(kw_only=True)
@@ -2354,16 +2323,16 @@ class AgentsMdCreateResponse:
     """The AgentsMdCreateResponse value."""
 
     handle: str
+    #: The resolved AGENTS.md path.
     path: str
-    """The resolved AGENTS.md path."""
 
 
 @dataclass(kw_only=True)
 class AgentsMdLoadRequest:
     """The AgentsMdLoadRequest value."""
 
+    #: Handle returned by the matching create operation.
     handle: str | None = None
-    """Handle returned by the matching create operation."""
 
 
 @dataclass(kw_only=True)
@@ -2379,8 +2348,8 @@ class AguiEventSseRequest:
 
     event_type: AguiEventSseRequestEventType | None = None
     data: Any | None = None
+    #: defaults to now
     timestamp: float | None = None
-    """defaults to now"""
 
 
 @dataclass(kw_only=True)
@@ -2397,8 +2366,8 @@ class AguiEventValidateRequest:
 
     event_type: AguiEventValidateRequestEventType | None = None
     data: Any | None = None
+    #: defaults to now
     timestamp: float | None = None
-    """defaults to now"""
 
 
 @dataclass(kw_only=True)
@@ -2459,8 +2428,8 @@ class AguiStreamReceiveRequest:
     """The AguiStreamReceiveRequest value."""
 
     handle: str | None = None
+    #: How long Rust waits for an event (0..60000 ms); 0 or null returns at once.
     timeout_ms: int | None = None
-    """How long Rust waits for an event (0..60000 ms); 0 or null returns at once."""
 
 
 @dataclass(kw_only=True)
@@ -2494,8 +2463,8 @@ class ApprovalActionsIndexRequest:
 class ApprovalActionsIndexResponse:
     """The ApprovalActionsIndexResponse value."""
 
+    #: Position of the matching approved action, or null.
     index: int | None = None
-    """Position of the matching approved action, or null."""
 
 
 @dataclass(kw_only=True)
@@ -2558,8 +2527,8 @@ class ApprovalResumeHistoryRequest:
     warning: str | None = None
     actions: list[ApprovalResumeHistoryRequestActionsItem] | None = None
     action_results: list[ApprovalResumeHistoryRequestActionResultsItem] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2576,8 +2545,8 @@ class ApprovalResumeHistoryRequestActionsItem:
 
     id: str | None = None
     name: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2585,8 +2554,8 @@ class ApprovalResumeHistoryResponse:
     """The ApprovalResumeHistoryResponse value."""
 
     history: list[Any]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2633,8 +2602,8 @@ class ApprovalResumePersistReapprovalRequestAction:
     id: str | None = None
     name: str | None = None
     arguments: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2663,18 +2632,17 @@ class ApprovalResumeSaveProgressResponse:
 
     saved: bool
     revision: int | None = None
+    #: The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was
+    #: rejected.
     snapshot: dict[str, Any] | None = None
-    """The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was
-    rejected.
-    """
 
 
 @dataclass(kw_only=True)
 class ApprovalResumeSessionBeginRequest:
     """The ApprovalResumeSessionBeginRequest value."""
 
+    #: Persistence handle from persistence.create.
     persistence_handle: str | None = None
-    """Persistence handle from persistence.create."""
     snapshot_id: str | None = None
     expected_revision: int | None = None
     approved: bool | None = None
@@ -2685,19 +2653,18 @@ class ApprovalResumeSessionBeginRequest:
 class ApprovalResumeSessionBeginResponse:
     """The ApprovalResumeSessionBeginResponse value."""
 
+    #: Approval session handle; Rust holds the snapshot id, revision and claim token behind it. Release with
+    #: handle.close.
     handle: str
-    """Approval session handle; Rust holds the snapshot id, revision and claim token behind it. Release with
-    handle.close.
-    """
+    #: The claimed snapshot id.
     snapshot_id: str
-    """The claimed snapshot id."""
     snapshot: dict[str, Any]
     plan: dict[str, Any]
+    #: The snapshot revision the session holds; save_progress advances it.
     revision: int
-    """The snapshot revision the session holds; save_progress advances it."""
     claim_token: str
+    #: True once finish succeeded.
     finished: bool
-    """True once finish succeeded."""
 
 
 @dataclass(kw_only=True)
@@ -2750,10 +2717,9 @@ class ApprovalResumeSessionSaveProgressResponse:
 
     saved: bool
     revision: int | None = None
+    #: The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was
+    #: rejected.
     snapshot: dict[str, Any] | None = None
-    """The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was
-    rejected.
-    """
 
 
 @dataclass(kw_only=True)
@@ -2780,8 +2746,8 @@ class ApprovalResumeSessionSettleResponse:
     settled: bool
     status: str | None = None
     snapshot_id: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2795,15 +2761,15 @@ class ApprovalResumeSessionStateRequest:
 class ApprovalResumeSessionStateResponse:
     """The ApprovalResumeSessionStateResponse value."""
 
+    #: The claimed snapshot id.
     snapshot_id: str
-    """The claimed snapshot id."""
     snapshot: dict[str, Any]
     plan: dict[str, Any]
+    #: The snapshot revision the session holds; save_progress advances it.
     revision: int
-    """The snapshot revision the session holds; save_progress advances it."""
     claim_token: str
+    #: True once finish succeeded.
     finished: bool
-    """True once finish succeeded."""
 
 
 @dataclass(kw_only=True)
@@ -2821,8 +2787,8 @@ class ApprovalResumeSettleRequest:
     trace_id: str | None = None
     source_data: dict[str, Any] | None = None
     inherited_source_data: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2832,8 +2798,8 @@ class ApprovalResumeSettleResponse:
     settled: bool
     status: str | None = None
     snapshot_id: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2843,24 +2809,24 @@ class ApprovalSnapshotPrepareRequest:
     snapshot_id: str | None = None
     action: dict[str, Any] | None = None
     history: list[dict[str, Any]] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class ApprovalSnapshotPrepareResponse:
     """The ApprovalSnapshotPrepareResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class AsyncFleetCancelRequest:
     """The AsyncFleetCancelRequest value."""
 
+    #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None = None
-    """Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."""
     job_id: str | None = None
 
 
@@ -2868,16 +2834,16 @@ class AsyncFleetCancelRequest:
 class AsyncFleetCancelResponse:
     """The AsyncFleetCancelResponse value."""
 
+    #: What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).
     action: AsyncFleetCancelResponseAction
-    """What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested)."""
+    #: The user-facing message, as the fleet tool result.
     text: str
-    """The user-facing message, as the fleet tool result."""
+    #: The affected job, when there is one.
     job: dict[str, Any] | None = None
-    """The affected job, when there is one."""
+    #: True when the job was running and the host handler was asked to stop.
     cancel_callback: bool | None = None
-    """True when the job was running and the host handler was asked to stop."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -2890,40 +2856,38 @@ class AsyncFleetCloseRequest:
     answers closed false (cancelled 0), never an error.
     """
 
+    #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None = None
-    """Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."""
 
 
 @dataclass(kw_only=True)
 class AsyncFleetCloseResponse:
     """The AsyncFleetCloseResponse value."""
 
+    #: True when this call closed the fleet, or waited for the close that was already running; false when the
+    #: fleet was closed before the call or the handle is unknown.
     closed: bool
-    """True when this call closed the fleet, or waited for the close that was already running; false when the
-    fleet was closed before the call or the handle is unknown.
-    """
+    #: The number of running jobs the close cancelled.
     cancelled: int
-    """The number of running jobs the close cancelled."""
 
 
 @dataclass(kw_only=True)
 class AsyncFleetDrainRequest:
     """The AsyncFleetDrainRequest value."""
 
+    #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None = None
-    """Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."""
+    #: How long to wait for running jobs to finish. Omitted or null waits the default 30 seconds; 0 only checks
+    #: without waiting; negative or non-numeric values are rejected; values above 86400 are clamped.
     timeout_seconds: float | None = None
-    """How long to wait for running jobs to finish. Omitted or null waits the default 30 seconds; 0 only checks
-    without waiting; negative or non-numeric values are rejected; values above 86400 are clamped.
-    """
 
 
 @dataclass(kw_only=True)
 class AsyncFleetDrainResponse:
     """The AsyncFleetDrainResponse value."""
 
+    #: False when the timeout elapsed with jobs still running.
     idle: bool
-    """False when the timeout elapsed with jobs still running."""
     running: int
 
 
@@ -2931,8 +2895,8 @@ class AsyncFleetDrainResponse:
 class AsyncFleetGetRequest:
     """The AsyncFleetGetRequest value."""
 
+    #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None = None
-    """Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."""
     job_id: str | None = None
 
 
@@ -2947,10 +2911,10 @@ class AsyncFleetGetResponse:
 class AsyncFleetLaunchRequest:
     """The AsyncFleetLaunchRequest value."""
 
+    #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None = None
-    """Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."""
+    #: One of the subagents given to ish_ffi_async_jobs_open_fleet.
     subagent_name: str | None = None
-    """One of the subagents given to ish_ffi_async_jobs_open_fleet."""
     prompt: str | None = None
 
 
@@ -2974,16 +2938,16 @@ class AsyncFleetLaunchResponseJob:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class AsyncFleetListRequest:
     """The AsyncFleetListRequest value."""
 
+    #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None = None
-    """Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."""
 
 
 @dataclass(kw_only=True)
@@ -3005,70 +2969,68 @@ class AsyncFleetListResponseJobsItem:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class AsyncFleetRegisterSubagentRequest:
     """The AsyncFleetRegisterSubagentRequest value."""
 
+    #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None = None
-    """Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."""
+    #: Subagent name to add to the running fleet; validated like the names given at open. The host callback must
+    #: serve it.
     name: str | None = None
-    """Subagent name to add to the running fleet; validated like the names given at open. The host callback must
-    serve it.
-    """
 
 
 @dataclass(kw_only=True)
 class AsyncFleetRegisterSubagentResponse:
     """The AsyncFleetRegisterSubagentResponse value."""
 
+    #: False when the fleet already served the name.
     registered: bool
-    """False when the fleet already served the name."""
+    #: Every subagent name the fleet now serves, in registration order.
     subagents: list[str]
-    """Every subagent name the fleet now serves, in registration order."""
 
 
 @dataclass(kw_only=True)
 class AsyncFleetToolActionRequest:
     """The AsyncFleetToolActionRequest value."""
 
+    #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None = None
-    """Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."""
+    #: launch_subagent, check_subagent, update_subagent, cancel_subagent, list_subagents or reconcile_subagent.
     tool_name: str | None = None
-    """launch_subagent, check_subagent, update_subagent, cancel_subagent, list_subagents or reconcile_subagent."""
+    #: The tool arguments. When omitted, every other top-level member is the arguments: the form agent.run uses
+    #: for the descriptors of async_fleet.tool_definitions.
     arguments: dict[str, Any] | None = None
-    """The tool arguments. When omitted, every other top-level member is the arguments: the form agent.run uses
-    for the descriptors of async_fleet.tool_definitions.
-    """
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class AsyncFleetToolActionResponse:
     """The AsyncFleetToolActionResponse value."""
 
+    #: What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).
     action: AsyncFleetToolActionResponseAction
-    """What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested)."""
+    #: The user-facing message, as the fleet tool result.
     text: str
-    """The user-facing message, as the fleet tool result."""
+    #: The affected job, when there is one.
     job: dict[str, Any] | None = None
-    """The affected job, when there is one."""
+    #: True when the job was running and the host handler was asked to stop.
     cancel_callback: bool | None = None
-    """True when the job was running and the host handler was asked to stop."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class AsyncFleetToolDefinitionsRequest:
     """The AsyncFleetToolDefinitionsRequest value."""
 
+    #: Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
     handle: str | None = None
-    """Async delegation fleet handle from ish_ffi_async_jobs_open_fleet."""
 
 
 @dataclass(kw_only=True)
@@ -3085,10 +3047,10 @@ class AsyncFleetToolDefinitionsResponseToolsItem:
     name: str
     description: str
     parameters: dict[str, Any]
+    #: Always async_fleet.tool_action: agent.run runs the tool in Rust.
     operation: str
-    """Always async_fleet.tool_action: agent.run runs the tool in Rust."""
+    #: Fixed handle and tool_name merged over the model's arguments.
     base_payload: dict[str, Any]
-    """Fixed handle and tool_name merged over the model's arguments."""
     result_text_field: str
 
 
@@ -3104,8 +3066,8 @@ class AsyncJob:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3122,8 +3084,8 @@ class AsyncJobFormatRequest:
     outcome: str | None = None
     now: float | None = None
     skill_name: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3138,8 +3100,8 @@ class AsyncJobFormatResponse:
 class AsyncJobToolDefinitionsRequest:
     """The AsyncJobToolDefinitionsRequest value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3184,8 +3146,8 @@ class AsyncJobsCancelClaimedResponse:
     """The AsyncJobsCancelClaimedResponse value."""
 
     job: dict[str, Any]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3201,8 +3163,8 @@ class AsyncJobsCancelResponse:
     """The AsyncJobsCancelResponse value."""
 
     job: AsyncJobsCancelResponseJob
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3217,8 +3179,8 @@ class AsyncJobsCancelResponseJob:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3235,8 +3197,8 @@ class AsyncJobsClaimResponse:
     """The AsyncJobsClaimResponse value."""
 
     job: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3255,8 +3217,8 @@ class AsyncJobsCompleteClaimedResponse:
     """The AsyncJobsCompleteClaimedResponse value."""
 
     job: dict[str, Any]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3273,8 +3235,8 @@ class AsyncJobsCompleteResponse:
     """The AsyncJobsCompleteResponse value."""
 
     job: AsyncJobsCompleteResponseJob
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3289,28 +3251,27 @@ class AsyncJobsCompleteResponseJob:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class AsyncJobsCreateRequest:
     """The AsyncJobsCreateRequest value."""
 
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null
+    #: keeps the Rust default.
     sqlite_synchronous: str | None = None
-    """SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null
-    keeps the Rust default.
-    """
+    #: File path for durable SQLite state; omitted for in-memory storage.
     db_path: str | None = None
-    """File path for durable SQLite state; omitted for in-memory storage."""
 
 
 @dataclass(kw_only=True)
 class AsyncJobsCreateResponse:
     """The AsyncJobsCreateResponse value."""
 
+    #: SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store.
     sqlite_synchronous: str | None = None
-    """SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store."""
     handle: str
 
 
@@ -3330,8 +3291,8 @@ class AsyncJobsFailClaimedResponse:
     """The AsyncJobsFailClaimedResponse value."""
 
     job: dict[str, Any]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3348,8 +3309,8 @@ class AsyncJobsFailResponse:
     """The AsyncJobsFailResponse value."""
 
     job: AsyncJobsFailResponseJob
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3364,8 +3325,8 @@ class AsyncJobsFailResponseJob:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3381,8 +3342,8 @@ class AsyncJobsGetResponse:
     """The AsyncJobsGetResponse value."""
 
     job: AsyncJobsGetResponseJob | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3397,8 +3358,8 @@ class AsyncJobsGetResponseJob:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3415,8 +3376,8 @@ class AsyncJobsLaunchResponse:
     """The AsyncJobsLaunchResponse value."""
 
     job: AsyncJobsLaunchResponseJob
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3431,8 +3392,8 @@ class AsyncJobsLaunchResponseJob:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3447,8 +3408,8 @@ class AsyncJobsListResponse:
     """The AsyncJobsListResponse value."""
 
     jobs: list[AsyncJobsListResponseJobsItem]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3463,40 +3424,37 @@ class AsyncJobsListResponseJobsItem:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class AsyncJobsOpenFleetRequest:
     """The AsyncJobsOpenFleetRequest value."""
 
+    #: The subagent names the host can run. Duplicates are ignored; a blank name is an error. launch_subagent for
+    #: any other name is answered with the unknown-subagent text.
     subagents: list[str] | None = None
-    """The subagent names the host can run. Duplicates are ignored; a blank name is an error. launch_subagent for
-    any other name is answered with the unknown-subagent text.
-    """
+    #: File path for a durable SQLite job store; omitted for an in-memory store.
     db_path: str | None = None
-    """File path for a durable SQLite job store; omitted for an in-memory store."""
+    #: Most job handlers running at once; further jobs wait for a free slot. Omitted/null keeps the Rust default
+    #: (unbounded).
     max_concurrency: int | None = None
-    """Most job handlers running at once; further jobs wait for a free slot. Omitted/null keeps the Rust default
-    (unbounded).
-    """
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a durable job store; omitted/null
+    #: keeps the Rust default (FULL).
     sqlite_synchronous: str | None = None
-    """SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a durable job store; omitted/null
-    keeps the Rust default (FULL).
-    """
 
 
 @dataclass(kw_only=True)
 class AsyncJobsOpenFleetResponse:
     """The AsyncJobsOpenFleetResponse value."""
 
+    #: The fleet handle of the async_fleet.* operations; handle.close closes it.
     handle: str
-    """The fleet handle of the async_fleet.* operations; handle.close closes it."""
+    #: The fleet's job store, usable with the async_jobs.* operations until the fleet closes.
     store_handle: str
-    """The fleet's job store, usable with the async_jobs.* operations until the fleet closes."""
+    #: Effective handler concurrency bound; null means unbounded.
     max_concurrency: int | None = None
-    """Effective handler concurrency bound; null means unbounded."""
 
 
 @dataclass(kw_only=True)
@@ -3514,8 +3472,8 @@ class AsyncJobsReconcileResponse:
     """The AsyncJobsReconcileResponse value."""
 
     job: AsyncJobsReconcileResponseJob
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3530,8 +3488,8 @@ class AsyncJobsReconcileResponseJob:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3549,8 +3507,8 @@ class AsyncJobsReleaseResponse:
     """The AsyncJobsReleaseResponse value."""
 
     released: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3569,8 +3527,8 @@ class AsyncJobsRenewResponse:
     """The AsyncJobsRenewResponse value."""
 
     job: dict[str, Any]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3609,8 +3567,8 @@ class AsyncJobsUpdateClaimedResponse:
     """The AsyncJobsUpdateClaimedResponse value."""
 
     job: dict[str, Any]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3627,8 +3585,8 @@ class AsyncJobsUpdateResponse:
     """The AsyncJobsUpdateResponse value."""
 
     job: AsyncJobsUpdateResponseJob
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3643,8 +3601,8 @@ class AsyncJobsUpdateResponseJob:
     result: str | None = None
     error: str | None = None
     completed_at: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3682,8 +3640,8 @@ class Bm25CreateResponse:
 class Bm25NumDocsRequest:
     """The Bm25NumDocsRequest value."""
 
+    #: BM25 index handle.
     handle: str | None = None
-    """BM25 index handle."""
 
 
 @dataclass(kw_only=True)
@@ -3722,10 +3680,10 @@ class Bm25SearchResponseResultsItem:
 class Bm25TokenizeRequest:
     """The Bm25TokenizeRequest value."""
 
+    #: Text normalized using the shared BM25 tokenizer.
     text: str | None = None
-    """Text normalized using the shared BM25 tokenizer."""
+    #: Sent by SDKs (e.g. Go conformance) but ignored; tokenization is stateless.
     handle: str | None = None
-    """Sent by SDKs (e.g. Go conformance) but ignored; tokenization is stateless."""
 
 
 @dataclass(kw_only=True)
@@ -3739,18 +3697,18 @@ class Bm25TokenizeResponse:
 class CallWithHandlersRequest:
     """The CallWithHandlersRequest value."""
 
+    #: The operation to run. Its payload is the request schema of the same catalog operation (see `operations`).
     operation: CallWithHandlersRequestOperation | None = None
-    """The operation to run. Its payload is the request schema of the same catalog operation (see `operations`)."""
+    #: The operation's request, exactly as for ish_ffi_call.
     payload: dict[str, Any] | None = None
-    """The operation's request, exactly as for ish_ffi_call."""
 
 
 @dataclass(kw_only=True)
 class CallWithHandlersResponse:
     """The response of the named catalog operation (see `operations`)."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3762,8 +3720,8 @@ class ChatMessage:
     name: str | None = None
     tool_call_id: str | None = None
     tool_calls: list[ToolCall] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3786,8 +3744,8 @@ class ConditionCompare(Condition):
 
     op: ConditionCompareOp | None = None
     path: str | None = None
+    #: Literal to compare with; an absent value is the same as null.
     value: Any | None = None
-    """Literal to compare with; an absent value is the same as null."""
 
 
 @dataclass(kw_only=True)
@@ -3829,10 +3787,10 @@ class ContextAgentToolsRequest:
     agent_name: str | None = None
     default_key: str | None = None
     blackboard_only: bool | None = None
+    #: Defaults to the directory the handle was created with.
     storage_dir: str | None = None
-    """Defaults to the directory the handle was created with."""
+    #: When set, only the context tools' own specs (no operation bindings), with the artifact tools when true
     specs_only_with_artifacts: bool | None = None
-    """When set, only the context tools' own specs (no operation bindings), with the artifact tools when true"""
 
 
 @dataclass(kw_only=True)
@@ -3867,8 +3825,8 @@ class ContextBlackboardActionRequest:
     handle: str | None = None
     agent_name: str | None = None
     action: ContextBlackboardActionRequestAction | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3882,10 +3840,10 @@ class ContextBlackboardActionResponse:
 class ContextCheckStoragePathRequest:
     """The ContextCheckStoragePathRequest value."""
 
+    #: Context handle; supplies storage_dir when the request omits it.
     handle: str | None = None
-    """Context handle; supplies storage_dir when the request omits it."""
+    #: Overrides the handle's storage directory.
     storage_dir: str | None = None
-    """Overrides the handle's storage directory."""
     filename: str | None = None
 
 
@@ -3893,10 +3851,10 @@ class ContextCheckStoragePathRequest:
 class ContextCheckStoragePathResponse:
     """The ContextCheckStoragePathResponse value."""
 
+    #: Canonicalized absolute path inside storage_dir
     path: str
-    """Canonicalized absolute path inside storage_dir"""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3911,8 +3869,8 @@ class ContextClearResponse:
     """The ContextClearResponse value."""
 
     cleared: Any
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -3949,24 +3907,22 @@ class ContextCompactMessagesRequestMessagesItemToolCallsItem:
 class ContextCreateRequest:
     """The ContextCreateRequest value."""
 
+    #: Longest document tool output in characters; omitted/null keeps the Rust default (9000).
     document_max_output_chars: int | None = None
-    """Longest document tool output in characters; omitted/null keeps the Rust default (9000)."""
+    #: Most lines one document read returns; omitted/null keeps the Rust default (80).
     document_max_read_lines: int | None = None
-    """Most lines one document read returns; omitted/null keeps the Rust default (80)."""
+    #: Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
     document_full_read_chars: int | None = None
-    """Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000)."""
+    #: Optional persistence handle for durable state.
     persistence_handle: str | None = None
-    """Optional persistence handle for durable state."""
+    #: Required with persistence_handle; isolates durable state.
     namespace: str | None = None
-    """Required with persistence_handle; isolates durable state."""
+    #: Storage directory bound to the handle. context.prompt, context.agent_tools, context.file.read,
+    #: context.file.write and context.check_storage_path use it when their own storage_dir is absent.
     storage_dir: str | None = None
-    """Storage directory bound to the handle. context.prompt, context.agent_tools, context.file.read,
-    context.file.write and context.check_storage_path use it when their own storage_dir is absent.
-    """
+    #: A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool
+    #: (not write_context, read_context, list_context, grep_context or read_context_slice).
     blackboard_only: bool | None = None
-    """A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool
-    (not write_context, read_context, list_context, grep_context or read_context_slice).
-    """
 
 
 @dataclass(kw_only=True)
@@ -3977,10 +3933,9 @@ class ContextCreateResponse:
     document_max_read_lines: int | None = None
     document_full_read_chars: int | None = None
     handle: str
+    #: The resolved (created and canonicalised) storage directory bound to the handle; present only when the
+    #: request carried storage_dir.
     storage_dir: str | None = None
-    """The resolved (created and canonicalised) storage directory bound to the handle; present only when the
-    request carried storage_dir.
-    """
 
 
 @dataclass(kw_only=True)
@@ -3990,12 +3945,11 @@ class ContextDeleteRequest:
     handle: str | None = None
     key: str | None = None
     expected_rev: int | None = None
+    #: The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was
+    #: rejected.
     snapshot: dict[str, Any] | None = None
-    """The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was
-    rejected.
-    """
+    #: A missing key is an error (as with expected_rev) instead of deleted: false
     require_existing: bool | None = None
-    """A missing key is an error (as with expected_rev) instead of deleted: false"""
 
 
 @dataclass(kw_only=True)
@@ -4044,8 +3998,8 @@ class ContextDocumentInspectResponse:
     """The ContextDocumentInspectResponse value."""
 
     output: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4056,8 +4010,8 @@ class ContextDocumentReadRequest:
     key: str | None = None
     start_line: int | None = None
     end_line: int | None = None
+    #: Optional section path within the indexed document
     path: str | None = None
-    """Optional section path within the indexed document"""
     full: bool | None = None
 
 
@@ -4107,8 +4061,8 @@ class ContextDocumentStatsResponse:
     full_read_characters: int
     returned_characters: int
     indexed_passages: int
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4127,10 +4081,10 @@ class ContextEntry:
 class ContextFileReadRequest:
     """The ContextFileReadRequest value."""
 
+    #: Context handle; supplies storage_dir when the request omits it.
     handle: str | None = None
-    """Context handle; supplies storage_dir when the request omits it."""
+    #: Overrides the handle's storage directory.
     storage_dir: str | None = None
-    """Overrides the handle's storage directory."""
     filename: str | None = None
 
 
@@ -4146,10 +4100,10 @@ class ContextFileReadResponse:
 class ContextFileWriteRequest:
     """The ContextFileWriteRequest value."""
 
+    #: Context handle; supplies storage_dir when the request omits it.
     handle: str | None = None
-    """Context handle; supplies storage_dir when the request omits it."""
+    #: Overrides the handle's storage directory.
     storage_dir: str | None = None
-    """Overrides the handle's storage directory."""
     filename: str | None = None
     content: str | None = None
 
@@ -4215,8 +4169,8 @@ class ContextGrepRequest:
 
     handle: str | None = None
     key: str | None = None
+    #: Rust regex; invalid regex or missing key is an error
     pattern: str | None = None
-    """Rust regex; invalid regex or missing key is an error"""
     context_lines: int | None = None
     max_matches: int | None = None
 
@@ -4310,8 +4264,8 @@ class ContextOffloadOutputResponse:
     """The ContextOffloadOutputResponse value."""
 
     offloaded: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4320,8 +4274,8 @@ class ContextPatchRequest:
 
     handle: str | None = None
     key: str | None = None
+    #: JSON path into the entry value (dot/bracket notation)
     path: str | None = None
-    """JSON path into the entry value (dot/bracket notation)"""
     content: Any | None = None
     author: str | None = None
     expected_rev: int | None = None
@@ -4370,10 +4324,9 @@ class ContextPromptRequest:
 
     handle: str | None = None
     include_context: bool | None = None
+    #: If set, appends a [Context Files: ...] line listing up to 10 files Defaults to the directory the handle
+    #: was created with.
     storage_dir: str | None = None
-    """If set, appends a [Context Files: ...] line listing up to 10 files Defaults to the directory the handle
-    was created with.
-    """
 
 
 @dataclass(kw_only=True)
@@ -4397,8 +4350,8 @@ class ContextReadBytesRequest:
 class ContextReadBytesResponse:
     """The ContextReadBytesResponse value."""
 
+    #: null when key is missing or offset is out of range
     slice: ContextReadBytesResponseSlice | None = None
-    """null when key is missing or offset is out of range"""
 
 
 @dataclass(kw_only=True)
@@ -4438,16 +4391,16 @@ class ContextReadLinesRequest:
     handle: str | None = None
     key: str | None = None
     start_line: int | None = None
+    #: default: start_line
     end_line: int | None = None
-    """default: start_line"""
 
 
 @dataclass(kw_only=True)
 class ContextReadLinesResponse:
     """The ContextReadLinesResponse value."""
 
+    #: null when key is missing or start_line is out of range; entries under 300 lines are returned whole
     slice: ContextReadLinesResponseSlice | None = None
-    """null when key is missing or start_line is out of range; entries under 300 lines are returned whole"""
 
 
 @dataclass(kw_only=True)
@@ -4470,8 +4423,8 @@ class ContextReplaceLinesRequest:
     handle: str | None = None
     key: str | None = None
     start_line: int | None = None
+    #: default: start_line
     end_line: int | None = None
-    """default: start_line"""
     replacement: str | None = None
     author: str | None = None
     expected_rev: int | None = None
@@ -4508,8 +4461,8 @@ class ContextSectionRequest:
 
     handle: str | None = None
     key: str | None = None
+    #: empty/absent returns the outline
     heading: str | None = None
-    """empty/absent returns the outline"""
     max_depth: int | None = None
     index: int | None = None
 
@@ -4578,8 +4531,8 @@ class ContextToolActionRequest:
     handle: str | None = None
     tool: ContextToolActionRequestTool | None = None
     agent_name: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4596,103 +4549,94 @@ class ControlPlaneStartRequest:
     feature_disabled when ish-core was built without the server feature.
     """
 
+    #: Interface to bind.
     host: str | None = None
-    """Interface to bind."""
+    #: Port to bind; 0 picks a free port.
     port: int | None = None
-    """Port to bind; 0 picks a free port."""
+    #: Workspace directory the chat tools and skill discovery read; default the current directory. Must exist.
     workspace: str | None = None
-    """Workspace directory the chat tools and skill discovery read; default the current directory. Must exist."""
+    #: SQLite control-state database, created when missing; relative paths resolve against workspace.
     database_path: str | None = None
-    """SQLite control-state database, created when missing; relative paths resolve against workspace."""
+    #: Optional static UI directory served at /; relative paths resolve against workspace.
     ui_dir: str | None = None
-    """Optional static UI directory served at /; relative paths resolve against workspace."""
+    #: Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY
+    #: environment variable. With neither, Rust generates a random 64-character key and returns it as
+    #: admin_api_key.
     admin_api_key: str | None = None
-    """Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY
-    environment variable. With neither, Rust generates a random 64-character key and returns it as
-    admin_api_key.
-    """
+    #: Origin allowed by CORS (Access-Control-Allow-Origin when a request's Origin matches); default the
+    #: ISH_CORS_ORIGIN environment variable, else no CORS header.
     cors_origin: str | None = None
-    """Origin allowed by CORS (Access-Control-Allow-Origin when a request's Origin matches); default the
-    ISH_CORS_ORIGIN environment variable, else no CORS header.
-    """
+    #: Enforce the per-tenant request limit for every tenant (tenants with a stored quota are always limited);
+    #: default the ISH_ENABLE_RATE_LIMIT environment variable (1 or true), else off.
     rate_limit_enabled: bool | None = None
-    """Enforce the per-tenant request limit for every tenant (tenants with a stored quota are always limited);
-    default the ISH_ENABLE_RATE_LIMIT environment variable (1 or true), else off.
-    """
+    #: Requests per tenant per minute when rate limiting applies and the tenant has no stored quota; default the
+    #: ISH_DEFAULT_RATE_LIMIT environment variable, else 10000.
     default_rate_limit: int | None = None
-    """Requests per tenant per minute when rate limiting applies and the tenant has no stored quota; default the
-    ISH_DEFAULT_RATE_LIMIT environment variable, else 10000.
-    """
+    #: /api/decisions requests per tenant per minute; default the ISH_DECISIONS_RATE_LIMIT environment variable,
+    #: else 60.
     decisions_rate_limit: int | None = None
-    """/api/decisions requests per tenant per minute; default the ISH_DECISIONS_RATE_LIMIT environment variable,
-    else 60.
-    """
+    #: Request body limit of the control plane API in bytes; a larger body is answered 413. Default 1048576 (1
+    #: MiB).
     max_body_bytes: int | None = None
-    """Request body limit of the control plane API in bytes; a larger body is answered 413. Default 1048576 (1
-    MiB).
-    """
+    #: Extra blob store directory searched first by /api/blobs; relative paths resolve against workspace. Default
+    #: the ISH_BLOB_DIR environment variable, else none.
     blob_dir: str | None = None
-    """Extra blob store directory searched first by /api/blobs; relative paths resolve against workspace. Default
-    the ISH_BLOB_DIR environment variable, else none.
-    """
+    #: Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or
+    #: jev), used by system administrators that send no key. Each provider not given falls back to its
+    #: environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY,
+    #: TYPESAFE_API_KEY then JEV_API_KEY.
     provider_api_keys: dict[str, str] | None = None
-    """Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or
-    jev), used by system administrators that send no key. Each provider not given falls back to its
-    environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY,
-    TYPESAFE_API_KEY then JEV_API_KEY.
-    """
 
 
 @dataclass(kw_only=True)
 class ControlPlaneStartResult:
     """The ControlPlaneStartResult value."""
 
+    #: Control plane handle (pass to control_plane.status / control_plane.stop).
     handle: str
-    """Control plane handle (pass to control_plane.status / control_plane.stop)."""
+    #: Bound IP address.
     host: str
-    """Bound IP address."""
+    #: Bound port (the actual port when 0 was requested).
     port: int
-    """Bound port (the actual port when 0 was requested)."""
+    #: Bound socket address, host:port.
     address: str
-    """Bound socket address, host:port."""
+    #: http://host:port of the control plane.
     url: str
-    """http://host:port of the control plane."""
+    #: Resolved database path.
     database_path: str
-    """Resolved database path."""
+    #: Resolved workspace directory.
     workspace: str
-    """Resolved workspace directory."""
+    #: The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset;
+    #: send it as the bearer token. Absent when the caller supplied the key.
     admin_api_key: str | None = None
-    """The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset;
-    send it as the bearer token. Absent when the caller supplied the key.
-    """
 
 
 @dataclass(kw_only=True)
 class ControlPlaneStatus:
     """The ControlPlaneStatus value."""
 
+    #: Control plane handle (pass to control_plane.status / control_plane.stop).
     handle: str
-    """Control plane handle (pass to control_plane.status / control_plane.stop)."""
+    #: Bound IP address.
     host: str
-    """Bound IP address."""
+    #: Bound port (the actual port when 0 was requested).
     port: int
-    """Bound port (the actual port when 0 was requested)."""
+    #: Bound socket address, host:port.
     address: str
-    """Bound socket address, host:port."""
+    #: http://host:port of the control plane.
     url: str
-    """http://host:port of the control plane."""
+    #: True while the server thread is accepting connections.
     running: bool
-    """True while the server thread is accepting connections."""
+    #: Seconds since the control plane started.
     uptime_seconds: float
-    """Seconds since the control plane started."""
 
 
 @dataclass(kw_only=True)
 class ControlPlaneStatusRequest:
     """Report a running control plane. An unknown or stopped handle fails with code invalid_argument."""
 
+    #: Handle returned by control_plane.start.
     handle: str | None = None
-    """Handle returned by control_plane.start."""
 
 
 @dataclass(kw_only=True)
@@ -4701,30 +4645,30 @@ class ControlPlaneStopRequest:
     an unknown or already stopped handle returns stopped=false.
     """
 
+    #: Handle returned by control_plane.start.
     handle: str | None = None
-    """Handle returned by control_plane.start."""
+    #: How long open connections may finish before they are dropped.
     timeout_ms: int | None = None
-    """How long open connections may finish before they are dropped."""
 
 
 @dataclass(kw_only=True)
 class ControlPlaneStopResult:
     """The ControlPlaneStopResult value."""
 
+    #: False when the handle was unknown or already stopped.
     stopped: bool
-    """False when the handle was unknown or already stopped."""
+    #: True when every open connection finished within timeout_ms.
     drained: bool
-    """True when every open connection finished within timeout_ms."""
 
 
 @dataclass(kw_only=True)
 class CryptoInfoRequest:
     """The CryptoInfoRequest value."""
 
+    #: Echoed in the response
     payload_bytes: int | None = None
-    """Echoed in the response"""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4742,12 +4686,12 @@ class CryptoSha256Request:
     """The CryptoSha256Request value."""
 
     text: str | None = None
+    #: Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned.
     data_b64: str | None = None
-    """Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned."""
+    #: Force a hashing backend; backend details are returned.
     forced_backend: CryptoSha256RequestForcedBackend | None = None
-    """Force a hashing backend; backend details are returned."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4758,8 +4702,8 @@ class CryptoSha256Response:
     backend: str | None = None
     cpu_features: list[str] | None = None
     payload_bytes: int | None = None
+    #: Present with backend details
     hash_algorithm: str | None = None
-    """Present with backend details"""
 
 
 @dataclass(kw_only=True)
@@ -4770,16 +4714,16 @@ class CycleDetectorBeforeToolRequest:
     handle: str | None = None
     payload: dict[str, Any] | None = None
     tool_name: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class CycleDetectorBeforeToolResponse:
     """The CycleDetectorBeforeToolResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4795,8 +4739,8 @@ class CycleDetectorCreateResponse:
     """The CycleDetectorCreateResponse value."""
 
     handle: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4811,8 +4755,8 @@ class CycleDetectorHistoryResponse:
     """The CycleDetectorHistoryResponse value."""
 
     cycles: list[CycleDetectorHistoryResponseCyclesItem]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4823,8 +4767,8 @@ class CycleDetectorHistoryResponseCyclesItem:
     count: int
     payload: Any
     timestamp: float
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4833,8 +4777,8 @@ class CycleDetectorRecordEventRequest:
 
     handle: str | None = None
     tool_name: str | None = None
+    #: JSON-encoded payload string; also the identity used for repeat detection.
     payload_json: str | None = None
-    """JSON-encoded payload string; also the identity used for repeat detection."""
 
 
 @dataclass(kw_only=True)
@@ -4843,10 +4787,10 @@ class CycleDetectorRecordEventResponse:
 
     cycle: bool
     repeated_calls: int
+    #: Present only when a cycle was detected.
     record: CycleDetectorRecordEventResponseRecord | None = None
-    """Present only when a cycle was detected."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4857,8 +4801,8 @@ class CycleDetectorRecordEventResponseRecord:
     count: int
     payload: Any
     timestamp: float
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4876,8 +4820,8 @@ class CycleDetectorRecordResponse:
 
     cycle: bool
     repeated_calls: int
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4885,8 +4829,8 @@ class DataBlobCacheStatsRequest:
     """The DataBlobCacheStatsRequest value."""
 
     handle: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4895,8 +4839,8 @@ class DataBlobCacheStatsResponse:
 
     cached_bytes: int | None = None
     cache_capacity_bytes: int | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4918,8 +4862,8 @@ class DataBlobClearRequest:
     """The DataBlobClearRequest value."""
 
     handle: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4927,8 +4871,8 @@ class DataBlobClearResponse:
     """The DataBlobClearResponse value."""
 
     cleared: bool | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4937,8 +4881,8 @@ class DataBlobContainsRequest:
 
     handle: str | None = None
     reference: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4946,8 +4890,8 @@ class DataBlobContainsResponse:
     """The DataBlobContainsResponse value."""
 
     contains: bool | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4956,8 +4900,8 @@ class DataBlobCreateRequest:
 
     directory: str | None = None
     cache_capacity_bytes: int | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4965,8 +4909,8 @@ class DataBlobCreateResponse:
     """The DataBlobCreateResponse value."""
 
     handle: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4982,8 +4926,8 @@ class DataBlobDeleteResponse:
     """The DataBlobDeleteResponse value."""
 
     deleted: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -4999,8 +4943,8 @@ class DataBlobGetResponse:
     """The DataBlobGetResponse value."""
 
     bytes: list[int]
+    #: UTF-8 decoding of bytes, null if not valid UTF-8.
     text: str | None = None
-    """UTF-8 decoding of bytes, null if not valid UTF-8."""
 
 
 @dataclass(kw_only=True)
@@ -5030,8 +4974,8 @@ class DataBlobMetadataRequest:
 class DataBlobMetadataResponse:
     """The DataBlobMetadataResponse value."""
 
+    #: null when the reference is unknown.
     metadata: DataBlobMetadataResponseMetadata | None = None
-    """null when the reference is unknown."""
 
 
 @dataclass(kw_only=True)
@@ -5042,8 +4986,8 @@ class DataBlobMetadataResponseMetadata:
     size_bytes: int
     mime_type: str
     filename: str | None = None
+    #: On-disk path of the blob; present when resolvable.
     path: str | None = None
-    """On-disk path of the blob; present when resolvable."""
 
 
 @dataclass(kw_only=True)
@@ -5052,8 +4996,8 @@ class DataBlobPathRequest:
 
     handle: str | None = None
     reference: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5061,8 +5005,8 @@ class DataBlobPathResponse:
     """The DataBlobPathResponse value."""
 
     path: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5084,10 +5028,10 @@ class DataBlobStoreRequest:
     """The DataBlobStoreRequest value."""
 
     handle: str | None = None
+    #: Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
     bytes: list[int] | None = None
-    """Raw bytes (0-255). Takes precedence over text; non-array falls back to text."""
+    #: UTF-8 text stored when bytes is absent (default empty).
     text: str | None = None
-    """UTF-8 text stored when bytes is absent (default empty)."""
     mime_type: str | None = None
     filename: str | None = None
 
@@ -5115,8 +5059,8 @@ class DataObjectClearRequest:
     """The DataObjectClearRequest value."""
 
     handle: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5124,8 +5068,8 @@ class DataObjectClearResponse:
     """The DataObjectClearResponse value."""
 
     cleared: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5134,8 +5078,8 @@ class DataObjectContainsRequest:
 
     handle: str | None = None
     reference: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5143,26 +5087,25 @@ class DataObjectContainsResponse:
     """The DataObjectContainsResponse value."""
 
     contains: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class DataObjectCreateRequest:
     """The DataObjectCreateRequest value."""
 
+    #: Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps
+    #: the Rust default (64 MiB).
     capacity_bytes: int | None = None
-    """Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps
-    the Rust default (64 MiB).
-    """
 
 
 @dataclass(kw_only=True)
 class DataObjectCreateResponse:
     """The DataObjectCreateResponse value."""
 
+    #: Effective retention bound in bytes (0 = unbounded).
     capacity_bytes: int | None = None
-    """Effective retention bound in bytes (0 = unbounded)."""
     handle: str
 
 
@@ -5187,8 +5130,8 @@ class DataObjectGetRequest:
 
     handle: str | None = None
     reference: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5197,8 +5140,8 @@ class DataObjectGetResponse:
 
     bytes: list[int] | None = None
     text: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5207,8 +5150,8 @@ class DataObjectGetStrRequest:
 
     handle: str | None = None
     reference: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5216,8 +5159,8 @@ class DataObjectGetStrResponse:
     """The DataObjectGetStrResponse value."""
 
     text: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5225,8 +5168,8 @@ class DataObjectLenRequest:
     """The DataObjectLenRequest value."""
 
     handle: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5234,8 +5177,8 @@ class DataObjectLenResponse:
     """The DataObjectLenResponse value."""
 
     count: int
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5243,10 +5186,10 @@ class DataObjectStoreRequest:
     """The DataObjectStoreRequest value."""
 
     handle: str | None = None
+    #: Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
     bytes: list[int] | None = None
-    """Raw bytes (0-255). Takes precedence over text; non-array falls back to text."""
+    #: UTF-8 text stored when bytes is absent (default empty).
     text: str | None = None
-    """UTF-8 text stored when bytes is absent (default empty)."""
 
 
 @dataclass(kw_only=True)
@@ -5281,8 +5224,8 @@ class DataPolicyCreateRequest:
     rules: list[RegisterAccessRule] | None = None
     mask_secrets: bool | None = None
     mask_pii: bool | None = None
+    #: [pattern, replacement] pairs; malformed pairs are skipped
     custom_patterns: list[list[str]] | None = None
-    """[pattern, replacement] pairs; malformed pairs are skipped"""
 
 
 @dataclass(kw_only=True)
@@ -5333,13 +5276,12 @@ class DataPolicyEngineCheckRequest:
     agent_name: str | None = None
     source_tool: str | None = None
     target_tool: str | None = None
+    #: The payload; the policy engine receives its length.
     payload: str | None = None
-    """The payload; the policy engine receives its length."""
+    #: Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler
+    #: 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and
+    #: without that the data policy handle decides.
     registered_handlers: list[str] | None = None
-    """Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler
-    'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and
-    without that the data policy handle decides.
-    """
 
 
 @dataclass(kw_only=True)
@@ -5362,11 +5304,10 @@ class DataPolicyEngineSanitizeRequest:
     agent_name: str | None = None
     source_tool: str | None = None
     target_tool: str | None = None
+    #: Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler
+    #: 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and
+    #: without that the data policy handle decides.
     registered_handlers: list[str] | None = None
-    """Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler
-    'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and
-    without that the data policy handle decides.
-    """
 
 
 @dataclass(kw_only=True)
@@ -5383,27 +5324,26 @@ class DataPolicyEngineUnmaskRequest:
     """
 
     handle: str | None = None
+    #: security.masker.create handle
     masker_handle: str | None = None
-    """security.masker.create handle"""
+    #: Any JSON value; strings are unmasked recursively
     value: Any | None = None
-    """Any JSON value; strings are unmasked recursively"""
     principal: str | None = None
     target_tool: str | None = None
     argument_path: str | None = None
     fail_closed: bool | None = None
+    #: Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler
+    #: 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and
+    #: without that the data policy handle decides.
     registered_handlers: list[str] | None = None
-    """Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler
-    'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and
-    without that the data policy handle decides.
-    """
 
 
 @dataclass(kw_only=True)
 class DataPolicyEngineUnmaskResponse:
     """The DataPolicyEngineUnmaskResponse value."""
 
+    #: The value with secrets unmasked and sanitized; same JSON shape as the input.
     value: Any
-    """The value with secrets unmasked and sanitized; same JSON shape as the input."""
 
 
 @dataclass(kw_only=True)
@@ -5433,18 +5373,18 @@ class DataPolicySanitizeNestedRequest:
     """The DataPolicySanitizeNestedRequest value."""
 
     handle: str | None = None
+    #: Any JSON value; every string is sanitized with the policy (absent = null)
     value: Any | None = None
-    """Any JSON value; every string is sanitized with the policy (absent = null)"""
+    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
     opaque_paths: list[list[Any]] | None = None
-    """Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged."""
 
 
 @dataclass(kw_only=True)
 class DataPolicySanitizeNestedResponse:
     """The DataPolicySanitizeNestedResponse value."""
 
+    #: The input value with every string sanitized; same JSON shape as the input
     sanitized: Any
-    """The input value with every string sanitized; same JSON shape as the input"""
 
 
 @dataclass(kw_only=True)
@@ -5484,20 +5424,20 @@ class DocumentIndexCompareResponse:
     """The DocumentIndexCompareResponse value."""
 
     output: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class DocumentIndexCreateRequest:
     """The DocumentIndexCreateRequest value."""
 
+    #: Longest tool output in characters; omitted/null keeps the Rust default (9000).
     max_output_chars: int | None = None
-    """Longest tool output in characters; omitted/null keeps the Rust default (9000)."""
+    #: Most lines one read returns; omitted/null keeps the Rust default (80).
     max_read_lines: int | None = None
-    """Most lines one read returns; omitted/null keeps the Rust default (80)."""
+    #: Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
     full_read_chars: int | None = None
-    """Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000)."""
     source: str | None = None
     format_hint: str | None = None
     handle: str | None = None
@@ -5511,8 +5451,8 @@ class DocumentIndexCreateResponse:
     max_read_lines: int | None = None
     full_read_chars: int | None = None
     handle: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5527,8 +5467,8 @@ class DocumentIndexInspectResponse:
     """The DocumentIndexInspectResponse value."""
 
     output: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5547,8 +5487,8 @@ class DocumentIndexReadResponse:
     """The DocumentIndexReadResponse value."""
 
     output: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5565,8 +5505,8 @@ class DocumentIndexSearchResponse:
     """The DocumentIndexSearchResponse value."""
 
     output: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5590,8 +5530,8 @@ class DocumentIndexStatsResponse:
     full_read_characters: int
     returned_characters: int
     indexed_passages: int
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5622,18 +5562,18 @@ class EnvFingerprintRequest:
 class EnvVerifyRequest:
     """The EnvVerifyRequest value."""
 
+    #: Directory the hashed files are relative to.
     base_dir: str | None = None
-    """Directory the hashed files are relative to."""
+    #: Map of relative path to expected sha256 hex digest; non-string values are ignored.
     file_hashes: dict[str, Any] | None = None
-    """Map of relative path to expected sha256 hex digest; non-string values are ignored."""
 
 
 @dataclass(kw_only=True)
 class EnvVerifyResponse:
     """The EnvVerifyResponse value."""
 
+    #: Map of drifted relative path to [expected_hash, actual_hash_or_'DELETED'].
     drift: dict[str, Any]
-    """Map of drifted relative path to [expected_hash, actual_hash_or_'DELETED']."""
 
 
 @dataclass(kw_only=True)
@@ -5673,8 +5613,8 @@ class EvalAggregateRequest:
     """The EvalAggregateRequest value."""
 
     results: list[dict[str, Any]] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5710,19 +5650,19 @@ class EvalAssertRequest:
     total_tokens: int | None = None
     tools_called: list[str] | None = None
     expected_tools: list[str] | None = None
+    #: Exact ordered sequence of tool calls expected in the run.
     expected_tool_sequence: list[str] | None = None
-    """Exact ordered sequence of tool calls expected in the run."""
     expected_tool_calls: list[EvalAssertRequestExpectedToolCallsItem] | None = None
     observed_tool_calls: list[EvalAssertRequestObservedToolCallsItem] | None = None
     forbidden_tools: list[str] | None = None
     expected_output_contains: str | None = None
     expected_regex: str | None = None
+    #: JSON Schema subset checked against the output parsed as JSON.
     expected_output_schema: dict[str, Any] | None = None
-    """JSON Schema subset checked against the output parsed as JSON."""
     max_turns: int | None = None
     max_tokens: int | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5772,10 +5712,10 @@ class EvalCaseIdRequest:
     """The EvalCaseIdRequest value."""
 
     input: str | None = None
+    #: An explicit case id; when present and non-empty it is the result, otherwise the id is derived from input.
     id: str | None = None
-    """An explicit case id; when present and non-empty it is the result, otherwise the id is derived from input."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5789,36 +5729,36 @@ class EvalCaseIdResponse:
 class EvalCaseRequest:
     """The EvalCaseRequest value."""
 
+    #: Raw evaluation case definition including its ID and expected assertions.
     case_: dict[str, Any] | None = field(default=None, metadata={"key": "case"})
-    """Raw evaluation case definition including its ID and expected assertions."""
+    #: Raw AgentResult fields or an execution_error payload.
     result: dict[str, Any] | None = None
-    """Raw AgentResult fields or an execution_error payload."""
     content: str | None = None
+    #: Optional case ID included in execution-failure results.
     case_id: str | None = None
-    """Optional case ID included in execution-failure results."""
+    #: When present, construct a standardized failed result for an agent execution exception.
     execution_error: str | None = None
-    """When present, construct a standardized failed result for an agent execution exception."""
+    #: When true on the raw agent result, Rust records the canonical evaluation-cancelled failure.
     cancelled: bool | None = None
-    """When true on the raw agent result, Rust records the canonical evaluation-cancelled failure."""
     history: list[dict[str, Any]] | None = None
     duration_ms: float | None = None
     total_tokens: int | None = None
     total_cost_usd: float | None = None
     expected_tools: list[str] | None = None
+    #: Exact ordered sequence of tool calls expected in the run.
     expected_tool_sequence: list[str] | None = None
-    """Exact ordered sequence of tool calls expected in the run."""
+    #: Exact ordered tool call names and JSON arguments; generated call IDs are ignored.
     expected_tool_calls: list[EvalCaseRequestExpectedToolCallsItem] | None = None
-    """Exact ordered tool call names and JSON arguments; generated call IDs are ignored."""
     forbidden_tools: list[str] | None = None
     expected_output_contains: str | None = None
     expected_regex: str | None = None
+    #: JSON Schema subset checked against the output parsed as JSON.
     expected_output_schema: dict[str, Any] | None = None
-    """JSON Schema subset checked against the output parsed as JSON."""
     max_turns: int | None = None
     max_tokens: int | None = None
     agent_result: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5842,16 +5782,16 @@ class EvalCaseResponse:
     failure_reasons: list[str] | None = None
     output: str | None = None
     case_id: str | None = None
+    #: Bounded error message for an execution-failure result.
     execution_error: str | None = None
-    """Bounded error message for an execution-failure result."""
+    #: Canonical scored case result for raw AgentResult input.
     result: dict[str, Any] | None = None
-    """Canonical scored case result for raw AgentResult input."""
+    #: Canonical observed AgentResult envelope.
     observed: dict[str, Any] | None = None
-    """Canonical observed AgentResult envelope."""
+    #: Canonical expected assertions derived from the evaluation case.
     expected: dict[str, Any] | None = None
-    """Canonical expected assertions derived from the evaluation case."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5940,8 +5880,8 @@ class EvalParseJsonlResponseCasesItem:
     """The EvalParseJsonlResponseCasesItem value."""
 
     input: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -5972,8 +5912,8 @@ class EvalReplayArtifactRequest:
     """The EvalReplayArtifactRequest value."""
 
     artifact: dict[str, Any] | None = None
+    #: Reject artifacts that are not marked replayable.
     require_replayable: bool | None = None
-    """Reject artifacts that are not marked replayable."""
 
 
 @dataclass(kw_only=True)
@@ -6014,8 +5954,8 @@ class EvalRunFinishRequest:
     handle: str | None = None
     run_id: str | None = None
     run_handle: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -6026,8 +5966,8 @@ class EvalRunFinishResponse:
     status: EvalRunFinishResponseStatus
     released: bool | None = None
     result: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -6085,8 +6025,8 @@ class EvalRunPrepareRequest:
     capture_artifact: bool | None = None
     capture_inputs: bool | None = None
     scheduler: bool | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -6100,8 +6040,8 @@ class EvalRunPrepareResponse:
     claimed: bool
     run_handle: str | None = None
     assignments: list[EvalRunPrepareResponseAssignmentsItem] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -6111,26 +6051,26 @@ class EvalRunPrepareResponseAssignmentsItem:
     assignment_id: str
     index: int
     case_: dict[str, Any] = field(metadata={"key": "case"})
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class EvalRunRecordCaseRequest:
     """The EvalRunRecordCaseRequest value."""
 
+    #: When true, start a Rust monotonic timer and return an opaque timer_handle for a later record_case call.
     start_timer: bool | None = None
-    """When true, start a Rust monotonic timer and return an opaque timer_handle for a later record_case call."""
+    #: Consumes a timer created by this operation and uses its measured elapsed time as the case duration.
     timer_handle: str | None = None
-    """Consumes a timer created by this operation and uses its measured elapsed time as the case duration."""
     case_: dict[str, Any] | None = field(default=None, metadata={"key": "case"})
     agent_result: dict[str, Any] | None = None
     duration_ms: float | None = None
     result: dict[str, Any] | None = None
     run_handle: str | None = None
     assignment_id: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -6143,8 +6083,8 @@ class EvalRunRecordCaseResponse:
     capture: EvalRunRecordCaseResponseCapture | None = None
     next_assignment: dict[str, Any] | None = None
     completed: bool | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -6153,8 +6093,8 @@ class EvalRunRecordCaseResponseCapture:
 
     id: str
     observed: dict[str, Any]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -6189,8 +6129,8 @@ class EvalRunSaveClaimedResponse:
 
     saved: bool
     run_id: str
+    #: Canonical artifact JSON text exactly as Rust stored it.
     artifact_json: str
-    """Canonical artifact JSON text exactly as Rust stored it."""
 
 
 @dataclass(kw_only=True)
@@ -6215,14 +6155,13 @@ class EvalRunSaveResponse:
 class EvalSuiteRequest:
     """The EvalSuiteRequest value."""
 
+    #: Optional persistence handle; provide together with run_id to store the generated artifact.
     handle: str | None = None
-    """Optional persistence handle; provide together with run_id to store the generated artifact."""
+    #: Optional evaluation run ID; requires handle.
     run_id: str | None = None
-    """Optional evaluation run ID; requires handle."""
+    #: Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and
+    #: optional artifact finalization.
     captures: list[EvalSuiteRequestCapturesItem] | None = None
-    """Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and
-    optional artifact finalization.
-    """
     capture_artifact: bool | None = None
     capture_inputs: bool | None = None
     cases: list[EvalArtifactCase] | None = None
@@ -6285,10 +6224,9 @@ class EventsAgentToolsRequest:
     """The EventsAgentToolsRequest value."""
 
     agent_name: str | None = None
+    #: Event bus handle: each tool is then operation-backed (events.tool_action on this bus), so hosts bind it
+    #: without a callback.
     handle: str | None = None
-    """Event bus handle: each tool is then operation-backed (events.tool_action on this bus), so hosts bind it
-    without a callback.
-    """
 
 
 @dataclass(kw_only=True)
@@ -6396,16 +6334,16 @@ class EventsClearHistoryResponse:
     """The EventsClearHistoryResponse value."""
 
     cleared: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class EventsCreateRequest:
     """The EventsCreateRequest value."""
 
+    #: Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024).
     subscription_buffer: int | None = None
-    """Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024)."""
     grammar: str | None = None
     diagnostic_capacity: int | None = None
 
@@ -6414,13 +6352,13 @@ class EventsCreateRequest:
 class EventsCreateResponse:
     """The EventsCreateResponse value."""
 
+    #: Effective delivery-failure buffer size.
     diagnostic_capacity: int | None = None
-    """Effective delivery-failure buffer size."""
+    #: Effective per-subscription buffer.
     subscription_buffer: int | None = None
-    """Effective per-subscription buffer."""
     handle: str
+    #: Topic grammar the bus uses.
     grammar: EventsCreateResponseGrammar
-    """Topic grammar the bus uses."""
 
 
 @dataclass(kw_only=True)
@@ -6479,33 +6417,31 @@ class EventsDurableMailboxClaimResponseClaimMessage:
 class EventsDurableMailboxOpenRequest:
     """The EventsDurableMailboxOpenRequest value."""
 
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null
+    #: keeps the Rust default.
     sqlite_synchronous: str | None = None
-    """SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null
-    keeps the Rust default.
-    """
+    #: Filesystem path to the persistent SQLite mailbox.
     path: str | None = None
-    """Filesystem path to the persistent SQLite mailbox."""
     max_queue_messages: int | None = None
     max_queue_bytes: int | None = None
     max_message_bytes: int | None = None
     max_tenant_backlog_bytes: int | None = None
+    #: Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission
+    #: isolates this mailbox.
     tenant_id: str | None = None
-    """Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission
-    isolates this mailbox.
-    """
 
 
 @dataclass(kw_only=True)
 class EventsDurableMailboxOpenResponse:
     """The EventsDurableMailboxOpenResponse value."""
 
+    #: SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store.
     sqlite_synchronous: str | None = None
-    """SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store."""
     handle: str
+    #: The flow-control limits in effect, defaults included.
     quota: EventsDurableMailboxOpenResponseQuota
-    """The flow-control limits in effect, defaults included."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -6522,8 +6458,8 @@ class EventsDurableMailboxOpenResponseQuota:
 class EventsDurableMailboxPopRequest:
     """The EventsDurableMailboxPopRequest value."""
 
+    #: Handle returned by events.durable_mailbox.open.
     handle: str | None = None
-    """Handle returned by events.durable_mailbox.open."""
 
 
 @dataclass(kw_only=True)
@@ -6531,16 +6467,16 @@ class EventsDurableMailboxPopResponse:
     """The EventsDurableMailboxPopResponse value."""
 
     message: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class EventsDurableMailboxSendRequest:
     """The EventsDurableMailboxSendRequest value."""
 
+    #: Handle returned by events.durable_mailbox.open.
     handle: str | None = None
-    """Handle returned by events.durable_mailbox.open."""
     topic: str | None = None
     payload: Any | None = None
 
@@ -6550,16 +6486,16 @@ class EventsDurableMailboxSendResponse:
     """The EventsDurableMailboxSendResponse value."""
 
     sequence: int
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class EventsDurableMailboxStatsRequest:
     """The EventsDurableMailboxStatsRequest value."""
 
+    #: Handle returned by events.durable_mailbox.open.
     handle: str | None = None
-    """Handle returned by events.durable_mailbox.open."""
 
 
 @dataclass(kw_only=True)
@@ -6569,10 +6505,10 @@ class EventsDurableMailboxStatsResponse:
     len: int
     current_bytes: int
     is_empty: bool
+    #: The flow-control limits in effect, defaults included.
     quota: EventsDurableMailboxStatsResponseQuota
-    """The flow-control limits in effect, defaults included."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -6620,8 +6556,8 @@ class EventsHistoryResponseEventsItem:
     event_id: str | None = None
     topic: str | None = None
     source: str | None = None
+    #: JSON-encoded payload text
     payload: str
-    """JSON-encoded payload text"""
     timestamp: float | None = None
 
 
@@ -6632,8 +6568,8 @@ class EventsInboxRequest:
     handle: str | None = None
     agent: str | None = None
     since_timestamp: float | None = None
+    #: ignored when since_timestamp is given
     unread_only: bool | None = None
-    """ignored when since_timestamp is given"""
 
 
 @dataclass(kw_only=True)
@@ -6650,8 +6586,8 @@ class EventsInboxResponseEventsItem:
     event_id: str | None = None
     topic: str | None = None
     source: str | None = None
+    #: JSON-encoded payload text
     payload: str
-    """JSON-encoded payload text"""
     timestamp: float | None = None
 
 
@@ -6664,8 +6600,8 @@ class EventsMailboxCreateRequest:
     max_message_bytes: int | None = None
     max_tenant_backlog_bytes: int | None = None
     overflow_policy: EventsMailboxCreateRequestOverflowPolicy | None = None
+    #: Optional in-process quota aggregation key. Omission isolates this mailbox.
     tenant_id: str | None = None
-    """Optional in-process quota aggregation key. Omission isolates this mailbox."""
 
 
 @dataclass(kw_only=True)
@@ -6673,8 +6609,8 @@ class EventsMailboxCreateResponse:
     """The EventsMailboxCreateResponse value."""
 
     handle: str
+    #: The flow-control limits in effect, defaults included.
     quota: EventsMailboxCreateResponseQuota
-    """The flow-control limits in effect, defaults included."""
 
 
 @dataclass(kw_only=True)
@@ -6767,13 +6703,13 @@ class EventsMailboxStatsResponse:
     """The EventsMailboxStatsResponse value."""
 
     len: int
+    #: True when len is 0 (same snapshot as len).
     is_empty: bool
-    """True when len is 0 (same snapshot as len)."""
     current_bytes: int
+    #: The flow-control limits in effect, defaults included.
     quota: EventsMailboxStatsResponseQuota
-    """The flow-control limits in effect, defaults included."""
+    #: The overflow policy in effect.
     overflow_policy: EventsMailboxStatsResponseOverflowPolicy
-    """The overflow policy in effect."""
 
 
 @dataclass(kw_only=True)
@@ -6790,10 +6726,10 @@ class EventsMailboxStatsResponseQuota:
 class EventsMailboxTelemetryTagsRequest:
     """The EventsMailboxTelemetryTagsRequest value."""
 
+    #: Mailbox message class; unknown values use BestEffortTelemetry, matching BoundedMailbox.
     message_class: str | None = None
-    """Mailbox message class; unknown values use BestEffortTelemetry, matching BoundedMailbox."""
+    #: Telemetry status; success, error, and gap are retained, while other values map to unknown.
     status: str | None = None
-    """Telemetry status; success, error, and gap are retained, while other values map to unknown."""
 
 
 @dataclass(kw_only=True)
@@ -6825,25 +6761,24 @@ class EventsMatchesTopicResponse:
     """The EventsMatchesTopicResponse value."""
 
     matches: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class EventsPollRequest:
     """The EventsPollRequest value."""
 
+    #: Optional event bus handle; when set the subscription must belong to it.
     handle: str | None = None
-    """Optional event bus handle; when set the subscription must belong to it."""
     subscription: str | None = None
+    #: clamped to 1..1000
     limit: int | None = None
-    """clamped to 1..1000"""
+    #: block up to this long (capped at 60000) for an event
     wait_ms: int | None = None
-    """block up to this long (capped at 60000) for an event"""
+    #: A token id from ish_ffi_cancellation_token_create; when it is cancelled the wait ends with code
+    #: stream_cancelled.
     cancellation_token: int | None = None
-    """A token id from ish_ffi_cancellation_token_create; when it is cancelled the wait ends with code
-    stream_cancelled.
-    """
 
 
 @dataclass(kw_only=True)
@@ -6869,8 +6804,8 @@ class EventsPublishBatchRequestEventsItem:
 
     topic: str | None = None
     payload: Any | None = None
+    #: Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
     payload_text: str | None = None
-    """Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload"""
 
 
 @dataclass(kw_only=True)
@@ -6888,8 +6823,8 @@ class EventsPublishBatchResponseEventsItem:
     event_id: str | None = None
     topic: str | None = None
     source: str | None = None
+    #: JSON-encoded payload text
     payload: str
-    """JSON-encoded payload text"""
     timestamp: float | None = None
 
 
@@ -6901,8 +6836,8 @@ class EventsPublishRequest:
     topic: str | None = None
     payload: Any | None = None
     source: str | None = None
+    #: Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
     payload_text: str | None = None
-    """Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload"""
 
 
 @dataclass(kw_only=True)
@@ -6920,8 +6855,8 @@ class EventsPublishResponseEvent:
     event_id: str | None = None
     topic: str | None = None
     source: str | None = None
+    #: JSON-encoded payload text
     payload: str
-    """JSON-encoded payload text"""
     timestamp: float | None = None
 
 
@@ -6930,10 +6865,9 @@ class EventsRecordFailureRequest:
     """The EventsRecordFailureRequest value."""
 
     handle: str | None = None
+    #: For callback records containing event_id, topic, and handler, Rust fills a missing error_type with
+    #: CallbackError and a missing timestamp with current Unix time in seconds.
     failure: dict[str, Any] | None = None
-    """For callback records containing event_id, topic, and handler, Rust fills a missing error_type with
-    CallbackError and a missing timestamp with current Unix time in seconds.
-    """
 
 
 @dataclass(kw_only=True)
@@ -6980,8 +6914,8 @@ class EventsToolActionResponse:
 class EventsUnsubscribeRequest:
     """The EventsUnsubscribeRequest value."""
 
+    #: Optional event bus handle; when set the subscription must belong to it.
     handle: str | None = None
-    """Optional event bus handle; when set the subscription must belong to it."""
     subscription: str | None = None
 
 
@@ -6997,8 +6931,8 @@ class FleetSubagentRequest:
     """The FleetSubagentRequest value."""
 
     job_id: str | None = None
+    #: The job's prompt as launched.
     prompt: str | None = None
-    """The job's prompt as launched."""
 
 
 @dataclass(kw_only=True)
@@ -7007,19 +6941,19 @@ class GraphNode:
 
     id: str | None = None
     kind: GraphNodeKind | None = None
+    #: Host handler name Rust calls for this node.
     handler: str | None = None
-    """Host handler name Rust calls for this node."""
+    #: State key that receives a map_fan_out result.
     output_key: str | None = None
-    """State key that receives a map_fan_out result."""
+    #: Dotted state path of the items a map_fan_out node maps over.
     items_path: str | None = None
-    """Dotted state path of the items a map_fan_out node maps over."""
     max_concurrency: int | None = None
     max_visits: int | None = None
     requires_approval: bool | None = None
+    #: Handler name called to undo this node when compensate_on_failure is set.
     compensate: str | None = None
-    """Handler name called to undo this node when compensate_on_failure is set."""
+    #: Marks the join node of a parallel fan-out.
     join: bool | None = None
-    """Marks the join node of a parallel fan-out."""
 
 
 @dataclass(kw_only=True)
@@ -7059,10 +6993,10 @@ class GuardrailCheckRequest:
 class GuardrailCheckResponse:
     """The GuardrailCheckResponse value."""
 
+    #: null when no policy is violated.
     violation: GuardrailCheckResponseViolation | None = None
-    """null when no policy is violated."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -7071,8 +7005,8 @@ class GuardrailCheckResponseViolation:
 
     type: GuardrailCheckResponseViolationType
     message: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -7088,8 +7022,8 @@ class GuardrailCreateResponse:
     """The GuardrailCreateResponse value."""
 
     handle: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -7102,36 +7036,36 @@ class HandleCloseRequest:
     closed false.
     """
 
+    #: Any registry handle.
     handle: str | None = None
-    """Any registry handle."""
 
 
 @dataclass(kw_only=True)
 class HandleCloseResponse:
     """The HandleCloseResponse value."""
 
+    #: False when the handle was unknown or already closed.
     closed: bool
-    """False when the handle was unknown or already closed."""
 
 
 @dataclass(kw_only=True)
 class HostCallbackOpenRequest:
     """The HostCallbackOpenRequest value."""
 
+    #: The handle that keeps the callback: a data policy handle of data_policy.create.
     owner: str | None = None
-    """The handle that keeps the callback: a data policy handle of data_policy.create."""
+    #: The handler name the owner's operations call: policy_engine for a data policy.
     handler: str | None = None
-    """The handler name the owner's operations call: policy_engine for a data policy."""
 
 
 @dataclass(kw_only=True)
 class HostCallbackOpenResponse:
     """The HostCallbackOpenResponse value."""
 
+    #: The owner handle, as given.
     owner: str
-    """The owner handle, as given."""
+    #: The handler name, as given.
     handler: str
-    """The handler name, as given."""
 
 
 @dataclass(kw_only=True)
@@ -7152,20 +7086,19 @@ class HostHandlersAddRequest:
     host-handler call registers (registered_handlers). The host keeps the handler behind each name.
     """
 
+    #: The table's names so far, in order (an empty table when absent).
     table: list[str] | None = None
-    """The table's names so far, in order (an empty table when absent)."""
+    #: The names to register, in order. A name already in the table keeps its place (registering it again
+    #: replaces its handler); a new one is appended.
     names: list[str] | None = None
-    """The names to register, in order. A name already in the table keeps its place (registering it again
-    replaces its handler); a new one is appended.
-    """
 
 
 @dataclass(kw_only=True)
 class HostHandlersAddResponse:
     """The HostHandlersAddResponse value."""
 
+    #: The table's names after the registration, one entry per name, in order.
     table: list[str]
-    """The table's names after the registration, one entry per name, in order."""
 
 
 @dataclass(kw_only=True)
@@ -7185,10 +7118,10 @@ class HostOptionsValidateRequest:
     [<sorted names>]", the same in every SDK.
     """
 
+    #: The primitive the options are for.
     kind: HostOptionsValidateRequestKind | None = None
-    """The primitive the options are for."""
+    #: The option names the host was given.
     options: list[str] | None = None
-    """The option names the host was given."""
 
 
 @dataclass(kw_only=True)
@@ -7250,14 +7183,13 @@ class HostStateRequireRequest:
     invalid_argument.
     """
 
+    #: What the host found in that state.
     subject: HostStateRequireRequestSubject | None = None
-    """What the host found in that state."""
+    #: The state: closed, missing, not_registered, not_implemented or unknown.
     state: HostStateRequireRequestState | None = None
-    """The state: closed, missing, not_registered, not_implemented or unknown."""
+    #: The name the error text mentions (a tool, step, handler, subagent, hook, connector method, request id or
+    #: object); required where the text names one.
     name: str | None = None
-    """The name the error text mentions (a tool, step, handler, subagent, hook, connector method, request id or
-    object); required where the text names one.
-    """
 
 
 @dataclass(kw_only=True)
@@ -7273,30 +7205,29 @@ class HostSubagentDescriptor:
 
     name: str | None = None
     description: str | None = None
+    #: Return the child's result as the final answer. Applies when exactly one host subagent is declared.
     return_direct: bool | None = None
-    """Return the child's result as the final answer. Applies when exactly one host subagent is declared."""
+    #: Any child that requires approval makes the whole `task` tool require approval.
     requires_approval: bool | None = None
-    """Any child that requires approval makes the whole `task` tool require approval."""
 
 
 @dataclass(kw_only=True)
 class HostSubagentRequest:
     """The HostSubagentRequest value."""
 
+    #: Always one of the declared host_subagents names.
     subagent_name: str | None = None
-    """Always one of the declared host_subagents names."""
+    #: The task exactly as the model wrote it, after alias normalisation.
     prompt: str | None = None
-    """The task exactly as the model wrote it, after alias normalisation."""
+    #: The model's optional `context` argument; null when absent or empty.
     context: str | None = None
-    """The model's optional `context` argument; null when absent or empty."""
+    #: `prompt` with the parent run's relevant source data attached (or referenced when pass_by_reference is
+    #: set). It does not include `context`.
     prepared_prompt: str | None = None
-    """`prompt` with the parent run's relevant source data attached (or referenced when pass_by_reference is
-    set). It does not include `context`.
-    """
+    #: The source-data projection selected for prepared_prompt.
     source_data: dict[str, str] | None = None
-    """The source-data projection selected for prepared_prompt."""
+    #: State of the delegating run. Pass it unchanged as `delegation` on a nested agent run.
     delegation: HostSubagentRequestDelegation | None = None
-    """State of the delegating run. Pass it unchanged as `delegation` on a nested agent run."""
 
 
 @dataclass(kw_only=True)
@@ -7316,22 +7247,18 @@ class HostValueRequireRequest:
     <kind>', the same in every SDK.
     """
 
+    #: What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive,
+    #: runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule.
     rule: str | None = None
-    """What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive,
-    runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule.
-    """
+    #: The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array,
+    #: object, callable, handle or other.
     kind: str | None = None
-    """The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array,
-    object, callable, handle or other.
-    """
+    #: The argument or registered primitive the message names; required by the present, callable, string and
+    #: runner_primitive and tool_result rules.
     name: str | None = None
-    """The argument or registered primitive the message names; required by the present, callable, string and
-    runner_primitive and tool_result rules.
-    """
+    #: The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive,
+    #: runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts.
     matches: bool | None = None
-    """The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive,
-    runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts.
-    """
 
 
 @dataclass(kw_only=True)
@@ -7360,54 +7287,53 @@ class HttpRoutePlan:
 class HttpServerAddressRequest:
     """The bound address of the agent HTTP server; listening is false before http_server.start."""
 
+    #: Server handle from ish_ffi_http_server_open.
     handle: str | None = None
-    """Server handle from ish_ffi_http_server_open."""
 
 
 @dataclass(kw_only=True)
 class HttpServerAddressResponse:
     """The HttpServerAddressResponse value."""
 
+    #: True once http_server.start bound the socket.
     listening: bool
-    """True once http_server.start bound the socket."""
+    #: The bound IP address.
     host: str | None = None
-    """The bound IP address."""
+    #: The bound port (the actual one when 0 was asked for).
     port: int | None = None
-    """The bound port (the actual one when 0 was asked for)."""
+    #: http://host:port of the bound socket.
     url: str | None = None
-    """http://host:port of the bound socket."""
 
 
 @dataclass(kw_only=True)
 class HttpServerOpenRequest:
     """The HttpServerOpenRequest value."""
 
+    #: The handlers the host serves; run is required. A route whose handler is missing is answered 501
+    #: not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame).
     handlers: list[HttpServerOpenRequestHandlersItem] | None = None
-    """The handlers the host serves; run is required. A route whose handler is missing is answered 501
-    not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame).
-    """
+    #: The server options (the SDK's HttpServerOptions); omitted: every default.
     options: HttpServerOptions | None = None
-    """The server options (the SDK's HttpServerOptions); omitted: every default."""
 
 
 @dataclass(kw_only=True)
 class HttpServerOpenResponse:
     """The HttpServerOpenResponse value."""
 
+    #: The server handle of the http_server.* operations.
     handle: str
-    """The server handle of the http_server.* operations."""
+    #: The interface http_server.start binds.
     host: str
-    """The interface http_server.start binds."""
+    #: The port http_server.start binds (0: a free port).
     port: int
-    """The port http_server.start binds (0: a free port)."""
+    #: The effective request body limit.
     max_body_bytes: int
-    """The effective request body limit."""
     public_base_url: str | None = None
     webhook_url: str | None = None
+    #: Resolved hard handler timeout; 0 means none.
     handler_timeout_ms: int
-    """Resolved hard handler timeout; 0 means none."""
+    #: The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none).
     handler_deadline_ms: int
-    """The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none)."""
     request_timeout_seconds: float
     keepalive_seconds: float
 
@@ -7416,43 +7342,38 @@ class HttpServerOpenResponse:
 class HttpServerOptions:
     """The options of an agent HTTP server; every omitted field takes Rust's default."""
 
+    #: Interface to bind; default 127.0.0.1. Binding beyond loopback needs auth_token.
     host: str | None = None
-    """Interface to bind; default 127.0.0.1. Binding beyond loopback needs auth_token."""
+    #: Port to bind; default 8000, 0 picks a free port (see http_server.start).
     port: int | None = None
-    """Port to bind; default 8000, 0 picks a free port (see http_server.start)."""
+    #: Bearer token every request must carry; null: no authentication (loopback only).
     auth_token: str | None = None
-    """Bearer token every request must carry; null: no authentication (loopback only)."""
+    #: Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body.
     max_body_bytes: int | None = None
-    """Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body."""
+    #: How long a connection may stay silent before a request and how long one request may take to arrive once it
+    #: started; default 15, at least 0.1. A partial request head or body still missing then is answered 408; it
+    #: is also the default handler deadline.
     request_timeout_seconds: float | None = None
-    """How long a connection may stay silent before a request and how long one request may take to arrive once it
-    started; default 15, at least 0.1. A partial request head or body still missing then is answered 408; it
-    is also the default handler deadline.
-    """
+    #: Hard per-request handler timeout in milliseconds, answered 504 handler_timeout; 0 disables every handler
+    #: bound. Null or omitted: the default handler deadline (the request timeout) applies instead.
     handler_timeout_ms: int | None = None
-    """Hard per-request handler timeout in milliseconds, answered 504 handler_timeout; 0 disables every handler
-    bound. Null or omitted: the default handler deadline (the request timeout) applies instead.
-    """
+    #: SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event);
+    #: null or 0 selects 15.
     keepalive_seconds: float | None = None
-    """SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event);
-    null or 0 selects 15.
-    """
+    #: Base URL of the resume_url in approval responses and webhooks; empty is the same as null.
     public_base_url: str | None = None
-    """Base URL of the resume_url in approval responses and webhooks; empty is the same as null."""
+    #: URL Rust posts the approval notification to; empty is the same as null.
     webhook_url: str | None = None
-    """URL Rust posts the approval notification to; empty is the same as null."""
+    #: Timeout of the approval webhook request.
     webhook_timeout_seconds: float | None = None
-    """Timeout of the approval webhook request."""
+    #: Redirects the approval webhook may follow (each target checked again); default and maximum 5, 0 follows
+    #: none.
     webhook_max_redirects: int | None = None
-    """Redirects the approval webhook may follow (each target checked again); default and maximum 5, 0 follows
-    none.
-    """
+    #: The stream producer yields agent StreamEvent records: Rust frames SSE items in the StreamEvent shape
+    #: instead of using their event_type as the event name.
     stream_events: bool | None = None
-    """The stream producer yields agent StreamEvent records: Rust frames SSE items in the StreamEvent shape
-    instead of using their event_type as the event name.
-    """
+    #: Test only: let the approval webhook reach loopback and private addresses.
     allow_private_webhooks: bool | None = None
-    """Test only: let the approval webhook reach loopback and private addresses."""
 
 
 @dataclass(kw_only=True)
@@ -7461,22 +7382,22 @@ class HttpServerStartRequest:
     the address cannot be bound and invalid_state when the server already started or was stopped.
     """
 
+    #: Server handle from ish_ffi_http_server_open.
     handle: str | None = None
-    """Server handle from ish_ffi_http_server_open."""
 
 
 @dataclass(kw_only=True)
 class HttpServerStartResponse:
     """The HttpServerStartResponse value."""
 
+    #: True once http_server.start bound the socket.
     listening: bool
-    """True once http_server.start bound the socket."""
+    #: The bound IP address.
     host: str | None = None
-    """The bound IP address."""
+    #: The bound port (the actual one when 0 was asked for).
     port: int | None = None
-    """The bound port (the actual one when 0 was asked for)."""
+    #: http://host:port of the bound socket.
     url: str | None = None
-    """http://host:port of the bound socket."""
 
 
 @dataclass(kw_only=True)
@@ -7485,20 +7406,20 @@ class HttpServerStopRequest:
     release the handle. Stopping a stopped server again returns the same answer.
     """
 
+    #: Server handle from ish_ffi_http_server_open.
     handle: str | None = None
-    """Server handle from ish_ffi_http_server_open."""
+    #: How long open requests may finish; their handlers are cancelled at once.
     timeout_ms: int | None = None
-    """How long open requests may finish; their handlers are cancelled at once."""
 
 
 @dataclass(kw_only=True)
 class HttpServerStopResponse:
     """The HttpServerStopResponse value."""
 
+    #: Always true.
     stopped: bool
-    """Always true."""
+    #: True when every open connection ended within timeout_ms.
     drained: bool
-    """True when every open connection ended within timeout_ms."""
 
 
 @dataclass(kw_only=True)
@@ -7507,8 +7428,8 @@ class IdGenerateRequest:
 
     prefix: str | None = None
     hex_chars: int | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -7563,8 +7484,8 @@ class LifecycleRequest:
 class McpClientCatalogContinueRequest:
     """The McpClientCatalogContinueRequest value."""
 
+    #: Most catalog pages to follow; omitted/null keeps the Rust default (64).
     max_catalog_pages: int | None = None
-    """Most catalog pages to follow; omitted/null keeps the Rust default (64)."""
     next_cursor: str | None = None
     seen_cursors: list[str] | None = None
     pages_returned: int | None = None
@@ -7605,8 +7526,8 @@ class McpClientCatalogRequest:
 class McpClientCatalogResponse:
     """The McpClientCatalogResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -7624,8 +7545,8 @@ class McpClientNotificationResponse:
     jsonrpc: str
     method: str | None = None
     params: Any
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -7634,8 +7555,8 @@ class McpClientRequestRequest:
 
     id: Any | None = None
     method: str | None = None
+    #: non-object values are replaced by {}
     params: Any | None = None
-    """non-object values are replaced by {}"""
     protocol_version: str | None = None
     client_name: str | None = None
     client_version: str | None = None
@@ -7655,8 +7576,8 @@ class McpClientRequestResponse:
 class McpClientResultRequest:
     """The McpClientResultRequest value."""
 
+    #: JSON-RPC 2.0 response object
     response: Any | None = None
-    """JSON-RPC 2.0 response object"""
     expected_id: Any | None = None
 
 
@@ -7673,10 +7594,10 @@ class McpClientRouteResponseResponse:
 
     id: Any
     result: Any | None = None
+    #: error message (also when the id is missing)
     error: str | None = None
-    """error message (also when the id is missing)"""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -7691,16 +7612,16 @@ class McpClientToolTextResponse:
     """The McpClientToolTextResponse value."""
 
     text: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class McpClientToolsRequest:
     """The McpClientToolsRequest value."""
 
+    #: tools/list result containing a tools array
     result: Any | None = None
-    """tools/list result containing a tools array"""
 
 
 @dataclass(kw_only=True)
@@ -7717,18 +7638,17 @@ class McpServerCompleteResultRequest:
     id: Any | None = None
     result: Any | None = None
     modern: bool | None = None
+    #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
     server_name: str | None = None
-    """Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."""
+    #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
     server_version: str | None = None
-    """Server version in the initialize result; omitted, null or empty selects the ISH core version."""
     cacheable: bool | None = None
     kind: McpServerCompleteResultRequestKind | None = None
     resource_uri: str | None = None
     prompt_description: str | None = None
+    #: Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response
+    #: contract.
     action: McpServerCompleteResultRequestAction | None = None
-    """Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response
-    contract.
-    """
     callback_error: bool | None = None
     callback_error_message: str | None = None
 
@@ -7748,16 +7668,16 @@ class McpServerCompleteResultRequestAction:
     output_schema: dict[str, Any] | None = None
     uri: str | None = None
     prompt_description: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class McpServerCompleteResultResponse:
     """The McpServerCompleteResultResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -7766,19 +7686,19 @@ class McpServerCompleteToolRequest:
 
     id: Any | None = None
     text: str | None = None
+    #: Complete normalized MCP tool result; takes precedence over text.
     tool_result: dict[str, Any] | None = None
-    """Complete normalized MCP tool result; takes precedence over text."""
     tool_value: Any | None = None
+    #: Host callback failure details; Rust formats the canonical MCP tool error result.
     tool_error: McpServerCompleteToolRequestToolError | None = None
-    """Host callback failure details; Rust formats the canonical MCP tool error result."""
+    #: When present, validate structuredContent before returning success.
     output_schema: dict[str, Any] | None = None
-    """When present, validate structuredContent before returning success."""
     is_error: bool | None = None
     modern: bool | None = None
+    #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
     server_name: str | None = None
-    """Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."""
+    #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
     server_version: str | None = None
-    """Server version in the initialize result; omitted, null or empty selects the ISH core version."""
 
 
 @dataclass(kw_only=True)
@@ -7793,23 +7713,23 @@ class McpServerCompleteToolRequestToolError:
 class McpServerCompleteToolResponse:
     """The McpServerCompleteToolResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class McpServerConfigureRequest:
     """The McpServerConfigureRequest value."""
 
+    #: mcp_server handle of mcp.server.create.
     handle: str | None = None
-    """mcp_server handle of mcp.server.create."""
+    #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
     server_name: str | None = None
-    """Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."""
+    #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
     server_version: str | None = None
-    """Server version in the initialize result; omitted, null or empty selects the ISH core version."""
     instructions: str | None = None
+    #: Items per catalog list page; null keeps the Rust default (100).
     catalog_page_size: int | None = None
-    """Items per catalog list page; null keeps the Rust default (100)."""
 
 
 @dataclass(kw_only=True)
@@ -7823,41 +7743,39 @@ class McpServerConfigureResponse:
 class McpServerCreateRequest:
     """The McpServerCreateRequest value."""
 
+    #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
     server_name: str | None = None
-    """Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."""
+    #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
     server_version: str | None = None
-    """Server version in the initialize result; omitted, null or empty selects the ISH core version."""
     instructions: str | None = None
+    #: Items per catalog list page; null keeps the Rust default (100).
     catalog_page_size: int | None = None
-    """Items per catalog list page; null keeps the Rust default (100)."""
 
 
 @dataclass(kw_only=True)
 class McpServerCreateResponse:
     """The McpServerCreateResponse value."""
 
+    #: The MCP server handle: Rust keeps its catalog (mcp.server.register) and identity (close with
+    #: handle.close).
     handle: str
-    """The MCP server handle: Rust keeps its catalog (mcp.server.register) and identity (close with
-    handle.close).
-    """
 
 
 @dataclass(kw_only=True)
 class McpServerDispatchRequest:
     """The McpServerDispatchRequest value."""
 
+    #: Items per catalog list page; omitted/null keeps the Rust default (100).
     catalog_page_size: int | None = None
-    """Items per catalog list page; omitted/null keeps the Rust default (100)."""
+    #: JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error
+    #: response.
     request: Any | None = None
-    """JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error
-    response.
-    """
     server_name: str | None = None
     server_version: str | None = None
     tools: list[dict[str, Any]] | None = None
     resources: list[dict[str, Any]] | None = None
+    #: Static MCP resource templates with uriTemplate, name, and optional description and mimeType.
     resource_templates: list[dict[str, Any]] | None = None
-    """Static MCP resource templates with uriTemplate, name, and optional description and mimeType."""
     prompts: list[dict[str, Any]] | None = None
     instructions: str | None = None
 
@@ -7866,8 +7784,8 @@ class McpServerDispatchRequest:
 class McpServerDispatchResponse:
     """The McpServerDispatchResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -7884,91 +7802,82 @@ class McpServerErrorRequest:
 class McpServerErrorResponse:
     """The McpServerErrorResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class McpServerHandleRequest:
     """The McpServerHandleRequest value."""
 
+    #: mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts),
+    #: server name and version, instructions and catalog page size come from it.
     handle: str | None = None
-    """mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts),
-    server name and version, instructions and catalog page size come from it.
-    """
+    #: JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error
+    #: response.
     request: Any | None = None
-    """JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error
-    response.
-    """
+    #: Handler names the host can service. When present, Rust never calls the host for another name. Omit it when
+    #: the host answers every name.
     registered_handlers: list[str] | None = None
-    """Handler names the host can service. When present, Rust never calls the host for another name. Omit it when
-    the host answers every name.
-    """
 
 
 @dataclass(kw_only=True)
 class McpServerHandleResponse:
     """The McpServerHandleResponse value."""
 
+    #: The JSON-RPC response to write, or null when the message needs none (a notification).
     response: dict[str, Any] | None = None
-    """The JSON-RPC response to write, or null when the message needs none (a notification)."""
 
 
 @dataclass(kw_only=True)
 class McpServerRegisterRequest:
     """The McpServerRegisterRequest value."""
 
+    #: mcp_server handle of mcp.server.create.
     handle: str | None = None
-    """mcp_server handle of mcp.server.create."""
+    #: tool, resource, template or prompt; Rust refuses any other value.
     kind: str | None = None
-    """tool, resource, template or prompt; Rust refuses any other value."""
+    #: The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate
+    #: (template). Rust keeps it in the server's catalog; the first descriptor of a key wins.
     descriptor: Any | None = None
-    """The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate
-    (template). Rust keeps it in the server's catalog; the first descriptor of a key wins.
-    """
+    #: Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one.
     has_handler: bool | None = None
-    """Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one."""
 
 
 @dataclass(kw_only=True)
 class McpServerRegisterResponse:
     """The McpServerRegisterResponse value."""
 
+    #: The host handler name (<kind>:<key>) that serves the entry in mcp.server.handle and
+    #: mcp.server.serve_stdio.
     handler: str
-    """The host handler name (<kind>:<key>) that serves the entry in mcp.server.handle and
-    mcp.server.serve_stdio.
-    """
+    #: False when the key was already registered: the descriptor is not added and the host keeps the first
+    #: handler.
     added: bool
-    """False when the key was already registered: the descriptor is not added and the host keeps the first
-    handler.
-    """
 
 
 @dataclass(kw_only=True)
 class McpServerServeStdioRequest:
     """The McpServerServeStdioRequest value."""
 
+    #: mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts),
+    #: server name and version, instructions and catalog page size come from it.
     handle: str | None = None
-    """mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts),
-    server name and version, instructions and catalog page size come from it.
-    """
+    #: Handler names the host can service, as for mcp.server.handle, plus the reserved stdio handlers
+    #: '__ish_stdio_read' and '__ish_stdio_write'. A missing read handler makes Rust read the process's standard
+    #: input; a missing write handler makes it write the process's standard output.
     registered_handlers: list[str] | None = None
-    """Handler names the host can service, as for mcp.server.handle, plus the reserved stdio handlers
-    '__ish_stdio_read' and '__ish_stdio_write'. A missing read handler makes Rust read the process's standard
-    input; a missing write handler makes it write the process's standard output.
-    """
+    #: Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted:
+    #: 16777216 (16 MiB).
     max_line_bytes: int | None = None
-    """Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted:
-    16777216 (16 MiB).
-    """
 
 
 @dataclass(kw_only=True)
 class McpServerServeStdioResponse:
     """The McpServerServeStdioResponse value."""
 
+    #: Number of message lines handled (blank and over-long lines are not counted).
     messages: int
-    """Number of message lines handled (blank and over-long lines are not counted)."""
 
 
 @dataclass(kw_only=True)
@@ -7978,8 +7887,8 @@ class McpTransportAgentToolsRequest:
     transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK.
     """
 
+    #: An MCP transport handle from mcp.transport.start_stdio or mcp.transport.start_http.
     handle: str | None = None
-    """An MCP transport handle from mcp.transport.start_stdio or mcp.transport.start_http."""
 
 
 @dataclass(kw_only=True)
@@ -7994,16 +7903,16 @@ class McpTransportAgentToolsResponseToolsItem:
     """The McpTransportAgentToolsResponseToolsItem value."""
 
     name: str
+    #: The tool's description, or 'MCP tool <name>' when it has none.
     description: str
-    """The tool's description, or 'MCP tool <name>' when it has none."""
+    #: The tool's inputSchema.
     parameters: dict[str, Any]
-    """The tool's inputSchema."""
     operation: str
     base_payload: dict[str, Any]
     arguments_field: str
     result_text_field: str
+    #: The tool's outputSchema, when it declares one.
     output_schema: dict[str, Any] | None = None
-    """The tool's outputSchema, when it declares one."""
 
 
 @dataclass(kw_only=True)
@@ -8019,16 +7928,16 @@ class McpTransportCallRequest:
 class McpTransportCallResponse:
     """The McpTransportCallResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class McpTransportCallToolRequest:
     """Call one tool (tools/call); returns its text result (an error result's text included)."""
 
+    #: An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
     handle: str | None = None
-    """An MCP transport handle from mcp.transport.start (or start_stdio / start_http)."""
     name: str | None = None
     arguments: dict[str, Any] | None = None
 
@@ -8044,8 +7953,8 @@ class McpTransportCallToolResponse:
 class McpTransportGetPromptRequest:
     """Get one prompt (prompts/get)."""
 
+    #: An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
     handle: str | None = None
-    """An MCP transport handle from mcp.transport.start (or start_stdio / start_http)."""
     name: str | None = None
     arguments: dict[str, str] | None = None
 
@@ -8061,8 +7970,8 @@ class McpTransportGetPromptResponse:
 class McpTransportListPromptsRequest:
     """The server's prompts (prompts/list, every page)."""
 
+    #: An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
     handle: str | None = None
-    """An MCP transport handle from mcp.transport.start (or start_stdio / start_http)."""
 
 
 @dataclass(kw_only=True)
@@ -8076,8 +7985,8 @@ class McpTransportListPromptsResponse:
 class McpTransportListResourcesRequest:
     """The server's resources (resources/list, every page)."""
 
+    #: An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
     handle: str | None = None
-    """An MCP transport handle from mcp.transport.start (or start_stdio / start_http)."""
 
 
 @dataclass(kw_only=True)
@@ -8091,8 +8000,8 @@ class McpTransportListResourcesResponse:
 class McpTransportListToolsRequest:
     """The server's tools (tools/list, every page)."""
 
+    #: An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
     handle: str | None = None
-    """An MCP transport handle from mcp.transport.start (or start_stdio / start_http)."""
 
 
 @dataclass(kw_only=True)
@@ -8122,8 +8031,8 @@ class McpTransportNotifyResponse:
 class McpTransportReadResourceRequest:
     """Read one resource (resources/read)."""
 
+    #: An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
     handle: str | None = None
-    """An MCP transport handle from mcp.transport.start (or start_stdio / start_http)."""
     uri: str | None = None
 
 
@@ -8138,8 +8047,8 @@ class McpTransportReadResourceResponse:
 class McpTransportRequestRequest:
     """Send any MCP request method; returns its result."""
 
+    #: An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
     handle: str | None = None
-    """An MCP transport handle from mcp.transport.start (or start_stdio / start_http)."""
     method: str | None = None
     params: dict[str, Any] | None = None
 
@@ -8155,8 +8064,8 @@ class McpTransportRequestResponse:
 class McpTransportStartHttpRequest:
     """The McpTransportStartHttpRequest value."""
 
+    #: Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
     max_catalog_pages: int | None = None
-    """Most catalog pages one list request follows; omitted/null keeps the Rust default (64)."""
     url: str | None = None
     headers: dict[str, str] | None = None
     timeout: float | None = None
@@ -8168,8 +8077,8 @@ class McpTransportStartHttpRequest:
 class McpTransportStartHttpResponse:
     """The McpTransportStartHttpResponse value."""
 
+    #: Effective catalog page limit.
     max_catalog_pages: int | None = None
-    """Effective catalog page limit."""
     handle: str
 
 
@@ -8179,22 +8088,22 @@ class McpTransportStartRequest:
     one; cwd/env apply to stdio only, headers to HTTP only).
     """
 
+    #: The server command line: starts a stdio transport. Exactly one of command and url.
     command: list[str] | None = None
-    """The server command line: starts a stdio transport. Exactly one of command and url."""
+    #: The server URL: starts a streamable HTTP transport. Exactly one of command and url.
     url: str | None = None
-    """The server URL: starts a streamable HTTP transport. Exactly one of command and url."""
+    #: Working directory of a stdio server (stdio only).
     cwd: str | None = None
-    """Working directory of a stdio server (stdio only)."""
+    #: Environment of a stdio server (stdio only).
     env: dict[str, str] | None = None
-    """Environment of a stdio server (stdio only)."""
+    #: HTTP headers (HTTP only).
     headers: dict[str, str] | None = None
-    """HTTP headers (HTTP only)."""
+    #: Request timeout in seconds. Omitted: Rust's default, 30 s.
     timeout: float | None = None
-    """Request timeout in seconds. Omitted: Rust's default, 30 s."""
     client_name: str | None = None
     client_version: str | None = None
+    #: Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
     max_catalog_pages: int | None = None
-    """Most catalog pages one list request follows; omitted/null keeps the Rust default (64)."""
 
 
 @dataclass(kw_only=True)
@@ -8202,8 +8111,8 @@ class McpTransportStartResponse:
     """The McpTransportStartResponse value."""
 
     handle: str
+    #: Effective catalog page limit (the request's max_catalog_pages, or Rust's default 64).
     max_catalog_pages: int
-    """Effective catalog page limit (the request's max_catalog_pages, or Rust's default 64)."""
     transport: McpTransportStartResponseTransport
 
 
@@ -8211,8 +8120,8 @@ class McpTransportStartResponse:
 class McpTransportStartStdioRequest:
     """The McpTransportStartStdioRequest value."""
 
+    #: Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
     max_catalog_pages: int | None = None
-    """Most catalog pages one list request follows; omitted/null keeps the Rust default (64)."""
     command: list[str] | None = None
     cwd: str | None = None
     env: dict[str, str] | None = None
@@ -8225,8 +8134,8 @@ class McpTransportStartStdioRequest:
 class McpTransportStartStdioResponse:
     """The McpTransportStartStdioResponse value."""
 
+    #: Effective catalog page limit.
     max_catalog_pages: int | None = None
-    """Effective catalog page limit."""
     handle: str
 
 
@@ -8278,10 +8187,10 @@ class MemoryCreateRequest:
     """The MemoryCreateRequest value."""
 
     default_scope: str | None = None
+    #: Optional persistence handle for durable state.
     persistence_handle: str | None = None
-    """Optional persistence handle for durable state."""
+    #: Required with persistence_handle; isolates durable state.
     namespace: str | None = None
-    """Required with persistence_handle; isolates durable state."""
 
 
 @dataclass(kw_only=True)
@@ -8393,8 +8302,8 @@ class MetricsCreateResponse:
     """The MetricsCreateResponse value."""
 
     handle: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8404,8 +8313,8 @@ class MetricsObserverRequest:
     (omitted: every event and entity type).
     """
 
+    #: A metrics accumulator handle.
     handle: str | None = None
-    """A metrics accumulator handle."""
     events: list[MetricsObserverRequestEventsItem] | None = None
     entity_types: list[MetricsObserverRequestEntityTypesItem] | None = None
 
@@ -8438,8 +8347,8 @@ class MetricsRecordCallRequest:
 
     handle: str | None = None
     entity_type: str | None = None
+    #: Optional; added to total_duration_ms when numeric.
     duration_ms: float | None = None
-    """Optional; added to total_duration_ms when numeric."""
 
 
 @dataclass(kw_only=True)
@@ -8447,8 +8356,8 @@ class MetricsRecordCallResponse:
     """The MetricsRecordCallResponse value."""
 
     recorded: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8463,8 +8372,8 @@ class MetricsRecordErrorResponse:
     """The MetricsRecordErrorResponse value."""
 
     recorded: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8481,8 +8390,8 @@ class MetricsSnapshotResponse:
     calls: dict[str, Any]
     errors: int
     total_duration_ms: float
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8494,12 +8403,12 @@ class ModelArgumentCheckRequest:
     code invalid_argument and one message in every SDK.
     """
 
+    #: The model argument the value was given for.
     field: ModelArgumentCheckRequestField | None = None
-    """The model argument the value was given for."""
+    #: The host fact: the value is a HostModelProvider.
     host_provider: bool | None = None
-    """The host fact: the value is a HostModelProvider."""
+    #: The host fact: the value is a model configuration or name.
     config: bool | None = None
-    """The host fact: the value is a model configuration or name."""
 
 
 @dataclass(kw_only=True)
@@ -8560,18 +8469,16 @@ class ModelConfig:
     provider. A bare string is the shorthand of {"name": <string>}: agent.run resolves it.
     """
 
+    #: TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
     connect_timeout: float | None = None
-    """TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."""
+    #: First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null
+    #: keeps the Rust default (0.5).
     retry_backoff_base: float | None = None
-    """First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null
-    keeps the Rust default (0.5).
-    """
+    #: Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
     retry_backoff_max: float | None = None
-    """Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."""
+    #: Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16
+    #: MiB).
     sse_max_line_bytes: int | None = None
-    """Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16
-    MiB).
-    """
     provider: ModelConfigProvider | None = None
     name: str | None = None
     base_url: str | None = None
@@ -8588,16 +8495,16 @@ class ModelConfig:
     stream_options_include_usage: bool | None = None
     cost_rate_provenance: ModelConfigCostRateProvenance | None = None
     providers: list[ModelConfigProvidersItem] | None = None
+    #: Output token limit sent to the provider.
     max_output_tokens: int | None = None
-    """Output token limit sent to the provider."""
+    #: Provider reasoning effort (for example low, medium, high).
     reasoning_effort: str | None = None
-    """Provider reasoning effort (for example low, medium, high)."""
+    #: Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120.
     timeout: float | None = None
-    """Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120."""
+    #: Ask the provider to store the response (Responses API).
     store: bool | None = None
-    """Ask the provider to store the response (Responses API)."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
     _SHORTHAND = "name"
 
@@ -8614,26 +8521,24 @@ class ModelConfigCostRateProvenance:
     source: str | None = None
     revision: str | None = None
     expires_at_unix: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class ModelConfigProvidersItem:
     """The ModelConfigProvidersItem value."""
 
+    #: TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
     connect_timeout: float | None = None
-    """TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."""
+    #: First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null
+    #: keeps the Rust default (0.5).
     retry_backoff_base: float | None = None
-    """First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null
-    keeps the Rust default (0.5).
-    """
+    #: Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
     retry_backoff_max: float | None = None
-    """Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."""
+    #: Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16
+    #: MiB).
     sse_max_line_bytes: int | None = None
-    """Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16
-    MiB).
-    """
     provider: ModelConfigProvidersItemProvider | None = None
     model: str | None = None
     base_url: str | None = None
@@ -8643,8 +8548,8 @@ class ModelConfigProvidersItem:
     retry_attempts: int | None = None
     prompt_cost_per_million_tokens: float | None = None
     completion_cost_per_million_tokens: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8655,8 +8560,8 @@ class ModelConfigRequest:
     """
 
     provider: ModelConfigRequestProvider | None = None
+    #: The model name, carried as the configuration's name.
     model: str | None = None
-    """The model name, carried as the configuration's name."""
     base_url: str | None = None
     api_key: str | None = None
     temperature: float | None = None
@@ -8673,18 +8578,16 @@ class ModelConfigRequest:
     cache_write_cost_per_million_tokens: float | None = None
     extra_headers: dict[str, Any] | None = None
     extra_body: dict[str, Any] | None = None
+    #: TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
     connect_timeout: float | None = None
-    """TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."""
+    #: First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null
+    #: keeps the Rust default (0.5).
     retry_backoff_base: float | None = None
-    """First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null
-    keeps the Rust default (0.5).
-    """
+    #: Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
     retry_backoff_max: float | None = None
-    """Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."""
+    #: Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16
+    #: MiB).
     sse_max_line_bytes: int | None = None
-    """Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16
-    MiB).
-    """
 
 
 @dataclass(kw_only=True)
@@ -8698,27 +8601,27 @@ class ModelConfigResponse:
 class ModelDecideRequest:
     """The ModelDecideRequest value."""
 
+    #: TCP connect timeout in seconds; omitted/null keeps the Rust default (15).
     connect_timeout: float | None = None
-    """TCP connect timeout in seconds; omitted/null keeps the Rust default (15)."""
+    #: First retry delay in seconds; omitted/null keeps the Rust default (0.5).
     retry_backoff_base: float | None = None
-    """First retry delay in seconds; omitted/null keeps the Rust default (0.5)."""
+    #: Longest retry delay in seconds; omitted/null keeps the Rust default (60).
     retry_backoff_max: float | None = None
-    """Longest retry delay in seconds; omitted/null keeps the Rust default (60)."""
     provider: str | None = None
     model: str | None = None
     base_url: str | None = None
     api_key: str | None = None
     input: str | None = None
     questions: list[ModelDecideRequestQuestionsItem] | None = None
+    #: Seconds; clamped to 0.1..86400.
     timeout: float | None = None
-    """Seconds; clamped to 0.1..86400."""
+    #: Clamped to 10.
     retry_attempts: int | None = None
-    """Clamped to 10."""
     max_tokens: int | None = None
     temperature: float | None = None
     anthropic_version: str | None = None
+    #: Header name to string value.
     extra_headers: dict[str, Any] | None = None
-    """Header name to string value."""
 
 
 @dataclass(kw_only=True)
@@ -8728,10 +8631,10 @@ class ModelDecideRequestQuestionsItem:
     type: ModelDecideRequestQuestionsItemType | None = None
     name: str | None = None
     instructions: str | None = None
+    #: Required for type=choice.
     choices: list[str] | None = None
-    """Required for type=choice."""
+    #: Required for type=score.
     levels: list[str] | None = None
-    """Required for type=score."""
 
 
 @dataclass(kw_only=True)
@@ -8744,8 +8647,8 @@ class ModelDecideResponse:
     input_tokens: int
     output_tokens: int
     duration_ms: float
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8755,26 +8658,25 @@ class ModelDecideResponseAnswersItem:
     name: str
     answer: Any
     confidence: float | None = None
+    #: Map of option to probability.
     probabilities: dict[str, Any] | None = None
-    """Map of option to probability."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class ModelGenerateRequest:
     """The ModelGenerateRequest value."""
 
+    #: Model configuration exactly as agent.run reads it (provider, model, base_url, api_key, timeout,
+    #: retry_attempts, cost rates, providers cascade, ...).
     model: dict[str, Any] | None = None
-    """Model configuration exactly as agent.run reads it (provider, model, base_url, api_key, timeout,
-    retry_attempts, cost rates, providers cascade, ...).
-    """
+    #: Chat messages to send.
     messages: list[dict[str, Any]] | None = None
-    """Chat messages to send."""
+    #: Tool schemas offered to the model.
     tools: list[dict[str, Any]] | None = None
-    """Tool schemas offered to the model."""
+    #: Request timeout in seconds; overrides a single provider's timeout.
     timeout: float | None = None
-    """Request timeout in seconds; overrides a single provider's timeout."""
 
 
 @dataclass(kw_only=True)
@@ -8788,26 +8690,24 @@ class ModelGenerateResponse:
     model: str | None = None
     provider: str | None = None
     estimated_cost_usd: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class ModelProviderNormalizeRequest:
     """The ModelProviderNormalizeRequest value."""
 
+    #: TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
     connect_timeout: float | None = None
-    """TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15)."""
+    #: First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null
+    #: keeps the Rust default (0.5).
     retry_backoff_base: float | None = None
-    """First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null
-    keeps the Rust default (0.5).
-    """
+    #: Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
     retry_backoff_max: float | None = None
-    """Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60)."""
+    #: Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16
+    #: MiB).
     sse_max_line_bytes: int | None = None
-    """Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16
-    MiB).
-    """
     provider: str | None = None
     model: str | None = None
     base_url: str | None = None
@@ -8819,14 +8719,14 @@ class ModelProviderNormalizeRequest:
     cached_prompt_cost_per_million_tokens: float | None = None
     cache_write_cost_per_million_tokens: float | None = None
     defer_runtime_validation: bool | None = None
+    #: Optional; must be a finite number (a host sends a non-finite float as its text).
     temperature: Any | None = None
-    """Optional; must be a finite number (a host sends a non-finite float as its text)."""
+    #: Optional provider option; must be a boolean or null (anything else is a TypeError).
     store: Any | None = None
-    """Optional provider option; must be a boolean or null (anything else is a TypeError)."""
+    #: Optional provider option; must be a boolean or null (anything else is a TypeError).
     anthropic_prompt_caching: Any | None = None
-    """Optional provider option; must be a boolean or null (anything else is a TypeError)."""
+    #: Optional provider option; must be a boolean or null (anything else is a TypeError).
     stream_options_include_usage: Any | None = None
-    """Optional provider option; must be a boolean or null (anything else is a TypeError)."""
 
 
 @dataclass(kw_only=True)
@@ -8835,12 +8735,11 @@ class ModelProviderNormalizeResponse:
 
     model: str
     base_url: str
+    #: The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs,
+    #: never here.
     api_key: str | None = None
-    """The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs,
-    never here.
-    """
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8897,17 +8796,17 @@ class OtelBuildSpanRequest:
     """The OtelBuildSpanRequest value."""
 
     service_name: str | None = None
+    #: Trace export-data mode (e.g. digest, full) controlling attribute projection.
     mode: str | None = None
-    """Trace export-data mode (e.g. digest, full) controlling attribute projection."""
     trace_id: str | None = None
     span_id: str | None = None
     parent_span_id: str | None = None
     entity_type: str | None = None
     entity_name: str | None = None
+    #: Defaults to 50 when absent.
     duration_ms: float | None = None
-    """Defaults to 50 when absent."""
+    #: When present status.code is 2, otherwise 1.
     error: str | None = None
-    """When present status.code is 2, otherwise 1."""
     now_ns: int | None = None
     attributes: dict[str, Any] | None = None
 
@@ -8925,8 +8824,8 @@ class OtelBuildSpanResponse:
     end_time_unix_nano: str = field(metadata={"key": "endTimeUnixNano"})
     attributes: list[OtelBuildSpanResponseAttributesItem]
     status: OtelBuildSpanResponseStatus
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8935,8 +8834,8 @@ class OtelBuildSpanResponseAttributesItem:
 
     key: str
     value: OtelBuildSpanResponseAttributesItemValue
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8944,12 +8843,12 @@ class OtelBuildSpanResponseAttributesItemValue:
     """The OtelBuildSpanResponseAttributesItemValue value."""
 
     bool_value: bool | None = field(default=None, metadata={"key": "boolValue"})
+    #: Decimal integer string.
     int_value: str | None = field(default=None, metadata={"key": "intValue"})
-    """Decimal integer string."""
     double_value: float | None = field(default=None, metadata={"key": "doubleValue"})
     string_value: str | None = field(default=None, metadata={"key": "stringValue"})
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8957,8 +8856,8 @@ class OtelBuildSpanResponseStatus:
     """The OtelBuildSpanResponseStatus value."""
 
     code: int
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -8980,8 +8879,8 @@ class OtelExportPayloadResponse:
 class OtelExporterCreateRequest:
     """The OtelExporterCreateRequest value."""
 
+    #: Defaults to ish-agent.
     service_name: str | None = None
-    """Defaults to ish-agent."""
     endpoint: str | None = None
     headers: dict[str, str] | None = None
     trace_export_data: str | None = None
@@ -8991,10 +8890,9 @@ class OtelExporterCreateRequest:
     api_key: str | None = None
     secret_key: str | None = None
     genai: bool | None = None
+    #: Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at
+    #: 300000 ms.
     export_timeout_ms: float | None = None
-    """Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at
-    300000 ms.
-    """
 
 
 @dataclass(kw_only=True)
@@ -9004,18 +8902,18 @@ class OtelExporterCreateResponse:
     handle: str
     endpoint: str
     headers: dict[str, str]
+    #: The service name the exporter reports (Rust default ish-agent).
     service_name: str
-    """The service name the exporter reports (Rust default ish-agent)."""
+    #: The lower-cased export mode (Rust default digest).
     trace_export_data: str
-    """The lower-cased export mode (Rust default digest)."""
+    #: The export timeout in seconds Rust applies (Rust default 5).
     export_timeout: float
-    """The export timeout in seconds Rust applies (Rust default 5)."""
     export_to_memory: bool
     disabled: bool
     genai: bool
     preset: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9035,8 +8933,8 @@ class OtelExporterDescribeResponse:
     headers: dict[str, str]
     service_name: str
     trace_export_data: str
+    #: The export timeout in seconds Rust applies (Rust default 5).
     export_timeout: float
-    """The export timeout in seconds Rust applies (Rust default 5)."""
     export_to_memory: bool
     disabled: bool
     genai: bool
@@ -9050,8 +8948,8 @@ class OtelExporterObserverRequest:
     (omitted: every event and entity type).
     """
 
+    #: A OTel exporter handle.
     handle: str | None = None
-    """A OTel exporter handle."""
     events: list[OtelExporterObserverRequestEventsItem] | None = None
     entity_types: list[OtelExporterObserverRequestEntityTypesItem] | None = None
 
@@ -9077,8 +8975,8 @@ class OtelExporterOnLifecycleResponse:
 
     recorded: bool | None = None
     spans: list[Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9094,8 +8992,8 @@ class OtelExporterSpansResponse:
 
     recorded: bool | None = None
     spans: list[Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9123,8 +9021,8 @@ class OtelLifecycleSpanRequest:
     genai: bool | None = None
     attributes: dict[str, Any] | None = None
     now_ns: int | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9148,8 +9046,8 @@ class OtelProjectRequest:
 
     value: Any | None = None
     mode: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9169,8 +9067,8 @@ class OtelResolveExporterRequest:
     api_key: str | None = None
     secret_key: str | None = None
     langfuse_host: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9199,12 +9097,12 @@ class OutputExtractStructuredJsonResponse:
 class PermissionRule:
     """The PermissionRule value."""
 
+    #: Path glob patterns; default []
     paths: list[str] | None = None
-    """Path glob patterns; default []"""
+    #: Defaults to ["*"] when absent or empty
     operations: list[str] | None = None
-    """Defaults to ["*"] when absent or empty"""
+    #: allow or deny; blank defaults to allow
     mode: str | None = None
-    """allow or deny; blank defaults to allow"""
 
 
 @dataclass(kw_only=True)
@@ -9220,8 +9118,8 @@ class PermissionsCheckFileToolRequest:
 class PermissionsCheckFileToolResponse:
     """The PermissionsCheckFileToolResponse value."""
 
+    #: Null means the tool name has no built-in file-operation mapping.
     allowed: bool | None = None
-    """Null means the tool name has no built-in file-operation mapping."""
 
 
 @dataclass(kw_only=True)
@@ -9253,24 +9151,24 @@ class PermissionsCheckToolCallRequest:
     handle: str | None = None
     input_payload: dict[str, Any] | None = None
     tool_name: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class PermissionsCheckToolCallResponse:
     """The PermissionsCheckToolCallResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class PermissionsCreateRequest:
     """The PermissionsCreateRequest value."""
 
+    #: Blank also means allow
     default_mode: str | None = None
-    """Blank also means allow"""
     rules: list[PermissionRule] | None = None
 
 
@@ -9318,8 +9216,8 @@ class PermissionsExplainFileToolRequest:
 class PermissionsExplainFileToolResponse:
     """The PermissionsExplainFileToolResponse value."""
 
+    #: The shared permission decision, or null when the tool has no built-in file-operation mapping.
     decision: dict[str, Any] | None = None
-    """The shared permission decision, or null when the tool has no built-in file-operation mapping."""
 
 
 @dataclass(kw_only=True)
@@ -9330,12 +9228,11 @@ class PersistenceArgumentCheckRequest:
     Rust store; host_persistence: anything but a Rust store.
     """
 
+    #: Which persistence argument the host is checking.
     argument: PersistenceArgumentCheckRequestArgument | None = None
-    """Which persistence argument the host is checking."""
+    #: The host fact: what the value is. none is null/None/undefined/nil, string a string, rust_store a Rust
+    #: persistence store or handle object, host_object a host persistence implementation, other anything else.
     kind: PersistenceArgumentCheckRequestKind | None = None
-    """The host fact: what the value is. none is null/None/undefined/nil, string a string, rust_store a Rust
-    persistence store or handle object, host_object a host persistence implementation, other anything else.
-    """
 
 
 @dataclass(kw_only=True)
@@ -9366,18 +9263,17 @@ class PersistenceAwaitDurableAckResponse:
 class PersistenceCreateRequest:
     """The PersistenceCreateRequest value."""
 
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null
+    #: keeps the Rust default.
     sqlite_synchronous: str | None = None
-    """SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null
-    keeps the Rust default.
-    """
+    #: SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
     sqlite_busy_timeout_ms: int | None = None
-    """SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000)."""
+    #: WAL database path; omitted/null for in-memory
     path: str | None = None
-    """WAL database path; omitted/null for in-memory"""
+    #: Unknown strings fall back to DiskSync
     mode: PersistenceCreateRequestMode | None = None
-    """Unknown strings fall back to DiskSync"""
+    #: Unknown strings fall back to Reject
     overflow_policy: PersistenceCreateRequestOverflowPolicy | None = None
-    """Unknown strings fall back to Reject"""
     capacity: int | None = None
 
 
@@ -9385,30 +9281,30 @@ class PersistenceCreateRequest:
 class PersistenceCreateResponse:
     """The PersistenceCreateResponse value."""
 
+    #: SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
     sqlite_synchronous: str | None = None
-    """SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store."""
+    #: SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
     sqlite_busy_timeout_ms: int | None = None
-    """SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store."""
     handle: str
     wal_mode: PersistenceCreateResponseWalMode
+    #: The SQLite file path with ~ expanded; null for an in-memory store.
     db_path: str | None = None
-    """The SQLite file path with ~ expanded; null for an in-memory store."""
 
 
 @dataclass(kw_only=True)
 class PersistenceFlushRequest:
     """The PersistenceFlushRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
 
 
 @dataclass(kw_only=True)
 class PersistenceFlushResponse:
     """The PersistenceFlushResponse value."""
 
+    #: Number of entries flushed
     flushed: int
-    """Number of entries flushed"""
 
 
 @dataclass(kw_only=True)
@@ -9448,8 +9344,8 @@ class PersistenceIntentClaimIrreversibleRequestIntent:
     updated_at: float | None = None
     result_json: Any | None = None
     error_message: Any | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9464,8 +9360,8 @@ class PersistenceIntentClaimIrreversibleResponse:
 class PersistenceIntentGetByKeyRequest:
     """The PersistenceIntentGetByKeyRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     idempotency_key: str | None = None
 
 
@@ -9474,8 +9370,8 @@ class PersistenceIntentGetByKeyResponse:
     """The PersistenceIntentGetByKeyResponse value."""
 
     intent: PersistenceIntentGetByKeyResponseIntent | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9486,24 +9382,24 @@ class PersistenceIntentGetByKeyResponseIntent:
     step_id: str
     idempotency_key: str
     tool_name: str
+    #: JSON-encoded arguments string
     arguments_json: str
-    """JSON-encoded arguments string"""
     capability_tier: PersistenceIntentGetByKeyResponseIntentCapabilityTier
     status: PersistenceIntentGetByKeyResponseIntentStatus
     created_at: float
     updated_at: float
     result_json: str | None = None
     error_message: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class PersistenceIntentGetRequest:
     """The PersistenceIntentGetRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     intent_id: str | None = None
 
 
@@ -9512,8 +9408,8 @@ class PersistenceIntentGetResponse:
     """The PersistenceIntentGetResponse value."""
 
     intent: PersistenceIntentGetResponseIntent | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9524,24 +9420,24 @@ class PersistenceIntentGetResponseIntent:
     step_id: str
     idempotency_key: str
     tool_name: str
+    #: JSON-encoded arguments string
     arguments_json: str
-    """JSON-encoded arguments string"""
     capability_tier: PersistenceIntentGetResponseIntentCapabilityTier
     status: PersistenceIntentGetResponseIntentStatus
     created_at: float
     updated_at: float
     result_json: str | None = None
     error_message: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class PersistenceIntentSaveRequest:
     """The PersistenceIntentSaveRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     intent: SideEffectIntent | None = None
 
 
@@ -9550,23 +9446,23 @@ class PersistenceIntentSaveResponse:
     """The PersistenceIntentSaveResponse value."""
 
     sequence: int
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class PersistenceIntentUpdateRequest:
     """The PersistenceIntentUpdateRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     intent_id: str | None = None
+    #: Unknown strings map to ManualReconciliationRequired
     status: PersistenceIntentUpdateRequestStatus | None = None
-    """Unknown strings map to ManualReconciliationRequired"""
+    #: Preferred over `result`
     result_json: str | None = None
-    """Preferred over `result`"""
+    #: Any JSON value, stored JSON-encoded when result_json is absent
     result: Any | None = None
-    """Any JSON value, stored JSON-encoded when result_json is absent"""
     error: str | None = None
 
 
@@ -9598,24 +9494,21 @@ class PersistenceOpenConnectorRequest:
     capacity: int | None = None
     mode: PersistenceOpenConnectorRequestMode | None = None
     overflow_policy: PersistenceOpenConnectorRequestOverflowPolicy | None = None
+    #: When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters,
+    #: ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put,
+    #: put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself.
+    #: With connector_methods declared, Rust decides: scan_mode is true when requested or when the connector does
+    #: not implement query.
     scan_mode: bool | None = None
-    """When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters,
-    ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put,
-    put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself.
-    With connector_methods declared, Rust decides: scan_mode is true when requested or when the connector does
-    not implement query.
-    """
+    #: When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a
+    #: persistence handle; the other options are ignored.
     workflow_adapter: bool | None = None
-    """When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a
-    persistence handle; the other options are ignored.
-    """
+    #: Host fact: the connector methods the host implements. Rust decides from it: a record connector must
+    #: implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must
+    #: implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when
+    #: scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result,
+    #: claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked.
     connector_methods: list[PersistenceOpenConnectorRequestConnectorMethodsItem] | None = None
-    """Host fact: the connector methods the host implements. Rust decides from it: a record connector must
-    implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must
-    implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when
-    scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result,
-    claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked.
-    """
 
 
 @dataclass(kw_only=True)
@@ -9631,16 +9524,16 @@ class PersistencePlanRunSpansRequest:
 
     history: list[dict[str, Any]] | None = None
     model_usages: list[dict[str, Any]] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class PersistencePlanRunSpansResponse:
     """The PersistencePlanRunSpansResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -9649,22 +9542,20 @@ class PersistenceResolveRequest:
     SQLite store (persistence.create), an existing store handle is used as it is.
     """
 
+    #: SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null
+    #: keeps the Rust default.
     sqlite_synchronous: str | None = None
-    """SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null
-    keeps the Rust default.
-    """
+    #: SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
     sqlite_busy_timeout_ms: int | None = None
-    """SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000)."""
+    #: A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory
+    #: SQLite store. Other backends are refused.
     path: str | None = None
-    """A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory
-    SQLite store. Other backends are refused.
-    """
+    #: An existing persistence handle, returned as it is (no store is opened). Not with path.
     handle: str | None = None
-    """An existing persistence handle, returned as it is (no store is opened). Not with path."""
+    #: Unknown strings fall back to DiskSync
     mode: PersistenceResolveRequestMode | None = None
-    """Unknown strings fall back to DiskSync"""
+    #: Unknown strings fall back to Reject
     overflow_policy: PersistenceResolveRequestOverflowPolicy | None = None
-    """Unknown strings fall back to Reject"""
     capacity: int | None = None
 
 
@@ -9672,18 +9563,18 @@ class PersistenceResolveRequest:
 class PersistenceResolveResponse:
     """The PersistenceResolveResponse value."""
 
+    #: SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
     sqlite_synchronous: str | None = None
-    """SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store."""
+    #: SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
     sqlite_busy_timeout_ms: int | None = None
-    """SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store."""
     handle: str
     wal_mode: PersistenceResolveResponseWalMode
+    #: The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle.
     db_path: str | None = None
-    """The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle."""
+    #: false when handle named an existing store
     created: bool
-    """false when handle named an existing store"""
+    #: Whether the store is in memory (wal_mode Memory)
     memory: bool
-    """Whether the store is in memory (wal_mode Memory)"""
 
 
 @dataclass(kw_only=True)
@@ -9707,8 +9598,8 @@ class PersistenceRingBufferStatsResponse:
 class PersistenceSessionGetMessagesRequest:
     """The PersistenceSessionGetMessagesRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     session_id: str | None = None
 
 
@@ -9728,29 +9619,28 @@ class PersistenceSessionGetMessagesResponseMessagesItem:
     tool_calls: Any
     tool_call_id: str | None = None
     name: str | None = None
+    #: The stored tool_calls text verbatim
     tool_calls_text: str | None = None
-    """The stored tool_calls text verbatim"""
 
 
 @dataclass(kw_only=True)
 class PersistenceSessionSaveMessageRequest:
     """The PersistenceSessionSaveMessageRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     session_id: str | None = None
     role: str | None = None
     content: str | None = None
+    #: Any JSON value, stored JSON-encoded
     tool_calls: Any | None = None
-    """Any JSON value, stored JSON-encoded"""
     tool_call_id: str | None = None
     name: str | None = None
+    #: Unix seconds; defaults to now
     created_at: float | None = None
-    """Unix seconds; defaults to now"""
+    #: Stored verbatim instead of the JSON encoding of tool_calls (non-JSON text and exact formatting survive);
+    #: mutually exclusive with tool_calls
     tool_calls_text: str | None = None
-    """Stored verbatim instead of the JSON encoding of tool_calls (non-JSON text and exact formatting survive);
-    mutually exclusive with tool_calls
-    """
 
 
 @dataclass(kw_only=True)
@@ -9861,8 +9751,8 @@ class PersistenceSnapshotGetResponse:
 
     payload: dict[str, Any] | None = None
     revision: int | None = None
+    #: The stored payload text verbatim (null when the snapshot is absent)
     payload_text: str | None = None
-    """The stored payload text verbatim (null when the snapshot is absent)"""
 
 
 @dataclass(kw_only=True)
@@ -9914,15 +9804,13 @@ class PersistenceSnapshotSaveClaimedRequest:
     snapshot_id: str | None = None
     expected_revision: int | None = None
     claim_token: str | None = None
+    #: The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with
+    #: invalid_type.
     payload: Any | None = None
-    """The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with
-    invalid_type.
-    """
     updated_at: float | None = None
+    #: Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive);
+    #: mutually exclusive with payload
     payload_text: str | None = None
-    """Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive);
-    mutually exclusive with payload
-    """
 
 
 @dataclass(kw_only=True)
@@ -9937,19 +9825,17 @@ class PersistenceSnapshotSaveClaimedResponse:
 class PersistenceSnapshotSaveRequest:
     """The PersistenceSnapshotSaveRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     snapshot_id: str | None = None
+    #: The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with
+    #: invalid_type.
     payload: Any | None = None
-    """The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with
-    invalid_type.
-    """
+    #: Unix seconds; defaults to now
     updated_at: float | None = None
-    """Unix seconds; defaults to now"""
+    #: Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive);
+    #: mutually exclusive with payload
     payload_text: str | None = None
-    """Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive);
-    mutually exclusive with payload
-    """
 
 
 @dataclass(kw_only=True)
@@ -9992,8 +9878,8 @@ class PersistenceSpanListAllResponseTracesItemSpansItem:
     entity_type: str
     output_json: str | None = None
     duration_ms: float
+    #: A logged span is a completed span (the status 0.1.2 reported)
     status: PersistenceSpanListAllResponseTracesItemSpansItemStatus | None = None
-    """A logged span is a completed span (the status 0.1.2 reported)"""
 
 
 @dataclass(kw_only=True)
@@ -10022,8 +9908,8 @@ class PersistenceSpanListResponseSpansItem:
     entity_type: str
     output_json: str | None = None
     duration_ms: float
+    #: A logged span is a completed span (the status 0.1.2 reported)
     status: PersistenceSpanListResponseSpansItemStatus | None = None
-    """A logged span is a completed span (the status 0.1.2 reported)"""
 
 
 @dataclass(kw_only=True)
@@ -10038,10 +9924,9 @@ class PersistenceSpanLogRequest:
     parent_span_id: str | None = None
     output: Any | None = None
     duration_ms: float | None = None
+    #: Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive);
+    #: mutually exclusive with output
     output_text: str | None = None
-    """Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive);
-    mutually exclusive with output
-    """
 
 
 @dataclass(kw_only=True)
@@ -10055,8 +9940,8 @@ class PersistenceSpanLogResponse:
 class PersistenceStepGetRequest:
     """The PersistenceStepGetRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     snapshot_id: str | None = None
 
 
@@ -10112,18 +9997,18 @@ class PersistenceStepResultResponseStep:
     output_json: str | None = None
     error: str | None = None
     duration_ms: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class PersistenceStepSaveRequest:
     """The PersistenceStepSaveRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
+    #: Generated when omitted
     snapshot_id: str | None = None
-    """Generated when omitted"""
     workflow_id: str | None = None
     step_name: str | None = None
     step_key: str | None = None
@@ -10132,8 +10017,8 @@ class PersistenceStepSaveRequest:
     output: Any | None = None
     error: str | None = None
     duration_ms: float | None = None
+    #: Unix seconds; defaults to now
     created_at: float | None = None
-    """Unix seconds; defaults to now"""
 
 
 @dataclass(kw_only=True)
@@ -10161,19 +10046,19 @@ class PersistenceTelemetryRequest:
 class PersistenceTelemetryResponse:
     """The PersistenceTelemetryResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class PersistenceTraceFinishRequest:
     """The PersistenceTraceFinishRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     trace_id: str | None = None
+    #: Unix seconds; defaults to now
     end_time: float | None = None
-    """Unix seconds; defaults to now"""
     status: str | None = None
 
 
@@ -10188,10 +10073,10 @@ class PersistenceTraceFinishResponse:
 class PersistenceTraceListRequest:
     """The PersistenceTraceListRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
+    #: Maximum rows to return
     limit: int | None = None
-    """Maximum rows to return"""
 
 
 @dataclass(kw_only=True)
@@ -10217,13 +10102,13 @@ class PersistenceTraceListResponseTracesItem:
 class PersistenceTraceStartRequest:
     """The PersistenceTraceStartRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     trace_id: str | None = None
     agent_name: str | None = None
     input_prompt: str | None = None
+    #: Unix seconds; defaults to now
     start_time: float | None = None
-    """Unix seconds; defaults to now"""
 
 
 @dataclass(kw_only=True)
@@ -10237,10 +10122,10 @@ class PersistenceTraceStartResponse:
 class PersistenceWorkflowListRequest:
     """The PersistenceWorkflowListRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
+    #: Maximum rows to return
     limit: int | None = None
-    """Maximum rows to return"""
 
 
 @dataclass(kw_only=True)
@@ -10262,8 +10147,8 @@ class PersistenceWorkflowListResponseWorkflowsItem:
 class PersistenceWorkflowStepsRequest:
     """The PersistenceWorkflowStepsRequest value."""
 
+    #: Persistence (WAL) handle from persistence.create
     handle: str | None = None
-    """Persistence (WAL) handle from persistence.create"""
     workflow_id: str | None = None
 
 
@@ -10323,10 +10208,9 @@ class PlanAgentToolsRequest:
 class PlanAgentToolsResponse:
     """The PlanAgentToolsResponse value."""
 
+    #: Agent tool descriptors for the plan handle (the update_plan tool bound to it); pass them as agent.run
+    #: tools.
     tools: list[PlanAgentToolsResponseToolsItem]
-    """Agent tool descriptors for the plan handle (the update_plan tool bound to it); pass them as agent.run
-    tools.
-    """
 
 
 @dataclass(kw_only=True)
@@ -10342,8 +10226,8 @@ class PlanAgentToolsResponseToolsItem:
     read_only: bool | None = None
     parallel_safe: bool | None = None
     mutates: bool | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -10388,8 +10272,8 @@ class PlanMarkdownResponseToolsItem:
     read_only: bool | None = None
     parallel_safe: bool | None = None
     mutates: bool | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -10435,12 +10319,12 @@ class PlanUpdateRequestStepsItem:
     description: str | None = None
     name: str | None = None
     task: str | None = None
+    #: pending|in_progress|completed; other values normalize to pending.
     status: str | None = None
-    """pending|in_progress|completed; other values normalize to pending."""
     notes: str | None = None
     details: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -10467,8 +10351,8 @@ class ProcessExecution:
     stderr: str
     exit_code: int | None = None
     timed_out: bool
+    #: Present only for kernel-isolated runs
     isolation_backend: str | None = None
-    """Present only for kernel-isolated runs"""
 
 
 @dataclass(kw_only=True)
@@ -10510,8 +10394,8 @@ class RegisterAccessRule:
 
     agent_pattern: str | None = None
     source_tool_pattern: str | None = None
+    #: Optional; absent means any target
     target_tool_pattern: str | None = None
-    """Optional; absent means any target"""
     mode: str | None = None
 
 
@@ -10536,10 +10420,10 @@ class RemoteAgentRunResponse:
 class RunnerCheckpointFingerprintRequest:
     """The RunnerCheckpointFingerprintRequest value."""
 
+    #: Model configuration to hash; secret fields are removed first.
     model_config: dict[str, Any] | None = None
-    """Model configuration to hash; secret fields are removed first."""
+    #: Explicit fingerprint; wins over model_config.
     execution_fingerprint: str | None = None
-    """Explicit fingerprint; wins over model_config."""
 
 
 @dataclass(kw_only=True)
@@ -10603,8 +10487,8 @@ class RunnerOptionsValidateRequest:
     """The RunnerOptionsValidateRequest value."""
 
     worker_id: int | None = None
+    #: Positive finite seconds, or null.
     timeout_seconds: float | None = None
-    """Positive finite seconds, or null."""
 
 
 @dataclass(kw_only=True)
@@ -10619,142 +10503,137 @@ class RunnerOptionsValidateResponse:
 class RunnerRegistersCloneRequest:
     """The RunnerRegistersCloneRequest value."""
 
+    #: runner_registers handle of runner.registers.create.
     handle: str | None = None
-    """runner_registers handle of runner.registers.create."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersCloneResponse:
     """The RunnerRegistersCloneResponse value."""
 
+    #: A new runner registers handle holding a copy of both registers (every worker scope); deferred outputs are
+    #: not copied.
     handle: str
-    """A new runner registers handle holding a copy of both registers (every worker scope); deferred outputs are
-    not copied.
-    """
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersCreateRequest:
     """The RunnerRegistersCreateRequest value."""
 
+    #: The root source register to start from; absent or null is empty.
     source: dict[str, Any] | None = None
-    """The root source register to start from; absent or null is empty."""
+    #: The root inherited-source register to start from; absent or null is empty.
     inherited: dict[str, Any] | None = None
-    """The root inherited-source register to start from; absent or null is empty."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersCreateResponse:
     """The RunnerRegistersCreateResponse value."""
 
+    #: The runner registers handle (close with handle.close).
     handle: str
-    """The runner registers handle (close with handle.close)."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersDeferRequest:
     """The RunnerRegistersDeferRequest value."""
 
+    #: runner_registers handle of runner.registers.create.
     handle: str | None = None
-    """runner_registers handle of runner.registers.create."""
+    #: The source register key (a tool name).
     key: str | None = None
-    """The source register key (a tool name)."""
+    #: The output to hold back until finish; absent is null.
     value: Any | None = None
-    """The output to hold back until finish; absent is null."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersDeferResponse:
     """The RunnerRegistersDeferResponse value."""
 
+    #: Outputs now held for the key, oldest first.
     pending: int
-    """Outputs now held for the key, oldest first."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersFinishRequest:
     """The RunnerRegistersFinishRequest value."""
 
+    #: runner_registers handle of runner.registers.create.
     handle: str | None = None
-    """runner_registers handle of runner.registers.create."""
+    #: The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts
+    #: from) the root's.
     worker_id: int | None = None
-    """The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts
-    from) the root's.
-    """
+    #: The source register key (a tool name).
     key: str | None = None
-    """The source register key (a tool name)."""
+    #: The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false.
     publish: bool | None = None
-    """The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersFinishResponse:
     """The RunnerRegistersFinishResponse value."""
 
+    #: True when the oldest deferred output of the key was published to the worker's source register.
     published: bool
-    """True when the oldest deferred output of the key was published to the worker's source register."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersGetRequest:
     """The RunnerRegistersGetRequest value."""
 
+    #: runner_registers handle of runner.registers.create.
     handle: str | None = None
-    """runner_registers handle of runner.registers.create."""
+    #: Which register.
     register: RunnerRegistersGetRequestRegister | None = None
-    """Which register."""
+    #: The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts
+    #: from) the root's.
     worker_id: int | None = None
-    """The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts
-    from) the root's.
-    """
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersGetResponse:
     """The RunnerRegistersGetResponse value."""
 
+    #: The register as the worker sees it: its own scope, else the root's.
     value: dict[str, Any]
-    """The register as the worker sees it: its own scope, else the root's."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersPublishRequest:
     """The RunnerRegistersPublishRequest value."""
 
+    #: runner_registers handle of runner.registers.create.
     handle: str | None = None
-    """runner_registers handle of runner.registers.create."""
+    #: The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts
+    #: from) the root's.
     worker_id: int | None = None
-    """The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts
-    from) the root's.
-    """
+    #: The source register key (a tool name).
     key: str | None = None
-    """The source register key (a tool name)."""
+    #: The published value; absent is null.
     value: Any | None = None
-    """The published value; absent is null."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersPublishResponse:
     """The RunnerRegistersPublishResponse value."""
 
+    #: Entries the worker's source register now holds.
     count: int
-    """Entries the worker's source register now holds."""
 
 
 @dataclass(kw_only=True)
 class RunnerRegistersSetRequest:
     """The RunnerRegistersSetRequest value."""
 
+    #: runner_registers handle of runner.registers.create.
     handle: str | None = None
-    """runner_registers handle of runner.registers.create."""
+    #: Which register.
     register: RunnerRegistersSetRequestRegister | None = None
-    """Which register."""
+    #: The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts
+    #: from) the root's.
     worker_id: int | None = None
-    """The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts
-    from) the root's.
-    """
+    #: The scope's new contents; null empties it.
     value: dict[str, Any] | None = None
-    """The scope's new contents; null empties it."""
 
 
 @dataclass(kw_only=True)
@@ -10814,74 +10693,67 @@ class SandboxAssessResponse:
     accepted: bool
     unsupported: list[str]
     isolation_level: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class SandboxCreateRequest:
     """The SandboxCreateRequest value."""
 
+    #: Timeout, in seconds, of a command this sandbox runs (sandbox.execute and the sandbox's agent tools)
+    #: without its own timeout; omitted/null keeps the Rust default (30).
     default_timeout: float | None = None
-    """Timeout, in seconds, of a command this sandbox runs (sandbox.execute and the sandbox's agent tools)
-    without its own timeout; omitted/null keeps the Rust default (30).
-    """
+    #: CPU-time limit of each command this sandbox runs without its own limit. A positive value applies (in
+    #: sandbox.execute strict unless strict_cpu is false); 0 or omitted/null applies none, the Rust default (see
+    #: process_sandbox).
     max_cpu_seconds: int | None = None
-    """CPU-time limit of each command this sandbox runs without its own limit. A positive value applies (in
-    sandbox.execute strict unless strict_cpu is false); 0 or omitted/null applies none, the Rust default (see
-    process_sandbox).
-    """
+    #: Memory limit of each command this sandbox runs without its own limit. A positive value applies (in
+    #: sandbox.execute strict unless strict_memory is false; macOS cannot enforce it); 0 or omitted/null applies
+    #: none, the Rust default (see process_sandbox).
     max_memory_bytes: int | None = None
-    """Memory limit of each command this sandbox runs without its own limit. A positive value applies (in
-    sandbox.execute strict unless strict_memory is false; macOS cannot enforce it); 0 or omitted/null applies
-    none, the Rust default (see process_sandbox).
-    """
+    #: Directory the sandbox is rooted at (created if missing)
     root_dir: str | None = None
-    """Directory the sandbox is rooted at (created if missing)"""
+    #: Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or
+    #: max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that
+    #: limit.
     process_sandbox: bool | None = None
-    """Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or
-    max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that
-    limit.
-    """
+    #: true fails a command whose CPU limit cannot be enforced; false applies it best effort. Default: strict
+    #: when max_cpu_seconds is positive.
     strict_cpu: bool | None = None
-    """true fails a command whose CPU limit cannot be enforced; false applies it best effort. Default: strict
-    when max_cpu_seconds is positive.
-    """
+    #: true fails a command whose memory limit cannot be enforced; false applies it best effort. Default: strict
+    #: when max_memory_bytes is positive.
     strict_memory: bool | None = None
-    """true fails a command whose memory limit cannot be enforced; false applies it best effort. Default: strict
-    when max_memory_bytes is positive.
-    """
+    #: Run sandbox.execute commands under OS kernel isolation (kernel_isolation_backend); a command fails closed
+    #: when no backend is available.
     kernel_isolation: bool | None = None
-    """Run sandbox.execute commands under OS kernel isolation (kernel_isolation_backend); a command fails closed
-    when no backend is available.
-    """
+    #: Network access of kernel-isolated commands (sandbox.execute's network overrides it).
     network: bool | None = None
-    """Network access of kernel-isolated commands (sandbox.execute's network overrides it)."""
 
 
 @dataclass(kw_only=True)
 class SandboxCreateResponse:
     """The SandboxCreateResponse value."""
 
+    #: Effective command timeout in seconds.
     default_timeout: float
-    """Effective command timeout in seconds."""
+    #: Effective CPU-seconds limit; null means none.
     max_cpu_seconds: int | None = None
-    """Effective CPU-seconds limit; null means none."""
+    #: Effective memory limit; null means none.
     max_memory_bytes: int | None = None
-    """Effective memory limit; null means none."""
     handle: str
+    #: Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable
     kernel_isolation_backend: str | None = None
-    """Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable"""
+    #: Canonical sandbox root directory.
     root_dir: str
-    """Canonical sandbox root directory."""
 
 
 @dataclass(kw_only=True)
 class SandboxDeleteRequest:
     """The SandboxDeleteRequest value."""
 
+    #: Sandbox handle from sandbox.create
     handle: str | None = None
-    """Sandbox handle from sandbox.create"""
     path: str | None = None
     recursive: bool | None = None
 
@@ -10897,11 +10769,11 @@ class SandboxDeleteResponse:
 class SandboxEditFileRequest:
     """The SandboxEditFileRequest value."""
 
+    #: Sandbox handle from sandbox.create
     handle: str | None = None
-    """Sandbox handle from sandbox.create"""
     path: str | None = None
+    #: Text to replace
     target: str | None = None
-    """Text to replace"""
     replacement: str | None = None
 
 
@@ -10935,10 +10807,10 @@ class SandboxExecuteRequest:
 
     handle: str | None = None
     command: str | None = None
+    #: Seconds to wait for the command; omitted: the sandbox's default_timeout (sandbox.create).
     timeout: float | None = None
-    """Seconds to wait for the command; omitted: the sandbox's default_timeout (sandbox.create)."""
+    #: Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).
     network: bool | None = None
-    """Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create)."""
 
 
 @dataclass(kw_only=True)
@@ -10952,8 +10824,8 @@ class SandboxExecuteResponse:
 class SandboxGlobRequest:
     """The SandboxGlobRequest value."""
 
+    #: Sandbox handle from sandbox.create
     handle: str | None = None
-    """Sandbox handle from sandbox.create"""
     pattern: str | None = None
     path: str | None = None
 
@@ -10969,8 +10841,8 @@ class SandboxGlobResponse:
 class SandboxGrepRequest:
     """The SandboxGrepRequest value."""
 
+    #: Sandbox handle from sandbox.create
     handle: str | None = None
-    """Sandbox handle from sandbox.create"""
     query: str | None = None
     path: str | None = None
     case_sensitive: bool | None = None
@@ -10987,8 +10859,8 @@ class SandboxGrepResponse:
 class SandboxLsRequest:
     """The SandboxLsRequest value."""
 
+    #: Sandbox handle from sandbox.create
     handle: str | None = None
-    """Sandbox handle from sandbox.create"""
     path: str | None = None
 
 
@@ -11003,28 +10875,26 @@ class SandboxLsResponse:
 class SandboxProcessExecuteRequest:
     """The SandboxProcessExecuteRequest value."""
 
+    #: Sandbox handle from sandbox.create
     handle: str | None = None
-    """Sandbox handle from sandbox.create"""
     command: str | None = None
     timeout_ms: int | None = None
     cpu_time_seconds: int | None = None
     memory_bytes: int | None = None
     process_sandbox: bool | None = None
+    #: Only used with process_sandbox
     disable_cpu_limit: bool | None = None
-    """Only used with process_sandbox"""
+    #: Only used with process_sandbox
     disable_memory_limit: bool | None = None
-    """Only used with process_sandbox"""
     kernel_isolation: bool | None = None
+    #: Only used with kernel_isolation
     network: bool | None = None
-    """Only used with kernel_isolation"""
+    #: true fails the command when cpu_time_seconds cannot be enforced; false applies it best-effort. Default:
+    #: strict when cpu_time_seconds is given
     strict_cpu: bool | None = None
-    """true fails the command when cpu_time_seconds cannot be enforced; false applies it best-effort. Default:
-    strict when cpu_time_seconds is given
-    """
+    #: true fails the command when memory_bytes cannot be enforced (macOS cannot); false applies it best-effort.
+    #: Default: strict when memory_bytes is given
     strict_memory: bool | None = None
-    """true fails the command when memory_bytes cannot be enforced (macOS cannot); false applies it best-effort.
-    Default: strict when memory_bytes is given
-    """
 
 
 @dataclass(kw_only=True)
@@ -11039,16 +10909,16 @@ class SandboxProcessFormatRequest:
     timeout_seconds: float | None = None
     error_type: str | None = None
     error_message: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class SandboxProcessFormatResponse:
     """The SandboxProcessFormatResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11059,8 +10929,8 @@ class SandboxProcessOptionsRequest:
     max_cpu_seconds: int | None = None
     max_memory_bytes: int | None = None
     timeout_seconds: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11075,21 +10945,21 @@ class SandboxProcessOptionsResponse:
     disable_cpu_limit: bool | None = None
     default_timeout: float | None = None
     timeout_ms: int | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class SandboxReadFileRequest:
     """The SandboxReadFileRequest value."""
 
+    #: Sandbox handle from sandbox.create
     handle: str | None = None
-    """Sandbox handle from sandbox.create"""
     path: str | None = None
+    #: 1-based first line
     offset: int | None = None
-    """1-based first line"""
+    #: Maximum number of lines
     limit: int | None = None
-    """Maximum number of lines"""
 
 
 @dataclass(kw_only=True)
@@ -11119,8 +10989,8 @@ class SandboxToolsRequest:
     """The SandboxToolsRequest value."""
 
     tool: str | None = None
+    #: Sandbox handle to bind each tool to (written into the tool's base_payload).
     handle: str | None = None
-    """Sandbox handle to bind each tool to (written into the tool's base_payload)."""
 
 
 @dataclass(kw_only=True)
@@ -11157,8 +11027,8 @@ class SandboxWasmExecuteResponse:
 class SandboxWriteFileRequest:
     """The SandboxWriteFileRequest value."""
 
+    #: Sandbox handle from sandbox.create
     handle: str | None = None
-    """Sandbox handle from sandbox.create"""
     path: str | None = None
     content: str | None = None
 
@@ -11189,18 +11059,18 @@ class SchemaProviderNormalizeRequest:
     """The SchemaProviderNormalizeRequest value."""
 
     schema: dict[str, Any] | None = None
+    #: Apply schema.minify before removing provider annotations.
     minify: bool | None = None
-    """Apply schema.minify before removing provider annotations."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class SchemaProviderNormalizeResponse:
     """The SchemaProviderNormalizeResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11208,8 +11078,8 @@ class ScratchpadCreateRequest:
     """The ScratchpadCreateRequest value."""
 
     node_id: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11217,10 +11087,10 @@ class ScratchpadCreateResponse:
     """The ScratchpadCreateResponse value."""
 
     handle: str
+    #: The scratchpad's node id: the one given, else "default".
     node_id: str
-    """The scratchpad's node id: the one given, else "default"."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11228,16 +11098,16 @@ class ScratchpadExportRequest:
     """The ScratchpadExportRequest value."""
 
     handle: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class ScratchpadExportResponse:
     """The ScratchpadExportResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11246,8 +11116,8 @@ class ScratchpadGetRequest:
 
     handle: str | None = None
     key: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11256,8 +11126,8 @@ class ScratchpadGetResponse:
 
     exists: bool
     value: Any
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11265,11 +11135,11 @@ class ScratchpadMergeRequest:
     """The ScratchpadMergeRequest value."""
 
     handle: str | None = None
+    #: Node id of entries that carry none; defaults to the scratchpad's own node id.
     node_id: str | None = None
-    """Node id of entries that carry none; defaults to the scratchpad's own node id."""
     entries: dict[str, Any] | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11277,12 +11147,11 @@ class ScratchpadMergeResponse:
     """The ScratchpadMergeResponse value."""
 
     merged: int
+    #: Per key: true when the entry replaced the stored one (newer timestamp, or equal timestamp and greater node
+    #: id).
     applied: dict[str, bool]
-    """Per key: true when the entry replaced the stored one (newer timestamp, or equal timestamp and greater node
-    id).
-    """
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11291,16 +11160,16 @@ class ScratchpadNormalizeEntriesRequest:
 
     entries: dict[str, Any] | None = None
     node_id: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class ScratchpadNormalizeEntriesResponse:
     """The ScratchpadNormalizeEntriesResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11311,8 +11180,8 @@ class ScratchpadSetRequest:
     key: str | None = None
     value: Any | None = None
     timestamp: float | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11320,8 +11189,8 @@ class ScratchpadSetResponse:
     """The ScratchpadSetResponse value."""
 
     stored: Any
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11344,18 +11213,18 @@ class SecurityCheckDomainResponse:
 class SecurityFindForgedSecretRequest:
     """The SecurityFindForgedSecretRequest value."""
 
+    #: Any JSON value to scan (absent = null)
     value: Any | None = None
-    """Any JSON value to scan (absent = null)"""
+    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
     opaque_paths: list[list[Any]] | None = None
-    """Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged."""
 
 
 @dataclass(kw_only=True)
 class SecurityFindForgedSecretResponse:
     """The SecurityFindForgedSecretResponse value."""
 
+    #: Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none
     path: str | None = None
-    """Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none"""
 
 
 @dataclass(kw_only=True)
@@ -11363,11 +11232,11 @@ class SecurityMaskerCreateRequest:
     """The SecurityMaskerCreateRequest value."""
 
     known_secrets: list[str] | None = None
+    #: Random when absent
     session_id: str | None = None
-    """Random when absent"""
     tenant_id: str | None = None
+    #: Non-positive or non-finite falls back to default
     default_ttl_secs: float | None = None
-    """Non-positive or non-finite falls back to default"""
 
 
 @dataclass(kw_only=True)
@@ -11422,8 +11291,8 @@ class SecurityMaskerMaskResponse:
     """The SecurityMaskerMaskResponse value."""
 
     text: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11444,8 +11313,8 @@ class SecurityMaskerRegisterCapabilityResponse:
     """The SecurityMaskerRegisterCapabilityResponse value."""
 
     reference: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11473,8 +11342,8 @@ class SecurityMaskerResolveRequest:
     principal: str | None = None
     target_tool: str | None = None
     argument_path: str | None = None
+    #: Optional data_policy handle; unknown handles are ignored
     policy_handle: str | None = None
-    """Optional data_policy handle; unknown handles are ignored"""
 
 
 @dataclass(kw_only=True)
@@ -11497,8 +11366,8 @@ class SecurityMaskerRevokeResponse:
     """The SecurityMaskerRevokeResponse value."""
 
     revoked: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11506,37 +11375,36 @@ class SecurityMaskerUnmaskNestedHostRequest:
     """security.masker.unmask_nested for a host whose policy has its own sanitizer"""
 
     handle: str | None = None
+    #: Any JSON value; strings are unmasked recursively (absent = null)
     value: Any | None = None
-    """Any JSON value; strings are unmasked recursively (absent = null)"""
     principal: str | None = None
     target_tool: str | None = None
     argument_path: str | None = None
     fail_closed: bool | None = None
+    #: Optional data_policy handle; unknown handles are ignored
     policy_handle: str | None = None
-    """Optional data_policy handle; unknown handles are ignored"""
+    #: Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
     skip_plain_policy_sanitization: bool | None = None
-    """Return strings without a [SECRET: token unchanged instead of policy-sanitizing them"""
+    #: Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every
+    #: token must be issued and its argument path must be accepted by tool.accepts_secret_path
+    #: (SecurityPolicyError otherwise)
     secret_input_paths: list[str] | None = None
-    """Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every
-    token must be issued and its argument path must be accepted by tool.accepts_secret_path
-    (SecurityPolicyError otherwise)
-    """
+    #: Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
     tool_schema: Any | None = None
-    """Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)"""
+    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
     opaque_paths: list[list[Any]] | None = None
-    """Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged."""
+    #: A host policy sanitizes: policy_handle is ignored and the response lists the strings to sanitize
     host_sanitize: bool | None = None
-    """A host policy sanitizes: policy_handle is ignored and the response lists the strings to sanitize"""
 
 
 @dataclass(kw_only=True)
 class SecurityMaskerUnmaskNestedHostResponse:
     """The SecurityMaskerUnmaskNestedHostResponse value."""
 
+    #: The input value with every string unmasked; same JSON shape as the input
     value: Any
-    """The input value with every string unmasked; same JSON shape as the input"""
+    #: Paths of the strings of value the host sanitizer must process (empty unless host_sanitize)
     host_sanitize_paths: list[list[Any]]
-    """Paths of the strings of value the host sanitizer must process (empty unless host_sanitize)"""
 
 
 @dataclass(kw_only=True)
@@ -11544,25 +11412,24 @@ class SecurityMaskerUnmaskNestedRequest:
     """The SecurityMaskerUnmaskNestedRequest value."""
 
     handle: str | None = None
+    #: Any JSON value; strings are unmasked recursively (absent = null)
     value: Any | None = None
-    """Any JSON value; strings are unmasked recursively (absent = null)"""
     principal: str | None = None
     target_tool: str | None = None
     argument_path: str | None = None
     fail_closed: bool | None = None
+    #: Optional data_policy handle; unknown handles are ignored
     policy_handle: str | None = None
-    """Optional data_policy handle; unknown handles are ignored"""
+    #: Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
     skip_plain_policy_sanitization: bool | None = None
-    """Return strings without a [SECRET: token unchanged instead of policy-sanitizing them"""
+    #: Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every
+    #: token must be issued and its argument path must be accepted by tool.accepts_secret_path
+    #: (SecurityPolicyError otherwise)
     secret_input_paths: list[str] | None = None
-    """Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every
-    token must be issued and its argument path must be accepted by tool.accepts_secret_path
-    (SecurityPolicyError otherwise)
-    """
+    #: Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
     tool_schema: Any | None = None
-    """Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)"""
+    #: Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
     opaque_paths: list[list[Any]] | None = None
-    """Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged."""
 
 
 @dataclass(kw_only=True)
@@ -11573,8 +11440,8 @@ class SecurityMaskerUnmaskRequest:
     text: str | None = None
     principal: str | None = None
     target_tool: str | None = None
+    #: Optional data_policy handle; unknown handles are ignored
     policy_handle: str | None = None
-    """Optional data_policy handle; unknown handles are ignored"""
 
 
 @dataclass(kw_only=True)
@@ -11582,8 +11449,8 @@ class SecurityMaskerUnmaskResponse:
     """The SecurityMaskerUnmaskResponse value."""
 
     text: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11615,29 +11482,28 @@ class SecuritySanitizeResponse:
     """The SecuritySanitizeResponse value."""
 
     sanitized: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class ServerConfigureWebhooksRequest:
     """The ServerConfigureWebhooksRequest value."""
 
+    #: How many approval webhooks (server.notify_webhook, and the agent HTTP server's) may be in flight at once
+    #: in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16.
+    #: Omitted or null: unchanged.
     max_in_flight: int | None = None
-    """How many approval webhooks (server.notify_webhook, and the agent HTTP server's) may be in flight at once
-    in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16.
-    Omitted or null: unchanged.
-    """
 
 
 @dataclass(kw_only=True)
 class ServerConfigureWebhooksResponse:
     """The ServerConfigureWebhooksResponse value."""
 
+    #: The process-level limit now in force.
     max_in_flight: int
-    """The process-level limit now in force."""
+    #: Webhooks in flight now.
     in_flight: int
-    """Webhooks in flight now."""
 
 
 @dataclass(kw_only=True)
@@ -11666,13 +11532,12 @@ class ServerNotifyWebhookRequest:
     snapshot_id: str | None = None
     reason: str | None = None
     action: dict[str, Any] | None = None
+    #: Optional timeout in seconds. Rust defaults to 5 seconds and clamps finite values to the inclusive range
+    #: 0.1 to 30 seconds.
     timeout_seconds: float | None = None
-    """Optional timeout in seconds. Rust defaults to 5 seconds and clamps finite values to the inclusive range
-    0.1 to 30 seconds.
-    """
     max_redirects: int | None = None
+    #: Internal FFI-only override for trusted local test targets.
     allow_private_hosts: bool | None = None
-    """Internal FFI-only override for trusted local test targets."""
     data: dict[str, Any] | None = None
     event_type: str | None = None
     timestamp: float | None = None
@@ -11691,25 +11556,23 @@ class ServerNotifyWebhookResponse:
 class ServerResponsePlanRequest:
     """The ServerResponsePlanRequest value."""
 
+    #: Provide this for semantic outcomes; mutually exclusive with status. internal_error answers 500 with the
+    #: fixed body {"error":"internal server error"}, cancelled 503 and handler_timeout 504; none echo an error
+    #: text.
     outcome: ServerResponsePlanRequestOutcome | None = None
-    """Provide this for semantic outcomes; mutually exclusive with status. internal_error answers 500 with the
-    fixed body {"error":"internal server error"}, cancelled 503 and handler_timeout 504; none echo an error
-    text.
-    """
+    #: Response data used with status; for status 202, fields are normalized as approval-required data.
     data: Any | None = None
-    """Response data used with status; for status 202, fields are normalized as approval-required data."""
     error: str | None = None
     path: str | None = None
     snapshot_id: str | None = None
     reason: str | None = None
     action: Any | None = None
     resume_url: str | None = None
+    #: Optional public origin used to construct approval resume URLs; omitted URLs default to a relative
+    #: /v1/approvals/{snapshot_id} path.
     public_base_url: str | None = None
-    """Optional public origin used to construct approval resume URLs; omitted URLs default to a relative
-    /v1/approvals/{snapshot_id} path.
-    """
+    #: Provide this with data to normalize an existing Rust-selected HTTP status.
     status: int | None = None
-    """Provide this with data to normalize an existing Rust-selected HTTP status."""
 
 
 @dataclass(kw_only=True)
@@ -11732,8 +11595,8 @@ class ServerRouteRequest:
     target: str | None = None
     body: str | None = None
     accept: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11742,10 +11605,10 @@ class ServerSseFrameRequest:
 
     event_type: str | None = None
     data: Any | None = None
+    #: SSE comment payload for a keepalive frame; mutually exclusive with data and event_type.
     comment: str | None = None
-    """SSE comment payload for a keepalive frame; mutually exclusive with data and event_type."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11770,8 +11633,8 @@ class ServerStreamPlanResponse:
     reason_phrase: str
     content_type: ServerStreamPlanResponseContentType
     cache_control: str
+    #: close for sse (the body ends when the connection closes), keep-alive for ndjson (chunked).
     connection: ServerStreamPlanResponseConnection
-    """close for sse (the body ends when the connection closes), keep-alive for ndjson (chunked)."""
 
 
 @dataclass(kw_only=True)
@@ -11782,16 +11645,14 @@ class ServerStreamRecordRequest:
     event_type: str | None = None
     data: Any | None = None
     comment: str | None = None
+    #: Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error);
+    #: stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data,
+    #: event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event
+    #: field.
     event_source: ServerStreamRecordRequestEventSource | None = None
-    """Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error);
-    stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data,
-    event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event
-    field.
-    """
+    #: Return the record framed as one HTTP/1.1 transfer chunk (hexadecimal byte length, CRLF, record, CRLF), for
+    #: a socket host writing a chunked NDJSON stream.
     chunked: bool | None = None
-    """Return the record framed as one HTTP/1.1 transfer chunk (hexadecimal byte length, CRLF, record, CRLF), for
-    a socket host writing a chunked NDJSON stream.
-    """
 
 
 @dataclass(kw_only=True)
@@ -11807,29 +11668,26 @@ class ServerValidateBindRequest:
 
     host: str | None = None
     has_auth_token: bool | None = None
+    #: Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1
+    #: seconds to 0.1.
     request_timeout_seconds: float | None = None
-    """Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1
-    seconds to 0.1.
-    """
+    #: Port the host intends to bind (0 asks the OS for a free port).
     port: int | None = None
-    """Port the host intends to bind (0 asks the OS for a free port)."""
+    #: Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body;
+    #: negative values are invalid.
     max_body_bytes: int | None = None
-    """Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body;
-    negative values are invalid.
-    """
+    #: Empty string is the same as omitted.
     public_base_url: str | None = None
-    """Empty string is the same as omitted."""
+    #: Empty string is the same as omitted.
     webhook_url: str | None = None
-    """Empty string is the same as omitted."""
     webhook_timeout_seconds: float | None = None
+    #: Hard per-request handler timeout in milliseconds; 0 means none. Omitted or null: the default handler
+    #: deadline (the request timeout) applies instead.
     handler_timeout_ms: int | None = None
-    """Hard per-request handler timeout in milliseconds; 0 means none. Omitted or null: the default handler
-    deadline (the request timeout) applies instead.
-    """
+    #: SSE keepalive interval of the events route; null or 0 selects 15.
     keepalive_seconds: float | None = None
-    """SSE keepalive interval of the events route; null or 0 selects 15."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11837,28 +11695,27 @@ class ServerValidateBindResponse:
     """The ServerValidateBindResponse value."""
 
     allowed: Any
+    #: Canonical timeout in seconds selected by Rust.
     request_timeout_seconds: float
-    """Canonical timeout in seconds selected by Rust."""
+    #: The effective request body limit in bytes (the requested value, or the default).
     max_body_bytes: int
-    """The effective request body limit in bytes (the requested value, or the default)."""
+    #: The address to bind (default 127.0.0.1).
     host: str
-    """The address to bind (default 127.0.0.1)."""
+    #: The port to bind (default 8000).
     port: int
-    """The port to bind (default 8000)."""
+    #: Null when absent or empty.
     public_base_url: str | None = None
-    """Null when absent or empty."""
+    #: Null when absent or empty.
     webhook_url: str | None = None
-    """Null when absent or empty."""
+    #: Resolved hard per-request handler timeout in milliseconds; 0 means none.
     handler_timeout_ms: int
-    """Resolved hard per-request handler timeout in milliseconds; 0 means none."""
+    #: The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else
+    #: 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or
+    #: approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a
+    #: handler that fails on its own after it.
     handler_deadline_ms: int
-    """The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else
-    0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or
-    approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a
-    handler that fails on its own after it.
-    """
+    #: The resolved SSE keepalive interval of the events route.
     keepalive_seconds: float
-    """The resolved SSE keepalive interval of the events route."""
 
 
 @dataclass(kw_only=True)
@@ -11871,8 +11728,8 @@ class ServerValidateRequestRequest:
     transfer_encoding: str | None = None
     has_content_length: bool | None = None
     max_body_bytes: int | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11892,16 +11749,16 @@ class SideEffectIntent:
     step_id: str | None = None
     idempotency_key: str | None = None
     tool_name: str | None = None
+    #: JSON-encoded arguments string
     arguments_json: str | None = None
-    """JSON-encoded arguments string"""
+    #: Omitted: StableIdempotency (Rust default).
     capability_tier: SideEffectCapabilityTier | None = None
-    """Omitted: StableIdempotency (Rust default)."""
+    #: Omitted: PendingIntent (Rust default).
     status: SideEffectStatus | None = None
-    """Omitted: PendingIntent (Rust default)."""
+    #: Unix seconds. Omitted: Rust's clock.
     created_at: float | None = None
-    """Unix seconds. Omitted: Rust's clock."""
+    #: Unix seconds. Omitted: Rust's clock.
     updated_at: float | None = None
-    """Unix seconds. Omitted: Rust's clock."""
     result_json: str | None = None
     error_message: str | None = None
 
@@ -11931,10 +11788,10 @@ class SkillActivation:
 class SkillLoadResult:
     """The SkillLoadResult value."""
 
+    #: Names of skills loaded.
     loaded: list[str]
-    """Names of skills loaded."""
+    #: [path, message] pairs.
     diagnostics: list[list[str]]
-    """[path, message] pairs."""
 
 
 @dataclass(kw_only=True)
@@ -11965,8 +11822,8 @@ class SkillsActivateStatelessResponse:
     content: str
     active_skills: list[str]
     evicted: list[str]
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -11975,12 +11832,12 @@ class SkillsActivationFormatRequest:
 
     name: str | None = None
     content: str | None = None
+    #: When false (or content empty) prompt_block is empty.
     include_content: bool | None = None
-    """When false (or content empty) prompt_block is empty."""
+    #: Tool names; non-strings are silently dropped.
     tools: list[str] | None = None
-    """Tool names; non-strings are silently dropped."""
+    #: Subagent names; non-strings are silently dropped.
     subagents: list[str] | None = None
-    """Subagent names; non-strings are silently dropped."""
     memory: bool | None = None
 
 
@@ -12028,10 +11885,10 @@ class SkillsActiveResponse:
 class SkillsAddSearchPathRequest:
     """The SkillsAddSearchPathRequest value."""
 
+    #: Handle returned by the matching create operation.
     handle: str | None = None
-    """Handle returned by the matching create operation."""
+    #: Directory of skill folders, or a single skill dir containing SKILL.md.
     path: str | None = None
-    """Directory of skill folders, or a single skill dir containing SKILL.md."""
 
 
 @dataclass(kw_only=True)
@@ -12069,8 +11926,8 @@ class SkillsBindToolRequest:
     """Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active."""
 
     handle: str | None = None
+    #: A tool definition (any object).
     tool: dict[str, Any] | None = None
-    """A tool definition (any object)."""
     skill_name: str | None = None
 
 
@@ -12078,8 +11935,8 @@ class SkillsBindToolRequest:
 class SkillsBindToolResponse:
     """The SkillsBindToolResponse value."""
 
+    #: The tool with requires_skill and skill_catalog_handle set.
     tool: SkillsBindToolResponseTool
-    """The tool with requires_skill and skill_catalog_handle set."""
 
 
 @dataclass(kw_only=True)
@@ -12088,8 +11945,8 @@ class SkillsBindToolResponseTool:
 
     requires_skill: str
     skill_catalog_handle: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -12127,15 +11984,14 @@ class SkillsGetRequest:
 
     handle: str | None = None
     name: str | None = None
+    #: Optional relative path to a reference file in the named skill
     file_path: str | None = None
-    """Optional relative path to a reference file in the named skill"""
+    #: Include the discovered skill directory for host-only adapters.
     include_directory: bool | None = None
-    """Include the discovered skill directory for host-only adapters."""
     skill_dir: str | None = None
+    #: Also return `record`: the named skill as a {name, description, content, directory} record, null when the
+    #: catalog does not hold it.
     record: bool | None = None
-    """Also return `record`: the named skill as a {name, description, content, directory} record, null when the
-    catalog does not hold it.
-    """
 
 
 @dataclass(kw_only=True)
@@ -12145,8 +12001,8 @@ class SkillsGetResponse:
     content: str | None = None
     references: list[str] | None = None
     directory: str | None = None
+    #: With `record: true`: the named skill's record, or null.
     record: SkillsGetResponseRecord | None = None
-    """With `record: true`: the named skill's record, or null."""
 
 
 @dataclass(kw_only=True)
@@ -12172,28 +12028,28 @@ class SkillsListFilesResponse:
     """The SkillsListFilesResponse value."""
 
     files: list[str]
+    #: files joined with ', '.
     output: str
-    """files joined with ', '."""
 
 
 @dataclass(kw_only=True)
 class SkillsListRequest:
     """The SkillsListRequest value."""
 
+    #: Handle returned by the matching create operation.
     handle: str | None = None
-    """Handle returned by the matching create operation."""
+    #: Also return `records`: the listed skills as {name, description, content, directory} records.
     records: bool | None = None
-    """Also return `records`: the listed skills as {name, description, content, directory} records."""
 
 
 @dataclass(kw_only=True)
 class SkillsListResponse:
     """The SkillsListResponse value."""
 
+    #: [name, description] pairs.
     skills: list[list[str]]
-    """[name, description] pairs."""
+    #: With `records: true`: each listed skill the catalog holds, in list order.
     records: list[SkillsListResponseRecordsItem] | None = None
-    """With `records: true`: each listed skill the catalog holds, in list order."""
 
 
 @dataclass(kw_only=True)
@@ -12217,8 +12073,8 @@ class SkillsParseMarkdownRequest:
 class SkillsParseMarkdownResponse:
     """The SkillsParseMarkdownResponse value."""
 
+    #: Parsed YAML-like frontmatter (free-form).
     frontmatter: dict[str, Any]
-    """Parsed YAML-like frontmatter (free-form)."""
     body: str
 
 
@@ -12226,8 +12082,8 @@ class SkillsParseMarkdownResponse:
 class SkillsPromptRequest:
     """The SkillsPromptRequest value."""
 
+    #: Handle returned by the matching create operation.
     handle: str | None = None
-    """Handle returned by the matching create operation."""
     max_items: int | None = None
     catalog_format: SkillsPromptRequestCatalogFormat | None = None
 
@@ -12259,8 +12115,8 @@ class SkillsReadReferenceResponse:
 class SkillsRegisterRequest:
     """The SkillsRegisterRequest value."""
 
+    #: Handle returned by the matching create operation.
     handle: str | None = None
-    """Handle returned by the matching create operation."""
     name: str | None = None
     description: str | None = None
     content: str | None = None
@@ -12277,8 +12133,8 @@ class SkillsRegisterResponse:
 class SkillsRemoveRequest:
     """The SkillsRemoveRequest value."""
 
+    #: Handle returned by the matching create operation.
     handle: str | None = None
-    """Handle returned by the matching create operation."""
     name: str | None = None
 
 
@@ -12286,30 +12142,30 @@ class SkillsRemoveRequest:
 class SkillsRemoveResponse:
     """The SkillsRemoveResponse value."""
 
+    #: False when no such skill.
     removed: bool
-    """False when no such skill."""
 
 
 @dataclass(kw_only=True)
 class SkillsSearchRequest:
     """The SkillsSearchRequest value."""
 
+    #: Handle returned by the matching create operation.
     handle: str | None = None
-    """Handle returned by the matching create operation."""
     query: str | None = None
     limit: int | None = None
+    #: Also return `records`: the listed skills as {name, description, content, directory} records.
     records: bool | None = None
-    """Also return `records`: the listed skills as {name, description, content, directory} records."""
 
 
 @dataclass(kw_only=True)
 class SkillsSearchResponse:
     """The SkillsSearchResponse value."""
 
+    #: Matching skill names.
     skills: list[str]
-    """Matching skill names."""
+    #: With `records: true`: each listed skill the catalog holds, in list order.
     records: list[SkillsSearchResponseRecordsItem] | None = None
-    """With `records: true`: each listed skill the catalog holds, in list order."""
 
 
 @dataclass(kw_only=True)
@@ -12335,8 +12191,8 @@ class SqliteDsnParseResponse:
 
     scheme: str
     path: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -12368,16 +12224,16 @@ class StatisticsPercentilesResponse:
     p50: float
     p95: float
     p99: float
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class StorageCallbackPlanRequest:
     """The StorageCallbackPlanRequest value."""
 
+    #: The request Rust sent the host storage callback (an object or its JSON text).
     request: Any | None = None
-    """The request Rust sent the host storage callback (an object or its JSON text)."""
 
 
 @dataclass(kw_only=True)
@@ -12385,14 +12241,13 @@ class StorageCallbackPlanResponse:
     """The StorageCallbackPlanResponse value."""
 
     op: StorageCallbackPlanResponseOp
+    #: The connector method to call.
     method: StorageCallbackPlanResponseMethod
-    """The connector method to call."""
+    #: Its positional arguments.
     args: list[Any]
-    """Its positional arguments."""
+    #: What the method returns; the host answers the callback with the JSON result untouched (a null records
+    #: answer is an empty list).
     result: StorageCallbackPlanResponseResult
-    """What the method returns; the host answers the callback with the JSON result untouched (a null records
-    answer is an empty list).
-    """
 
 
 @dataclass(kw_only=True)
@@ -12420,8 +12275,8 @@ class StoragePut(StorageRequest):
     op: str | None = None
     collection: str | None = None
     key: str | None = None
+    #: Flat JSON record. Rust-owned records carry an integer revision used by put_if.
     record: dict[str, Any] | None = None
-    """Flat JSON record. Rust-owned records carry an integer revision used by put_if."""
 
 
 @dataclass(kw_only=True)
@@ -12431,10 +12286,10 @@ class StoragePutIf(StorageRequest):
     op: str | None = None
     collection: str | None = None
     key: str | None = None
+    #: Flat JSON record. Rust-owned records carry an integer revision used by put_if.
     record: dict[str, Any] | None = None
-    """Flat JSON record. Rust-owned records carry an integer revision used by put_if."""
+    #: null means the record must not exist; otherwise the stored record's revision must equal it.
     expected_revision: int | None = None
-    """null means the record must not exist; otherwise the stored record's revision must equal it."""
 
 
 @dataclass(kw_only=True)
@@ -12443,8 +12298,8 @@ class StorageQuery(StorageRequest):
 
     op: str | None = None
     collection: str | None = None
+    #: Field (dotted path) to expected value; all must match.
     filters: dict[str, Any] | None = None
-    """Field (dotted path) to expected value; all must match."""
     order_by: str | None = None
     descending: bool | None = None
     limit: int | None = None
@@ -12464,8 +12319,8 @@ class StorageWorkflowAdapter(StorageRequest):
 
     op: str | None = None
     method: StorageWorkflowAdapterMethod | None = None
+    #: Rust-built step record with the shared workflow field names.
     arguments: dict[str, Any] | None = None
-    """Rust-built step record with the shared workflow field names."""
 
 
 @dataclass(kw_only=True)
@@ -12475,8 +12330,8 @@ class StreamDemandValidateRequest:
     error.
     """
 
+    #: The number of items a host stream consumer asks for (a Reactive Streams request(n)).
     demand: int | None = None
-    """The number of items a host stream consumer asks for (a Reactive Streams request(n))."""
 
 
 @dataclass(kw_only=True)
@@ -12492,18 +12347,17 @@ class SubagentDefinitionNormalizeRequest:
     and an empty subagents are left out; children are normalized the same way.
     """
 
+    #: A portable subagent definition: name, description, instructions, tools, max_turns, max_depth,
+    #: pass_by_reference, model, return_direct, subagents (child definitions); null members are unset.
     definition: dict[str, Any] | None = None
-    """A portable subagent definition: name, description, instructions, tools, max_turns, max_depth,
-    pass_by_reference, model, return_direct, subagents (child definitions); null members are unset.
-    """
 
 
 @dataclass(kw_only=True)
 class SubagentDefinitionNormalizeResponse:
     """The SubagentDefinitionNormalizeResponse value."""
 
+    #: The normalized definition (an agent.run subagents item).
     definition: dict[str, Any]
-    """The normalized definition (an agent.run subagents item)."""
 
 
 @dataclass(kw_only=True)
@@ -12514,10 +12368,9 @@ class SubagentGuardCheckRequest:
     depth: int | None = None
     chain: list[str] | None = None
     max_depth: int | None = None
+    #: When true a refused delegation fails the call with code subagent_cycle or subagent_depth_exceeded and
+    #: Rust's text, as agent.run reports it; default false (the decision is returned).
     enforce: bool | None = None
-    """When true a refused delegation fails the call with code subagent_cycle or subagent_depth_exceeded and
-    Rust's text, as agent.run reports it; default false (the decision is returned).
-    """
 
 
 @dataclass(kw_only=True)
@@ -12538,24 +12391,24 @@ class SubagentTaskFormatReportRequest:
     agent: str | None = None
     key: str | None = None
     report: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class SubagentTaskFormatReportResponse:
     """The SubagentTaskFormatReportResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class SubagentTaskNormalizeRequest:
     """The SubagentTaskNormalizeRequest value."""
 
+    #: Require the named host tool's task argument and preserve its optional context string.
     standalone: bool | None = None
-    """Require the named host tool's task argument and preserve its optional context string."""
     arguments: dict[str, Any] | None = None
 
 
@@ -12576,12 +12429,11 @@ class SubagentTaskPrepareRequest:
     source_data: list[SubagentTaskPrepareRequestSourceDataItem] | None = None
     pass_by_reference: bool | None = None
     subagent_instructions: str | None = None
+    #: How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance),
+    #: accepts_context. Neither execute nor agent is refused; an execute handler wins.
     executor: SubagentTaskPrepareRequestExecutor | None = None
-    """How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance),
-    accepts_context. Neither execute nor agent is refused; an execute handler wins.
-    """
+    #: The context string of the task (with executor).
     context: str | None = None
-    """The context string of the task (with executor)."""
 
 
 @dataclass(kw_only=True)
@@ -12622,8 +12474,8 @@ class SubagentTaskPrepareResponse:
 class SubagentTaskSchemaRequest:
     """The SubagentTaskSchemaRequest value."""
 
+    #: Build a named task tool from exactly one host subagent descriptor.
     standalone: bool | None = None
-    """Build a named task tool from exactly one host subagent descriptor."""
     subagents: dict[str, str] | None = None
     include_description: bool | None = None
     unknown_name: str | None = None
@@ -12658,8 +12510,8 @@ class SubagentTaskSchemaResponseParameters:
     properties: dict[str, Any] | None = None
     required: list[str] | None = None
     additional_properties: bool | None = field(default=None, metadata={"key": "additionalProperties"})
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -12696,16 +12548,16 @@ class SubagentTaskVirtualizedReferenceRequest:
     chars: int | None = None
     handle: str | None = None
     key: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class SubagentTaskVirtualizedReferenceResponse:
     """The SubagentTaskVirtualizedReferenceResponse value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -12715,8 +12567,8 @@ class ToolAcceptsSecretPathRequest:
     secret_input_paths: list[str] | None = None
     schema: Any | None = None
     path: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -12733,8 +12585,8 @@ class ToolCall:
     id: str | None = None
     name: str | None = None
     arguments: Any | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -12742,20 +12594,18 @@ class ToolDescriptor:
     """The ToolDescriptor value."""
 
     name: str | None = None
+    #: Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of
+    #: context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it
+    #: when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins:
+    #: Rust drops operation, base_payload and result_text_field.
     operation: str | None = None
-    """Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of
-    context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it
-    when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins:
-    Rust drops operation, base_payload and result_text_field.
-    """
     description: str | None = None
     parameters: dict[str, Any] | None = None
     base_payload: dict[str, Any] | None = None
+    #: For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are
+    #: placed, as one object, inside a copy of base_payload instead of being merged with it
+    #: (mcp.transport.agent_tools descriptors use it).
     arguments_field: str | None = None
-    """For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are
-    placed, as one object, inside a copy of base_payload instead of being merged with it
-    (mcp.transport.agent_tools descriptors use it).
-    """
     requires_approval: bool | None = None
     secret_inputs: list[str] | None = None
     raw_handles: bool | None = None
@@ -12764,38 +12614,35 @@ class ToolDescriptor:
     return_direct: bool | None = None
     parallel_safe: bool | None = None
     mutates: bool | None = None
+    #: Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after,
+    #: discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`.
+    #: Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host
+    #: keeps its invocation state under it and every later stage carries it (a token in the prepare answer is
+    #: ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of
+    #: ish_ffi_agent_*_completion_v2.
     staged: bool | None = None
-    """Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after,
-    discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`.
-    Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host
-    keeps its invocation state under it and every later stage carries it (a token in the prepare answer is
-    ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of
-    ish_ffi_agent_*_completion_v2.
-    """
+    #: Allow the Rust runner to fan array-valued arguments into multiple tool calls.
     unfoldable: bool | None = None
-    """Allow the Rust runner to fan array-valued arguments into multiple tool calls."""
+    #: Array combination strategy when multiple argument fields are arrays.
     unfold_strategy: AgentRunRequestToolsItemUnfoldStrategy | None = None
-    """Array combination strategy when multiple argument fields are arrays."""
     requires_skill: str | None = None
     skill_catalog_handle: str | None = None
+    #: For an `operation` tool: the field of the operation result returned to the model as text; the whole result
+    #: is serialised when omitted.
     result_text_field: str | None = None
-    """For an `operation` tool: the field of the operation result returned to the model as text; the whole result
-    is serialised when omitted.
-    """
+    #: The host primitive this entry stands for. An entry of type `subagent` is not a model tool (the `task` tool
+    #: fronts it); any other value is ignored. Workflows go in `workflows`, not here.
     entity_type: str | None = None
-    """The host primitive this entry stands for. An entry of type `subagent` is not a model tool (the `task` tool
-    fronts it); any other value is ignored. Workflows go in `workflows`, not here.
-    """
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class ToolExecutionMetadataNormalizeRequest:
     """The ToolExecutionMetadataNormalizeRequest value."""
 
+    #: A tool descriptor carrying optional read_only, mutates and parallel_safe flags.
     descriptor: dict[str, Any] | None = None
-    """A tool descriptor carrying optional read_only, mutates and parallel_safe flags."""
 
 
 @dataclass(kw_only=True)
@@ -12804,18 +12651,17 @@ class ToolExecutionMetadataNormalizeResponse:
 
     read_only: bool
     mutates: bool
+    #: The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as
+    #: parallel-safe when it is read-only).
     parallel_safe: bool | None = None
-    """The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as
-    parallel-safe when it is read-only).
-    """
 
 
 @dataclass(kw_only=True)
 class ToolFromDescriptorsRequest:
     """Reads tool descriptors as the tools a host builds."""
 
+    #: Tool descriptors, as an agent_tools response returns them.
     descriptors: list[ToolFromDescriptorsRequestDescriptorsItem] | None = None
-    """Tool descriptors, as an agent_tools response returns them."""
 
 
 @dataclass(kw_only=True)
@@ -12823,8 +12669,8 @@ class ToolFromDescriptorsRequestDescriptorsItem:
     """The ToolFromDescriptorsRequestDescriptorsItem value."""
 
     name: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -12839,20 +12685,19 @@ class ToolFromDescriptorsResponseToolsItem:
     """The ToolFromDescriptorsResponseToolsItem value."""
 
     name: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class ToolNamesValidateRequest:
     """The ToolNamesValidateRequest value."""
 
+    #: Tool names to check for duplicates.
     names: list[str] | None = None
-    """Tool names to check for duplicates."""
+    #: Tool descriptors; when present they are validated instead of names (duplicate names and execution
+    #: metadata).
     tools: list[dict[str, Any]] | None = None
-    """Tool descriptors; when present they are validated instead of names (duplicate names and execution
-    metadata).
-    """
 
 
 @dataclass(kw_only=True)
@@ -12867,14 +12712,13 @@ class ToolOpenaiToolRequest:
     """A tool definition as an OpenAI function tool."""
 
     name: str | None = None
+    #: Omitted from the tool when absent or empty.
     description: str | None = None
-    """Omitted from the tool when absent or empty."""
+    #: JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters.
+    #: Omitted when absent.
     parameters_schema: dict[str, Any] | None = None
-    """JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters.
-    Omitted when absent.
-    """
+    #: Minify the schema first (schema.minify).
     minify: bool | None = None
-    """Minify the schema first (schema.minify)."""
 
 
 @dataclass(kw_only=True)
@@ -12908,12 +12752,11 @@ class ToolOperationRequestRequest:
     merged over them (or, with arguments_field, placed at that dotted path inside base_payload).
     """
 
+    #: An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional
+    #: base_payload, arguments_field and result_text_field; other members are ignored.
     tool: ToolOperationRequestRequestTool | None = None
-    """An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional
-    base_payload, arguments_field and result_text_field; other members are ignored.
-    """
+    #: The model-generated tool arguments; anything but an object counts as no arguments
     arguments: Any | None = None
-    """The model-generated tool arguments; anything but an object counts as no arguments"""
 
 
 @dataclass(kw_only=True)
@@ -12927,8 +12770,8 @@ class ToolOperationRequestRequestTool:
     base_payload: dict[str, Any] | None = None
     arguments_field: str | None = None
     result_text_field: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -12946,12 +12789,11 @@ class ToolOperationResultRequest:
     text).
     """
 
+    #: An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional
+    #: base_payload and result_text_field; other members are ignored.
     tool: ToolOperationResultRequestTool | None = None
-    """An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional
-    base_payload and result_text_field; other members are ignored.
-    """
+    #: The data of the tool operation's response
     data: Any | None = None
-    """The data of the tool operation's response"""
 
 
 @dataclass(kw_only=True)
@@ -12964,8 +12806,8 @@ class ToolOperationResultRequestTool:
     operation: str | None = None
     base_payload: dict[str, Any] | None = None
     result_text_field: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -12984,16 +12826,16 @@ class ToolSchemaFromSignatureRequest:
     required; a non-null default becomes the property default.
     """
 
+    #: Explicit tool name.
     name: str | None = None
-    """Explicit tool name."""
+    #: Explicit description.
     description: str | None = None
-    """Explicit description."""
+    #: Explicit parameters schema (returned unchanged).
     parameters_schema: dict[str, Any] | None = None
-    """Explicit parameters schema (returned unchanged)."""
+    #: Entity type used in the default description.
     entity_type: str | None = None
-    """Entity type used in the default description."""
+    #: The function facts; null when there is no function (only the explicit values are returned).
     function: ToolSchemaFromSignatureRequestFunction | None = None
-    """The function facts; null when there is no function (only the explicit values are returned)."""
 
 
 @dataclass(kw_only=True)
@@ -13002,10 +12844,10 @@ class ToolSchemaFromSignatureRequestFunction:
 
     name: str | None = None
     doc: str | None = None
+    #: null when the signature could not be read (no properties).
     parameters: list[ToolSchemaFromSignatureRequestFunctionParametersItem] | None = None
-    """null when the signature could not be read (no properties)."""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -13013,19 +12855,17 @@ class ToolSchemaFromSignatureRequestFunctionParametersItem:
     """The ToolSchemaFromSignatureRequestFunctionParametersItem value."""
 
     name: str | None = None
+    #: Language-neutral: positional (by position or name; the default), named (by name only) or variadic
+    #: (collects the rest, skipped). Any other kind is refused.
     kind: ToolSchemaFromSignatureRequestFunctionParametersItemKind | None = None
-    """Language-neutral: positional (by position or name; the default), named (by name only) or variadic
-    (collects the rest, skipped). Any other kind is refused.
-    """
     annotation: Any | None = None
     has_default: bool | None = None
     default: Any | None = None
+    #: The text of a default the host cannot write as JSON; it becomes the property's default string when no
+    #: default is given.
     default_repr: str | None = None
-    """The text of a default the host cannot write as JSON; it becomes the property's default string when no
-    default is given.
-    """
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -13068,12 +12908,12 @@ class TraceContextChildResponseTraceparent:
 class TraceContextFormatRequest:
     """The TraceContextFormatRequest value."""
 
+    #: 32 hex chars.
     trace_id: str | None = None
-    """32 hex chars."""
+    #: 16 hex chars.
     parent_id: str | None = None
-    """16 hex chars."""
+    #: 2 hex chars.
     trace_flags: str | None = None
-    """2 hex chars."""
 
 
 @dataclass(kw_only=True)
@@ -13081,16 +12921,16 @@ class TraceContextFormatResponse:
     """The TraceContextFormatResponse value."""
 
     traceparent: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class TraceContextParseHeadersRequest:
     """The TraceContextParseHeadersRequest value."""
 
+    #: Header-shaped context: traceparent and optional tracestate; other keys are rejected.
     trace_context: dict[str, Any] | None = None
-    """Header-shaped context: traceparent and optional tracestate; other keys are rejected."""
 
 
 @dataclass(kw_only=True)
@@ -13131,24 +12971,22 @@ class TraceContextParseResponseTraceparent:
 class TransactionalSideEffectRunRequest:
     """The TransactionalSideEffectRunRequest value."""
 
+    #: Persistence handle that stores the intent.
     handle: str | None = None
-    """Persistence handle that stores the intent."""
     intent_id: str | None = None
     step_id: str | None = None
     idempotency_key: str | None = None
+    #: Name passed to the callback.
     tool_name: str | None = None
-    """Name passed to the callback."""
+    #: What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also
+    #: accepted.
     capability_tier: TransactionalSideEffectRunRequestCapabilityTier | None = None
-    """What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also
-    accepted.
-    """
+    #: Arguments passed to the callback as JSON. Defaults to null.
     arguments: Any | None = None
-    """Arguments passed to the callback as JSON. Defaults to null."""
+    #: Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present,
+    #: Rust fails with "no callback registered for tool '<name>'" before any persistence change if tool_name is
+    #: not listed. Omit it when the host answers every name.
     registered_handlers: list[str] | None = None
-    """Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present,
-    Rust fails with "no callback registered for tool '<name>'" before any persistence change if tool_name is
-    not listed. Omit it when the host answers every name.
-    """
 
 
 @dataclass(kw_only=True)
@@ -13158,8 +12996,8 @@ class WebFetchPageRequest:
     url: str | None = None
     max_chars: int | None = None
     timeout_seconds: float | None = None
+    #: Internal FFI-only override for trusted local test targets; not exposed in web.tools.
     allow_private_hosts: bool | None = None
-    """Internal FFI-only override for trusted local test targets; not exposed in web.tools."""
     max_redirects: int | None = None
     user_agent: str | None = None
     max_response_bytes: int | None = None
@@ -13190,8 +13028,8 @@ class WebToolsResponse:
 class WorkflowApproveRequest:
     """The WorkflowApproveRequest value."""
 
+    #: Persistence handle (workflow WAL)
     handle: str | None = None
-    """Persistence handle (workflow WAL)"""
     snapshot_id: str | None = None
 
 
@@ -13253,21 +13091,20 @@ class WorkflowCallbackStepPrepareResponse:
 class WorkflowCallbackStepRunRequest:
     """The WorkflowCallbackStepRunRequest value."""
 
+    #: Persistence handle, or a workflow-adapter store handle.
     handle: str | None = None
-    """Persistence handle, or a workflow-adapter store handle."""
     workflow_id: str | None = None
     step_name: str | None = None
+    #: Idempotency key; workflow.step_key derives a canonical one.
     step_key: str | None = None
-    """Idempotency key; workflow.step_key derives a canonical one."""
+    #: Workflow position the host used to derive step_key (workflow.step_key). Rust takes the idempotency key
+    #: from step_key and ignores this member; it is accepted so a host can carry the position it used.
     position: int | None = None
-    """Workflow position the host used to derive step_key (workflow.step_key). Rust takes the idempotency key
-    from step_key and ignores this member; it is accepted so a host can carry the position it used.
-    """
+    #: JSON input passed to the callback and compared on replay.
     input: Any | None = None
-    """JSON input passed to the callback and compared on replay."""
     requires_approval: bool | None = None
+    #: Rust caps retries at 20.
     retries: int | None = None
-    """Rust caps retries at 20."""
     backoff_seconds: float | None = None
     backoff_factor: float | None = None
 
@@ -13277,8 +13114,8 @@ class WorkflowCallbackStepRunResponse:
     """The WorkflowCallbackStepRunResponse value."""
 
     status: str
+    #: Callback output, or the replayed output; null when none.
     output: Any | None = None
-    """Callback output, or the replayed output; null when none."""
     snapshot_id: str | None = None
     error: str | None = None
 
@@ -13287,16 +13124,16 @@ class WorkflowCallbackStepRunResponse:
 class WorkflowConditionBuildRequest:
     """The WorkflowConditionBuildRequest value."""
 
+    #: A comparison, a unary test (no value) or a combinator.
     op: WorkflowConditionBuildRequestOp | None = None
-    """A comparison, a unary test (no value) or a combinator."""
+    #: Dotted state path (comparisons and unary tests).
     path: str | None = None
-    """Dotted state path (comparisons and unary tests)."""
+    #: The literal of a comparison; a present value is kept, null included; absent means null.
     value: Any | None = None
-    """The literal of a comparison; a present value is kept, null included; absent means null."""
+    #: all and any: the conditions.
     conditions: list[dict[str, Any]] | None = None
-    """all and any: the conditions."""
+    #: not: the condition.
     condition: dict[str, Any] | None = None
-    """not: the condition."""
 
 
 @dataclass(kw_only=True)
@@ -13324,14 +13161,14 @@ class WorkflowGraph:
 class WorkflowGraphAddConditionalRequest:
     """The WorkflowGraphAddConditionalRequest value."""
 
+    #: workflow_graph handle of workflow.graph.create.
     handle: str | None = None
-    """workflow_graph handle of workflow.graph.create."""
+    #: Source node id.
     from_: str | None = field(default=None, metadata={"key": "from"})
-    """Source node id."""
+    #: First matching branch wins; replaces the source's earlier conditional edges.
     branches: list[ConditionalBranch] | None = None
-    """First matching branch wins; replaces the source's earlier conditional edges."""
+    #: Target when no branch matches.
     default: str | None = None
-    """Target when no branch matches."""
 
 
 @dataclass(kw_only=True)
@@ -13345,28 +13182,28 @@ class WorkflowGraphAddConditionalResponse:
 class WorkflowGraphAddEdgeRequest:
     """The WorkflowGraphAddEdgeRequest value."""
 
+    #: workflow_graph handle of workflow.graph.create.
     handle: str | None = None
-    """workflow_graph handle of workflow.graph.create."""
+    #: Source node id.
     from_: str | None = field(default=None, metadata={"key": "from"})
-    """Source node id."""
+    #: Target node id or END.
     to: str | None = None
-    """Target node id or END."""
 
 
 @dataclass(kw_only=True)
 class WorkflowGraphAddEdgeResponse:
     """The WorkflowGraphAddEdgeResponse value."""
 
+    #: Targets the source node now has.
     targets: int
-    """Targets the source node now has."""
 
 
 @dataclass(kw_only=True)
 class WorkflowGraphAddNodeRequest:
     """The WorkflowGraphAddNodeRequest value."""
 
+    #: workflow_graph handle of workflow.graph.create.
     handle: str | None = None
-    """workflow_graph handle of workflow.graph.create."""
     node: WorkflowGraphAddNodeRequestNode | None = None
 
 
@@ -13376,19 +13213,19 @@ class WorkflowGraphAddNodeRequestNode:
 
     id: str | None = None
     kind: WorkflowGraphAddNodeRequestNodeKind | None = None
+    #: Host handler name Rust calls for this node; omitted: the node id.
     handler: str | None = None
-    """Host handler name Rust calls for this node; omitted: the node id."""
+    #: State key that receives a map_fan_out result.
     output_key: str | None = None
-    """State key that receives a map_fan_out result."""
+    #: Dotted state path of the items a map_fan_out node maps over.
     items_path: str | None = None
-    """Dotted state path of the items a map_fan_out node maps over."""
     max_concurrency: int | None = None
     max_visits: int | None = None
     requires_approval: bool | None = None
+    #: Handler name called to undo this node when compensate_on_failure is set.
     compensate: str | None = None
-    """Handler name called to undo this node when compensate_on_failure is set."""
+    #: Marks the join node of a parallel fan-out.
     join: bool | None = None
-    """Marks the join node of a parallel fan-out."""
 
 
 @dataclass(kw_only=True)
@@ -13403,12 +13240,12 @@ class WorkflowGraphAddNodeResponse:
 class WorkflowGraphAddParallelRequest:
     """The WorkflowGraphAddParallelRequest value."""
 
+    #: workflow_graph handle of workflow.graph.create.
     handle: str | None = None
-    """workflow_graph handle of workflow.graph.create."""
+    #: Source node id.
     from_: str | None = field(default=None, metadata={"key": "from"})
-    """Source node id."""
+    #: The fan-out targets; replaces the source's earlier parallel edges.
     targets: list[str] | None = None
-    """The fan-out targets; replaces the source's earlier parallel edges."""
 
 
 @dataclass(kw_only=True)
@@ -13422,8 +13259,8 @@ class WorkflowGraphAddParallelResponse:
 class WorkflowGraphBuildRequest:
     """The WorkflowGraphBuildRequest value."""
 
+    #: workflow_graph handle of workflow.graph.create.
     handle: str | None = None
-    """workflow_graph handle of workflow.graph.create."""
 
 
 @dataclass(kw_only=True)
@@ -13431,18 +13268,18 @@ class WorkflowGraphBuildResponse:
     """The WorkflowGraphBuildResponse value."""
 
     graph: dict[str, Any]
+    #: The distinct node handler names in node order (the registered_handlers of a run).
     handlers: list[str]
-    """The distinct node handler names in node order (the registered_handlers of a run)."""
 
 
 @dataclass(kw_only=True)
 class WorkflowGraphConfigureRequest:
     """The WorkflowGraphConfigureRequest value."""
 
+    #: workflow_graph handle of workflow.graph.create.
     handle: str | None = None
-    """workflow_graph handle of workflow.graph.create."""
+    #: The entry node id.
     entry: str | None = None
-    """The entry node id."""
     max_steps: int | None = None
     compensate_on_failure: bool | None = None
 
@@ -13458,8 +13295,8 @@ class WorkflowGraphConfigureResponse:
 class WorkflowGraphCreateRequest:
     """The WorkflowGraphCreateRequest value."""
 
+    #: The entry node id.
     entry: str | None = None
-    """The entry node id."""
     max_steps: int | None = None
     compensate_on_failure: bool | None = None
 
@@ -13468,34 +13305,31 @@ class WorkflowGraphCreateRequest:
 class WorkflowGraphCreateResponse:
     """The WorkflowGraphCreateResponse value."""
 
+    #: The workflow graph handle (close with handle.close).
     handle: str
-    """The workflow graph handle (close with handle.close)."""
 
 
 @dataclass(kw_only=True)
 class WorkflowGraphRunRequest:
     """The WorkflowGraphRunRequest value."""
 
+    #: Persistence handle that stores step snapshots.
     handle: str | None = None
-    """Persistence handle that stores step snapshots."""
     workflow_id: str | None = None
     graph: WorkflowGraph | None = None
+    #: Initial workflow state (any JSON value, normally an object).
     initial_state: Any | None = None
-    """Initial workflow state (any JSON value, normally an object)."""
+    #: Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when
+    #: empty.
     state_overrides: dict[str, Any] | None = None
-    """Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when
-    empty.
-    """
+    #: Handler names the host can service. When present, Rust fails with "no callback registered for workflow
+    #: step '<name>'" before any step runs if a node's handler is not listed. Omit it when the host answers every
+    #: name.
     registered_handlers: list[str] | None = None
-    """Handler names the host can service. When present, Rust fails with "no callback registered for workflow
-    step '<name>'" before any step runs if a node's handler is not listed. Omit it when the host answers every
-    name.
-    """
+    #: When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval
+    #: required: <reason>' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning
+    #: the pending_approval outcome. Default false.
     raise_on_pending_approval: bool | None = None
-    """When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval
-    required: <reason>' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning
-    the pending_approval outcome. Default false.
-    """
 
 
 @dataclass(kw_only=True)
@@ -13503,18 +13337,17 @@ class WorkflowGraphRunResponse:
     """The WorkflowGraphRunResponse value."""
 
     status: WorkflowGraphRunResponseStatus
+    #: Final (or paused) workflow state.
     state: Any
-    """Final (or paused) workflow state."""
     executed_steps: int
+    #: Present when status is pending_approval; pass it to workflow.approve or workflow.reject.
     snapshot_id: str | None = None
-    """Present when status is pending_approval; pass it to workflow.approve or workflow.reject."""
+    #: Present when status is pending_approval: the node waiting for approval.
     node_id: str | None = None
-    """Present when status is pending_approval: the node waiting for approval."""
+    #: Present when status is pending_approval: the approval request a host raises as-is (its approval-required
+    #: error). reason is "Workflow step '<node_id>' requires manual approval." and action is the node as a tool
+    #: call without arguments.
     approval: WorkflowGraphRunResponseApproval | None = None
-    """Present when status is pending_approval: the approval request a host raises as-is (its approval-required
-    error). reason is "Workflow step '<node_id>' requires manual approval." and action is the node as a tool
-    call without arguments.
-    """
 
 
 @dataclass(kw_only=True)
@@ -13541,10 +13374,10 @@ class WorkflowGraphRunResponseApprovalAction:
 class WorkflowGraphSetReducerRequest:
     """The WorkflowGraphSetReducerRequest value."""
 
+    #: workflow_graph handle of workflow.graph.create.
     handle: str | None = None
-    """workflow_graph handle of workflow.graph.create."""
+    #: The state field.
     field: str | None = None
-    """The state field."""
     reducer: WorkflowGraphSetReducerRequestReducer | None = None
 
 
@@ -13560,13 +13393,12 @@ class WorkflowGraphValidateRequest:
     """Give exactly one of graph and handle."""
 
     graph: WorkflowGraph | None = None
+    #: The step handler names the host can service; a step whose handler is not listed is refused
+    #: (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every
+    #: name.
     registered_handlers: list[str] | None = None
-    """The step handler names the host can service; a step whose handler is not listed is refused
-    (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every
-    name.
-    """
+    #: workflow_graph handle of workflow.graph.create, instead of graph.
     handle: str | None = None
-    """workflow_graph handle of workflow.graph.create, instead of graph."""
 
 
 @dataclass(kw_only=True)
@@ -13582,8 +13414,8 @@ class WorkflowGraphValidateResponse:
 class WorkflowPositionsCreateRequest:
     """The WorkflowPositionsCreateRequest value."""
 
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -13591,8 +13423,8 @@ class WorkflowPositionsCreateResponse:
     """The WorkflowPositionsCreateResponse value."""
 
     handle: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -13601,8 +13433,8 @@ class WorkflowPositionsNextRequest:
 
     handle: str | None = None
     step_name: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -13610,8 +13442,8 @@ class WorkflowPositionsNextResponse:
     """The WorkflowPositionsNextResponse value."""
 
     position: int | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -13641,8 +13473,8 @@ class WorkflowReconcileClaimResponse:
 class WorkflowRejectRequest:
     """The WorkflowRejectRequest value."""
 
+    #: Persistence handle (workflow WAL)
     handle: str | None = None
-    """Persistence handle (workflow WAL)"""
     snapshot_id: str | None = None
     feedback: str | None = None
 
@@ -13652,16 +13484,16 @@ class WorkflowRejectResponse:
     """The WorkflowRejectResponse value."""
 
     rejected: bool
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class WorkflowRetryPolicyRequest:
     """The WorkflowRetryPolicyRequest value."""
 
+    #: Clamped to 20
     retries: int | None = None
-    """Clamped to 20"""
     backoff_seconds: float | None = None
     backoff_factor: float | None = None
     failed_attempt: int | None = None
@@ -13672,31 +13504,31 @@ class WorkflowRetryPolicyResponse:
     """The WorkflowRetryPolicyResponse value."""
 
     max_attempts: int
+    #: Seconds (clamped to 0..60); null when no further retry or failed_attempt absent
     delay_after_failure: float | None = None
-    """Seconds (clamped to 0..60); null when no further retry or failed_attempt absent"""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
 class WorkflowRunStepRequest:
     """The WorkflowRunStepRequest value."""
 
+    #: Persistence handle (workflow WAL)
     handle: str | None = None
-    """Persistence handle (workflow WAL)"""
+    #: ABI op to run as the step; agent.run and workflow.run_step are rejected
     operation: str | None = None
-    """ABI op to run as the step; agent.run and workflow.run_step are rejected"""
+    #: Step input merged into the operation payload (object)
     input: Any | None = None
-    """Step input merged into the operation payload (object)"""
+    #: Fixed payload entries overriding input
     base_payload: dict[str, Any] | None = None
-    """Fixed payload entries overriding input"""
     step_name: str | None = None
     workflow_id: str | None = None
     position: int | None = None
+    #: Explicit replay key; derived from step_name/position/input when absent
     step_key: str | None = None
-    """Explicit replay key; derived from step_name/position/input when absent"""
+    #: Clamped to 20
     retries: int | None = None
-    """Clamped to 20"""
     backoff_seconds: float | None = None
     backoff_factor: float | None = None
     requires_approval: bool | None = None
@@ -13707,12 +13539,12 @@ class WorkflowRunStepResponse:
     """The WorkflowRunStepResponse value."""
 
     status: str
+    #: Step output or null
     output: Any
-    """Step output or null"""
     snapshot_id: str | None = None
     error: str | None = None
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -13735,14 +13567,14 @@ class WorkflowStepCacheKeyResponse:
 class WorkflowStepDecisionRequest:
     """The WorkflowStepDecisionRequest value."""
 
+    #: Stored step status (completed, approved, running, uncertain, interrupted, ...)
     status: str | None = None
-    """Stored step status (completed, approved, running, uncertain, interrupted, ...)"""
+    #: Current step input
     input: Any | None = None
-    """Current step input"""
+    #: Stored step input
     stored_input: Any | None = None
-    """Stored step input"""
+    #: Stored step output
     stored_output: Any | None = None
-    """Stored step output"""
     requires_approval: bool | None = None
 
 
@@ -13751,12 +13583,12 @@ class WorkflowStepDecisionResponse:
     """The WorkflowStepDecisionResponse value."""
 
     decision: WorkflowStepDecisionResponseDecision
+    #: Stored output (present only for replay)
     output: Any | None = None
-    """Stored output (present only for replay)"""
+    #: Present only for unresolved
     status: str | None = None
-    """Present only for unresolved"""
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(kw_only=True)
@@ -13780,8 +13612,8 @@ class WorkflowStepKeyRequest:
 
     step_name: str | None = None
     position: int | None = None
+    #: Step input (any JSON; null when absent)
     input: Any | None = None
-    """Step input (any JSON; null when absent)"""
 
 
 @dataclass(kw_only=True)
@@ -13789,8 +13621,8 @@ class WorkflowStepKeyResponse:
     """The WorkflowStepKeyResponse value."""
 
     step_key: str
-    extra: dict[str, Any] | None = None
-    """Members this SDK version does not know, kept as given."""
+    #: Members this SDK version does not know, kept as given; empty when there are none.
+    extra: dict[str, Any] = field(default_factory=dict)
 
 
 __all__ = [

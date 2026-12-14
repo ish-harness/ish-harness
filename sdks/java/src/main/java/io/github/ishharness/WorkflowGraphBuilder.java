@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The WorkflowGraphBuilder class: workflow_graph. */
 public final class WorkflowGraphBuilder implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private WorkflowGraphBuilder(IshClient client, HandleCell handle) {
+  private WorkflowGraphBuilder(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`workflow.graph.create`) and owns it. */
-  public static WorkflowGraphBuilder create(IshClient client, WorkflowGraphCreateRequest request) {
+  public static WorkflowGraphBuilder create(Client client, WorkflowGraphCreateRequest request) {
     WorkflowGraphCreateResponse response = client.call("workflow.graph.create", Json.enc(request, WorkflowGraphCreateRequest::encode), WorkflowGraphCreateResponse::decode);
     return new WorkflowGraphBuilder(client, new HandleCell(client, response.handle(), true, "WorkflowGraphBuilder"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<WorkflowGraphBuilder> createAsync(IshClient client, WorkflowGraphCreateRequest request) {
+  public static CompletableFuture<WorkflowGraphBuilder> createAsync(Client client, WorkflowGraphCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static WorkflowGraphBuilder attach(IshClient client, String handle) {
+  public static WorkflowGraphBuilder attach(Client client, String handle) {
     return new WorkflowGraphBuilder(client, new HandleCell(client, handle, true, "WorkflowGraphBuilder"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 

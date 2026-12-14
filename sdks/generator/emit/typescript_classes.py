@@ -51,7 +51,7 @@ class ClassesMixin:
         return expr
 
     def req_param(self, rq: str | None, later_required: bool = False) -> str:
-        default = " = {}" if rq and self.T[rq].get("all_optional") and not later_required else ""
+        default = ""
         return f"request: {rq or 'unknown'}{default}"
 
     # ---- facades ----
@@ -80,7 +80,7 @@ class ClassesMixin:
             optional = self.field_ty(self.T[rs], hf)[1]
             handle = "handleOf(response.handle)" if optional else "response.handle"
             made = f"new {n}({ctor_args('true', 'response').format(h=handle)})"
-            default = " = {}" if self.T[rq].get("all_optional") else ""
+            default = ""
             out.append(f"  /** Creates the handle (`{creator['op']}`) and owns it. */\n  static create(client: Client, request: {rq}{default}{opts_param}): {n} {{\n"
                        f"    const response = client.call({lit(creator['op'])}, request) as {rs};\n    return {made};\n  }}\n\n"
                        f"  /** The asynchronous counterpart of `create`. */\n  static async createAsync(client: Client, request: {rq}{default}{opts_param}): Promise<{n}> {{\n"
@@ -198,7 +198,7 @@ class ClassesMixin:
                                        f"    return this.client.call({lit(g['validate_op'])}, {vfilled}) as {vrs};\n",
                                        f"    return (await this.client.callAsync({lit(g['validate_op'])}, {vfilled})) as {vrs};\n", True, "")) + \
             self.call_pair("run_graph", "Runs the graph with one step handler per node handler name, an optional fallback handler and the cancellation signal.",
-                           f"request: {rq}, handlers: {{ [name: string]: ToolHandler }} = {{}}, fallback?: ToolHandler, signal?: AbortSignal", rs,
+                           f"request: {rq}, handlers: {{ [name: string]: ToolHandler }}, fallback?: ToolHandler, signal?: AbortSignal", rs,
                            f"    return this.client.entry({lit(completion)}, {payload}, handlers, fallback, signal) as {rs};\n",
                            f"    return (await this.client.entryAsync({lit(completion)}, {payload}, handlers, fallback, signal)) as {rs};\n", True, "")
 
@@ -249,8 +249,8 @@ class ClassesMixin:
                 f"    const response = this.retain({lit(c['entry'])}, {{ ...request, {key}: namesOf(handlers, {json.dumps(h.get('undeclared', []))}) }}, session) as unknown as {c['response']};\n"
                 f"    return new {c['name']}(this, new HandleCell(this.core, response.handle, true, {lit(c['name'])}), response);\n")
         n = camel(c["open"])
-        return (f"  /** {c['doc']} The handlers' names are the request's `{h['names_field']}`. */\n  {n}(request: {c['request']} = {{}}, handlers: {{ [name: string]: ToolHandler }} = {{}}): {c['name']} {{\n{body}  }}\n\n"
-                f"  /** The asynchronous counterpart of `{n}`. */\n  async {n}Async(request: {c['request']} = {{}}, handlers: {{ [name: string]: ToolHandler }} = {{}}): Promise<{c['name']}> {{\n    return this.{n}(request, handlers);\n  }}\n\n")
+        return (f"  /** {c['doc']} The handlers' names are the request's `{h['names_field']}`. */\n  {n}(request: {c['request']}, handlers: {{ [name: string]: ToolHandler }}): {c['name']} {{\n{body}  }}\n\n"
+                f"  /** The asynchronous counterpart of `{n}`. */\n  async {n}Async(request: {c['request']}, handlers: {{ [name: string]: ToolHandler }}): Promise<{c['name']}> {{\n    return this.{n}(request, handlers);\n  }}\n\n")
 
     def client_connector(self) -> str:
         c = self.d["connector"]
@@ -267,21 +267,21 @@ class ClassesMixin:
         entries = self.d["runtime"]["agent_handlers"]["entries"]
         return f'''
   /** Runs the agent (`agent.run`): the request, the handlers and the cancellation signal. */
-  agentRun(request: AgentRunRequest = {{}}, handlers: AgentHandlers = {{}}, signal?: AbortSignal): AgentRunResponse {{
+  agentRun(request: AgentRunRequest, handlers: AgentHandlers, signal?: AbortSignal): AgentRunResponse {{
     this.requireOpen();
     const composed = composeAgent(this.call("agent.request.compose", composeInput(request, handlers)) as JsonObject, handlers);
     return this.core.runBlocking({{ ...makeCall(this.core, {lit(entries['run'])}, composed.request, composed.routes, undefined, composed.mask), routed: this.core.retainedFor(composed.request) }}, signal) as AgentRunResponse;
   }}
 
   /** The asynchronous counterpart of `agentRun`. */
-  async agentRunAsync(request: AgentRunRequest = {{}}, handlers: AgentHandlers = {{}}, signal?: AbortSignal): Promise<AgentRunResponse> {{
+  async agentRunAsync(request: AgentRunRequest, handlers: AgentHandlers, signal?: AbortSignal): Promise<AgentRunResponse> {{
     this.requireOpen();
     const composed = composeAgent((await this.callAsync("agent.request.compose", composeInput(request, handlers))) as JsonObject, handlers);
     return (await this.core.runAsync(makeCall(this.core, {lit(entries['run'])}, composed.request, composed.routes, undefined, composed.mask), signal)) as AgentRunResponse;
   }}
 
   /** Starts an agent stream (`agent.stream.open` and the run entry point); the run starts with the first pull. */
-  agentStream(request: AgentRunRequest = {{}}, handlers: AgentHandlers = {{}}, signal?: AbortSignal): AgentStream {{
+  agentStream(request: AgentRunRequest, handlers: AgentHandlers, signal?: AbortSignal): AgentStream {{
     this.requireOpen();
     const opened = this.call("agent.stream.open", {{}}) as AgentStreamOpenResponse;
     const composed = composeAgent(this.call("agent.request.compose", composeInput(request, handlers)) as JsonObject, handlers);
@@ -289,7 +289,7 @@ class ClassesMixin:
   }}
 
   /** The asynchronous counterpart of `agentStream`. */
-  async agentStreamAsync(request: AgentRunRequest = {{}}, handlers: AgentHandlers = {{}}, signal?: AbortSignal): Promise<AgentStream> {{
+  async agentStreamAsync(request: AgentRunRequest, handlers: AgentHandlers, signal?: AbortSignal): Promise<AgentStream> {{
     this.requireOpen();
     const opened = (await this.callAsync("agent.stream.open", {{}})) as AgentStreamOpenResponse;
     const composed = composeAgent((await this.callAsync("agent.request.compose", composeInput(request, handlers))) as JsonObject, handlers);
@@ -370,11 +370,11 @@ function reserved(name: string, routes: Handlers | undefined, field: string, sub
 export function composeAgent(composed: JsonObject, handlers: AgentHandlers): Composed {{
   const order = listOf(composed["primitive_order"] as unknown[]).map(String);
 @@LISTS@@
-  const given = CALLBACKS.filter(([field]) => (handlers as Record<string, unknown>)[field] !== undefined);
+  const given = CALLBACKS.filter(([field]) => (handlers as unknown as Record<string, unknown>)[field] !== undefined);
   const routes: Handlers = {{
 @@ROUTES@@
     ...reserved({lit(per['callback'])}, handlers.{camel(per['name'])}, {lit(per['select'])}, "host_persistence"),
-    ...Object.fromEntries(given.map(([field, callback]) => [callback, (handlers as Record<string, Routable>)[field]])),
+    ...Object.fromEntries(given.map(([field, callback]) => [callback, (handlers as unknown as Record<string, Routable>)[field]])),
   }};
   return {{ request: composed["request"] as JsonObject, routes, mask: given.reduce((mask, [, , bit]) => mask | bit, 0) }};
 }}
@@ -453,6 +453,26 @@ export class AgentStream {{
 
   private settle(): void {{
     while (this.events !== undefined && !this.ended) this.buffer.push(this.pullPump());
+  }}
+
+  /** Takes the next event (`agent.stream.advance`); the first call starts the run. undefined at the end. */
+  next(): {stream_event} | undefined {{
+    return this.pull() as {stream_event} | undefined;
+  }}
+
+  /** The asynchronous counterpart of `next`. */
+  async nextAsync(): Promise<{stream_event} | undefined> {{
+    return (await this.pullAsync()) as {stream_event} | undefined;
+  }}
+
+  /** Adds `n` to the stream's outstanding demand (`agent.stream.demand`). */
+  request(n: number): AgentStreamDemandResponse {{
+    return this.client.call("agent.stream.demand", {{ stream: this.cell.id(), n }}) as AgentStreamDemandResponse;
+  }}
+
+  /** The asynchronous counterpart of `request`. */
+  async requestAsync(n: number): Promise<AgentStreamDemandResponse> {{
+    return (await this.client.callAsync("agent.stream.demand", {{ stream: this.cell.id(), n }})) as AgentStreamDemandResponse;
   }}
 
   /** The events of the run, until its end. */

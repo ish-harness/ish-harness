@@ -779,7 +779,7 @@ public static partial class Runner
         string persistenceHandle;
         try
         {
-            graphStore = Host.Client().OpenPersistenceConnector(
+            graphStore = Host.SharedClient().OpenPersistenceConnector(
                 Host.Typed<PersistenceOpenConnectorRequest>(Js.Obj(("mode", "Memory"), ("capacity", 128), ("overflow_policy", "Reject"))),
                 graphConnector.Handler(),
                 null);

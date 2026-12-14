@@ -145,25 +145,42 @@ class Emitter(ClassesMixin):
     def error_rs(self) -> str:
         e = self.d["errors"]
         classes = e["classes"]
-        variants = "".join(f"    {c},\n" for c in classes)
-        code_rows = "".join(f'    ({json.dumps(code)}, ErrorType::{cls}),\n' for code, cls in e["codes"].items())
-        class_rows = "".join(f'    (ErrorType::{c}, "{c}Error", {json.dumps(v["codes"][0])}),\n' for c, v in classes.items())
-        detail_structs, ctors = [], []
+        code_rows = "".join(f'    ({json.dumps(code)}, "{cls}Error"),\n' for code, cls in e["codes"].items())
         kinds = {"string": "String", "integer": "i64", "number": "Float", "boolean": "bool", "object": "BTreeMap<String, Json>", "array": "Vec<Json>"}
+        class_blocks = []
         for c, v in classes.items():
-            if not v["details"]:
-                continue
-            fields = []
-            for member, spec in v["details"].items():
-                ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
-                ts = [x for x in ts if x != "null"]
-                ty = kinds[ts[0]] if len(ts) == 1 else "Json"
-                fields.append(f"    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub {ident(snake_words(member))}: Option<{ty}>,\n")
-            detail_structs.append(f"#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]\n/// The details members of an {c} error.\npub struct {c}Details {{\n{''.join(fields)}}}\n\n")
-            ctors.append(f"    /// An {c} error (code {v['codes'][0]}) with typed details.\n    pub fn {snake_words(c)}(message: impl Into<String>, details: {c}Details) -> Error {{\n"
-                         f"        Error::with_details(Some({json.dumps(v['codes'][0])}), message, serde_json::to_value(details).unwrap_or(Json::Null))\n    }}\n\n"
-                         f"    /// The typed details of an {c} error; absent or mistyped members read as None.\n    pub fn {snake_words(c)}_details(&self) -> Option<{c}Details> {{\n"
-                         f"        (self.error_type() == Some(ErrorType::{c})).then(|| serde_json::from_value(self.details.clone()).unwrap_or_default())\n    }}\n\n")
+            code = v["codes"][0]
+            name = f"{c}Error"
+            block = [doc(v["doc"])]
+            block.append(f"#[derive(Debug, Clone)]\npub struct {name}(pub Error);\n\n")
+            block.append(f"impl std::ops::Deref for {name} {{\n    type Target = Error;\n\n    fn deref(&self) -> &Error {{\n        &self.0\n    }}\n}}\n\n")
+            block.append(f"impl fmt::Display for {name} {{\n    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {{\n        self.0.fmt(f)\n    }}\n}}\n\n")
+            block.append(f"impl std::error::Error for {name} {{\n    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {{\n        std::error::Error::source(&self.0)\n    }}\n}}\n\n")
+            block.append(f"impl From<{name}> for Error {{\n    fn from(error: {name}) -> Error {{\n        error.0\n    }}\n}}\n\n")
+            if v["details"]:
+                fields = []
+                for member, spec in v["details"].items():
+                    ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
+                    ts = [x for x in ts if x != "null"]
+                    ty = kinds[ts[0]] if len(ts) == 1 else "Json"
+                    fields.append(f"    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub {ident(snake_words(member))}: Option<{ty}>,\n")
+                block.append(f"#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]\n/// The details members of an {c} error.\n"
+                             f"pub struct {c}Details {{\n{''.join(fields)}}}\n\n")
+                new_ctor = (f"    /// An {c} error (code {code}) with typed details.\n    pub fn new(message: impl Into<String>, details: {c}Details) -> {name} {{\n"
+                            f"        {name}(Error::with_details(Some({json.dumps(code)}), message, serde_json::to_value(details).unwrap_or(Json::Null)))\n    }}\n\n")
+                typed = (f"    /// The typed details; absent or mistyped members read as None.\n    pub fn typed_details(&self) -> {c}Details {{\n"
+                         f"        serde_json::from_value(self.0.details.clone()).unwrap_or_default()\n    }}\n\n")
+            else:
+                new_ctor = (f"    /// An {c} error (code {code}).\n    pub fn new(message: impl Into<String>) -> {name} {{\n"
+                            f"        {name}(Error::new(Some({json.dumps(code)}), message))\n    }}\n\n")
+                typed = ""
+            codes = ", ".join(json.dumps(x) for x in v["codes"])
+            block.append(f"impl {name} {{\n{new_ctor}"
+                         f"    /// The error as this class; None when its code belongs to another class.\n    pub fn from_error(error: &Error) -> Option<{name}> {{\n"
+                         f"        (error.r#type() == \"{name}\").then(|| {name}(error.clone()))\n    }}\n\n"
+                         f"    /// The stable codes of this class.\n    pub const CODES: &'static [&'static str] = &[{codes}];\n\n"
+                         f"{typed}}}\n\n")
+            class_blocks.append("".join(block))
         return BANNER + f'''#![allow(clippy::all, missing_docs)]
 
 use crate::runtime::{{Float, Json, Session}};
@@ -172,35 +189,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
-/// The error classes of the Rust-owned catalogue (error-codes.json), one per error type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ErrorType {{
-{variants}}}
-
-/// Every stable error code and its class (error-codes.json).
-const CODES: &[(&str, ErrorType)] = &[
+/// Every stable error code and the name of its class (error-codes.json).
+const CODES: &[(&str, &str)] = &[
 {code_rows}];
-
-/// Every class with its name (`<Type>Error`) and first code (error-codes.json).
-const CLASSES: &[(ErrorType, &str, &str)] = &[
-{class_rows}];
-
-impl ErrorType {{
-    /// The class of a stable error code.
-    pub fn of_code(code: &str) -> Option<ErrorType> {{
-        CODES.iter().find(|row| row.0 == code).map(|row| row.1)
-    }}
-
-    /// The class name (`<Type>Error`).
-    pub fn class_name(self) -> &'static str {{
-        CLASSES.iter().find(|row| row.0 == self).map_or("IshError", |row| row.1)
-    }}
-
-    /// The first code of the class.
-    pub fn first_code(self) -> &'static str {{
-        CLASSES.iter().find(|row| row.0 == self).map_or("", |row| row.2)
-    }}
-}}
 
 /// The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object).
 #[derive(Debug, Clone)]
@@ -223,7 +214,7 @@ impl std::error::Error for Error {{
     }}
 }}
 
-{''.join(detail_structs)}impl Error {{
+{''.join(class_blocks)}impl Error {{
     /// An error with a code (or none) and a message.
     pub fn new(code: Option<&str>, message: impl Into<String>) -> Error {{
         Error::with_details(code, message, Json::Object(Default::default()))
@@ -263,13 +254,10 @@ impl std::error::Error for Error {{
         self.cause.as_deref()
     }}
 
-    /// The class of the error's code.
-    pub fn error_type(&self) -> Option<ErrorType> {{
-        self.code.as_deref().and_then(ErrorType::of_code)
-    }}
-
-    pub(crate) fn type_name(&self) -> &'static str {{
-        self.error_type().map(ErrorType::class_name).unwrap_or("IshError")
+    /// The class name of the error's code (`<Type>Error`); `IshError` for an unknown or absent code.
+    pub fn r#type(&self) -> &'static str {{
+        let code = self.code.as_deref();
+        CODES.iter().find(|row| Some(row.0) == code).map_or("IshError", |row| row.1)
     }}
 
     pub(crate) fn from_envelope(envelope: &Json) -> Error {{
@@ -287,8 +275,7 @@ impl std::error::Error for Error {{
         }}
         self
     }}
-
-{''.join(ctors)}}}
+}}
 '''
 
     # ---- handlers ----

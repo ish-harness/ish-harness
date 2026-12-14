@@ -254,6 +254,8 @@ def brace_api(path: Path, lang: str) -> list[str]:
     """C# and Java: public declarations, with record/constructor headers joined across lines. Members of a public
     interface and the constants of a public enum are public without a modifier and are recorded too."""
     text = path.read_text(encoding="utf-8")
+    if lang == "csharp":  # a brace inside a string literal (an interpolated `$"{{...}}"`) is not a block brace
+        text = re.sub(r'"(?:\\.|[^"\\\n])*"', '""', text)
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     text = re.sub(r"//[^\n]*", "", text)
     out: list[str] = []
@@ -495,7 +497,7 @@ RUST_ITEM = re.compile(r"^pub (?:(async) )?(?:(?:const|unsafe|extern \S+) )*(fn|
 
 def fn_line(header: str, owner: str) -> str:
     """`[async ]fn ish.[Owner::]name(params) -> R`, generic parameters replaced by `impl <bound>`."""
-    m = re.match(r"^pub (async )?fn (\w+)", header)
+    m = re.match(r"^pub (async )?fn (?:r#)?(\w+)", header)
     is_async, name = m.group(1) or "", m.group(2)
     rest = header[m.end():]
     generics = {}
@@ -581,7 +583,7 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
                 else:
                     out.add(f"struct ish.{name}")
                 for f in rust_split(rust_squash(body or "")):
-                    fm = re.match(r"^pub (\w+): (.*)$", f)
+                    fm = re.match(r"^pub (?:r#)?(\w+): (.*)$", f)
                     if fm:
                         out.add(f"field ish.{name}.{fm.group(1)}: {fm.group(2)}")
             elif kind == "enum":
@@ -602,10 +604,10 @@ def rust_api(src: Path = SOURCES["rust"][0]) -> list[str]:
     for header, body in pending_impls:
         im = re.match(r"^impl (\w+)$", header)  # inherent impls only; trait impls are the trait's API
         tm = re.match(r"^impl ([\w:]+) for (\w+)$", header)
-        if tm and tm.group(2) in public_types and tm.group(1) in ("Iterator",):
+        if tm and tm.group(2) in public_types and tm.group(1) in ("Iterator", "futures::Stream"):
             for h, _ in rust_items(body):
                 if h.startswith("type Item = "):
-                    out.add(f"impl ish.{tm.group(2)}: {tm.group(1)}<Item = {h[len('type Item = '):]}>")
+                    out.add(f"impl ish.{tm.group(2)}: {tm.group(1).split('::')[-1]}<Item = {h[len('type Item = '):]}>")
             continue
         if not im or im.group(1) not in public_types:
             continue

@@ -10,32 +10,32 @@ import java.util.concurrent.CompletableFuture;
 
 /** The McpServer class: mcp_server. */
 public final class McpServer implements AutoCloseable {
-  private final IshClient client;
+  private final Client client;
   private final HandleCell handle;
 
-  private McpServer(IshClient client, HandleCell handle) {
+  private McpServer(Client client, HandleCell handle) {
     this.client = client;
     this.handle = handle;
   }
 
   /** Creates the handle (`mcp.server.create`) and owns it. */
-  public static McpServer create(IshClient client, McpServerCreateRequest request) {
+  public static McpServer create(Client client, McpServerCreateRequest request) {
     McpServerCreateResponse response = client.call("mcp.server.create", Json.enc(request, McpServerCreateRequest::encode), McpServerCreateResponse::decode);
     return new McpServer(client, new HandleCell(client, response.handle(), true, "McpServer"));
   }
 
   /** The async counterpart of `create`. */
-  public static CompletableFuture<McpServer> createAsync(IshClient client, McpServerCreateRequest request) {
+  public static CompletableFuture<McpServer> createAsync(Client client, McpServerCreateRequest request) {
     return client.async(() -> create(client, request));
   }
 
   /** Wraps a handle the host already holds; `close` releases it. */
-  public static McpServer attach(IshClient client, String handle) {
+  public static McpServer attach(Client client, String handle) {
     return new McpServer(client, new HandleCell(client, handle, true, "McpServer"));
   }
 
   /** The handle this class is bound to. */
-  public String handle() {
+  public String handleId() {
     return handle.id();
   }
 
@@ -79,7 +79,7 @@ public final class McpServer implements AutoCloseable {
     return client.async(() -> register(request));
   }
 
-  private McpServerHandleResponse handleImpl(McpServerHandleRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private McpServerHandleResponse handleImpl(McpServerHandleRequest request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {
     McpServerHandleRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpServerHandleRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpServerHandleResponse response = McpServerHandleResponse.decode(client.runHandlers("mcp.server.handle", Json.enc(prepared, McpServerHandleRequest::encode), handlers, cancel, allowAsync));
@@ -87,16 +87,16 @@ public final class McpServer implements AutoCloseable {
   }
 
   /** `handle`: the request, the handlers by registered name and the cancellation primitive. */
-  public McpServerHandleResponse handle(McpServerHandleRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public McpServerHandleResponse handle(McpServerHandleRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
     return handleImpl(request, handlers, cancel, false);
   }
 
   /** The async counterpart of `handle`. */
-  public CompletableFuture<McpServerHandleResponse> handleAsync(McpServerHandleRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public CompletableFuture<McpServerHandleResponse> handleAsync(McpServerHandleRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
     return client.async(() -> handleImpl(request, handlers, cancel, true));
   }
 
-  private McpServerServeStdioResponse serveStdioImpl(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {
+  private McpServerServeStdioResponse serveStdioImpl(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {
     McpServerServeStdioRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpServerServeStdioRequest.builder().build()).toBuilder()
         .handle(handle.id()).build();
     McpServerServeStdioResponse response = McpServerServeStdioResponse.decode(client.runHandlers("mcp.server.serve_stdio", Json.enc(prepared, McpServerServeStdioRequest::encode), handlers, cancel, allowAsync));
@@ -104,12 +104,12 @@ public final class McpServer implements AutoCloseable {
   }
 
   /** `serve_stdio`: the request, the handlers by registered name and the cancellation primitive. */
-  public McpServerServeStdioResponse serveStdio(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public McpServerServeStdioResponse serveStdio(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
     return serveStdioImpl(request, handlers, cancel, false);
   }
 
   /** The async counterpart of `serve_stdio`. */
-  public CompletableFuture<McpServerServeStdioResponse> serveStdioAsync(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel) {
+  public CompletableFuture<McpServerServeStdioResponse> serveStdioAsync(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, Cancellation cancel) {
     return client.async(() -> serveStdioImpl(request, handlers, cancel, true));
   }
 }

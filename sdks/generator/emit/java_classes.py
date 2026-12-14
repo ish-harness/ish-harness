@@ -7,7 +7,64 @@ from java_util import BANNER, PKG, SCALARS, ident, javadoc, lit, pascal
 HEAD = BANNER + f"package {PKG};\n\n"
 IMPORTS = ("import com.fasterxml.jackson.databind.JsonNode;\nimport com.fasterxml.jackson.databind.node.ArrayNode;\nimport com.fasterxml.jackson.databind.node.NullNode;\n"
            "import com.fasterxml.jackson.databind.node.ObjectNode;\nimport java.util.*;\nimport java.util.concurrent.CompletableFuture;\n\n")
-CANCEL = "CompletableFuture<Void> cancel"
+CANCEL = "Cancellation cancel"
+
+
+AITER = """\
+  /** Asynchronous iteration: a publisher whose subscriber pulls one event through `nextAsync` for every unit it requests. */
+  public Flow.Publisher<EVT> aiter() {
+    return subscriber -> subscriber.onSubscribe(new Pulls(subscriber));
+  }
+
+  /** One subscriber's pulls: each unit of demand is one `nextAsync`; the end of the stream completes the subscriber. */
+  private final class Pulls implements Flow.Subscription {
+    private final Flow.Subscriber<? super EVT> subscriber;
+    private final AtomicLong demand = new AtomicLong();
+    private final AtomicBoolean running = new AtomicBoolean();
+    private volatile boolean stopped;
+
+    Pulls(Flow.Subscriber<? super EVT> subscriber) {
+      this.subscriber = subscriber;
+    }
+
+    @Override
+    public void request(long n) {
+      demand.addAndGet(n);
+      drain();
+    }
+
+    @Override
+    public void cancel() {
+      stopped = true;
+    }
+
+    private void drain() {
+      Optional.of(running).filter(flag -> flag.compareAndSet(false, true)).ifPresent(flag -> nextAsync().whenComplete(this::deliver));
+    }
+
+    private void deliver(Optional<EVT> event, Throwable error) {
+      Optional.ofNullable(error).ifPresentOrElse(this::fail, () -> event.ifPresentOrElse(this::emit, this::finish));
+    }
+
+    private void emit(EVT item) {
+      Optional.of(this).filter(pulls -> !pulls.stopped).ifPresent(pulls -> subscriber.onNext(item));
+      boolean more = !stopped && demand.decrementAndGet() > 0;
+      running.set(false);
+      Optional.of(more).filter(again -> again).ifPresent(again -> drain());
+    }
+
+    private void fail(Throwable error) {
+      stopped = true;
+      subscriber.onError(error);
+    }
+
+    private void finish() {
+      stopped = true;
+      subscriber.onComplete();
+    }
+  }
+}
+"""
 
 
 class ClassesMixin:
@@ -98,8 +155,8 @@ class ClassesMixin:
         files_extra = {}
         if has_opts:
             files_extra[f"{n}Options.java"] = self.opt_record(f"{n}Options", opt_items, f"Values the constructor of `{n}` carries and a request that leaves them unset gets.")
-        fields = ["  private final IshClient client;\n", "  private final HandleCell handle;\n"]
-        ctor_params = ["IshClient client", "HandleCell handle"]
+        fields = ["  private final Client client;\n", "  private final HandleCell handle;\n"]
+        ctor_params = ["Client client", "HandleCell handle"]
         ctor_body = ["    this.client = client;\n", "    this.handle = handle;\n"]
         if has_opts:
             fields.append(f"  private final {n}Options options;\n")
@@ -120,18 +177,21 @@ class ClassesMixin:
             hf = self.member(rs, "handle")
             handle_expr = ("response.handle().orElseThrow(() -> IshException.library(\"the creator answered no handle\"))" if self.is_optional(self.T[rs], hf) else "response.handle()")
             created_arg_create = ", response" if f["properties"] else ""
-            body.append(f"  /** Creates the handle (`{creator['op']}`) and owns it. */\n  public static {n} create(IshClient client, {rq} request{opts_param}) {{\n"
+            body.append(f"  /** Creates the handle (`{creator['op']}`) and owns it. */\n  public static {n} create(Client client, {rq} request{opts_param}) {{\n"
                         f"    {rs} response = client.call({lit(creator['op'])}, {self.encode_expr(rq, 'request')}, {rs}::decode);\n"
                         f"    return new {n}(client, new HandleCell(client, {handle_expr}, true, {lit(n)}){opts_arg}{created_arg_create});\n  }}\n\n"
-                        f"  /** The async counterpart of `create`. */\n  public static CompletableFuture<{n}> createAsync(IshClient client, {rq} request{opts_param}) {{\n"
+                        f"  /** The async counterpart of `create`. */\n  public static CompletableFuture<{n}> createAsync(Client client, {rq} request{opts_param}) {{\n"
                         f"    return client.async(() -> create(client, request{opts_arg}));\n  }}\n\n")
         if f["handle_kind"]:
-            body.append(f"  /** Wraps a handle the host already holds; `close` releases it. */\n  public static {n} attach(IshClient client, String handle{opts_param}) {{\n"
+            body.append(f"  /** Wraps a handle the host already holds; `close` releases it. */\n  public static {n} attach(Client client, String handle{opts_param}) {{\n"
                         f"    return new {n}(client, new HandleCell(client, handle, true, {lit(n)}){opts_arg}{created_arg});\n  }}\n\n")
         if f["uses_handle"]:
-            body.append(f"  /** Borrows a handle another class owns; `close` never releases it. */\n  public static {n} borrow(IshClient client, String handle{opts_param}) {{\n"
+            body.append(f"  /** Borrows a handle another class owns; `close` never releases it. */\n  public static {n} borrow(Client client, String handle{opts_param}) {{\n"
                         f"    return new {n}(client, new HandleCell(client, handle, false, {lit(n)}){opts_arg}{created_arg});\n  }}\n\n")
-        body.append("  /** The handle this class is bound to. */\n  public String handle() {\n    return handle.id();\n  }\n\n"
+        if not f["handle_kind"] and not f["uses_handle"] and not creator:
+            body.append(f"  /** A {n} over the client: it has no handle of its own, so `close` releases nothing. */\n  public {n}(Client client{opts_param}) {{\n"
+                        f"    this(client, new HandleCell(client, \"\", false, {lit(n)}){opts_arg});\n  }}\n\n")
+        body.append("  /** The handle this class is bound to. */\n  public String handleId() {\n    return handle.id();\n  }\n\n"
                     "  /** Releases the handle when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error. */\n  @Override\n  public void close() {\n    handle.close();\n  }\n\n"
                     "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return client.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n")
         if f["host_engine"]:
@@ -151,7 +211,7 @@ class ClassesMixin:
             body.append(self.dynamic_method(f, m, has_opts))
         if f["graph"]:
             body.append(self.graph_methods(f, has_opts))
-        text = (HEAD + IMPORTS + javadoc(f"The {n} class: {f['handle_kind'] or 'uses the handle of ' + str(f['owner_kind'])}.") +
+        text = (HEAD + IMPORTS + javadoc(f"The {n} class: {f['handle_kind'] or ('uses the handle of ' + str(f['owner_kind']) if f['owner_kind'] else 'has no handle of its own')}.") +
                 f"public final class {n} implements AutoCloseable {{\n{''.join(fields)}\n{''.join(body).rstrip()}\n}}\n")
         return {f"{n}.java": text, **files_extra}
 
@@ -177,12 +237,23 @@ class ClassesMixin:
     def boxed(self, ty: str) -> str:
         return ty
 
+    def prefix_overloads(self, name: str, rt: str, future: str, request: str, fixed: list[tuple[str, str]], optional: list[tuple[str, str]], doc: str) -> str:
+        """Java has no default arguments: one overload per shorter prefix of the optional trailing parameters (each passed as null), blocking and async."""
+        out = []
+        for count in range(len(optional)):
+            given = optional[:count]
+            params = ", ".join([f"{request} request", *[f"{t} {n}" for t, n in fixed], *[f"{t} {n}" for t, n in given], "Cancellation cancel"])
+            args = ", ".join(["request", *[n for _, n in fixed], *[n for _, n in given], *["null"] * (len(optional) - count), "cancel"])
+            out.append(f"  /** {doc} */\n  public {rt} {name}({params}) {{\n    {'' if rt == 'void' else 'return '}{name}({args});\n  }}\n\n"
+                       f"  /** The async counterpart of `{name}`. */\n  public {future} {name}Async({params}) {{\n    return {name}Async({args});\n  }}\n\n")
+        return "".join(out)
+
     def handler_method(self, f, m, name, rq, rt, extract, prepared, var) -> str:
         params = "".join(f", ToolHandler {ident(h)}" for h in m["handlers"])
         use = "".join(f", {ident(h)}" for h in m["handlers"])
         engine = f.get("host_engine")
         puts = "".join(
-            f"    IshClient.put(handlers, {lit(h)}, " + (f"Optional.ofNullable({ident(h)}).or(() -> Optional.ofNullable(engine)).orElse(null)" if engine == h else ident(h)) + ");\n"
+            f"    Client.put(handlers, {lit(h)}, " + (f"Optional.ofNullable({ident(h)}).or(() -> Optional.ofNullable(engine)).orElse(null)" if engine == h else ident(h)) + ");\n"
             for h in m["handlers"])
         call = f"client.runHandlers({lit(m['op'])}, {self.encode_expr(m['request'], var)}, handlers, cancel, allowAsync)"
         decode = f"{self.resp_ty(m['response'])}.decode({call})" if m["response"] else call
@@ -193,7 +264,8 @@ class ClassesMixin:
         return (f"  private {rt} {name}Impl({rq} request{params}, {CANCEL}, boolean allowAsync) {{\n{prepared}    Map<String, ToolHandler> handlers = new LinkedHashMap<>();\n{puts}{sync}  }}\n\n"
                 f"  /** `{m['name']}` with the handlers it names (each optional) and the cancellation primitive. */\n  public {rt} {name}({rq} request{params}, {CANCEL}) {{\n"
                 f"    {'' if rt == 'void' else 'return '}{name}Impl(request{use}, cancel, false);\n  }}\n\n"
-                f"  /** The async counterpart of `{m['name']}`. */\n  public {future} {name}Async({rq} request{params}, {CANCEL}) {{\n    return {lam};\n  }}\n\n")
+                f"  /** The async counterpart of `{m['name']}`. */\n  public {future} {name}Async({rq} request{params}, {CANCEL}) {{\n    return {lam};\n  }}\n\n"
+                + self.prefix_overloads(name, rt, future, rq, [], [("ToolHandler", ident(h)) for h in m["handlers"]], f"`{m['name']}` with only the first handlers given."))
 
     def completion_of(self, entry: str) -> tuple[dict, str]:
         e = self.d["entries"][entry.removeprefix("ish_ffi_")]
@@ -210,12 +282,12 @@ class ClassesMixin:
         reserved = [r.removeprefix("__ish_") for r in c["reserved"]]
         params = "".join(f", ToolHandler {ident(r)}" for r in reserved)
         use = "".join(f", {ident(r)}" for r in reserved)
-        routes = "".join(f"    IshClient.put(routes, \"__ish_{r}\", {ident(r)}, client);\n" for r in reserved)
+        routes = "".join(f"    Client.put(routes, \"__ish_{r}\", {ident(r)}, client);\n" for r in reserved)
         payload = f"{self.encode_expr(rq, var)}"
         if reg_field and self.has_key(rq, reg_field):
             primary = f"{var}.{ident(self.member(rq, by)['name'])}()" if by and self.has_key(rq, by) else "Optional.empty()"
             given = ", ".join(f"{ident(r)} == null ? null : \"__ish_{r}\"" for r in reserved)
-            payload = f"IshClient.withNames({payload}, {lit(reg_field)}, IshClient.names({primary}{', ' + given if given else ''}))"
+            payload = f"Client.withNames({payload}, {lit(reg_field)}, Client.names({primary}{', ' + given if given else ''}))"
         call = f"Calls.run(client, {lit(completion)}, {payload}, new Session(client, routes, handler.route(client), allowAsync, List.of()), cancel, 0)"
         decode = f"{c['response']}.decode({call})" if c["response"] else call
         if rt == "void":
@@ -225,7 +297,8 @@ class ClassesMixin:
         return (f"  private {rt} {name}Impl({rq} request, ToolHandler handler{params}, {CANCEL}, boolean allowAsync) {{\n{prepared}    Map<String, Session.Route> routes = new HashMap<>();\n{routes}{sync}  }}\n\n"
                 f"  /** `{c['name']}`: the request, the host handler that serves every callback and the cancellation primitive. */\n  public {rt} {name}({rq} request, ToolHandler handler{params}, {CANCEL}) {{\n"
                 f"    {'' if rt == 'void' else 'return '}{name}Impl(request, handler{use}, cancel, false);\n  }}\n\n"
-                f"  /** The async counterpart of `{c['name']}`. */\n  public {future} {name}Async({rq} request, ToolHandler handler{params}, {CANCEL}) {{\n    return {lam};\n  }}\n\n")
+                f"  /** The async counterpart of `{c['name']}`. */\n  public {future} {name}Async({rq} request, ToolHandler handler{params}, {CANCEL}) {{\n    return {lam};\n  }}\n\n"
+                + self.prefix_overloads(name, rt, future, rq, [("ToolHandler", "handler")], [("ToolHandler", ident(r)) for r in reserved], f"`{c['name']}` with only the first reserved handlers given."))
 
     def dynamic_method(self, f: dict, m: dict, has_opts: bool) -> str:
         name, rq = ident(m["name"]), m["request"]
@@ -252,12 +325,13 @@ class ClassesMixin:
                 f"    return client.call({lit(g['validate_op'])}, {self.encode_expr(vrq, vvar)}, {vrs}::decode);\n  }}\n\n"
                 f"  /** The async counterpart of `validateGraph`. */\n  public CompletableFuture<{vrs}> validateGraphAsync({vrq} request) {{\n    return client.async(() -> validateGraph(request));\n  }}\n\n"
                 f"  private {rs} runGraphImpl({rq} request, Map<String, ToolHandler> handlers, ToolHandler fallback, {CANCEL}, boolean allowAsync) {{\n{prepared}"
-                f"    JsonNode payload = IshClient.graphPayload({self.encode_expr(rq, var)}, {lit(reg['key'])}, handlers, fallback);\n"
-                f"    return {rs}.decode(Calls.run(client, {lit(completion)}, payload, new Session(client, IshClient.routes(client, handlers), IshClient.fallback(client, fallback), allowAsync, List.of()), cancel, 0));\n  }}\n\n"
+                f"    JsonNode payload = Client.graphPayload({self.encode_expr(rq, var)}, {lit(reg['key'])}, handlers, fallback);\n"
+                f"    return {rs}.decode(Calls.run(client, {lit(completion)}, payload, new Session(client, Client.routes(client, handlers), Client.fallback(client, fallback), allowAsync, List.of()), cancel, 0));\n  }}\n\n"
                 f"  /** Runs the graph with one step handler per node handler name, an optional fallback handler and the cancellation primitive. */\n"
                 f"  public {rs} runGraph({rq} request, Map<String, ToolHandler> handlers, ToolHandler fallback, {CANCEL}) {{\n    return runGraphImpl(request, handlers, fallback, cancel, false);\n  }}\n\n"
                 f"  /** The async counterpart of `runGraph`. */\n  public CompletableFuture<{rs}> runGraphAsync({rq} request, Map<String, ToolHandler> handlers, ToolHandler fallback, {CANCEL}) {{\n"
-                f"    return client.async(() -> runGraphImpl(request, handlers, fallback, cancel, true));\n  }}\n\n")
+                f"    return client.async(() -> runGraphImpl(request, handlers, fallback, cancel, true));\n  }}\n\n"
+                + self.prefix_overloads("runGraph", rs, f"CompletableFuture<{rs}>", rq, [("Map<String, ToolHandler>", "handlers")], [("ToolHandler", "fallback")], "Runs the graph without a fallback handler."))
 
     def facade_files(self) -> dict[str, str]:
         out = {}
@@ -283,10 +357,10 @@ class ClassesMixin:
                 sync, future, lam = f"{prepared}    {self.resp_ty(m['response'])} response = {call};\n    return {extract};\n", f"CompletableFuture<{rt}>", f"client.async(() -> {name}(request))"
             methods.append(javadoc(m["doc"], "  ") + f"  public {rt} {name}({rq} request) {{\n{sync}  }}\n\n"
                            f"  /** The async counterpart of `{m['name']}`. */\n  public {future} {name}Async({rq} request) {{\n    return {lam};\n  }}\n\n")
-        return (HEAD + IMPORTS + javadoc(c["doc"]) + f"public final class {n} implements AutoCloseable {{\n  private final IshClient client;\n  private final HandleCell handle;\n  private final {c['response']} opened;\n\n"
-                f"  {n}(IshClient client, HandleCell handle, {c['response']} opened) {{\n    this.client = client;\n    this.handle = handle;\n    this.opened = opened;\n  }}\n\n"
+        return (HEAD + IMPORTS + javadoc(c["doc"]) + f"public final class {n} implements AutoCloseable {{\n  private final Client client;\n  private final HandleCell handle;\n  private final {c['response']} opened;\n\n"
+                f"  {n}(Client client, HandleCell handle, {c['response']} opened) {{\n    this.client = client;\n    this.handle = handle;\n    this.opened = opened;\n  }}\n\n"
                 f"  /** The open call's answer, as Rust gave it. */\n  public {c['response']} opened() {{\n    return opened;\n  }}\n\n"
-                f"  /** The handle of the opened object. */\n  public String handle() {{\n    return handle.id();\n  }}\n\n"
+                f"  /** The handle of the opened object. */\n  public String handleId() {{\n    return handle.id();\n  }}\n\n"
                 f"  /** Releases the handle; Rust ends the host session with its closed notice. Idempotent. */\n  @Override\n  public void close() {{\n    handle.close();\n  }}\n\n"
                 f"  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {{\n    return client.async(() -> {{\n      close();\n      return null;\n    }});\n  }}\n\n"
                 + "".join(methods).rstrip() + "\n}\n")
@@ -303,7 +377,7 @@ class ClassesMixin:
             handle_expr = ("response.handle().orElseThrow(() -> IshException.library(\"the open call answered no handle\"))" if self.is_optional(self.T[creator_resp], hf) else "response.handle()")
             fixed = ""
             if h.get("fixed"):
-                fixed = f"    IshClient.only(this, handlers, List.of({', '.join(lit(x) for x in h['fixed'])}));\n"
+                fixed = f"    Client.only(this, handlers, List.of({', '.join(lit(x) for x in h['fixed'])}));\n"
             builder_name = ident(names_field["name"])
             out.append(
                 f"  /** {c['doc']} The handlers' names are the request's `{h['names_field']}`. */\n  public {n} {self.camel_open(c['open'])}({c['request']} request, Map<String, ToolHandler> handlers) {{\n    requireOpen();\n{fixed}"
@@ -328,11 +402,13 @@ class ClassesMixin:
         name = ident(c["open"])
         return (f"  /** {c['doc']} */\n  public PersistenceStore {name}({rq} request, StorageHandler storage, StorageCloseHandler storageClose) {{\n    requireOpen();\n"
                 f"    Session session = new Session(this, Map.of(\"__ish_storage\", storage.route(this)), null, true, List.of({lit(c['close_notice'])}));\n"
-                f"    Optional.ofNullable(storageClose).ifPresent(close -> session.onClosed(() -> IshClient.closeStorage(this, close)));\n"
+                f"    Optional.ofNullable(storageClose).ifPresent(close -> session.onClosed(() -> Client.closeStorage(this, close)));\n"
                 f"    {resp} response = {resp}.decode(Calls.open(this, {lit(c['entry'])}, {self.encode_expr(rq, 'request')}, session));\n"
                 f"    return PersistenceStore.attach(this, {handle_expr});\n  }}\n\n"
+                f"  /** `{name}` without a storage close handler. */\n  public PersistenceStore {name}({rq} request, StorageHandler storage) {{\n    return {name}(request, storage, null);\n  }}\n\n"
                 f"  /** The async counterpart of `{name}`. */\n  public CompletableFuture<PersistenceStore> {name}Async({rq} request, StorageHandler storage, StorageCloseHandler storageClose) {{\n"
-                f"    return async(() -> {name}(request, storage, storageClose));\n  }}\n\n")
+                f"    return async(() -> {name}(request, storage, storageClose));\n  }}\n\n"
+                f"  /** The async counterpart of `{name}`, without a storage close handler. */\n  public CompletableFuture<PersistenceStore> {name}Async({rq} request, StorageHandler storage) {{\n    return {name}Async(request, storage, null);\n  }}\n\n")
 
     # ---- the agent entry points ----
     def agent_files(self) -> dict[str, str]:
@@ -370,7 +446,7 @@ class ClassesMixin:
         lists = [f for f in ah["fields"] if f.get("list")]
         mask_rows = "".join(
             f"    handlers.{ident(f['name'])}().ifPresent(handler -> routes.put({lit(f['callback'])}, handler.route(client)));\n" for f in ah["fields"] if f.get("mask"))
-        mask_expr = " | ".join(f"IshClient.bit(handlers.{ident(f['name'])}(), {f['mask']})" for f in ah["fields"] if f.get("mask"))
+        mask_expr = " | ".join(f"Client.bit(handlers.{ident(f['name'])}(), {f['mask']})" for f in ah["fields"] if f.get("mask"))
         return (HEAD + IMPORTS + "/** Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names. */\nfinal class Agents {\n"
                 "  /** The composed request, the routes by callback name and the handler mask. */\n  record Composed(JsonNode request, Map<String, Session.Route> routes, int mask) {}\n\n"
                 "  private Agents() {}\n\n"
@@ -389,7 +465,7 @@ class ClassesMixin:
                 "    run.handlers().model().ifPresent(model -> models.add(provider(\"model_provider\", config)));\n"
                 "    run.handlers().draftModel().ifPresent(model -> models.add(provider(\"draft_model_provider\", config)));\n    return models;\n  }\n\n"
                 "  /** One agent run's request and handlers. */\n  record AgentRun(AgentRunRequest request, AgentHandlers handlers) {}\n\n"
-                "  static Composed compose(IshClient client, AgentRunRequest request, AgentHandlers handlers) {\n"
+                "  static Composed compose(Client client, AgentRunRequest request, AgentHandlers handlers) {\n"
                 "    AgentRun run = new AgentRun(request, handlers);\n    ObjectNode payload = Json.object();\n    payload.set(\"request\", AgentRunRequest.encode(request));\n    payload.set(\"host\", host(run));\n"
                 "    JsonNode composed = client.callValue(\"agent.request.compose\", payload);\n"
                 "    List<String> order = Json.readList(Json::asString).apply(composed.path(\"primitive_order\"));\n"
@@ -397,21 +473,21 @@ class ClassesMixin:
                 "    List<ToolHandler> table = new ArrayList<>();\n    List<Boolean> served = new ArrayList<>();\n"
                 + "".join(f"    handlers.{ident(f['name'])}().forEach(item -> {{\n      table.add(item.handler());\n      served.add({'false' if f['fact'] == 'host_subagent' else 'true'});\n    }});\n" for f in lists) +
                 "    for (int index = 0; index < Math.min(order.size(), table.size()); index++) {\n      assign(client, routes, subagents, order.get(index), table.get(index), served.get(index));\n    }\n"
-                "    IshClient.putIfAny(routes, \"__ish_host_subagent\", subagents, \"subagent_name\", \"subagent\", client);\n"
-                "    IshClient.putIfAny(routes, \"__ish_host_persistence\", handlers.hostPersistence(), \"hook\", \"host_persistence\", client);\n"
+                "    Client.putIfAny(routes, \"__ish_host_subagent\", subagents, \"subagent_name\", \"subagent\", client);\n"
+                "    Client.putIfAny(routes, \"__ish_host_persistence\", handlers.hostPersistence(), \"hook\", \"host_persistence\", client);\n"
                 f"{mask_rows}"
                 f"    return new Composed(composed.path(\"request\"), routes, {mask_expr});\n  }}\n\n"
-                "  private static void assign(IshClient client, Map<String, Session.Route> routes, Map<String, ToolHandler> subagents, String name, ToolHandler handler, boolean tool) {\n"
+                "  private static void assign(Client client, Map<String, Session.Route> routes, Map<String, ToolHandler> subagents, String name, ToolHandler handler, boolean tool) {\n"
                 "    if (tool) {\n      routes.put(name, handler.route(client));\n      return;\n    }\n    subagents.put(name, handler);\n  }\n}\n")
 
     def stream_java(self) -> str:
         ev = self.member("AgentStreamAdvanceResponse", "event")
         evt = self.jty(ev["type"])
-        return (HEAD + IMPORTS + "import java.util.Iterator;\nimport java.util.stream.Stream;\n\n" +
+        return (HEAD + IMPORTS + "import java.util.Iterator;\nimport java.util.concurrent.Flow;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.concurrent.atomic.AtomicLong;\nimport java.util.stream.Stream;\n\n" +
                 javadoc("One Rust pull stream of an agent run: synchronous iteration (iterator), asynchronous iteration (nextAsync), result and close.") +
                 f"public final class AgentStream implements Iterable<{evt}>, AutoCloseable {{\n"
-                "  private final IshClient client;\n  private final HandleCell stream;\n  private final Session session;\n  private final NativeToken token;\n  private volatile boolean ended;\n\n"
-                "  AgentStream(IshClient client, HandleCell stream, Session session, NativeToken token) {\n    this.client = client;\n    this.stream = stream;\n    this.session = session;\n    this.token = token;\n  }\n\n"
+                "  private final Client client;\n  private final HandleCell stream;\n  private final Session session;\n  private final NativeToken token;\n  private volatile boolean ended;\n\n"
+                "  AgentStream(Client client, HandleCell stream, Session session, NativeToken token) {\n    this.client = client;\n    this.stream = stream;\n    this.session = session;\n    this.token = token;\n  }\n\n"
                 f"  /** Takes the next event; empty at the end (`agent.stream.advance`). The first call starts the run. */\n  public Optional<{evt}> next() {{\n"
                 "    AgentStreamAdvanceResponse response = client.agentStreamAdvance(AgentStreamAdvanceRequest.builder().stream(stream.id()).build());\n"
                 "    ended = response.event().isEmpty();\n    return response.event();\n  }\n\n"
@@ -426,7 +502,8 @@ class ClassesMixin:
                 "  /** Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent. */\n  @Override\n  public void close() {\n"
                 "    if (!stream.isClosed()) {\n      client.agentStreamClose(AgentStreamCloseRequest.builder().stream(stream.id()).build());\n    }\n    stream.close();\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return client.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
-                f"  /** Synchronous iteration: calls `next` until the end. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Stream.generate(this::next).takeWhile(Optional::isPresent).map(Optional::get).iterator();\n  }}\n}}\n")
+                f"  /** Synchronous iteration: calls `next` until the end. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Stream.generate(this::next).takeWhile(Optional::isPresent).map(Optional::get).iterator();\n  }}\n\n"
+                + AITER.replace("EVT", evt))
 
     def client_java(self) -> str:
         cl = self.d["runtime"]["client"]
@@ -439,13 +516,13 @@ class ClassesMixin:
         entry = '"ish_ffi_agent_run_completion_v2"'
         return (HEAD + IMPORTS + "import java.util.concurrent.ExecutorService;\nimport java.util.concurrent.Executors;\nimport java.util.concurrent.atomic.AtomicBoolean;\nimport java.util.function.Function;\nimport java.util.function.Supplier;\n\n" +
                 javadoc("The explicit client every class and call belongs to. `close` ends it: every later call fails with Rust's `client_closed` error.") +
-                "public final class IshClient implements AutoCloseable {\n"
+                "public final class Client implements AutoCloseable {\n"
                 "  private static final ExecutorService WORKERS = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory());\n\n"
                 "  private final Native lib;\n  private final AtomicBoolean closed = new AtomicBoolean();\n\n"
-                "  private IshClient(Native lib) {\n    this.lib = lib;\n  }\n\n"
-                "  /** Opens a client: loads the native library (the process's one library) and checks its ABI version. */\n  public static IshClient open(ClientOptions options) {\n"
-                "    return new IshClient(Kernel.load(Optional.ofNullable(options).flatMap(ClientOptions::nativeLibrary).orElse(null)));\n  }\n\n"
-                "  /** The async counterpart of `open`. */\n  public static CompletableFuture<IshClient> openAsync(ClientOptions options) {\n    return CompletableFuture.supplyAsync(() -> open(options), WORKERS);\n  }\n\n"
+                "  private Client(Native lib) {\n    this.lib = lib;\n  }\n\n"
+                "  /** Opens a client: loads the native library (the process's one library) and checks its ABI version. */\n  public static Client open(ClientOptions options) {\n"
+                "    return new Client(Kernel.load(Optional.ofNullable(options).flatMap(ClientOptions::nativeLibrary).orElse(null)));\n  }\n\n"
+                "  /** The async counterpart of `open`. */\n  public static CompletableFuture<Client> openAsync(ClientOptions options) {\n    return CompletableFuture.supplyAsync(() -> open(options), WORKERS);\n  }\n\n"
                 "  /** Closes the client; every later call fails with Rust's `client_closed` error. Idempotent. */\n  @Override\n  public void close() {\n    closed.set(true);\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    close();\n    return CompletableFuture.completedFuture(null);\n  }\n\n"
                 "  /** Whether `close` was called. */\n  public boolean isClosed() {\n    return closed.get();\n  }\n\n"
@@ -461,45 +538,45 @@ class ClassesMixin:
                 "  /** Releases a handle (`handle.close`). */\n  void closeHandle(String id) {\n    ObjectNode payload = Json.object();\n    payload.put(\"handle\", id);\n    Json.open(lib.call(\"handle.close\", Json.text(payload)));\n  }\n\n"
                 "  <R> R call(String operation, JsonNode request, Function<JsonNode, R> decoder) {\n    return decoder.apply(callValue(operation, request));\n  }\n\n"
                 "  JsonNode callValue(String operation, JsonNode request) {\n    requireOpen();\n    return Json.open(lib.call(operation, Json.text(request)));\n  }\n\n"
-                "  /** Runs an operation through the completion call with the named handlers. */\n  JsonNode runHandlers(String operation, JsonNode request, Map<String, ToolHandler> handlers, CompletableFuture<Void> cancel, boolean allowAsync) {\n"
+                "  /** Runs an operation through the completion call with the named handlers. */\n  JsonNode runHandlers(String operation, JsonNode request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {\n"
                 "    requireOpen();\n    ObjectNode payload = Json.object();\n    payload.put(\"operation\", operation);\n    payload.set(\"payload\", withNames(request, \"registered_handlers\", List.copyOf(handlers.keySet())));\n"
                 "    return Calls.run(this, \"ish_ffi_call_with_completion_handlers\", payload, new Session(this, routes(this, handlers), null, allowAsync, List.of()), cancel, 0);\n  }\n\n"
                 "  static JsonNode withNames(JsonNode request, String field, List<String> names) {\n    ObjectNode payload = request.deepCopy();\n    payload.set(field, Json.listOf(Json::str).apply(names));\n    return payload;\n  }\n\n"
                 "  static List<String> names(Optional<String> primary, String... reserved) {\n    List<String> names = new ArrayList<>(primary.stream().toList());\n    Arrays.stream(reserved).filter(Objects::nonNull).forEach(names::add);\n    return names;\n  }\n\n"
-                "  static Map<String, Session.Route> routes(IshClient client, Map<String, ToolHandler> handlers) {\n    Map<String, Session.Route> routes = new HashMap<>();\n    handlers.forEach((name, handler) -> routes.put(name, handler.route(client)));\n    return routes;\n  }\n\n"
-                "  static Session.Route fallback(IshClient client, ToolHandler fallback) {\n    return Optional.ofNullable(fallback).map(handler -> handler.route(client)).orElse(null);\n  }\n\n"
+                "  static Map<String, Session.Route> routes(Client client, Map<String, ToolHandler> handlers) {\n    Map<String, Session.Route> routes = new HashMap<>();\n    handlers.forEach((name, handler) -> routes.put(name, handler.route(client)));\n    return routes;\n  }\n\n"
+                "  static Session.Route fallback(Client client, ToolHandler fallback) {\n    return Optional.ofNullable(fallback).map(handler -> handler.route(client)).orElse(null);\n  }\n\n"
                 "  static JsonNode graphPayload(JsonNode request, String field, Map<String, ToolHandler> handlers, ToolHandler fallback) {\n"
                 "    return fallback == null ? withNames(request, field, List.copyOf(handlers.keySet())) : request;\n  }\n\n"
                 "  static void put(Map<String, ToolHandler> handlers, String name, ToolHandler handler) {\n    Optional.ofNullable(handler).ifPresent(given -> handlers.put(name, given));\n  }\n\n"
-                "  static void put(Map<String, Session.Route> routes, String name, ToolHandler handler, IshClient client) {\n    Optional.ofNullable(handler).ifPresent(given -> routes.put(name, given.route(client)));\n  }\n\n"
+                "  static void put(Map<String, Session.Route> routes, String name, ToolHandler handler, Client client) {\n    Optional.ofNullable(handler).ifPresent(given -> routes.put(name, given.route(client)));\n  }\n\n"
                 "  static int bit(Optional<?> handler, int mask) {\n    return handler.isPresent() ? mask : 0;\n  }\n\n"
-                "  static void putIfAny(Map<String, Session.Route> routes, String callback, Map<String, ToolHandler> handlers, String field, String subject, IshClient client) {\n"
+                "  static void putIfAny(Map<String, Session.Route> routes, String callback, Map<String, ToolHandler> handlers, String field, String subject, Client client) {\n"
                 "    Optional.of(handlers).filter(given -> !given.isEmpty()).ifPresent(given -> routes.put(callback, ToolHandler.selected(client, given, field, subject)));\n  }\n\n"
-                "  static void only(IshClient client, Map<String, ToolHandler> handlers, List<String> fixed) {\n    handlers.keySet().stream().filter(name -> !fixed.contains(name)).findFirst().ifPresent(name -> {\n      throw client.require(\"handler\", \"not_registered\", name);\n    });\n  }\n\n"
-                "  static void closeStorage(IshClient client, StorageCloseHandler close) {\n    try {\n      close.route(client).serve(\"\", NullNode.getInstance(), new CompletableFuture<>(), 0).join();\n    } catch (Exception ignored) {\n      // a storage close hook never raises\n    }\n  }\n\n"
+                "  static void only(Client client, Map<String, ToolHandler> handlers, List<String> fixed) {\n    handlers.keySet().stream().filter(name -> !fixed.contains(name)).findFirst().ifPresent(name -> {\n      throw client.require(\"handler\", \"not_registered\", name);\n    });\n  }\n\n"
+                "  static void closeStorage(Client client, StorageCloseHandler close) {\n    try {\n      close.route(client).serve(\"\", NullNode.getInstance(), new Cancellation(), 0).join();\n    } catch (Exception ignored) {\n      // a storage close hook never raises\n    }\n  }\n\n"
                 + self.agent_client_methods(entry) + self.entry_open_methods() + self.connector_java() + "".join(methods).rstrip() + "\n}\n")
 
     def agent_client_methods(self, entry: str) -> str:
         return (
-            "  private AgentRunResponse agentRunImpl(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel, boolean allowAsync) {\n"
+            "  private AgentRunResponse agentRunImpl(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel, boolean allowAsync) {\n"
             "    requireOpen();\n    Agents.Composed composed = Agents.compose(this, request, handlers);\n"
             "    Session session = new Session(this, composed.routes(), null, allowAsync, List.of());\n"
             f"    return AgentRunResponse.decode(Calls.run(this, {entry}, composed.request(), session, cancel, composed.mask()));\n  }}\n\n"
-            "  /** Runs the agent (`agent.run`): the request, the handlers and the cancellation primitive. */\n  public AgentRunResponse agentRun(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel) {\n    return agentRunImpl(request, handlers, cancel, false);\n  }\n\n"
-            "  /** The async counterpart of `agentRun`. */\n  public CompletableFuture<AgentRunResponse> agentRunAsync(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel) {\n    return async(() -> agentRunImpl(request, handlers, cancel, true));\n  }\n\n"
-            "  private AgentStream agentStreamImpl(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel, boolean allowAsync) {\n"
+            "  /** Runs the agent (`agent.run`): the request, the handlers and the cancellation primitive. */\n  public AgentRunResponse agentRun(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {\n    return agentRunImpl(request, handlers, cancel, false);\n  }\n\n"
+            "  /** The async counterpart of `agentRun`. */\n  public CompletableFuture<AgentRunResponse> agentRunAsync(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {\n    return async(() -> agentRunImpl(request, handlers, cancel, true));\n  }\n\n"
+            "  private AgentStream agentStreamImpl(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel, boolean allowAsync) {\n"
             "    requireOpen();\n    AgentStreamOpenResponse opened = agentStreamOpen(AgentStreamOpenRequest.builder().build());\n    String id = opened.stream();\n"
             "    Agents.Composed composed = Agents.compose(this, request, handlers);\n    ObjectNode payload = composed.request().deepCopy();\n    payload.put(\"stream_handle\", id);\n"
             "    Session session = new Session(this, composed.routes(), null, allowAsync, List.of());\n"
             f"    NativeToken token = Calls.start(this, {entry}, payload, session, cancel, composed.mask());\n"
             "    return new AgentStream(this, new HandleCell(this, id, true, null, \"stream\"), session, token);\n  }\n\n"
-            "  /** Starts an agent stream (`agent.stream.open` and the run entry point); the run starts with the first pull. */\n  public AgentStream agentStream(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel) {\n    return agentStreamImpl(request, handlers, cancel, false);\n  }\n\n"
-            "  /** The async counterpart of `agentStream`. */\n  public CompletableFuture<AgentStream> agentStreamAsync(AgentRunRequest request, AgentHandlers handlers, CompletableFuture<Void> cancel) {\n    return async(() -> agentStreamImpl(request, handlers, cancel, true));\n  }\n\n")
+            "  /** Starts an agent stream (`agent.stream.open` and the run entry point); the run starts with the first pull. */\n  public AgentStream agentStream(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {\n    return agentStreamImpl(request, handlers, cancel, false);\n  }\n\n"
+            "  /** The async counterpart of `agentStream`. */\n  public CompletableFuture<AgentStream> agentStreamAsync(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {\n    return async(() -> agentStreamImpl(request, handlers, cancel, true));\n  }\n\n")
 
     def class_files(self) -> dict[str, str]:
         files = {}
-        files["ClientOptions.java"] = self.opt_record("ClientOptions", [{"name": i["name"], "type": i["type"], "doc": i["doc"]} for i in self.d["runtime"]["client"]["options"]], "Options of `IshClient.open`.")
-        files["IshClient.java"] = self.client_java()
+        files["ClientOptions.java"] = self.opt_record("ClientOptions", [{"name": i["name"], "type": i["type"], "doc": i["doc"]} for i in self.d["runtime"]["client"]["options"]], "Options of `Client.open`.")
+        files["Client.java"] = self.client_java()
         files.update(self.agent_files())
         files.update(self.facade_files())
         for c in self.d["entry_classes"]:

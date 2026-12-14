@@ -8,41 +8,16 @@ import java.util.*;
 /** agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources. */
 public final class AmbiguityException extends IshException {
   /** A Ambiguity error (code source_register_ambiguous_local) with its details. */
-  public AmbiguityException(String message, JsonNode details) {
-    super(message, "source_register_ambiguous_local", details);
+  public AmbiguityException(String message, AmbiguityDetails details) {
+    super(message, "source_register_ambiguous_local", AmbiguityDetails.encode(details));
   }
 
   AmbiguityException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `resolution` detail, when present and of its type. */
-  public Optional<String> resolution() {
-    return Json.opt(details, "resolution", Json::asString);
-  }
-
-  /** The `reference` detail, when present and of its type. */
-  public Optional<String> reference() {
-    return Json.opt(details, "reference", Json::asString);
-  }
-
-  /** The `sources` detail, when present and of its type. */
-  public Optional<List<JsonNode>> sources() {
-    return Json.opt(details, "sources", Json.readList(Json::asJson));
-  }
-
-  /** The `error_class` detail, when present and of its type. */
-  public Optional<String> errorClass() {
-    return Json.opt(details, "error_class", Json::asString);
-  }
-
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public AmbiguityDetails typedDetails() {
+    return AmbiguityDetails.decode(details);
   }
 }

@@ -136,10 +136,10 @@ public static class Host
         MaxDepth = 1000,
     };
 
-    private static IshClient? _client;
+    private static Client? _client;
 
     /// <summary>The one client of the runner.</summary>
-    public static IshClient Client() => _client ??= IshClient.Open();
+    public static Client SharedClient() => _client ??= Client.Open();
 
     /// <summary>The SDK's typed request of a JSON value (serde_json::from_value); a mismatch is the coded invalid_argument error.</summary>
     public static T Typed<T>(JsonNode? value)
@@ -157,9 +157,9 @@ public static class Host
     /// <summary>One operation sent to the Rust core as the JSON it was given, for the probes the SDK's typed API cannot carry: an operation Rust
     /// keeps internal (the SDK has no method for it) or a value of another JSON type than the request member declares. Rust's own answer, or its
     /// own refusal, is what the probe observes.</summary>
-    public static JsonNode? Raw(string operation, JsonNode? payload) => Raw(Client(), operation, payload);
+    public static JsonNode? Raw(string operation, JsonNode? payload) => Raw(SharedClient(), operation, payload);
 
-    private static JsonNode? Raw(IshClient _, string operation, JsonNode? payload) => Js.FromEl(Dispatch.Raw(operation, Js.El(payload)));
+    private static JsonNode? Raw(Client _, string operation, JsonNode? payload) => Js.FromEl(Dispatch.Raw(operation, Js.El(payload)));
 
     /// <summary>The JSON of a typed value (serde_json::to_value).</summary>
     public static JsonNode? ToJson(object? value) => Js.FromEl(Codec.ToElement(value));
@@ -171,7 +171,7 @@ public static class Host
         JsonElement? answer;
         try
         {
-            answer = Dispatch.Call(Client(), operation, Js.El(payload));
+            answer = Dispatch.Call(SharedClient(), operation, Js.El(payload));
         }
         catch (IshException error) when (error.Code == Dispatch.Unrepresentable)
         {
@@ -226,14 +226,14 @@ public static class Host
         {
             return Raw("agent.run", request);
         }
-        return ToJson(Client().AgentRun(typed, handlers, cancel ?? default));
+        return ToJson(SharedClient().AgentRun(typed, handlers, cancel ?? default));
     }
 
     /// <summary>One streamed agent run: `onEvent` sees every event as it is pulled; the run's response (null after an early stop).</summary>
     public static JsonNode? StreamAgent(JsonNode? request, AgentHandlers handlers, CancellationToken? cancel, Action<JsonNode?> onEvent)
     {
         var typed = AgentRequest(request);
-        using var stream = Client().AgentStream(typed, handlers, cancel ?? default);
+        using var stream = SharedClient().AgentStream(typed, handlers, cancel ?? default);
         IshException? failure = null;
         while (true)
         {

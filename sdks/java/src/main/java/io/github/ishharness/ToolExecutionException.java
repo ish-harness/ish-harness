@@ -8,21 +8,16 @@ import java.util.*;
 /** agent.run: a tool failed fatally. details: kind, message. */
 public final class ToolExecutionException extends IshException {
   /** A ToolExecution error (code tool_execution) with its details. */
-  public ToolExecutionException(String message, JsonNode details) {
-    super(message, "tool_execution", details);
+  public ToolExecutionException(String message, ToolExecutionDetails details) {
+    super(message, "tool_execution", ToolExecutionDetails.encode(details));
   }
 
   ToolExecutionException(String message, String code, JsonNode details) {
     super(message, code, details);
   }
 
-  /** The `kind` detail, when present and of its type. */
-  public Optional<String> kind() {
-    return Json.opt(details, "kind", Json::asString);
-  }
-
-  /** The `message` detail, when present and of its type. */
-  public Optional<String> message() {
-    return Json.opt(details, "message", Json::asString);
+  /** The details of this error, typed; a member that is absent or of another type stays absent. */
+  public ToolExecutionDetails typedDetails() {
+    return ToolExecutionDetails.decode(details);
   }
 }

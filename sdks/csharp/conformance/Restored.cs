@@ -190,7 +190,7 @@ public static partial class Runner
                         ("default_mode", "allow"), ("mask_secrets", true))));
                 var masker = handleOf(Host.Invoke("security.masker.create", Js.Obj()));
                 Func<Func<JsonNode?, JsonNode?>, EngineProbe> probe = answer => new EngineProbe(new List<JsonNode?>(), answer);
-                using var policyFacade = DataPlanePolicy.Attach(Host.Client(), policy);
+                using var policyFacade = DataPlanePolicy.Attach(Host.SharedClient(), policy);
                 Func<string, JsonNode?, EngineProbe?, JsonNode?> invokeWithEngine = (op, payload, engine) =>
                     InvokeWithEngine(policyFacade, op, payload, engine);
                 var check = Js.Obj(("handle", policy), ("agent_name", "worker"), ("source_tool", "fetch"), ("target_tool", "summarize"), ("payload", "hello"));

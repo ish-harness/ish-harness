@@ -225,7 +225,7 @@ def open_envelope(text: str | None, session: Session | None = None) -> Any:
 
 def native_call(operation: str, payload: str) -> Any:
     """One operation: the data of its answer or its typed error."""
-    library = _native.library()
+    library = native_library()
     return open_envelope(_take(library, library.ish_ffi_call(operation.encode(), payload.encode())))
 
 
@@ -350,20 +350,20 @@ class Session:
 
     def reject(self, rid: int, awaitable: Any) -> Any:
         _close_awaitable(awaitable)
-        _native.library().ish_ffi_callback_reject_async(rid)
+        native_library().ish_ffi_callback_reject_async(rid)
         raise _Settled
 
     def complete(self, rid: int, value: Any) -> None:
-        _native.library().ish_ffi_callback_complete(rid, encode(value).encode())
+        native_library().ish_ffi_callback_complete(rid, encode(value).encode())
 
     def fail(self, rid: int, error: BaseException) -> None:
         self.failures[rid] = error
-        _native.library().ish_ffi_callback_fail(rid, failure_report(error).encode())
+        native_library().ish_ffi_callback_fail(rid, failure_report(error).encode())
 
     def spawn(self, entry: str, payload: str, token: NativeToken, timeout_ms: int, mask: int) -> None:
         """Starts a completion entry point; its answer arrives with the `__ish_done` notice."""
         self.retain()
-        status = _native.library().ish_ffi_spawn_completion(entry.encode(), payload.encode(), _native.EVENT(), _NOTIFY, self.pointer(), token.id, timeout_ms, mask)
+        status = native_library().ish_ffi_spawn_completion(entry.encode(), payload.encode(), EVENT(), _NOTIFY, self.pointer(), token.id, timeout_ms, mask)
         if status != 0:
             self.release()
             raise IshError.from_envelope({"error": f"ish_ffi_spawn_completion failed with status {status}"})
@@ -380,7 +380,7 @@ def _on_notify(rid: int, name: bytes | None, args: bytes | None, user_data: int)
         return None
 
 
-_NOTIFY = _native.NOTIFY(_on_notify)
+_NOTIFY = NOTIFY(_on_notify)
 ctypes.pythonapi.Py_IncRef.argtypes = [ctypes.py_object]
 ctypes.pythonapi.Py_DecRef.argtypes = [ctypes.py_object]
 
@@ -389,7 +389,7 @@ class NativeToken:
     """The cancellation primitive bridged to a native token for the length of one call."""
 
     def __init__(self, cancel: Cancellation | None) -> None:
-        self.library = _native.library()
+        self.library = native_library()
         self.id = self.library.ish_ffi_cancellation_token_create()
         self.unsubscribe = cancel.on_cancel(self.fire) if cancel is not None else _noop
 
@@ -414,7 +414,7 @@ def run_entry(entry: str, payload: str, session: Session, cancel: Cancellation |
 
 def open_retained(entry: str, payload: str, session: Session, timeout_ms: int = 0) -> Any:
     """Opens a retained session: the entry point returns the opened object at once and the session lives until its closed notice."""
-    library = _native.library()
+    library = native_library()
     session.retain()
     try:
         return open_envelope(_take(library, getattr(library, entry)(payload.encode(), _NOTIFY, session.pointer(), timeout_ms)), session)
@@ -444,6 +444,11 @@ def open_call(client: Any, entry: str, request: Any, fallback: Route | None, rou
     client._require_open()
     session = Session(routes, fallback, None, closed, True)
     return open_retained(entry, encode(request), session), session
+
+
+async def in_thread(function: Callable[..., Any], *args: Any) -> Any:
+    """Runs a blocking call in a worker thread: the async form of every call without a cancellation token."""
+    return await asyncio.to_thread(function, *args)
 
 
 async def offload(cancellation: Cancellation | None, function: Callable[..., Any], *args: Any) -> Any:
@@ -528,12 +533,12 @@ def close_handle(handle: str | None) -> None:
 class HandleCell:
     """The handle of a class: released by `close` (when owned) or, as the finalizer, when the class is collected."""
 
-    def __init__(self, handle: str, owned: bool, label: str) -> None:
-        self.handle, self.owned, self.label, self.closed = handle, owned, label, False
+    def __init__(self, handle: str, owned: bool, label: str, subject: str = "handle") -> None:
+        self.handle, self.owned, self.label, self.subject, self.closed = handle, owned, label, subject, False
 
     def id(self) -> str:
         if self.closed:
-            error = require("handle", "closed", self.label)
+            error = require(self.subject, "closed", self.label or None)
             raise error
         return self.handle
 

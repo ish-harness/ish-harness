@@ -157,8 +157,15 @@ internal static class Codec
     internal static T? Enum<T>(string? text) where T : struct => text is null ? null : (T?)Activator.CreateInstance(typeof(T), text);
 
     /// <summary>The string member `field` of a JSON object ("" when it is absent or not a string).</summary>
-    internal static string Text(JsonElement value, string field) =>
-        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(field, out var member) && member.ValueKind == JsonValueKind.String ? member.GetString()! : "";
+    internal static string Text(JsonElement value, string field) => Member(value, field, JsonValueKind.String)?.GetString() ?? "";
+
+    /// <summary>The member `name` of a JSON object (null when the value is no object or has no such member).</summary>
+    internal static JsonElement? Member(JsonElement value, string name) =>
+        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var member) ? member : null;
+
+    /// <summary>The member `name` of a JSON object when it is of the given kind (null otherwise).</summary>
+    internal static JsonElement? Member(JsonElement value, string name, JsonValueKind kind) =>
+        Member(value, name) is { } member && member.ValueKind == kind ? member : null;
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
@@ -195,20 +202,24 @@ internal static class Runtime
     /// <summary>The answer of a native call: {"ok": true, "data"} is the data, anything else the typed error of its code.</summary>
     internal static JsonElement OpenEnvelope(string? text, Session? session = null)
     {
-        if (text is null) return Errors.Host<JsonElement>(null, "native call returned NULL");
-        JsonElement envelope;
+        var envelope = ParseEnvelope(text);
+        return Codec.Member(envelope, "ok", JsonValueKind.True) is null
+            ? Errors.Raise<JsonElement>(Errors.FromEnvelope(envelope, session))
+            : Codec.Member(envelope, "data") ?? Codec.Null;
+    }
+
+    private static JsonElement ParseEnvelope(string? text)
+    {
+        var source = text ?? Errors.Host<string>(null, "native call returned NULL");
         try
         {
-            using var document = JsonDocument.Parse(text);
-            envelope = document.RootElement.Clone();
+            using var document = JsonDocument.Parse(source);
+            return document.RootElement.Clone();
         }
         catch (JsonException error)
         {
             return Errors.Host<JsonElement>(null, error.Message);
         }
-        if (envelope.ValueKind == JsonValueKind.Object && envelope.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True)
-            return envelope.TryGetProperty("data", out var data) ? data : Codec.Null;
-        return Errors.Raise<JsonElement>(Errors.FromEnvelope(envelope, session));
     }
 
     /// <summary>One native call (ish_ffi_call); a call whose token can be cancelled runs as a completion entry so Rust sees the cancellation.</summary>
@@ -291,17 +302,26 @@ internal static class Runtime
         }
         catch
         {
-            try
-            {
-                if (data.ValueKind == JsonValueKind.Object && data.TryGetProperty("handle", out var handle) && handle.ValueKind == JsonValueKind.String)
-                    NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(handle.GetString())}}}");
-            }
-            catch
-            {
-            }
-            session.Release();
+            Discard(data, session);
             throw;
         }
+    }
+
+    private static void Discard(JsonElement data, Session session)
+    {
+        try
+        {
+            CloseHandle(Codec.Member(data, "handle", JsonValueKind.String));
+        }
+        catch
+        {
+        }
+        session.Release();
+    }
+
+    private static void CloseHandle(JsonElement? handle)
+    {
+        if (handle is { } id) NativeCall("handle.close", $"{{\"handle\":{Codec.Encode(id.GetString())}}}");
     }
 
     /// <summary>A handler's failure report: compact JSON {"type", "message"} plus "code" and "details" for a typed ISH error.</summary>
@@ -319,7 +339,7 @@ internal sealed unsafe class Session
     private readonly IReadOnlyDictionary<string, Route> _routes;
     private readonly Route? _fallback;
     private readonly bool _allowAsync;
-    private readonly string[] _closed;
+    private readonly Dictionary<string, Action<string>> _notices;
     private readonly ConcurrentDictionary<ulong, CancellationTokenSource> _pending = new();
     private readonly ConcurrentDictionary<ulong, Exception> _failures = new();
     private GCHandle _self;
@@ -330,7 +350,9 @@ internal sealed unsafe class Session
         _routes = routes ?? new Dictionary<string, Route>();
         _fallback = fallback;
         _allowAsync = allowAsync;
-        _closed = closedNotices;
+        var notices = new Dictionary<string, Action<string>> { ["__ish_cancel"] = Cancel, ["__ish_done"] = Finished };
+        foreach (var notice in closedNotices) notices[notice] = Closed;
+        _notices = notices;
         _self = GCHandle.Alloc(this);
     }
 
@@ -368,58 +390,85 @@ internal sealed unsafe class Session
         try
         {
             var session = (Session)GCHandle.FromIntPtr((nint)userData).Target!;
-            var requested = Marshal.PtrToStringUTF8((nint)name) ?? "";
-            var json = Marshal.PtrToStringUTF8((nint)arguments) ?? "";
-            if (id == 0)
-            {
-                session.Notice(requested, json);
-                return;
-            }
-            try
-            {
-                new Thread(() => session.Serve(id, requested, json)) { IsBackground = true }.Start();
-            }
-            catch (Exception error)
-            {
-                Library.CallbackFail(id, Runtime.Report(error));
-            }
+            session.Receive(id, Utf8(name), Utf8(arguments));
         }
         catch
         {
         }
     }
 
+    private static string Utf8(byte* text) => Marshal.PtrToStringUTF8((nint)text) ?? "";
+
+    /// <summary>A notice (id 0) is told to the session; a request runs on its own worker so the native thread is never blocked.</summary>
+    private void Receive(ulong id, string name, string arguments)
+    {
+        if (id == 0) Notice(name, arguments);
+        else Spawn(id, name, arguments);
+    }
+
+    private void Spawn(ulong id, string name, string arguments)
+    {
+        try
+        {
+            Task.Factory.StartNew(() => Serve(id, name, arguments), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+        catch (Exception error)
+        {
+            Library.CallbackFail(id, Runtime.Report(error));
+        }
+    }
+
     private void Notice(string name, string arguments)
     {
-        if (name == "__ish_cancel")
+        if (_notices.TryGetValue(name, out var tell)) tell(arguments);
+    }
+
+    private void Cancel(string arguments)
+    {
+        try
         {
-            try
-            {
-                using var document = JsonDocument.Parse(arguments);
-                if (document.RootElement.TryGetProperty("id", out var id) && id.TryGetUInt64(out var number) && _pending.TryGetValue(number, out var source))
-                    Task.Run(() => { try { source.Cancel(); } catch (ObjectDisposedException) { } });
-            }
-            catch (JsonException)
-            {
-            }
+            using var document = JsonDocument.Parse(arguments);
+            Interrupt(document.RootElement);
         }
-        else if (name == "__ish_done")
+        catch (JsonException)
         {
-            Done.TrySetResult(arguments);
-            Release();
         }
-        else if (Array.IndexOf(_closed, name) >= 0)
+    }
+
+    private void Interrupt(JsonElement notice)
+    {
+        if (Codec.Member(notice, "id", JsonValueKind.Number) is { } id && id.TryGetUInt64(out var number) && _pending.TryGetValue(number, out var source))
+            Task.Run(() => Stop(source));
+    }
+
+    private static void Stop(CancellationTokenSource source)
+    {
+        try
         {
-            var action = Interlocked.Exchange(ref _onClosed, null);
-            try
-            {
-                action?.Invoke();
-            }
-            catch
-            {
-            }
-            Release();
+            source.Cancel();
         }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private void Finished(string arguments)
+    {
+        Done.TrySetResult(arguments);
+        Release();
+    }
+
+    private void Closed(string arguments)
+    {
+        var action = Interlocked.Exchange(ref _onClosed, null);
+        try
+        {
+            action?.Invoke();
+        }
+        catch
+        {
+        }
+        Release();
     }
 
     private void Serve(ulong id, string name, string arguments)
@@ -428,16 +477,7 @@ internal sealed unsafe class Session
         _pending[id] = source;
         try
         {
-            var value = Codec.Parse(arguments);
-            Route? route = _routes.TryGetValue(name, out var found) ? found : _fallback;
-            route ??= Runtime.Require<Route>("handler", "not_registered", name);
-            var work = route(name, value, source.Token, id);
-            if (!work.IsCompleted && !_allowAsync)
-            {
-                Library.CallbackRejectAsync(id);
-                return;
-            }
-            Library.CallbackComplete(id, work.GetAwaiter().GetResult());
+            Answer(id, Begin(id, name, arguments, source.Token));
         }
         catch (Exception error)
         {
@@ -448,6 +488,21 @@ internal sealed unsafe class Session
         {
             _pending.TryRemove(id, out _);
         }
+    }
+
+    private Task<string> Begin(ulong id, string name, string arguments, CancellationToken cancel)
+    {
+        var value = Codec.Parse(arguments);
+        return RouteOf(name)(name, value, cancel, id);
+    }
+
+    private Route RouteOf(string name) =>
+        _routes.TryGetValue(name, out var found) ? found : _fallback ?? Runtime.Require<Route>("handler", "not_registered", name);
+
+    private void Answer(ulong id, Task<string> work)
+    {
+        if (!work.IsCompleted && !_allowAsync) Library.CallbackRejectAsync(id);
+        else Library.CallbackComplete(id, work.GetAwaiter().GetResult());
     }
 }
 

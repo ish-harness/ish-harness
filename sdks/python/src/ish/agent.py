@@ -4,13 +4,11 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any, Callable
 
 from . import _ops
-from ._runtime import (HandleCell, filled, NativeToken, Session, adopt, bind, created_handle, decode, encode, open_call, open_retained, require,
+from ._kernel import (Cancellation, HandleCell, in_thread, filled, NativeToken, Session, adopt, bind, created_handle, decode, encode, open_call, open_retained, require,
                        run_call, selected_route, table_route)
-from .cancellation import Cancellation
 from .errors import IshError
 from .handlers import AgentHandlers, StorageCloseHandler, StorageHandler, ToolHandler
 from .types import *
@@ -28,9 +26,7 @@ def _primitive(kind: str, descriptor: Any) -> dict[str, Any]:
 
 
 def _primitives(handlers: AgentHandlers) -> list[tuple[dict[str, Any], ToolHandler]]:
-    tools = [(_primitive("tool", tool.descriptor), tool.handler) for tool in handlers.tools]
-    subagents = [(_primitive("host_subagent", sub.descriptor), sub.handler) for sub in handlers.host_subagents]
-    return tools + subagents
+    return [(_primitive('tool', item.descriptor), item.handler) for item in handlers.tools] + [(_primitive('workflow', item.descriptor), item.handler) for item in handlers.workflows] + [(_primitive('host_subagent', item.descriptor), item.handler) for item in handlers.host_subagents]
 
 
 def _model_arguments(request: AgentRunRequest, handlers: AgentHandlers) -> list[dict[str, Any]]:
@@ -58,7 +54,7 @@ def _selected(callback: str, table: dict[str, Any], field: str, subject: str) ->
 
 def _routes(handlers: AgentHandlers, order: list[str], primitives: list) -> dict[str, Callable]:
     named = list(zip(order, primitives))
-    count = len(handlers.tools)
+    count = len(handlers.tools) + len(handlers.workflows)
     tools = {name: handler._route() for name, (_, handler) in named[:count]}
     subagents = {name: handler for name, (_, handler) in named[count:]}
     hooks = _selected("__ish_host_persistence", handlers.host_persistence, "hook", "host_persistence")
@@ -75,7 +71,7 @@ def _masked(handlers: AgentHandlers) -> tuple[dict[str, Callable], int]:
 
 
 def _compose(client: Client, request: AgentRunRequest, handlers: AgentHandlers) -> tuple[Any, dict[str, Callable], int]:
-    """Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names."""
+    """Reports the handlers' facts to Rust's request composition and builds the table of handlers Rust's answer names."""
     primitives = _primitives(handlers)
     composed = client._call_value(_ops.AGENT_REQUEST_COMPOSE, {"request": request, "host": _host_facts(request, handlers, primitives)})
     routes = _routes(handlers, [str(name) for name in composed.get("primitive_order") or []], primitives)
@@ -96,7 +92,7 @@ def _stream(client: Client, request: AgentRunRequest, handlers: AgentHandlers, c
     session, token = Session(routes, None, loop), NativeToken(cancellation)
     session.spawn(_RUN_ENTRY, encode({**composed, "stream_handle": opened.stream}), token, 0, mask)
     stream = AgentStream.__new__(AgentStream)
-    stream._client, stream._stream, stream._session, stream._token, stream._ended = client, HandleCell(opened.stream, True, "the stream"), session, token, False
+    stream._client, stream._stream, stream._session, stream._token, stream._ended = client, HandleCell(opened.stream, True, "", "stream"), session, token, False
     return stream
 
 
@@ -111,7 +107,7 @@ class AgentStream:
 
     async def next_async(self) -> dict[str, Any] | None:
         """The async version of `next`."""
-        return await asyncio.to_thread(self.next)
+        return await in_thread(self.next)
 
     def request(self, n: int) -> AgentStreamDemandResponse:
         """Adds `n` to the outstanding demand (`agent.stream.demand`)."""
@@ -119,7 +115,7 @@ class AgentStream:
 
     async def request_async(self, n: int) -> AgentStreamDemandResponse:
         """The async version of `request`."""
-        return await asyncio.to_thread(self.request, n)
+        return await in_thread(self.request, n)
 
     def result(self) -> AgentRunResponse | None:
         """Waits for the run and returns its response; None after an early stop (`agent.stream.result`)."""
@@ -128,7 +124,7 @@ class AgentStream:
 
     async def result_async(self) -> AgentRunResponse | None:
         """The async version of `result`."""
-        return await asyncio.to_thread(self.result)
+        return await in_thread(self.result)
 
     def close(self) -> None:
         """Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent."""
@@ -139,7 +135,19 @@ class AgentStream:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> AgentStream:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> AgentStream:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def __iter__(self) -> AgentStream:
         return self
@@ -171,7 +179,8 @@ def _open_entry(client: Client, cls: type, entry: str, request: Any, handlers: d
     """Opens an entry class: the handlers' names are the request's, the session lives until Rust's closed notice."""
     _check_names(handlers, fixed)
     data, session = open_call(client, entry, request, table_route(handlers), {}, (closed,))
-    return bind(cls, client, created_handle(adopt(response_type, data, session)), True)
+    opened = adopt(response_type, data, session)
+    return bind(cls, client, created_handle(opened), True, opened)
 
 
 def _closer(handler: StorageCloseHandler | None) -> Callable[[], None] | None:
@@ -190,6 +199,11 @@ def _open_connector(client: Client, facade: type, entry: str, request: Any, stor
 class AsyncDelegationFleet:
     """A fleet of asynchronous subagent jobs run by host handlers."""
 
+    @property
+    def opened(self) -> AsyncJobsOpenFleetResponse:
+        """The typed answer of the open call, as Rust answered it."""
+        return self._created
+
     def handle_id(self) -> str:
         """The handle of the opened object."""
         return self._cell.id()
@@ -200,7 +214,19 @@ class AsyncDelegationFleet:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> AsyncDelegationFleet:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> AsyncDelegationFleet:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def cancel(self, request: AsyncFleetCancelRequest) -> AsyncFleetCancelResponse:
         """Calls `async_fleet.cancel`."""
@@ -208,7 +234,7 @@ class AsyncDelegationFleet:
 
     async def cancel_async(self, request: AsyncFleetCancelRequest) -> AsyncFleetCancelResponse:
         """The async version of `cancel`."""
-        return await asyncio.to_thread(self.cancel, request)
+        return await in_thread(self.cancel, request)
 
     def drain(self, request: AsyncFleetDrainRequest) -> AsyncFleetDrainResponse:
         """Calls `async_fleet.drain`."""
@@ -216,7 +242,7 @@ class AsyncDelegationFleet:
 
     async def drain_async(self, request: AsyncFleetDrainRequest) -> AsyncFleetDrainResponse:
         """The async version of `drain`."""
-        return await asyncio.to_thread(self.drain, request)
+        return await in_thread(self.drain, request)
 
     def get(self, request: AsyncFleetGetRequest) -> AsyncFleetGetResponse:
         """Calls `async_fleet.get`."""
@@ -224,7 +250,7 @@ class AsyncDelegationFleet:
 
     async def get_async(self, request: AsyncFleetGetRequest) -> AsyncFleetGetResponse:
         """The async version of `get`."""
-        return await asyncio.to_thread(self.get, request)
+        return await in_thread(self.get, request)
 
     def launch(self, request: AsyncFleetLaunchRequest) -> AsyncFleetLaunchResponse:
         """Calls `async_fleet.launch`."""
@@ -232,7 +258,7 @@ class AsyncDelegationFleet:
 
     async def launch_async(self, request: AsyncFleetLaunchRequest) -> AsyncFleetLaunchResponse:
         """The async version of `launch`."""
-        return await asyncio.to_thread(self.launch, request)
+        return await in_thread(self.launch, request)
 
     def list(self, request: AsyncFleetListRequest) -> AsyncFleetListResponse:
         """Calls `async_fleet.list`."""
@@ -240,7 +266,7 @@ class AsyncDelegationFleet:
 
     async def list_async(self, request: AsyncFleetListRequest) -> AsyncFleetListResponse:
         """The async version of `list`."""
-        return await asyncio.to_thread(self.list, request)
+        return await in_thread(self.list, request)
 
     def register_subagent(self, request: AsyncFleetRegisterSubagentRequest) -> AsyncFleetRegisterSubagentResponse:
         """Calls `async_fleet.register_subagent`."""
@@ -248,7 +274,7 @@ class AsyncDelegationFleet:
 
     async def register_subagent_async(self, request: AsyncFleetRegisterSubagentRequest) -> AsyncFleetRegisterSubagentResponse:
         """The async version of `register_subagent`."""
-        return await asyncio.to_thread(self.register_subagent, request)
+        return await in_thread(self.register_subagent, request)
 
     def tool_action(self, request: AsyncFleetToolActionRequest) -> AsyncFleetToolActionResponse:
         """Calls `async_fleet.tool_action`."""
@@ -256,7 +282,7 @@ class AsyncDelegationFleet:
 
     async def tool_action_async(self, request: AsyncFleetToolActionRequest) -> AsyncFleetToolActionResponse:
         """The async version of `tool_action`."""
-        return await asyncio.to_thread(self.tool_action, request)
+        return await in_thread(self.tool_action, request)
 
     def tool_definitions(self, request: AsyncFleetToolDefinitionsRequest) -> AsyncFleetToolDefinitionsResponse:
         """Calls `async_fleet.tool_definitions`."""
@@ -264,11 +290,16 @@ class AsyncDelegationFleet:
 
     async def tool_definitions_async(self, request: AsyncFleetToolDefinitionsRequest) -> AsyncFleetToolDefinitionsResponse:
         """The async version of `tool_definitions`."""
-        return await asyncio.to_thread(self.tool_definitions, request)
+        return await in_thread(self.tool_definitions, request)
 
 
 class AgentHttpServer:
     """The agent HTTP server: Rust owns the socket, the host serves the routes."""
+
+    @property
+    def opened(self) -> HttpServerOpenResponse:
+        """The typed answer of the open call, as Rust answered it."""
+        return self._created
 
     def handle_id(self) -> str:
         """The handle of the opened object."""
@@ -280,7 +311,19 @@ class AgentHttpServer:
 
     async def close_async(self) -> None:
         """The async version of `close`."""
-        await asyncio.to_thread(self.close)
+        await in_thread(self.close)
+
+    def __enter__(self) -> AgentHttpServer:
+        return self
+
+    def __exit__(self, *_exception: Any) -> None:
+        self.close()
+
+    async def __aenter__(self) -> AgentHttpServer:
+        return self
+
+    async def __aexit__(self, *_exception: Any) -> None:
+        await self.close_async()
 
     def address(self, request: HttpServerAddressRequest) -> HttpServerAddressResponse:
         """The bound address of the agent HTTP server; listening is false before http_server.start."""
@@ -288,7 +331,7 @@ class AgentHttpServer:
 
     async def address_async(self, request: HttpServerAddressRequest) -> HttpServerAddressResponse:
         """The async version of `address`."""
-        return await asyncio.to_thread(self.address, request)
+        return await in_thread(self.address, request)
 
     def start(self, request: HttpServerStartRequest) -> HttpServerStartResponse:
         """Bind the agent HTTP server's socket and start serving on Rust threads. Fails with code bind_failed
@@ -298,7 +341,7 @@ class AgentHttpServer:
 
     async def start_async(self, request: HttpServerStartRequest) -> HttpServerStartResponse:
         """The async version of `start`."""
-        return await asyncio.to_thread(self.start, request)
+        return await in_thread(self.start, request)
 
     def stop(self, request: HttpServerStopRequest) -> HttpServerStopResponse:
         """Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections
@@ -308,7 +351,7 @@ class AgentHttpServer:
 
     async def stop_async(self, request: HttpServerStopRequest) -> HttpServerStopResponse:
         """The async version of `stop`."""
-        return await asyncio.to_thread(self.stop, request)
+        return await in_thread(self.stop, request)
 
 
 __all__ = [
