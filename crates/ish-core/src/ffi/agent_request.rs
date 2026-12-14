@@ -507,11 +507,21 @@ fn compose_agent_request(
         composed.insert("workflows".into(), Value::Array(workflow_tools));
     }
     composed.insert("subagents".into(), planned["subagents"].clone());
+    // The order names the primitives the host sent: a request's own Rust-run tools (context, memory, ...) are
+    // planned among them but have no host callable to place in the host's table.
     let order: Vec<Value> = planned
         .get("host_tool_order")
         .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|item| {
+            !applied.primitives_given
+                || item
+                    .as_str()
+                    .is_some_and(|name| applied.sent.iter().any(|sent| sent == name))
+        })
         .cloned()
-        .unwrap_or_default();
+        .collect();
     // The names the host serves: the ones the request already lists plus the executors the host reported.
     let existing: Option<Vec<String>> = request
         .get("registered_tools")

@@ -6,8 +6,12 @@
 use ish_harness::*;
 use serde_json::Value;
 
+/// The code of the error a payload gets when the SDK's typed request cannot hold it (a value of another JSON type than
+/// the member declares): the runner then sends the payload to Rust unchanged, so that Rust's own refusal is observed.
+pub const UNREPRESENTABLE: &str = "runner_unrepresentable";
+
 fn from_value<T: serde::de::DeserializeOwned>(payload: Value) -> Result<T, Error> {
-    serde_json::from_value(payload).map_err(|e| Error::new(Some("invalid_argument"), e.to_string()))
+    serde_json::from_value(payload).map_err(|e| Error::new(Some(UNREPRESENTABLE), e.to_string()))
 }
 
 fn into_value<T: serde::Serialize>(response: T) -> Result<Value, Error> {

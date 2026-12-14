@@ -8,8 +8,8 @@ mod uerrors;
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use host::{client, invoke, tool_handler, typed, InvokeError};
 use ish_harness::{
-    AgentHandlers, DataPlanePolicy, DurableWorkflow, DurableWorkflowOptions, Error, McpServer,
-    ToolHandler, TransactionalSideEffect,
+    A2ARouter, ACPServer, AgentHandlers, DataPlanePolicy, DurableWorkflow, DurableWorkflowOptions,
+    Error, McpServer, ToolHandler, TransactionalSideEffect,
 };
 use parking_lot::Mutex;
 use reqwest::blocking::Client as HttpClient;
@@ -1876,6 +1876,11 @@ fn call_agent(
     has_host_model: bool,
     state: &Arc<AgentCallbackState>,
 ) -> Result<Value, InvokeError> {
+    // A tool descriptor with no callable at all cannot be built from the typed `HostTool`, which always pairs
+    // one with its handler; this probe sends the request as it is and Rust refuses it.
+    if state.kind == "host_tool_unregistered" {
+        return host::raw("agent.run", request).map_err(InvokeError::from);
+    }
     let mut request = request.clone();
     let mut handlers = AgentHandlers::default();
     let tool_state = state.clone();
@@ -4649,101 +4654,86 @@ fn run_case() -> Result<Value, InvokeError> {
             }),
         )?;
 
-        let a2a_h = invoke("a2a.create", json!({}))?["handle"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        invoke(
-            "a2a.endpoint.register",
-            json!({"handle":a2a_h,"name":"worker"}),
-        )?;
-        let a2a_msg = invoke(
-            "a2a.message.create",
-            json!({"handle": a2a_h, "sender": "client", "recipient": "worker", "action": "delegate", "payload": {"task": "review"}}),
-        )?["message"]
-            .clone();
-        let route = invoke(
-            "a2a.message.route",
-            json!({"handle":a2a_h,"message":a2a_msg}),
-        )?;
-        if route["status"] != "dispatched" {
-            return Err(InvokeError::new(
-                "A2A Rust route rejected registered recipient",
-            ));
-        }
-        let missing_msg = invoke(
-            "a2a.message.create",
-            json!({"handle":a2a_h,"sender":"client","recipient":"missing","action":"delegate","payload":{}}),
-        )?["message"].clone();
-        let missing_route = invoke(
-            "a2a.message.route",
-            json!({"handle":a2a_h,"message":missing_msg}),
-        )?;
-        let a2a_unknown_recipient_rejected = missing_route["status"] == "unknown_recipient"
-            && invoke("a2a.history", json!({"handle":a2a_h}))?["messages"]
-                .as_array()
-                .map(|v| v.len())
-                == Some(1);
-        let a2a_answer = format!(
-            "received: {}",
-            a2a_msg["payload"]["task"].as_str().unwrap_or_default()
-        );
-        let a2a_hist_len = invoke("a2a.history", json!({"handle": a2a_h}))?["messages"]
-            .as_array()
-            .map(|v| v.len())
-            .unwrap_or(0);
-        invoke("handle.close", json!({"handle": a2a_h}))?;
+        let router = A2ARouter::create(client(), typed(json!({}))?)?;
+        router.register_endpoint(typed(json!({"name": "worker", "has_handler": true}))?)?;
+        let endpoints = || {
+            BTreeMap::from([(
+                "worker".to_string(),
+                tool_handler(|_name, message| {
+                    Ok(json!(format!(
+                        "received: {}",
+                        message["payload"]["task"].as_str().unwrap_or_default()
+                    )))
+                }),
+            )])
+        };
+        let request = |router: &A2ARouter, recipient: &str, task: &str| -> Result<Value, InvokeError> {
+            let created = router.create_message(typed(json!({
+                "sender": "client", "recipient": recipient, "action": "delegate", "payload": {"task": task},
+            }))?)?;
+            let message = host::to_json(created)?;
+            Ok(host::to_json(router.send(
+                typed(json!({"message": message}))?,
+                endpoints(),
+                None,
+            )?)?)
+        };
+        let history = |router: &A2ARouter| -> Result<Vec<Value>, InvokeError> {
+            let messages = host::to_json(router.history(typed(json!({}))?)?)?;
+            Ok(messages.as_array().cloned().unwrap_or_default())
+        };
+        let a2a_send = request(&router, "worker", "review")?;
+        let unknown_route = request(&router, "missing", "review")?;
+        let a2a_unknown_recipient_rejected =
+            unknown_route["status"] == "unknown_recipient" && history(&router)?.len() == 1;
+        let a2a_hist_len = history(&router)?.len();
+        let a2a_answer = a2a_send["result"].clone();
+        router.close()?;
 
-        let lim_h = invoke("a2a.create", json!({"max_messages": 1}))?["handle"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        for t in ["first", "second"] {
-            let m = invoke(
-                "a2a.message.create",
-                json!({"handle": lim_h, "sender": "client", "recipient": "worker", "action": "delegate", "payload": {"task": t}}),
-            )?["message"]
-                .clone();
-            invoke("a2a.message.append", json!({"handle": lim_h, "message": m}))?;
-        }
-        let lim_hist = invoke("a2a.history", json!({"handle": lim_h}))?["messages"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
+        let limited = A2ARouter::create(client(), typed(json!({"max_messages": 1}))?)?;
+        limited.register_endpoint(typed(json!({"name": "worker", "has_handler": true}))?)?;
+        request(&limited, "worker", "first")?;
+        request(&limited, "worker", "second")?;
+        let lim_hist = history(&limited)?;
         let a2a_single_cap =
             lim_hist.len() == 1 && lim_hist[0]["payload"]["task"].as_str() == Some("second");
-        invoke("handle.close", json!({"handle": lim_h}))?;
+        limited.close()?;
 
-        let acp_h = invoke("acp.create", json!({}))?["handle"]
+        let acp = ACPServer::create(client(), typed(json!({}))?)?;
+        let serve = |line: Value| -> Result<Value, InvokeError> {
+            let turn = BTreeMap::from([(
+                "agent_prompt".to_string(),
+                tool_handler(|_name, args| {
+                    Ok(json!(format!(
+                        "handled: {}",
+                        args["prompt"].as_str().unwrap_or_default()
+                    )))
+                }),
+            )]);
+            Ok(acp.serve_rpc(typed(json!({"request": line.to_string()}))?, turn, None)?)
+        };
+        serve(json!({"jsonrpc": "2.0", "id": 3, "method": "initialize"}))?;
+        let acp_created = serve(json!({"jsonrpc": "2.0", "id": 4, "method": "session/create"}))?;
+        let sid = acp_created["result"]["sessionId"]
             .as_str()
             .unwrap_or_default()
             .to_string();
-        invoke(
-            "acp.handle_rpc",
-            json!({"handle": acp_h, "request": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"initialize\"}"}),
-        )?;
-        let acp_created = invoke(
-            "acp.handle_rpc",
-            json!({"handle": acp_h, "request": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"session/create\"}"}),
-        )?;
-        let sid = acp_created["response"]["result"]["sessionId"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string();
-        let acp_prompted = invoke(
-            "acp.handle_rpc",
-            json!({"handle": acp_h, "request": json!({"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": {"sessionId": sid, "prompt": "check build"}}).to_string()}),
-        )?;
-        let acp_answer = format!(
-            "handled: {}",
-            acp_prompted["prompt"].as_str().unwrap_or_default()
-        );
-        let acp_status = invoke(
-            "acp.session_status",
-            json!({"handle": acp_h, "session_id": sid}),
-        )?["status"]
-            .clone();
-        invoke("handle.close", json!({"handle": acp_h}))?;
+        let acp_prompted = serve(json!({
+            "jsonrpc": "2.0", "id": 5, "method": "session/prompt",
+            "params": {"sessionId": sid, "prompt": "check build"},
+        }))?;
+        let acp_answer = acp_prompted["result"]["response"].clone();
+        let mut acp_keys: Vec<String> = acp_prompted["result"]
+            .as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default();
+        acp_keys.sort();
+        let acp_turn_result = json!({
+            "keys": acp_keys,
+            "session_id_echoed": acp_prompted["result"]["sessionId"].as_str() == Some(sid.as_str()),
+        });
+        let acp_status = host::to_json(acp.session_status(typed(json!({"session_id": sid}))?)?)?;
+        acp.close()?;
 
         for (et, d) in [("thought", "Analyzing"), ("token", "ok")] {
             invoke(
@@ -4852,10 +4842,12 @@ fn run_case() -> Result<Value, InvokeError> {
             "mcp_tool_result": tc_resp["result"]["content"][0]["text"],
             "mcp_tool_error": tc_error["result"]["content"][0]["text"],
             "a2a_answer": a2a_answer,
+            "a2a_send_response": a2a_send,
             "a2a_history_count": a2a_hist_len,
             "a2a_unknown_recipient_rejected": a2a_unknown_recipient_rejected,
             "a2a_single_capacity_override_enforced": a2a_single_cap,
             "acp_answer": acp_answer,
+            "acp_turn_result": acp_turn_result,
             "acp_status": acp_status,
             "agui_events": [["thought", "Analyzing"], ["token", "ok"]],
             "mcp_transport": {
@@ -5819,13 +5811,15 @@ fn run_case() -> Result<Value, InvokeError> {
                 "handle": skill_handle, "name": "release", "active_skills": ["previous"], "max_active": 1
             }),
         )?;
-        let skill_get_default = invoke(
+        // Whether the `directory` key is present at all is a property of Rust's own answer; a typed response
+        // reads an absent and a null member alike, so this probe reads the answer as Rust wrote it.
+        let skill_get_default = host::raw(
             "skills.get",
-            json!({"handle":skill_handle,"name":"release"}),
+            &json!({"handle":skill_handle,"name":"release"}),
         )?;
-        let skill_get_directory = invoke(
+        let skill_get_directory = host::raw(
             "skills.get",
-            json!({"handle":skill_handle,"name":"release","include_directory":true}),
+            &json!({"handle":skill_handle,"name":"release","include_directory":true}),
         )?;
         let provider_config = invoke(
             "model.provider.normalize",
@@ -8126,9 +8120,9 @@ fn socket_exchange(port: u64, raw: &[u8]) -> String {
 fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let spec = &case["socket"];
     let defaults_server = open_socket_server(&["run"], Value::Null)?;
-    let defaults = host::to_json(defaults_server.address(typed(json!({}))?)?)?;
+    let defaults = host::to_json(defaults_server.opened())?;
     defaults_server.stop(typed(json!({}))?)?;
-    let server = open_socket_server(&["run", "stream"], spec["options"].clone())?;
+    let server = open_socket_server(&["run", "stream", "stream_next", "stream_close"], spec["options"].clone())?;
     let handle = Value::from(server.handle_id()?);
     let before = invoke("http_server.address", json!({"handle": handle}))?;
     let started = invoke("http_server.start", json!({"handle": handle}))?;

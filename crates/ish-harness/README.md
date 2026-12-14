@@ -22,11 +22,11 @@ See the [Rust quickstart](https://ish-harness.github.io/docs/getting-started/rus
 
 ## Run one headless task
 
-The `ish` binary is a small Rust-only task runner, separate from `ish-server` (the Control Plane service). Build and run it from a source checkout:
+The `ish` binary is a small Rust-only task runner, separate from `ish-server` (the Control Plane service) and from this SDK crate. It ships in the `ish-cli` crate:
 
 ```bash
-cargo run --release -p ish-harness --bin ish -- run --model gpt-4o-mini \
-  --workspace . --mode readonly --task "Summarize this project"
+cargo install ish-cli
+ish run --model gpt-4o-mini --workspace . --mode readonly --task "Summarize this project"
 ```
 
 - Set `OPENAI_API_KEY`; use `OPENAI_BASE_URL` for an OpenAI-compatible endpoint.

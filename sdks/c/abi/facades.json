@@ -12,7 +12,8 @@
     "handlers": "A method with 'handlers' runs its operation through ish_ffi_call_with_handlers (an operation of host-callbacks.json ish_ffi_call_with_handlers 'operations'): besides the request it takes one host function per listed handler name, each optional, and the language's native cancellation. The names of the functions given are sent as registered_handlers; a handler left out is never called and Rust applies its own behaviour. A handler receives the operation's handler arguments and returns its JSON result.",
     "reserved": "A callback method's optional 'reserved' lists reserved callback names of its entry point (host-callbacks.json dispatch.reserved_names). Besides the host callback serving every other name, the method takes one optional host function per reserved name (named after it without the __ish_ prefix), which receives that name's arguments object and returns its JSON result. The method sends the entry's registered field (dispatch.registered_field) naming what it serves: the value of the request's dispatch field (dispatch.by) and each reserved name whose function is given; for a reserved name left out Rust applies its own behaviour.",
     "host_engine": "A facade with 'host_engine' keeps one host engine, the handler of that name that some of its methods take (policy_engine): with_engine(engine) installs it (a blocking or an async handler) and returns the facade, engine is not exposed; the facade's *_with_engine methods use it when given no handler.",
-    "dynamic_handler_methods": "Methods that run an ish_ffi_call_with_handlers operation whose handler names Rust derives from the request (host-callbacks.json operations[op].dispatch.name_template, e.g. mcp.server.handle: tool:<name>). The facade's 'register' method (the kind's registration operation) answers each handler's name; the method takes the request, one host handler per registered name (a map name -> handler) and the native cancellation, and sends the names given as registered_handlers. 'result' is '*' or a response field."
+    "dynamic_handler_methods": "Methods that run an ish_ffi_call_with_handlers operation whose handler names Rust derives from the request (host-callbacks.json operations[op].dispatch.name_template, e.g. mcp.server.handle: tool:<name>). The facade's 'register' method (the kind's registration operation) answers each handler's name; the method takes the request, one host handler per registered name (a map name -> handler) and the native cancellation, and sends the names given as registered_handlers. 'result' is '*' or a response field.",
+    "stateless": "A facade with no handle kind, no creator and no carried handle is stateless: it has exactly one constructor, borrow(client[, constructor fields]), which binds the client and no handle (close releases nothing, handle_id fails with Rust's handle_closed error). It never has create or attach."
   },
   "handle_kinds": {
     "persistence": {
@@ -193,6 +194,18 @@
       "creator": "mcp.server.create",
       "close": "handle.close",
       "owned_prefix": "mcp.server.",
+      "request_field": "handle"
+    },
+    "a2a": {
+      "creator": "a2a.create",
+      "close": "handle.close",
+      "owned_prefix": "a2a.",
+      "request_field": "handle"
+    },
+    "acp": {
+      "creator": "acp.create",
+      "close": "handle.close",
+      "owned_prefix": "acp.",
       "request_field": "handle"
     }
   },
@@ -2715,6 +2728,100 @@
           "name": "validate",
           "op": "workflow.graph.validate",
           "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "A2ARouter": {
+      "handle_kind": "a2a",
+      "prefixes": [
+        "a2a."
+      ],
+      "methods": [
+        {
+          "name": "register_endpoint",
+          "op": "a2a.endpoint.register",
+          "result": "registered"
+        },
+        {
+          "name": "unregister_endpoint",
+          "op": "a2a.endpoint.unregister",
+          "result": "removed"
+        },
+        {
+          "name": "create_message",
+          "op": "a2a.message.create",
+          "result": "message"
+        },
+        {
+          "name": "append_message",
+          "op": "a2a.message.append",
+          "result": "appended"
+        },
+        {
+          "name": "route_message",
+          "op": "a2a.message.route",
+          "result": "*"
+        },
+        {
+          "name": "history",
+          "op": "a2a.history",
+          "result": "messages"
+        },
+        {
+          "name": "stats",
+          "op": "a2a.stats",
+          "result": "*"
+        },
+        {
+          "name": "limits",
+          "op": "a2a.limits",
+          "result": "*"
+        },
+        {
+          "name": "clear",
+          "op": "a2a.clear",
+          "result": "cleared"
+        }
+      ],
+      "dynamic_handler_methods": [
+        {
+          "name": "send",
+          "entry": "ish_ffi_call_with_handlers",
+          "op": "a2a.message.send",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "ACPServer": {
+      "handle_kind": "acp",
+      "prefixes": [
+        "acp."
+      ],
+      "methods": [
+        {
+          "name": "handle_rpc",
+          "op": "acp.handle_rpc",
+          "result": "*"
+        },
+        {
+          "name": "complete_turn",
+          "op": "acp.complete_turn",
+          "result": "*"
+        },
+        {
+          "name": "session_status",
+          "op": "acp.session_status",
+          "result": "status"
+        }
+      ],
+      "dynamic_handler_methods": [
+        {
+          "name": "serve_rpc",
+          "entry": "ish_ffi_call_with_handlers",
+          "op": "acp.serve_rpc",
+          "result": "response"
         }
       ],
       "excluded": {}

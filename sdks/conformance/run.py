@@ -712,7 +712,8 @@ def command_for(sdk):
     if sdk == "rust":
         exe_name = "ish_conformance_runner.exe" if os.name == "nt" else "ish_conformance_runner"
         manifest = HERE / "rust" / "Cargo.toml"
-        binary = ROOT / "target" / "release" / exe_name
+        target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+        binary = target_dir / "release" / exe_name
         # The runner statically links ish-core, whose ABI operation catalog is
         # embedded with include_str!. Track the schema, sources and dependency
         # resolution so a schema- or lockfile-only change rebuilds the runner.
@@ -736,7 +737,7 @@ def command_for(sdk):
                     "--manifest-path",
                     str(manifest),
                     "--target-dir",
-                    str(ROOT / "target"),
+                    str(target_dir),
                 ],
                 cwd=ROOT,
                 check=True,

@@ -17,7 +17,9 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCS = ROOT / "target" / "doc"
+import os
+
+DOCS = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "doc"
 OUTPUT = Path(__file__).resolve().parent / "rust-public-api-surface.json"
 MAPPING = Path(__file__).resolve().parent / "rust-public-api-map.json"
 CAPABILITIES = Path(__file__).resolve().parent / "capabilities.json"

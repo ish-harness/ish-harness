@@ -29,11 +29,11 @@ const NON_FINITE: [(&str, &str); 3] = [
 
 impl Serialize for Float {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.0 {
-            v if v.is_nan() => serializer.serialize_str("\u{0}ish:NaN\u{0}"),
-            v if v == f64::INFINITY => serializer.serialize_str("\u{0}ish:+Inf\u{0}"),
-            v if v == f64::NEG_INFINITY => serializer.serialize_str("\u{0}ish:-Inf\u{0}"),
-            v => serializer.serialize_f64(v),
+        let value = self.0;
+        let marks = [(value.is_nan(), "\u{0}ish:NaN\u{0}"), (value == f64::INFINITY, "\u{0}ish:+Inf\u{0}"), (value == f64::NEG_INFINITY, "\u{0}ish:-Inf\u{0}")];
+        match marks.iter().find(|(hit, _)| *hit) {
+            Some((_, mark)) => serializer.serialize_str(mark),
+            None => serializer.serialize_f64(value),
         }
     }
 }
@@ -83,9 +83,7 @@ unsafe fn take(text: *mut c_char) -> Option<String> {
 
 /// The answer of a native call: `{"ok": true, "data"}` is the data, anything else the typed error of its code.
 pub(crate) fn open_envelope(text: Option<String>) -> Result<Json, Error> {
-    let Some(text) = text else {
-        return Err(Error::new(None, "native call returned NULL"));
-    };
+    let text = text.ok_or_else(|| Error::new(None, "native call returned NULL"))?;
     let envelope: Json = serde_json::from_str(&text).map_err(|e| Error::new(None, e.to_string()))?;
     if envelope["ok"].as_bool() == Some(true) {
         return Ok(envelope.get("data").cloned().unwrap_or(Json::Null));
@@ -104,10 +102,7 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 }
 
 pub(crate) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
-    match tokio::task::spawn_blocking(work).await {
-        Ok(result) => result,
-        Err(e) => Err(Error::new(None, e.to_string())),
-    }
+    tokio::task::spawn_blocking(work).await.map_err(|e| Error::new(None, e.to_string())).and_then(|result| result)
 }
 
 /// The Rust core's own error for a state the host found (client closed, handler not registered, ...).
@@ -178,28 +173,37 @@ unsafe extern "C" fn notify(id: u64, name: *const c_char, args: *const c_char, u
     let session = Arc::from_raw(user_data as *const Session);
     if id != 0 {
         std::thread::spawn(move || serve(session, id, name, args));
-        return;
+    } else {
+        control(&session, &name, args, user_data);
     }
-    match name.as_str() {
-        "__ish_cancel" => {
-            let id = serde_json::from_str::<Json>(&args).ok().and_then(|v| v["id"].as_u64());
-            if let Some(token) = id.and_then(|id| session.pending.lock().ok().and_then(|p| p.get(&id).cloned())) {
-                token.cancel();
-            }
-        }
-        "__ish_done" => {
-            if let Some(tx) = session.done.lock().ok().and_then(|mut d| d.take()) {
-                let _ = tx.send(args);
-            }
-            Arc::decrement_strong_count(user_data as *const Session);
-        }
-        other if session.closed.iter().any(|n| n == other) => {
-            if let Some(action) = session.on_closed.lock().ok().and_then(|mut a| a.take()) {
-                action();
-            }
-            Arc::decrement_strong_count(user_data as *const Session)
-        }
-        _ => {}
+}
+
+/// A notice of the session itself (id 0): a cancellation request, the end of the call, or a closed notice.
+unsafe fn control(session: &Session, name: &str, args: String, user_data: *mut c_void) {
+    match name {
+        "__ish_cancel" => cancel_request(session, &args),
+        "__ish_done" => finish_call(session, args, user_data),
+        other => closed_notice(session, other, user_data),
+    }
+}
+
+fn cancel_request(session: &Session, args: &str) {
+    let id = serde_json::from_str::<Json>(args).ok().and_then(|v| v["id"].as_u64());
+    let token = id.and_then(|id| session.pending.lock().ok().and_then(|p| p.get(&id).cloned()));
+    token.iter().for_each(|token| token.cancel());
+}
+
+unsafe fn finish_call(session: &Session, args: String, user_data: *mut c_void) {
+    let sender = session.done.lock().ok().and_then(|mut d| d.take());
+    sender.iter().for_each(|tx| drop(tx.send(args.clone())));
+    Arc::decrement_strong_count(user_data as *const Session);
+}
+
+unsafe fn closed_notice(session: &Session, name: &str, user_data: *mut c_void) {
+    if session.closed.iter().any(|n| n == name) {
+        let action = session.on_closed.lock().ok().and_then(|mut a| a.take());
+        action.into_iter().for_each(|action| action());
+        Arc::decrement_strong_count(user_data as *const Session)
     }
 }
 
@@ -212,44 +216,48 @@ fn report(error: &Error) -> String {
     report.to_string()
 }
 
-fn serve(session: Arc<Session>, id: u64, name: String, args: String) {
-    let cancel = CancellationToken::new();
-    if let Ok(mut pending) = session.pending.lock() {
-        pending.insert(id, cancel.clone());
+/// What the route of `name` does with the request `args`: a malformed request or an unregistered name is Rust's error.
+fn route_work(session: &Session, id: u64, name: &str, args: &str, cancel: CancellationToken) -> Work {
+    let parsed = serde_json::from_str::<Json>(args).map_err(|e| Error::invalid_argument(e.to_string()));
+    let route = session.routes.get(name).or(session.fallback.as_ref()).ok_or_else(|| require("handler", "not_registered", Some(name)));
+    match (parsed, route) {
+        (Ok(value), Ok(route)) => route(name, value, cancel, id),
+        (Err(e), _) | (_, Err(e)) => Work::Ready(Err(e)),
     }
-    let outcome = match serde_json::from_str::<Json>(&args) {
-        Err(e) => Work::Ready(Err(Error::invalid_argument(e.to_string()))),
-        Ok(value) => match session.routes.get(&name).or(session.fallback.as_ref()) {
-            Some(route) => route(&name, value, cancel, id),
-            None => Work::Ready(Err(require("handler", "not_registered", Some(&name)))),
-        },
-    };
-    let result = match outcome {
-        Work::Ready(result) => result,
-        Work::Pending(future) if session.allow_async => runtime().block_on(future),
+}
+
+/// The result of a request's work; None when an asynchronous handler was refused (the call is answered by Rust).
+fn settle(session: &Session, id: u64, work: Work) -> Option<Result<Json, Error>> {
+    match work {
+        Work::Ready(result) => Some(result),
+        Work::Pending(future) if session.allow_async => Some(runtime().block_on(future)),
         Work::Pending(_) => {
             ish_core::ffi::ish_ffi_callback_reject_async(id);
-            session.pending.lock().ok().map(|mut p| p.remove(&id));
-            return;
+            None
         }
-    };
-    let status = match result.and_then(|value| encode(&value)) {
-        Ok(text) => {
-            let text = cstring(&text).unwrap_or_default();
-            unsafe { ish_core::ffi::ish_ffi_callback_complete(id, text.as_ptr()) }
-        }
-        Err(error) => {
-            let text = cstring(&report(&error)).unwrap_or_default();
-            if let Ok(mut failures) = session.last_failure.lock() {
-                failures.insert(id, error);
-            }
-            unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) }
-        }
-    };
-    let _ = status;
-    if let Ok(mut pending) = session.pending.lock() {
-        pending.remove(&id);
     }
+}
+
+fn answer(session: &Session, id: u64, result: Result<Json, Error>) {
+    let sent = result.and_then(|value| encode(&value)).map(|text| {
+        let text = cstring(&text).unwrap_or_default();
+        unsafe { ish_core::ffi::ish_ffi_callback_complete(id, text.as_ptr()) }
+    });
+    sent.err().into_iter().for_each(|error| refuse(session, id, error));
+}
+
+fn refuse(session: &Session, id: u64, error: Error) {
+    let text = cstring(&report(&error)).unwrap_or_default();
+    let _ = session.last_failure.lock().map(|mut failures| failures.insert(id, error));
+    unsafe { ish_core::ffi::ish_ffi_callback_fail(id, text.as_ptr()) };
+}
+
+fn serve(session: Arc<Session>, id: u64, name: String, args: String) {
+    let cancel = CancellationToken::new();
+    let _ = session.pending.lock().map(|mut pending| pending.insert(id, cancel.clone()));
+    let work = route_work(&session, id, &name, &args, cancel);
+    settle(&session, id, work).into_iter().for_each(|result| answer(&session, id, result));
+    let _ = session.pending.lock().map(|mut pending| pending.remove(&id));
 }
 
 /// The cancellation primitive bridged to a native token for the length of one call.
@@ -314,11 +322,10 @@ pub(crate) fn spawn_entry(
     let status = unsafe {
         ish_core::ffi::ish_ffi_spawn_completion(entry.as_ptr(), payload.as_ptr(), None, Some(notify), user_data, token.id(), timeout_ms, mask)
     };
-    if status != 0 {
+    (status == 0).then_some(rx).ok_or_else(|| {
         unsafe { Arc::decrement_strong_count(user_data as *const Session) };
-        return Err(Error::new(None, format!("ish_ffi_spawn_completion failed with status {status}")));
-    }
-    Ok(rx)
+        Error::new(None, format!("ish_ffi_spawn_completion failed with status {status}"))
+    })
 }
 
 /// Run a completion entry point to its end.
@@ -367,6 +374,11 @@ impl ModelChunks {
     }
 }
 
+/// A member of any JSON value: an explicit null is a value of the member, not its absence.
+pub(crate) fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Json>, D::Error> {
+    Json::deserialize(deserializer).map(Some)
+}
+
 pub(crate) fn json_args<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
     decode(value)
 }
@@ -377,18 +389,22 @@ pub(crate) struct HandleCell {
     owned: bool,
     closed: AtomicBool,
     label: &'static str,
+    subject: &'static str,
 }
 
 impl HandleCell {
     pub(crate) fn new(id: String, owned: bool, label: &'static str) -> HandleCell {
-        HandleCell { id, owned, closed: AtomicBool::new(false), label }
+        HandleCell { id, owned, closed: AtomicBool::new(false), label, subject: "handle" }
+    }
+
+    /// A handle whose closed state Rust words by its own subject (a stream is `stream_closed`, not `handle_closed`).
+    pub(crate) fn of_subject(id: String, subject: &'static str) -> HandleCell {
+        HandleCell { id, owned: true, closed: AtomicBool::new(false), label: "", subject }
     }
 
     pub(crate) fn id(&self) -> Result<&str, Error> {
-        if self.closed.load(Ordering::SeqCst) {
-            return Err(require("handle", "closed", Some(self.label)));
-        }
-        Ok(&self.id)
+        let closed = self.closed.load(Ordering::SeqCst).then(|| require(self.subject, "closed", Some(self.label).filter(|label| !label.is_empty())));
+        closed.map_or(Ok(&self.id[..]), Err)
     }
 
     pub(crate) fn close(&self) -> Result<(), Error> {

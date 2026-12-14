@@ -113,7 +113,9 @@ class Emitter(ClassesMixin):
             if f["name"] != f["key"] or True:
                 attrs.append(f'rename = {json.dumps(f["key"])}')
             if optional:
-                attrs.append('default, skip_serializing_if = "Option::is_none"')
+                attrs.append('default' if t["direction"] == "response" and f["required"] else 'default, skip_serializing_if = "Option::is_none"')
+                if f["type"]["k"] == "json":
+                    attrs.append('deserialize_with = "crate::runtime::present"')
             elif f["type"]["k"] in ("list", "map", "json") or f["type"].get("k") == "type":
                 attrs.append("default") if f["type"]["k"] in ("list", "map") else None
             lines.append(doc(f["doc"], "    ") + f"    #[serde({', '.join(a for a in attrs if a)})]\n    pub {ident(f['name'])}: {ty},\n")
@@ -144,9 +146,8 @@ class Emitter(ClassesMixin):
         e = self.d["errors"]
         classes = e["classes"]
         variants = "".join(f"    {c},\n" for c in classes)
-        code_arms = "".join(f'            {json.dumps(code)} => Some(ErrorType::{cls}),\n' for code, cls in e["codes"].items())
-        type_arms = "".join(f'            ErrorType::{c} => "{c}Error",\n' for c in classes)
-        first_code = "".join(f'            ErrorType::{c} => {json.dumps(v["codes"][0])},\n' for c, v in classes.items())
+        code_rows = "".join(f'    ({json.dumps(code)}, ErrorType::{cls}),\n' for code, cls in e["codes"].items())
+        class_rows = "".join(f'    (ErrorType::{c}, "{c}Error", {json.dumps(v["codes"][0])}),\n' for c, v in classes.items())
         detail_structs, ctors = [], []
         kinds = {"string": "String", "integer": "i64", "number": "Float", "boolean": "bool", "object": "BTreeMap<String, Json>", "array": "Vec<Json>"}
         for c, v in classes.items():
@@ -176,24 +177,28 @@ use std::sync::Arc;
 pub enum ErrorType {{
 {variants}}}
 
+/// Every stable error code and its class (error-codes.json).
+const CODES: &[(&str, ErrorType)] = &[
+{code_rows}];
+
+/// Every class with its name (`<Type>Error`) and first code (error-codes.json).
+const CLASSES: &[(ErrorType, &str, &str)] = &[
+{class_rows}];
+
 impl ErrorType {{
     /// The class of a stable error code.
     pub fn of_code(code: &str) -> Option<ErrorType> {{
-        match code {{
-{code_arms}            _ => None,
-        }}
+        CODES.iter().find(|row| row.0 == code).map(|row| row.1)
     }}
 
     /// The class name (`<Type>Error`).
     pub fn class_name(self) -> &'static str {{
-        match self {{
-{type_arms}        }}
+        CLASSES.iter().find(|row| row.0 == self).map_or("IshError", |row| row.1)
     }}
 
     /// The first code of the class.
     pub fn first_code(self) -> &'static str {{
-        match self {{
-{first_code}        }}
+        CLASSES.iter().find(|row| row.0 == self).map_or("", |row| row.2)
     }}
 }}
 
@@ -319,20 +324,19 @@ impl std::error::Error for Error {{
             if kind == "tool":
                 body = "self.work(name.to_string(), args, cancel)"
             elif kind == "model":
-                body = "match crate::runtime::json_args(args) { Ok(request) => self.work(request, ModelChunks { id }, cancel), Err(e) => Work::Ready(Err(e)) }"
+                body = "crate::runtime::json_args(args).map_or_else(|e| Work::Ready(Err(e)), |request| self.work(request, ModelChunks { id }, cancel))"
             elif kind == "storage_close":
                 body = "{ let _ = args; self.work(cancel) }"
             elif h["params"] and h["params"][0]["type"]["k"] == "json":
                 body = "self.work(args, cancel)"
             else:
-                body = "match crate::runtime::json_args(args) { Ok(request) => self.work(request, cancel), Err(e) => Work::Ready(Err(e)) }"
+                body = "crate::runtime::json_args(args).map_or_else(|e| Work::Ready(Err(e)), |request| self.work(request, cancel))"
             out.append(f"impl {n} {{\n    #[allow(dead_code)]\n    pub(crate) fn route(self) -> Route {{\n        Arc::new(move |name, args, cancel, id| {{\n            let _ = (name, id);\n            {body}\n        }})\n    }}\n}}\n\n")
         out.append("""impl ToolHandler {
     /// A route serving every callback name from a table of handlers (a name not in the table is not registered).
     pub(crate) fn table(map: BTreeMap<String, ToolHandler>) -> Route {
-        Arc::new(move |name, args, cancel, _id| match map.get(name) {
-            Some(handler) => handler.work(name.to_string(), args, cancel),
-            None => Work::Ready(Err(require("handler", "not_registered", Some(name)))),
+        Arc::new(move |name, args, cancel, _id| {
+            map.get(name).ok_or_else(|| require("handler", "not_registered", Some(name))).map_or_else(|e| Work::Ready(Err(e)), |handler| handler.work(name.to_string(), args, cancel))
         })
     }
 
@@ -340,10 +344,7 @@ impl std::error::Error for Error {{
     pub(crate) fn selected(map: BTreeMap<String, ToolHandler>, field: &'static str, subject: &'static str) -> Route {
         Arc::new(move |_name, args, cancel, _id| {
             let key = args[field].as_str().unwrap_or("").to_string();
-            match map.get(&key) {
-                Some(handler) => handler.work(key, args, cancel),
-                None => Work::Ready(Err(require(subject, "not_registered", Some(&key)))),
-            }
+            map.get(&key).ok_or_else(|| require(subject, "not_registered", Some(&key))).map_or_else(|e| Work::Ready(Err(e)), |handler| handler.work(key.clone(), args, cancel))
         })
     }
 }
@@ -357,6 +358,7 @@ impl std::error::Error for Error {{
         fields = []
         out = [doc(ah["description"])]
         out.append("/// A host tool: its descriptor and the handler that runs it.\n#[derive(Clone)]\npub struct HostTool {\n    pub descriptor: ToolDescriptor,\n    pub handler: ToolHandler,\n}\n\n")
+        out.append("/// A host workflow: its descriptor and the handler that runs it.\n#[derive(Clone)]\npub struct HostWorkflow {\n    pub descriptor: ToolDescriptor,\n    pub handler: ToolHandler,\n}\n\n")
         out.append("/// A host subagent: its descriptor and the handler that runs it.\n#[derive(Clone)]\npub struct HostSubagent {\n    pub descriptor: HostSubagentDescriptor,\n    pub handler: ToolHandler,\n}\n\n")
         for f in ah["fields"]:
             kn = pascal_words(f["kind"]) + "Handler"
@@ -374,7 +376,7 @@ impl std::error::Error for Error {{
     def call_method(self, name: str, op: str, req: str | None, resp: str | None, docs: str = "") -> str:
         rq, rs = req or "Json", self.resp_ty(resp)
         return (doc(docs, "    ") + f"    pub fn {ident(name)}(&self, request: {rq}) -> Result<{rs}, Error> {{\n        self.call({json.dumps(op)}, &request)\n    }}\n\n"
-                + f"    /// The async form of `{name}`.\n    pub async fn {ident(name)}_async(&self, request: {rq}) -> Result<{rs}, Error> {{\n        let client = self.clone();\n        blocking(move || client.{ident(name)}(request)).await\n    }}\n\n")
+                + f"    /// The asynchronous variant of `{name}`.\n    pub async fn {ident(name)}_async(&self, request: {rq}) -> Result<{rs}, Error> {{\n        let client = self.clone();\n        blocking(move || client.{ident(name)}(request)).await\n    }}\n\n")
 
     def client_rs(self) -> str:
         methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"]) for m in self.d["client_methods"])
@@ -408,7 +410,7 @@ impl Client {{
         Ok(Client {{ core: Arc::new(Core {{ closed: AtomicBool::new(false) }}) }})
     }}
 
-    /// The async form of `open`.
+    /// The asynchronous variant of `open`.
     pub async fn open_async(options: ClientOptions) -> Result<Client, Error> {{
         blocking(move || Client::open(options)).await
     }}
@@ -419,7 +421,7 @@ impl Client {{
         Ok(())
     }}
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {{
         self.close()
     }}
@@ -436,17 +438,14 @@ impl Client {{
         Ok(AbiVersion {{ major: i64::from(encoded >> 16), minor: i64::from(encoded & 0xffff) }})
     }}
 
-    /// The async form of `abi_version`.
+    /// The asynchronous variant of `abi_version`.
     pub async fn abi_version_async(&self) -> Result<AbiVersion, Error> {{
         let client = self.clone();
         blocking(move || client.abi_version()).await
     }}
 
     pub(crate) fn require_open(&self) -> Result<(), Error> {{
-        if self.is_closed() {{
-            return Err(require("client", "closed", None));
-        }}
-        Ok(())
+        self.is_closed().then(|| require("client", "closed", None)).map_or(Ok(()), Err)
     }}
 
     pub(crate) fn call<T: Serialize + ?Sized, R: DeserializeOwned>(&self, operation: &str, request: &T) -> Result<R, Error> {{
@@ -492,8 +491,12 @@ def dispatch_rs(description: dict) -> str:
 use ish_harness::*;
 use serde_json::Value;
 
+/// The code of the error a payload gets when the SDK's typed request cannot hold it (a value of another JSON type than
+/// the member declares): the runner then sends the payload to Rust unchanged, so that Rust's own refusal is observed.
+pub const UNREPRESENTABLE: &str = "runner_unrepresentable";
+
 fn from_value<T: serde::de::DeserializeOwned>(payload: Value) -> Result<T, Error> {
-    serde_json::from_value(payload).map_err(|e| Error::new(Some("invalid_argument"), e.to_string()))
+    serde_json::from_value(payload).map_err(|e| Error::new(Some(UNREPRESENTABLE), e.to_string()))
 }
 
 fn into_value<T: serde::Serialize>(response: T) -> Result<Value, Error> {
