@@ -386,7 +386,8 @@ class Model:
                 owner.constants.append(key(d.name))
                 continue
             if d.kind == "field" and (
-                    (sdk == "python" and not d.ret and owner.decl is not None and owner.decl.type_kind == "enum")
+                    (sdk == "python" and not d.ret and owner.decl is not None
+                     and (owner.decl.type_kind == "enum" or any(b.split(".")[-1] == "str" for b in owner.decl.bases)))
                     or (sdk == "typescript" and re.match(r'^"[^"]*"$', d.ret.strip()) and "readonly" in d.raw)
                     or (sdk == "java" and d.static and d.ret.strip() == d.owner)):
                 owner.constants.append(key(d.name))  # an enum constant
@@ -447,7 +448,7 @@ class Model:
     def accessors_are_fields(self) -> None:
         """A parameterless blocking method returning a value (Go `Code()`, Java `value()`) is the accessor of the field of that name."""
         for t in [*self.types.values(), self.module]:
-            for mk in [k for k, m in t.members.items() if k[0] == "method" and not k[1] and len(m.sigs) == 1
+            for mk in [k for k, m in t.members.items() if k[0] == "method" and not k[1] and ("method", True, k[2]) not in t.members and len(m.sigs) == 1
                        and not m.sigs[0].params and m.sigs[0].ret not in ("void", "generic") and not m.sigs[0].is_async]:
                 m = t.members.pop(mk)
                 fk = ("field", False, mk[2])

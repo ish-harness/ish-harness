@@ -7751,7 +7751,7 @@
               "parameters": [
                 {
                   "name": "city",
-                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "kind": "positional",
                   "annotation": {
                     "type": "str"
                   },
@@ -7759,7 +7759,7 @@
                 },
                 {
                   "name": "days",
-                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "kind": "positional",
                   "annotation": {
                     "type": "int"
                   },
@@ -7768,7 +7768,7 @@
                 },
                 {
                   "name": "api_key",
-                  "kind": "KEYWORD_ONLY",
+                  "kind": "named",
                   "annotation": {
                     "origin": "Union",
                     "args": [
@@ -7785,7 +7785,7 @@
                 },
                 {
                   "name": "kwargs",
-                  "kind": "VAR_KEYWORD",
+                  "kind": "variadic",
                   "annotation": null,
                   "has_default": false
                 }
@@ -7803,7 +7803,7 @@
               "parameters": [
                 {
                   "name": "city",
-                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "kind": "positional",
                   "annotation": {
                     "type": "str"
                   },
@@ -7811,7 +7811,7 @@
                 },
                 {
                   "name": "days",
-                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "kind": "positional",
                   "annotation": {
                     "type": "int"
                   },
@@ -7820,7 +7820,7 @@
                 },
                 {
                   "name": "api_key",
-                  "kind": "KEYWORD_ONLY",
+                  "kind": "named",
                   "annotation": {
                     "origin": "Union",
                     "args": [
@@ -7837,7 +7837,7 @@
                 },
                 {
                   "name": "kwargs",
-                  "kind": "VAR_KEYWORD",
+                  "kind": "variadic",
                   "annotation": null,
                   "has_default": false
                 }
@@ -10620,15 +10620,18 @@
         },
         {
           "key": "plan_skill_and_context_prompt",
-          "operation": "agent.request.plan",
+          "operation": "agent.request.compose",
           "payload": {
-            "agent_name": "planner",
-            "instructions": "Base.",
-            "skill_prompt": "Use the skills.",
-            "context_prompt": "Known context."
+            "request": {
+              "agent_name": "planner",
+              "instructions": "Base.",
+              "skill_prompt": "Use the skills.",
+              "context_prompt": "Known context."
+            },
+            "host": {}
           },
           "fields": [
-            "system_prompt"
+            "request.system_prompt"
           ]
         },
         {
@@ -10808,7 +10811,7 @@
             "error_type": "IshError"
           },
           "plan_skill_and_context_prompt": {
-            "system_prompt": "Base.\n\nKnown context.\n\nUse the skills."
+            "request.system_prompt": "Base.\n\nKnown context.\n\nUse the skills."
           },
           "workflow_all_handlers_registered": {
             "valid": true,

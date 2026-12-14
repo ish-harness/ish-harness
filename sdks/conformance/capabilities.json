@@ -11,8 +11,8 @@
   "behavioral_authority": "Rust runtime and C ABI; SDKs are adapters",
   "scope_rule": "Portable contract rows must pass the same differential fixture in all six SDKs (Rust, Python, TypeScript, C#, Java, and Go). Host extensions and transport boundaries are documented separately and are not silently treated as portable parity.",
   "abi_inventory": {
-    "abi_version": "3.0",
-    "operation_count": 473,
+    "abi_version": "4.0",
+    "operation_count": 491,
     "operation_manifest": [
       "a2a.clear",
       "a2a.create",
@@ -35,11 +35,12 @@
       "agent.host_runner.prepare",
       "agent.options.validate",
       "agent.request.compose",
-      "agent.request.plan",
+      "agent.request.layer",
       "agent.resume.plan",
       "agent.run",
       "agent.stream.advance",
       "agent.stream.close",
+      "agent.stream.demand",
       "agent.stream.event",
       "agent.stream.open",
       "agent.stream.result",
@@ -220,7 +221,6 @@
       "events.create",
       "events.durable_mailbox.ack",
       "events.durable_mailbox.claim",
-      "events.durable_mailbox.close",
       "events.durable_mailbox.open",
       "events.durable_mailbox.pop",
       "events.durable_mailbox.send",
@@ -248,6 +248,7 @@
       "handle.close",
       "host.handlers.add",
       "host.options.validate",
+      "host.state.require",
       "host.value.require",
       "http_server.address",
       "http_server.start",
@@ -264,6 +265,8 @@
       "mcp.client.tools",
       "mcp.server.complete_result",
       "mcp.server.complete_tool",
+      "mcp.server.configure",
+      "mcp.server.create",
       "mcp.server.dispatch",
       "mcp.server.error",
       "mcp.server.handle",
@@ -272,7 +275,6 @@
       "mcp.transport.agent_tools",
       "mcp.transport.call",
       "mcp.transport.call_tool",
-      "mcp.transport.close",
       "mcp.transport.get_prompt",
       "mcp.transport.list_prompts",
       "mcp.transport.list_resources",
@@ -324,7 +326,6 @@
       "permissions.create",
       "permissions.describe",
       "permissions.explain_file_tool",
-      "permissions.remove",
       "persistence.argument.check",
       "persistence.await_durable_ack",
       "persistence.create",
@@ -375,6 +376,13 @@
       "runner.checkpoint.reconcile",
       "runner.checkpoint.validate_controls",
       "runner.options.validate",
+      "runner.registers.clone",
+      "runner.registers.create",
+      "runner.registers.defer",
+      "runner.registers.finish",
+      "runner.registers.get",
+      "runner.registers.publish",
+      "runner.registers.set",
       "runner.transcript.after_persisted_prefix",
       "runner.transcript.new_run_messages",
       "sandbox.assess",
@@ -450,6 +458,7 @@
       "sqlite.dsn.parse",
       "sqlite.path_is_memory",
       "statistics.percentiles",
+      "storage.callback.plan",
       "stream.demand.validate",
       "subagent.definition.normalize",
       "subagent.guard.check",
@@ -476,6 +485,15 @@
       "workflow.approve",
       "workflow.callback_step.finish",
       "workflow.callback_step.prepare",
+      "workflow.condition.build",
+      "workflow.graph.add_conditional",
+      "workflow.graph.add_edge",
+      "workflow.graph.add_node",
+      "workflow.graph.add_parallel",
+      "workflow.graph.build",
+      "workflow.graph.configure",
+      "workflow.graph.create",
+      "workflow.graph.set_reducer",
       "workflow.graph.validate",
       "workflow.positions.create",
       "workflow.positions.next",
@@ -488,7 +506,7 @@
       "workflow.step_input_matches",
       "workflow.step_key"
     ],
-    "schema_count": 473
+    "schema_count": 491
   },
   "feature_inventory": [
     {
@@ -505,7 +523,6 @@
       "source_files": [
         "crates/ish-core/src/ffi/async_jobs.rs",
         "crates/ish-data-plane/src/protocols/async_jobs.rs",
-        "sdks/python/src/ish/primitives/async_delegation.py",
         "sdks/typescript/src/index.ts",
         "sdks/go/ish/client_gen.go",
         "sdks/csharp/ish/Client.g.cs",
@@ -747,8 +764,6 @@
       "scope": "host",
       "source_files": [
         "crates/ish-core/src/ffi.rs",
-        "sdks/python/src/ish/primitives/agent.py",
-        "sdks/python/src/ish/primitives/runner.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -772,7 +787,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/primitives/base.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -795,8 +809,6 @@
         "sdks/csharp/ish/Client.g.cs",
         "sdks/go/ish/client_gen.go",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
-        "sdks/python/src/ish/primitives/async_delegation.py",
-        "sdks/python/src/ish/primitives/types.py",
         "sdks/typescript/src/index.ts"
       ]
     },
@@ -810,7 +822,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/functions.py",
         "sdks/python/src/ish/facades.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
@@ -828,7 +839,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/events/__init__.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -847,8 +857,6 @@
       "source_files": [
         "crates/ish-caps/src/os_sandbox.rs",
         "crates/ish-core/src/ffi/sandbox_fs.rs",
-        "sdks/python/src/ish/_ish_core.py",
-        "sdks/python/src/ish/integrations/sandbox.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/Sandbox.java",
@@ -868,8 +876,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/primitives/agent.py",
-        "sdks/python/src/ish/primitives/interceptors.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -887,7 +893,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/primitives/interceptors.py",
         "sdks/python/src/ish/facades.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
@@ -906,7 +911,6 @@
       ],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/integrations/models.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -930,7 +934,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/primitives/interceptors.py",
         "sdks/python/src/ish/facades.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
@@ -951,7 +954,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/integrations/persistence.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/PersistenceStore.java",
@@ -968,7 +970,6 @@
       ],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/integrations/persistence.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/PersistenceStore.java",
@@ -986,7 +987,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/integrations/protocols/hosts.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -1006,7 +1006,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/integrations/persistence.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -1057,7 +1056,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/primitives/permissions.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -1077,7 +1075,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/context/__init__.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/ContextStore.java",
@@ -1098,7 +1095,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/primitives/agent.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -1118,7 +1114,6 @@
       "contract_ids": [],
       "scope": "host-specific",
       "source_files": [
-        "sdks/python/src/ish/primitives/workflows.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -1145,8 +1140,6 @@
         "sdks/go/ish/client_gen.go",
         "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
         "sdks/java/src/main/java/io/github/ishharness/HttpServerPolicy.java",
-        "sdks/python/src/ish/integrations/server.py",
-        "sdks/python/src/ish/primitives/types.py",
         "sdks/typescript/src/index.ts"
       ]
     },
@@ -1166,8 +1159,6 @@
         "crates/ish-core/src/http_server.rs",
         "crates/ish-core/src/ffi.rs",
         "crates/ish-server/src/lib.rs",
-        "sdks/python/src/ish/integrations/server.py",
-        "sdks/python/src/ish/primitives/types.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java",
@@ -1316,7 +1307,6 @@
       "source_files": [
         "crates/ish-core/src/ffi.rs",
         "crates/ish-core/src/ffi/handles.rs",
-        "sdks/python/src/ish/primitives/interceptors.py",
         "sdks/typescript/src/index.ts",
         "sdks/csharp/ish/Client.g.cs",
         "sdks/java/src/main/java/io/github/ishharness/IshClient.java",
@@ -1649,7 +1639,6 @@
         "http_server_policy"
       ],
       "source_files": [
-        "sdks/python/src/ish/integrations/server.py",
         "sdks/typescript/src/index.ts",
         "sdks/go/ish/client_gen.go",
         "sdks/csharp/ish/Client.g.cs",
