@@ -104,7 +104,7 @@ func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr er
 		return map[string]any{"answer": 42}, nil
 	}
 	request := gen.WorkflowCallbackStepRunRequest{
-		Handle: store.Handle, WorkflowId: "adapter-workflow", StepName: "work", StepKey: "fixed", Input: map[string]any{"value": 1},
+		Handle: store.Handle, WorkflowId: ref("adapter-workflow"), StepName: ref("work"), StepKey: ref("fixed"), Input: map[string]any{"value": 1},
 	}
 	first, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
 	if err != nil {
@@ -134,8 +134,8 @@ func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]an
 		return map[string]any{"answer": 42}, nil
 	}
 	request := gen.WorkflowCallbackStepRunRequest{
-		Handle: store.Handle, WorkflowId: "conformance-callback-lifecycle", StepName: "callback_lifecycle",
-		StepKey: "callback-lifecycle-key", Input: map[string]any{"value": 1}, RequiresApproval: ref(true), Retries: ref(int64(1)),
+		Handle: store.Handle, WorkflowId: ref("conformance-callback-lifecycle"), StepName: ref("callback_lifecycle"),
+		StepKey: ref("callback-lifecycle-key"), Input: map[string]any{"value": 1}, RequiresApproval: ref(true), Retries: ref(int64(1)),
 		BackoffSeconds: ref(0.0), BackoffFactor: ref(2.0),
 	}
 	paused, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
@@ -337,10 +337,10 @@ func runConformanceSections(
 				persistence.Close()
 				return out, err
 			}
-			if _, err = first.Set(gen.ContextSetRequest{Key: "profile", Value: map[string]any{"scope": "user", "theme": "dark"}}); err != nil {
+			if _, err = first.Set(gen.ContextSetRequest{Key: ref("profile"), Value: map[string]any{"scope": "user", "theme": "dark"}}); err != nil {
 				return out, err
 			}
-			if _, err = second.Set(gen.ContextSetRequest{Key: "locale", Value: "en-US"}); err != nil {
+			if _, err = second.Set(gen.ContextSetRequest{Key: ref("locale"), Value: "en-US"}); err != nil {
 				return out, err
 			}
 			reopened, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
@@ -351,21 +351,21 @@ func runConformanceSections(
 			if err != nil {
 				return out, err
 			}
-			entryRec, err := reopened.Get(gen.ContextGetRequest{Key: "profile"})
+			entryRec, err := reopened.Get(gen.ContextGetRequest{Key: ref("profile")})
 			entry, found := entryMap(entryRec)
 			if err != nil {
 				return out, err
 			}
-			otherFound, err := isolated.Has(gen.ContextHasRequest{Key: "profile"})
+			otherFound, err := isolated.Has(gen.ContextHasRequest{Key: ref("profile")})
 			if err != nil {
 				return out, err
 			}
-			localeRec, err := first.Get(gen.ContextGetRequest{Key: "locale"})
+			localeRec, err := first.Get(gen.ContextGetRequest{Key: ref("locale")})
 			locale, localeFound := entryMap(localeRec)
 			if err != nil {
 				return out, err
 			}
-			profileRec, err := second.Get(gen.ContextGetRequest{Key: "profile"})
+			profileRec, err := second.Get(gen.ContextGetRequest{Key: ref("profile")})
 			profile, profileFound := entryMap(profileRec)
 			if err != nil {
 				return out, err
@@ -794,7 +794,7 @@ func runConformanceSections(
 			if err != nil {
 				return out, err
 			}
-			if err = first.Store(gen.MemoryStoreRequest{Key: "durable-pref", Content: "reusable preference", Scope: ptr("user")}); err != nil {
+			if err = first.Store(gen.MemoryStoreRequest{Key: ref("durable-pref"), Content: ref("reusable preference"), Scope: ptr("user")}); err != nil {
 				return out, err
 			}
 			reopened, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a")}, persistence)
@@ -805,15 +805,15 @@ func runConformanceSections(
 			if err != nil {
 				return out, err
 			}
-			value, err := reopened.Get(gen.MemoryGetRequest{Key: "durable-pref", Scope: ptr("user")})
+			value, err := reopened.Get(gen.MemoryGetRequest{Key: ref("durable-pref"), Scope: ptr("user")})
 			if err != nil {
 				return out, err
 			}
-			search, err := reopened.Search(gen.MemorySearchRequest{Query: "reusable preference", Scope: ptr("user")})
+			search, err := reopened.Search(gen.MemorySearchRequest{Query: ref("reusable preference"), Scope: ptr("user")})
 			if err != nil {
 				return out, err
 			}
-			other, err := isolated.Get(gen.MemoryGetRequest{Key: "durable-pref", Scope: ptr("user")})
+			other, err := isolated.Get(gen.MemoryGetRequest{Key: ref("durable-pref"), Scope: ptr("user")})
 			if err != nil {
 				return out, err
 			}
@@ -1023,12 +1023,12 @@ func runWorkflowExecutionSection(client *IshClient) (_ map[string]any, closeErr 
 	step, mapKind, items, mapped, concurrency, join, visits := gen.GraphNodeKindStep, gen.GraphNodeKindMapFanOut, "items", "mapped", int64(2), true, int64(2)
 	graph := gen.NewWorkflowGraphBuilder().Entry("start").
 		AddStep("start", "noop").
-		AddNode(gen.GraphNode{Id: "map", Kind: &mapKind, Handler: "map_item", ItemsPath: &items, OutputKey: &mapped, MaxConcurrency: &concurrency}).
+		AddNode(gen.GraphNode{Id: ref("map"), Kind: &mapKind, Handler: ref("map_item"), ItemsPath: &items, OutputKey: &mapped, MaxConcurrency: &concurrency}).
 		AddStep("fork", "noop").
 		AddStep("branch_a", "branch_a").
 		AddStep("branch_b", "branch_b").
-		AddNode(gen.GraphNode{Id: "join", Kind: &step, Handler: "noop", Join: &join}).
-		AddNode(gen.GraphNode{Id: "draft", Kind: &step, Handler: "draft", MaxVisits: &visits}).
+		AddNode(gen.GraphNode{Id: ref("join"), Kind: &step, Handler: ref("noop"), Join: &join}).
+		AddNode(gen.GraphNode{Id: ref("draft"), Kind: &step, Handler: ref("draft"), MaxVisits: &visits}).
 		AddStep("verify", "noop").
 		AddEdge("start", "map").AddEdge("map", "fork").
 		AddParallelEdge("fork", "branch_a", "branch_b").
@@ -1036,8 +1036,8 @@ func runWorkflowExecutionSection(client *IshClient) (_ map[string]any, closeErr 
 		AddEdge("join", "draft").AddEdge("draft", "verify").
 		SetConditionalEdge("verify", gen.ConditionalEdges{Branches: []gen.ConditionalBranch{{
 			When: gen.ConditionAll(gen.ConditionLt("score", 0.8), gen.ConditionGte("score", 0.0)),
-			To:   "draft",
-		}}, Default: "END"}).
+			To:   ref("draft"),
+		}}, Default: ref("END")}).
 		SetReducer("ordered", gen.StateReducerAppend).SetReducer("sum", gen.StateReducerSum).MaxSteps(24).Build()
 
 	var mu sync.Mutex // fan-out and parallel steps call the handler concurrently
@@ -1062,7 +1062,7 @@ func runWorkflowExecutionSection(client *IshClient) (_ map[string]any, closeErr 
 		}
 	}
 	initial := map[string]any{"items": []any{"first", "second", "third"}, "score": 0.0}
-	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: "conformance-graph-run", Graph: graph, InitialState: initial}
+	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: ref("conformance-graph-run"), Graph: graph, InitialState: initial}
 	first, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(stepHandler))
 	if err != nil {
 		return nil, err
@@ -1092,7 +1092,7 @@ func runWorkflowExecutionSection(client *IshClient) (_ map[string]any, closeErr 
 func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStore, workflowID string) (map[string]any, error) {
 	graph := gen.NewWorkflowGraphBuilder().Entry("prepare").
 		AddStep("prepare", "prepare").
-		AddNode(gen.GraphNode{Id: "deploy", Kind: ref(gen.GraphNodeKindStep), Handler: "deploy", RequiresApproval: ref(true)}).
+		AddNode(gen.GraphNode{Id: ref("deploy"), Kind: ref(gen.GraphNodeKindStep), Handler: ref("deploy"), RequiresApproval: ref(true)}).
 		AddEdge("prepare", "deploy").AddEdge("deploy", "END").Build()
 	calls := make([]string, 0, 2)
 	handler := func(_ context.Context, name string, _ any) (any, error) {
@@ -1102,7 +1102,7 @@ func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStor
 		}
 		return map[string]any{"deployed": true}, nil
 	}
-	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: workflowID, Graph: graph, InitialState: map[string]any{}}
+	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: ref(workflowID), Graph: graph, InitialState: map[string]any{}}
 	run := func() (*gen.WorkflowGraphRunResponse, error) {
 		return client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(handler))
 	}
@@ -1113,7 +1113,7 @@ func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStor
 	if string(pending.Status) != "pending_approval" || pending.SnapshotId == nil {
 		return nil, fmt.Errorf("workflow graph did not pause for approval: %v", pending)
 	}
-	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: store.Handle, SnapshotId: *pending.SnapshotId}); err != nil {
+	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: store.Handle, SnapshotId: ref(*pending.SnapshotId)}); err != nil {
 		return nil, err
 	}
 	resumed, err := run()
@@ -1521,7 +1521,7 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 	}
 	defer closeInto(&closeErr, wasiSandbox)
 	wasiModule, _ := base64.StdEncoding.DecodeString("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL")
-	wasiRes, err := wasiSandbox.RunWasiModule(gen.SandboxWasmExecuteRequest{ModuleB64: base64.StdEncoding.EncodeToString(wasiModule)})
+	wasiRes, err := wasiSandbox.RunWasiModule(gen.SandboxWasmExecuteRequest{ModuleB64: ref(base64.StdEncoding.EncodeToString(wasiModule))})
 	wasi := decodeWasi(wasiRes)
 	if err != nil {
 		return nil, err
@@ -3855,7 +3855,7 @@ func runEvaluationSection(client *IshClient) (any, error) {
 	}
 	ph := asString(pRes["handle"])
 	tamperedRunSaveRejected := false
-	if _, err := evaluator.SaveRun(gen.EvalRunSaveRequest{Handle: ph, RunId: "conformance-tampered-run", ArtifactJson: string(afterJSON)}); err != nil {
+	if _, err := evaluator.SaveRun(gen.EvalRunSaveRequest{Handle: ref(ph), RunId: ref("conformance-tampered-run"), ArtifactJson: ref(string(afterJSON))}); err != nil {
 		tamperedRunSaveRejected = true
 	}
 	if _, err := invoke(client, "eval.suite", map[string]any{"handle": ph, "run_id": "conformance-eval-run", "cases": artifact["source_cases"]}); err != nil {
@@ -4417,7 +4417,7 @@ func runHttpServerPolicySection(client *IshClient) (any, error) {
 		statusPathBodies = append(statusPathBodies, plan["body"])
 	}
 
-	_, invalidEnumErr := client.c.ServerStreamPlan(gen.ServerStreamPlanRequest{Format: gen.ServerStreamPlanRequestFormat("bogus")})
+	_, invalidEnumErr := client.c.ServerStreamPlan(gen.ServerStreamPlanRequest{Format: ref(gen.ServerStreamPlanRequestFormat("bogus"))})
 	invalidEnumError := ""
 	if invalidEnumErr != nil {
 		invalidEnumError = invalidEnumErr.Error()

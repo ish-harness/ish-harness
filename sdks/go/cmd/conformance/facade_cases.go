@@ -85,7 +85,7 @@ func runApprovalResumeSessionCase(client *IshClient, store *gen.PersistenceStore
 		"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
 		return nil, err
 	}
-	begin := gen.ApprovalResumeSessionBeginRequest{SnapshotId: "snap_session"}
+	begin := gen.ApprovalResumeSessionBeginRequest{SnapshotId: ref("snap_session")}
 	session, err := gen.NewApprovalResumeSession(client.c, begin, store)
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func runApprovalResumeSessionCase(client *IshClient, store *gen.PersistenceStore
 		return nil, err
 	}
 	_, finishErr := session.Finish(gen.ApprovalResumeSessionFinishRequest{})
-	claim, err := store.GetResumeClaim(gen.PersistenceSnapshotGetResumeClaimRequest{SnapshotId: "snap_session"})
+	claim, err := store.GetResumeClaim(gen.PersistenceSnapshotGetResumeClaimRequest{SnapshotId: ref("snap_session")})
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +160,7 @@ func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any,
 		return nil, err
 	}
 	out := map[string]any{"workflow_id": wf.WorkflowId()}
-	stepKey, err := wf.StepKey(gen.WorkflowStepKeyRequest{StepName: "charge", Position: ref(int64(0)), Input: map[string]any{"amount": 7}})
+	stepKey, err := wf.StepKey(gen.WorkflowStepKeyRequest{StepName: ref("charge"), Position: ref(int64(0)), Input: map[string]any{"amount": 7}})
 	if err != nil {
 		return nil, err
 	}
@@ -173,15 +173,15 @@ func runDurableWorkflowMethodsCase(store *gen.PersistenceStore) (map[string]any,
 	if err != nil {
 		return nil, err
 	}
-	runStep, err := wf.RunStep(gen.WorkflowRunStepRequest{Operation: "crypto.sha256", StepName: ref("hash"), Input: map[string]any{"text": "hello"}})
+	runStep, err := wf.RunStep(gen.WorkflowRunStepRequest{Operation: ref("crypto.sha256"), StepName: ref("hash"), Input: map[string]any{"text": "hello"}})
 	if err != nil {
 		return nil, err
 	}
-	charge := gen.WorkflowCallbackStepRunRequest{StepName: "charge", StepKey: "charge-1", Input: map[string]any{"amount": 7}}
+	charge := gen.WorkflowCallbackStepRunRequest{StepName: ref("charge"), StepKey: ref("charge-1"), Input: map[string]any{"amount": 7}}
 	_, hostErr := wf.RunHostStep(ctx, charge, gen.ExecutorFunc(func(context.Context, any) (any, error) { return nil, errors.New("boom") }))
-	reconcile, err := wf.ReconcileClaim(gen.WorkflowReconcileClaimRequest{StepName: "charge", StepKey: "charge-1",
-		Resolution: gen.WorkflowReconcileClaimRequestResolutionCompleted, Output: map[string]any{"receipt": "r-1"},
-		ProcessStopped: true, SafeToRetry: ref(false)})
+	reconcile, err := wf.ReconcileClaim(gen.WorkflowReconcileClaimRequest{StepName: ref("charge"), StepKey: ref("charge-1"),
+		Resolution: ref(gen.WorkflowReconcileClaimRequestResolutionCompleted), Output: map[string]any{"receipt": "r-1"},
+		ProcessStopped: ref(true), SafeToRetry: ref(false)})
 	if err != nil {
 		return nil, err
 	}

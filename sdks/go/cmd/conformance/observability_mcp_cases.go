@@ -177,7 +177,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err != nil {
 			return nil, err
 		}
-		toolResult, err := mcp.CallTool(gen.McpTransportCallToolRequest{Name: "echo", Arguments: map[string]any{"value": 3}})
+		toolResult, err := mcp.CallTool(gen.McpTransportCallToolRequest{Name: ref("echo"), Arguments: map[string]any{"value": 3}})
 		if err != nil {
 			return nil, err
 		}
@@ -185,7 +185,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err != nil {
 			return nil, err
 		}
-		resource, err := mcp.ReadResource(gen.McpTransportReadResourceRequest{Uri: "memo://greeting"})
+		resource, err := mcp.ReadResource(gen.McpTransportReadResourceRequest{Uri: ref("memo://greeting")})
 		if err != nil {
 			return nil, err
 		}
@@ -193,11 +193,11 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err != nil {
 			return nil, err
 		}
-		prompt, err := mcp.GetPrompt(gen.McpTransportGetPromptRequest{Name: "greet", Arguments: map[string]string{"who": "ada"}})
+		prompt, err := mcp.GetPrompt(gen.McpTransportGetPromptRequest{Name: ref("greet"), Arguments: map[string]string{"who": "ada"}})
 		if err != nil {
 			return nil, err
 		}
-		pong, err := mcp.Request(gen.McpTransportRequestRequest{Method: "ping"})
+		pong, err := mcp.Request(gen.McpTransportRequestRequest{Method: ref("ping")})
 		if err != nil {
 			return nil, err
 		}
@@ -209,7 +209,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		for _, item := range agentTools {
 			agentToolNames = append(agentToolNames, item.Name)
 		}
-		if err := mcp.Notify(gen.McpTransportNotifyRequest{Method: "notifications/progress", Params: map[string]any{"token": "facade"}}); err != nil {
+		if err := mcp.Notify(gen.McpTransportNotifyRequest{Method: ref("notifications/progress"), Params: map[string]any{"token": "facade"}}); err != nil {
 			return nil, err
 		}
 		if err := mcp.Close(); err != nil {
@@ -305,7 +305,7 @@ func runObservabilityMcpFacadeSection(client *IshClient, testCase map[string]any
 		if err := borrowed.Close(); err != nil {
 			return nil, err
 		}
-		pong, err := mcp.Request(gen.McpTransportRequestRequest{Method: "ping"})
+		pong, err := mcp.Request(gen.McpTransportRequestRequest{Method: ref("ping")})
 		if err != nil {
 			return nil, err
 		}

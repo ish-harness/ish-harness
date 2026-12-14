@@ -24,7 +24,7 @@ _SCALARS = {"string": "str", "int64": "int", "float64": "float", "bool": "bool",
 
 class Model:
     def __init__(self, spec):
-        from targets import go  # noqa: PLC0415  (the namer every target shares)
+        from targets import schema_names as go  # noqa: PLC0415  (the namer every target shares)
 
         T = go.Types()
         self.ops: dict[str, tuple[str, str | None]] = {}

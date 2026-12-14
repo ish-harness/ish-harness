@@ -168,7 +168,7 @@ func workflowPendingRaise(c *ish.Client) any {
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	defer c.HandleClose(ish.HandleCloseRequest{Handle: created.Handle})
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: ref(created.Handle)})
 	echo, err := ish.NewHostHandlers(map[string]ish.HostHandler{"gate": ish.HostFunc(func(_ context.Context, args map[string]any) (any, error) { return args, nil })})
 	if err != nil {
 		return map[string]any{"error": err.Error()}
@@ -202,9 +202,9 @@ func eventBus(c *ish.Client) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	sub, err := c.EventsSubscribe(ish.EventsSubscribeRequest{Handle: bus.Handle})
+	sub, err := c.EventsSubscribe(ish.EventsSubscribeRequest{Handle: ref(bus.Handle)})
 	if err != nil || sub.Subscription == nil {
-		c.HandleClose(ish.HandleCloseRequest{Handle: bus.Handle})
+		c.HandleClose(ish.HandleCloseRequest{Handle: ref(bus.Handle)})
 		return "", "", err
 	}
 	return bus.Handle, *sub.Subscription, nil
@@ -216,7 +216,7 @@ func eventBusWait(c *ish.Client) any {
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	defer c.HandleClose(ish.HandleCloseRequest{Handle: bus})
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: ref(bus)})
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	wait := int64(10_000)
@@ -230,16 +230,16 @@ func jsonNumbers(c *ish.Client) any {
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	defer c.HandleClose(ish.HandleCloseRequest{Handle: bus})
+	defer c.HandleClose(ish.HandleCloseRequest{Handle: ref(bus)})
 	topic := "n"
-	_, err = c.EventsPublish(ish.EventsPublishRequest{Handle: bus, Topic: &topic, Payload: map[string]any{"n": json.Number("9007199254740993")}})
+	_, err = c.EventsPublish(ish.EventsPublishRequest{Handle: ref(bus), Topic: &topic, Payload: map[string]any{"n": json.Number("9007199254740993")}})
 	exact := false
 	if err == nil {
 		if polled, err := c.EventsPoll(ish.EventsPollRequest{Subscription: &subscription}); err == nil && len(polled.Messages) > 0 {
 			exact = strings.Contains(polled.Messages[0], "9007199254740993")
 		}
 	}
-	_, nan := c.EventsPublish(ish.EventsPublishRequest{Handle: bus, Topic: &topic, Payload: map[string]any{"n": math.NaN()}})
+	_, nan := c.EventsPublish(ish.EventsPublishRequest{Handle: ref(bus), Topic: &topic, Payload: map[string]any{"n": math.NaN()}})
 	message := any(nil)
 	if nan != nil {
 		message = nan.Error()

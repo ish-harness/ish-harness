@@ -129,7 +129,7 @@ func fsGuardrailCycle(c *gen.Client) (_ map[string]any, closeErr error) {
 	if err != nil {
 		return nil, err
 	}
-	both, err := guard.CheckAll(gen.GuardrailCheckAllRequest{Handles: []string{guard.Handle}, Stage: fsReq[gen.GuardrailCheckAllRequestStage](`"tool_input"`), Payload: "a forbidden word"})
+	both, err := guard.CheckAll(gen.GuardrailCheckAllRequest{Handles: []string{guard.Handle}, Stage: ref(fsReq[gen.GuardrailCheckAllRequestStage](`"tool_input"`)), Payload: ref("a forbidden word")})
 	if err != nil {
 		return nil, err
 	}
@@ -688,8 +688,8 @@ func fsSideEffect(c *gen.Client) (_ map[string]any, closeErr error) {
 func fsGraphBuilder(c *gen.Client) (map[string]any, error) {
 	step, page, approval := gen.GraphNodeKindStep, "page", true
 	graph := gen.NewWorkflowGraphBuilder().Entry("fetch").MaxSteps(5).
-		AddNode(gen.GraphNode{Id: "fetch", Kind: &step, Handler: "fetch", OutputKey: &page}).
-		AddNode(gen.GraphNode{Id: "summarize", Kind: &step, Handler: "summarize", RequiresApproval: &approval}).
+		AddNode(gen.GraphNode{Id: ref("fetch"), Kind: &step, Handler: ref("fetch"), OutputKey: &page}).
+		AddNode(gen.GraphNode{Id: ref("summarize"), Kind: &step, Handler: ref("summarize"), RequiresApproval: &approval}).
 		AddEdge("fetch", "summarize").AddEdge("summarize", "END").Build()
 	raw, err := c.Invoke("workflow.graph.validate", map[string]any{"graph": graph, "registered_handlers": []string{"fetch", "summarize"}})
 	if err != nil {

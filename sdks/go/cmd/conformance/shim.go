@@ -22,7 +22,7 @@ func errUnsupported(what string) error {
 type IshClient struct{ c *ish.Client }
 
 func newClient() (*IshClient, error) {
-	c, err := ish.NewClient("")
+	c, err := ish.OpenClient(ish.ClientOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -40,13 +40,34 @@ func closeInto(err *error, c interface{ Close() error }) {
 	}
 }
 
+// decodeRequest is the payload of an operation as the SDK's request type (a payload Rust would refuse as invalid is refused the same way).
+func decodeRequest(payload []byte, target any) error {
+	if err := decodeJSON(string(payload), target); err != nil {
+		return ish.NewError("invalid_argument", err.Error())
+	}
+	return nil
+}
+
+// Invoke runs one operation through the typed client method the SDK generated for it.
 func (c *IshClient) Invoke(op string, payload any) (map[string]any, error) {
-	raw, err := c.c.Invoke(op, payload)
+	call, ok := typedCalls[op]
+	if !ok {
+		return nil, ish.NewError("invalid_argument", "the SDK has no client method for operation "+op)
+	}
+	raw, err := encodeJSON(payload)
+	if err != nil {
+		return nil, ish.NewError("invalid_argument", err.Error())
+	}
+	response, err := call(c.c, []byte(raw))
+	if err != nil {
+		return nil, err
+	}
+	text, err := encodeJSON(response)
 	if err != nil {
 		return nil, err
 	}
 	var data any
-	if err := decodeJSON(string(raw), &data); err != nil {
+	if err := decodeJSON(text, &data); err != nil {
 		return nil, err
 	}
 	if data == nil {

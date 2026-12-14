@@ -2334,23 +2334,23 @@ func runCase() (_ map[string]any, closeErr error) {
 					if err := agentTraceStore.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ptr("connector-cas"), Payload: map[string]any{"value": 1}, UpdatedAt: &initialAt}); err != nil {
 						return nil, err
 					}
-					approvalClaimed, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner"})
+					approvalClaimed, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(1), ClaimToken: ref("connector-owner")})
 					if err != nil {
 						return nil, err
 					}
-					first, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner", Payload: map[string]any{"value": 2}, UpdatedAt: &updatedAt})
+					first, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(1), ClaimToken: ref("connector-owner"), Payload: map[string]any{"value": 2}, UpdatedAt: &updatedAt})
 					if err != nil {
 						return nil, err
 					}
-					stale, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "stale-owner", Payload: map[string]any{"value": 3}, UpdatedAt: &staleAt})
+					stale, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(1), ClaimToken: ref("stale-owner"), Payload: map[string]any{"value": 3}, UpdatedAt: &staleAt})
 					if err != nil {
 						return nil, err
 					}
-					approvalDuplicate, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: "connector-cas", ExpectedRevision: 2, ClaimToken: "approval-duplicate"})
+					approvalDuplicate, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(2), ClaimToken: ref("approval-duplicate")})
 					if err != nil {
 						return nil, err
 					}
-					approvalFinished, err := agentTraceStore.FinishResume(gen.PersistenceSnapshotFinishResumeRequest{SnapshotId: "connector-cas", ClaimToken: "connector-owner", Status: gen.PersistenceSnapshotFinishResumeRequestStatusCompleted})
+					approvalFinished, err := agentTraceStore.FinishResume(gen.PersistenceSnapshotFinishResumeRequest{SnapshotId: ref("connector-cas"), ClaimToken: ref("connector-owner"), Status: ref(gen.PersistenceSnapshotFinishResumeRequestStatusCompleted)})
 					if err != nil {
 						return nil, err
 					}
@@ -2358,7 +2358,7 @@ func runCase() (_ map[string]any, closeErr error) {
 					if err != nil {
 						return nil, err
 					}
-					storedSpans, err := agentTraceStore.ListSpans(gen.PersistenceSpanListRequest{TraceId: traceID})
+					storedSpans, err := agentTraceStore.ListSpans(gen.PersistenceSpanListRequest{TraceId: ref(traceID)})
 					if err != nil {
 						return nil, err
 					}

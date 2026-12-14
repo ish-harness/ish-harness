@@ -154,11 +154,11 @@ func agentResumeClaim(c *ish.Client) any {
 		return claim.Status
 	}
 	before, _ := agent.GetResumeClaim(snapshot)
-	session, err := c.ApprovalResumeSessionBegin(ish.ApprovalResumeSessionBeginRequest{PersistenceHandle: store.Handle, SnapshotId: snapshot})
+	session, err := c.ApprovalResumeSessionBegin(ish.ApprovalResumeSessionBeginRequest{PersistenceHandle: store.Handle, SnapshotId: ref(snapshot)})
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	_, _ = c.HandleClose(ish.HandleCloseRequest{Handle: session.Handle}) // the process stopped mid-resume
+	_, _ = c.HandleClose(ish.HandleCloseRequest{Handle: ref(session.Handle)}) // the process stopped mid-resume
 	during, _ := agent.GetResumeClaim(snapshot)
 	retry := true
 	reconciled, _ := agent.ReconcileResume(snapshot, "retry", true, &retry)
@@ -331,7 +331,7 @@ func agentHistory(c *ish.Client) any {
 	ag3 := ish.NewAgent(c, ish.AgentRequest{})
 	out, err := ag3.Run(context.Background(), defaults(c, ag3, ish.AgentRequest{
 		UserPrompt: &prompt, History: []ish.ChatMessage{
-			{Role: "user", Content: &question}, {Role: "assistant", Content: &answer}},
+			{Role: ref("user"), Content: &question}, {Role: ref("assistant"), Content: &answer}},
 		ModelProvider: mapModel(s.model),
 	}))
 	seen := []any{}

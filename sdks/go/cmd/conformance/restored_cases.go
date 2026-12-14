@@ -83,7 +83,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		if err := store.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ref("good"), Payload: map[string]any{"status": "running"}}); err != nil {
 			return nil, err
 		}
-		saved, err := store.GetSnapshot(gen.PersistenceSnapshotGetRequest{SnapshotId: "good"})
+		saved, err := store.GetSnapshot(gen.PersistenceSnapshotGetRequest{SnapshotId: ref("good")})
 		if err != nil {
 			return nil, err
 		}
@@ -116,11 +116,11 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		if err != nil {
 			return nil, err
 		}
-		nameOnly, err := definitions.ToOpenaiTool(gen.ToolOpenaiToolRequest{Name: "ping"})
+		nameOnly, err := definitions.ToOpenaiTool(gen.ToolOpenaiToolRequest{Name: ref("ping")})
 		if err != nil {
 			return nil, err
 		}
-		_, emptyErr := definitions.ToOpenaiTool(gen.ToolOpenaiToolRequest{Name: ""})
+		_, emptyErr := definitions.ToOpenaiTool(gen.ToolOpenaiToolRequest{Name: ref("")})
 		return map[string]any{"tool": plain(tool), "name_only_tool": plain(nameOnly), "empty_name_code": errorCode(emptyErr)}, nil
 	case "mailbox_stats_fields":
 		mailbox, err := gen.NewBoundedMailbox(c, typed[gen.EventsMailboxCreateRequest](`{"max_queue_messages":2,"overflow_policy":"DropOldest"}`))
@@ -178,7 +178,7 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 			"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
 			return nil, err
 		}
-		session, err := gen.NewApprovalResumeSession(c, gen.ApprovalResumeSessionBeginRequest{SnapshotId: "snap_settle"}, store)
+		session, err := gen.NewApprovalResumeSession(c, gen.ApprovalResumeSessionBeginRequest{SnapshotId: ref("snap_settle")}, store)
 		if err != nil {
 			return nil, err
 		}
@@ -190,17 +190,17 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		if err != nil {
 			return nil, err
 		}
-		settled, err := session.Settle(gen.ApprovalResumeSessionSettleRequest{Outcome: "completed", History: history})
+		settled, err := session.Settle(gen.ApprovalResumeSessionSettleRequest{Outcome: ref("completed"), History: history})
 		if err != nil {
 			return nil, err
 		}
-		_, secondErr := session.Settle(gen.ApprovalResumeSessionSettleRequest{Outcome: "completed"})
+		_, secondErr := session.Settle(gen.ApprovalResumeSessionSettleRequest{Outcome: ref("completed")})
 		state, err := session.State()
 		if err != nil {
 			return nil, err
 		}
 		_ = session.Close()
-		claim, err := store.GetResumeClaim(gen.PersistenceSnapshotGetResumeClaimRequest{SnapshotId: "snap_settle"})
+		claim, err := store.GetResumeClaim(gen.PersistenceSnapshotGetResumeClaimRequest{SnapshotId: ref("snap_settle")})
 		if err != nil {
 			return nil, err
 		}
@@ -220,11 +220,11 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		if err := catalog.Register(gen.SkillsRegisterRequest{Name: ref("demo"), Description: ref("Demo"), Content: ref("Body")}); err != nil {
 			return nil, err
 		}
-		bound, err := catalog.BindTool(gen.SkillsBindToolRequest{Tool: map[string]any{"name": "lookup", "description": "Find"}, SkillName: "demo"})
+		bound, err := catalog.BindTool(gen.SkillsBindToolRequest{Tool: map[string]any{"name": "lookup", "description": "Find"}, SkillName: ref("demo")})
 		if err != nil {
 			return nil, err
 		}
-		_, emptyErr := catalog.BindTool(gen.SkillsBindToolRequest{Tool: map[string]any{"name": "lookup"}, SkillName: ""})
+		_, emptyErr := catalog.BindTool(gen.SkillsBindToolRequest{Tool: map[string]any{"name": "lookup"}, SkillName: ref("")})
 		tool := asMap(plain(bound))
 		return map[string]any{"tool_name": tool["name"], "tool_description": tool["description"], "requires_skill": tool["requires_skill"],
 			"catalog_handle_matches": tool["skill_catalog_handle"] == catalog.Handle, "empty_skill_name_code": errorCode(emptyErr)}, nil

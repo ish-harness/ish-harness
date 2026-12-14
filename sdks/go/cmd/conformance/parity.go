@@ -394,7 +394,7 @@ func hostArgumentChecks(c *ish.Client) any {
 		return map[string]any{"code": ishErr.Code, "message": ishErr.Error()}
 	}
 	_, sandboxErr := ish.FilesystemTools(42, nil)
-	_, modelErr := c.ModelArgumentCheck(ish.ModelArgumentCheckRequest{Field: ish.ModelArgumentCheckRequestFieldModel, HostProvider: true, Config: false})
-	_, optionsErr := c.HostOptionsValidate(ish.HostOptionsValidateRequest{Kind: ish.HostOptionsValidateRequestKindHostSubagent, Options: []string{"bogus"}})
+	_, modelErr := c.ModelArgumentCheck(ish.ModelArgumentCheckRequest{Field: ref(ish.ModelArgumentCheckRequestFieldModel), HostProvider: ref(true), Config: ref(false)})
+	_, optionsErr := c.HostOptionsValidate(ish.HostOptionsValidateRequest{Kind: ref(ish.HostOptionsValidateRequestKindHostSubagent), Options: []string{"bogus"}})
 	return map[string]any{"sandbox_or_path": refused(sandboxErr), "model_argument": refused(modelErr), "options": refused(optionsErr)}
 }
