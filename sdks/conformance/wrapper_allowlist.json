@@ -161,30 +161,6 @@
       "category": "native-load",
       "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
       "max_branches": 6
-    },
-    {
-      "sdk": "java",
-      "file": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
-      "symbol": "Kernel.session",
-      "category": "callback-invoke",
-      "reason": "delivers a Rust-initiated host callback to the registered host handler",
-      "max_branches": 7
-    },
-    {
-      "sdk": "java",
-      "file": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
-      "symbol": "Kernel.notify",
-      "category": "callback-invoke",
-      "reason": "delivers a Rust-initiated host callback to the registered host handler",
-      "max_branches": 8
-    },
-    {
-      "sdk": "java",
-      "file": "sdks/java/src/main/java/io/github/ishharness/Kernel.java",
-      "symbol": "Kernel.notify.<anonymous@120>",
-      "category": "callback-invoke",
-      "reason": "delivers a Rust-initiated host callback to the registered host handler",
-      "max_branches": 4
     }
   ]
 }

@@ -2,53 +2,47 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) tool_dispatch_error (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit). */
+/** agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit). */
 public final class ToolDispatchException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'tool_dispatch_error': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A ToolDispatch error (code tool_dispatch_error) with its details. */
   public ToolDispatchException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "tool_dispatch_error", details);
   }
 
-  /** A host-raised failure with code 'tool_dispatch_error' and a cause. */
-  public ToolDispatchException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "tool_dispatch_error", details, cause);
+  ToolDispatchException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  ToolDispatchException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `kind` detail, when present and of its type. */
+  public Optional<String> kind() {
+    return Json.opt(details, "kind", Json::asString);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
+  /** The `reason` detail, when present and of its type. */
+  public Optional<String> reason() {
+    return Json.opt(details, "reason", Json::asString);
   }
 
-  /** The details member 'reason', or null when the envelope has none. */
-  public String reason() {
-    return detailText("reason");
+  /** The `tool_name` detail, when present and of its type. */
+  public Optional<String> toolName() {
+    return Json.opt(details, "tool_name", Json::asString);
   }
 
-  /** The details member 'tool_name', or null when the envelope has none. */
-  public String toolName() {
-    return detailText("tool_name");
+  /** The `parameter_name` detail, when present and of its type. */
+  public Optional<String> parameterName() {
+    return Json.opt(details, "parameter_name", Json::asString);
   }
 
-  /** The details member 'parameter_name', or null when the envelope has none. */
-  public String parameterName() {
-    return detailText("parameter_name");
+  /** The `call_count` detail, when present and of its type. */
+  public Optional<Long> callCount() {
+    return Json.opt(details, "call_count", Json::asLong);
   }
 
-  /** The details member 'call_count', or null when the envelope has none. */
-  public Long callCount() {
-    return detailLong("call_count");
-  }
-
-  /** The details member 'limit', or null when the envelope has none. */
-  public Long limit() {
-    return detailLong("limit");
+  /** The `limit` detail, when present and of its type. */
+  public Optional<Long> limit() {
+    return Json.opt(details, "limit", Json::asLong);
   }
 }

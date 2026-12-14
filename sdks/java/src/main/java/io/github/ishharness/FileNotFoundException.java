@@ -2,28 +2,22 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) file_not_found (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message). */
+/** context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message). */
 public final class FileNotFoundException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'file_not_found': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A FileNotFound error (code file_not_found) with its details. */
   public FileNotFoundException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "file_not_found", details);
   }
 
-  /** A host-raised failure with code 'file_not_found' and a cause. */
-  public FileNotFoundException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "file_not_found", details, cause);
+  FileNotFoundException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  FileNotFoundException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The `message` detail, when present and of its type. */
+  public Optional<String> message() {
+    return Json.opt(details, "message", Json::asString);
   }
 }

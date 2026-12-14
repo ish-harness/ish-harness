@@ -2,28 +2,22 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) host_callback_failed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '&lt;name&gt;': &lt;message&gt;". */
+/** A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '&lt;name&gt;': &lt;message&gt;". */
 public final class HostCallbackFailedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'host_callback_failed': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A HostCallbackFailed error (code host_callback_failed) with its details. */
   public HostCallbackFailedException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "host_callback_failed", details);
   }
 
-  /** A host-raised failure with code 'host_callback_failed' and a cause. */
-  public HostCallbackFailedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "host_callback_failed", details, cause);
+  HostCallbackFailedException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  HostCallbackFailedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The `message` detail, when present and of its type. */
+  public Optional<String> message() {
+    return Json.opt(details, "message", Json::asString);
   }
 }

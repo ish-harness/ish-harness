@@ -2,53 +2,47 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) source_register_missing, missing_handle (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool. agent.run: an untyped MissingHandleError. details: kind='other', error_class, message (without the class prefix). */
+/** agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool. */
 public final class MissingHandleException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'source_register_missing': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A MissingHandle error (code source_register_missing) with its details. */
   public MissingHandleException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "source_register_missing", details);
   }
 
-  /** A host-raised failure with code 'source_register_missing' and a cause. */
-  public MissingHandleException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "source_register_missing", details, cause);
+  MissingHandleException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  MissingHandleException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `kind` detail, when present and of its type. */
+  public Optional<String> kind() {
+    return Json.opt(details, "kind", Json::asString);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
+  /** The `resolution` detail, when present and of its type. */
+  public Optional<String> resolution() {
+    return Json.opt(details, "resolution", Json::asString);
   }
 
-  /** The details member 'resolution', or null when the envelope has none. */
-  public String resolution() {
-    return detailText("resolution");
+  /** The `reference` detail, when present and of its type. */
+  public Optional<String> reference() {
+    return Json.opt(details, "reference", Json::asString);
   }
 
-  /** The details member 'reference', or null when the envelope has none. */
-  public String reference() {
-    return detailText("reference");
+  /** The `target_tool` detail, when present and of its type. */
+  public Optional<String> targetTool() {
+    return Json.opt(details, "target_tool", Json::asString);
   }
 
-  /** The details member 'target_tool', or null when the envelope has none. */
-  public String targetTool() {
-    return detailText("target_tool");
+  /** The `error_class` detail, when present and of its type. */
+  public Optional<String> errorClass() {
+    return Json.opt(details, "error_class", Json::asString);
   }
 
-  /** The details member 'error_class', or null when the envelope has none. */
-  public String errorClass() {
-    return detailText("error_class");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The `message` detail, when present and of its type. */
+  public Optional<String> message() {
+    return Json.opt(details, "message", Json::asString);
   }
 }

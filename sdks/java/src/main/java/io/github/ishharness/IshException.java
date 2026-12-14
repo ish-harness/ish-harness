@@ -2,153 +2,121 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** A failure reported by the Rust core or by a host callback. Its properties mirror the error envelope:
- * {"ok":false,"error":...,"code":...,"details":...}. */
+import com.fasterxml.jackson.databind.node.NullNode;
+
+/** The one error of the SDK: Rust's message verbatim (the exception message), its stable code, its details (a JSON object, empty when Rust sent none) and, when a host callback failed, the host's own exception as the cause. One subclass per error type of the catalogue (error-codes.json). */
 public class IshException extends RuntimeException {
-  private static final long serialVersionUID = 1L;
-  private final String responseJson;
-  private final String code;
-  private final transient JsonNode details;
-
-  /** A failure without a code. */
-  public IshException(String message) {
-    this(message, null, null, null, null);
+  /** How the class of a code is built from an error answer. */
+  @FunctionalInterface
+  interface Maker {
+    IshException make(String message, String code, JsonNode details);
   }
 
-  /** The error a host raises: message, code, details and the exception that caused it (getCause). The kernel reports
-   * code and details to Rust. */
-  public IshException(String message, String code, JsonNode details, Throwable cause) {
-    this(message, null, code, details, cause);
-  }
+  private static final Map<String, Maker> MAKERS = Map.ofEntries(
+      Map.entry("approval_required", ApprovalRequiredException::new),
+      Map.entry("budget_exceeded", BudgetExceededException::new),
+      Map.entry("guardrail_violation", GuardrailViolationException::new),
+      Map.entry("guardrail_configuration", GuardrailConfigurationException::new),
+      Map.entry("cost_configuration", CostConfigurationException::new),
+      Map.entry("structured_output_configuration", StructuredOutputConfigurationException::new),
+      Map.entry("session_history", SessionPersistenceException::new),
+      Map.entry("trace_error", TraceException::new),
+      Map.entry("tool_execution", ToolExecutionException::new),
+      Map.entry("tool_dispatch_error", ToolDispatchException::new),
+      Map.entry("model_usage_error", ModelUsageException::new),
+      Map.entry("model_failure", ModelFailureException::new),
+      Map.entry("checkpoint_error", CheckpointException::new),
+      Map.entry("subagent_depth_exceeded", RecursionDepthExceededException::new),
+      Map.entry("subagent_cycle", CircularDelegationException::new),
+      Map.entry("invalid_delegation", InvalidDelegationException::new),
+      Map.entry("host_handle_access_denied", DataPlanePolicyViolationException::new),
+      Map.entry("data_plane_policy_violation", DataPlanePolicyViolationException::new),
+      Map.entry("source_register_missing", MissingHandleException::new),
+      Map.entry("missing_handle", MissingHandleException::new),
+      Map.entry("source_register_ambiguous_local", AmbiguityException::new),
+      Map.entry("source_register_ambiguous_inherited", AmbiguityException::new),
+      Map.entry("ambiguity", AmbiguityException::new),
+      Map.entry("source_register_policy_error", DataPlanePolicyException::new),
+      Map.entry("security_policy_violation", SecurityPolicyException::new),
+      Map.entry("stream_cancelled", CancelledException::new),
+      Map.entry("handler_timeout", HandlerTimeoutException::new),
+      Map.entry("async_handler_in_sync_call", AsyncHandlerInSyncCallException::new),
+      Map.entry("stream_handler_failed", StreamHandlerFailedException::new),
+      Map.entry("host_callback_failed", HostCallbackFailedException::new),
+      Map.entry("host_callback_not_registered", HostCallbackNotRegisteredException::new),
+      Map.entry("client_closed", ClientClosedException::new),
+      Map.entry("runner_closed", RunnerClosedException::new),
+      Map.entry("stream_closed", StreamClosedException::new),
+      Map.entry("stream_not_open", StreamNotOpenException::new),
+      Map.entry("handle_closed", HandleClosedException::new),
+      Map.entry("status_lookup_not_provided", StatusLookupNotProvidedException::new),
+      Map.entry("catalog_page_limit", McpCatalogException::new),
+      Map.entry("catalog_cursor_repeated", McpCatalogException::new),
+      Map.entry("lifecycle_hook_failed", LifecycleHookFailedException::new),
+      Map.entry("manual_reconciliation_required", ManualReconciliationRequiredException::new),
+      Map.entry("invalid_argument", InvalidArgumentException::new),
+      Map.entry("invalid_type", InvalidTypeException::new),
+      Map.entry("revision_conflict", RevisionConflictException::new),
+      Map.entry("blob_not_found", BlobNotFoundException::new),
+      Map.entry("context_key_not_found", ContextKeyNotFoundException::new),
+      Map.entry("file_not_found", FileNotFoundException::new),
+      Map.entry("permission_denied", PermissionDeniedException::new),
+      Map.entry("not_implemented", UnimplementedException::new),
+      Map.entry("feature_disabled", FeatureDisabledException::new));
 
-  // A failure with a cause and no envelope.
-  IshException(String message, Throwable cause) {
-    this(message, null, null, null, cause);
-  }
+  /** The stable machine code, when Rust sent one. */
+  public final Optional<String> code;
+  /** The details object (an empty object when Rust sent none). */
+  public final JsonNode details;
 
-  // A failure; cause is a host-callback or decoding failure, when that is what stopped the call.
-  IshException(String message, String responseJson, Throwable cause) {
-    this(message, responseJson, null, null, cause);
-  }
-
-  // A failure with every envelope member.
-  IshException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, cause);
-    this.responseJson = responseJson;
+  /** An error with a message, a code (or none) and details. */
+  public IshException(String message, Optional<String> code, JsonNode details) {
+    super(message);
     this.code = code;
     this.details = details;
   }
 
-  // The raw envelope, when there was one (diagnostics).
-  String responseJson() {
-    return responseJson;
+  /** The typed error of an error answer: the class of its code, Rust's message verbatim. */
+  static IshException fromEnvelope(JsonNode envelope) {
+    String message = envelope.path("error").asText("native call failed");
+    JsonNode details = Optional.ofNullable(envelope.get("details")).filter(JsonNode::isObject).orElseGet(Json::object);
+    return Json.field(envelope, "code").filter(JsonNode::isTextual).map(JsonNode::asText)
+        .map(code -> MAKERS.getOrDefault(code, IshException::new).make(message, code, details))
+        .orElseGet(() -> new IshException(message, Optional.empty(), details));
   }
 
-  /** The envelope's "code" member. */
-  public String code() {
-    return code;
+  IshException(String message, String code, JsonNode details) {
+    this(message, Optional.of(code), details);
   }
 
-  /** The envelope's "details" member. */
-  public JsonNode details() {
-    return details;
+  /** A value the codec cannot encode or decode: the catalogue's invalid_argument error with the reason as its details. */
+  static IshException invalid(String reason) {
+    ObjectNode envelope = Json.object();
+    ObjectNode details = Json.object();
+    details.put("reason", reason);
+    envelope.put("error", reason);
+    envelope.put("code", "invalid_argument");
+    envelope.set("details", details);
+    return fromEnvelope(envelope);
   }
 
-  /** The id of the failed host callback (see host_callback_failed) */
-  public Long callbackId() {
-    return detailLong("callback_id");
+  /** An error that does not come from Rust (the library cannot be loaded, an ABI mismatch): no code. */
+  static IshException library(String message) {
+    return fromEnvelope(Json.failure(message));
   }
 
-  /** The failed callback's kind: tool, host_subagent, step, side_effect, handler, storage, lifecycle, policy or model */
-  public String callbackKind() {
-    return detailText("callback_kind");
-  }
-
-  /** The failed callback's name (tool, step, handler or lifecycle event), when it has one */
-  public String callbackName() {
-    return detailText("callback_name");
-  }
-
-  /** A details member, or null when the envelope has none. */
-  JsonNode detail(String name) {
-    return details != null && details.isObject() && details.hasNonNull(name) ? details.get(name) : null;
-  }
-
-  /** A text details member, or null. */
-  String detailText(String name) {
-    JsonNode value = detail(name);
-    return value != null && value.isTextual() ? value.textValue() : null;
-  }
-
-  /** An integer details member, or null. */
-  Long detailLong(String name) {
-    JsonNode value = detail(name);
-    return value != null && value.canConvertToLong() && value.isIntegralNumber() ? value.longValue() : null;
-  }
-
-  /** A numeric details member, or null. */
-  Double detailDouble(String name) {
-    JsonNode value = detail(name);
-    return value != null && value.isNumber() ? value.doubleValue() : null;
-  }
-
-  /** A boolean details member, or null. */
-  Boolean detailBoolean(String name) {
-    JsonNode value = detail(name);
-    return value != null && value.isBoolean() ? value.booleanValue() : null;
-  }
-
-  /** The typed exception of a failed envelope's code (crates/ish-core/schemas/error-codes.json); a code with no type, or none,
-   * is an IshException. cause is the host exception kept under details.callback_id, if any. */
-  static IshException fromEnvelope(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    return switch (code == null ? "" : code) {
-      case "approval_required" -> new ApprovalRequiredException(message, responseJson, code, details, cause);
-      case "budget_exceeded" -> new BudgetExceededException(message, responseJson, code, details, cause);
-      case "guardrail_violation" -> new GuardrailViolationException(message, responseJson, code, details, cause);
-      case "guardrail_configuration" -> new GuardrailConfigurationException(message, responseJson, code, details, cause);
-      case "cost_configuration" -> new CostConfigurationException(message, responseJson, code, details, cause);
-      case "structured_output_configuration" -> new StructuredOutputConfigurationException(message, responseJson, code, details, cause);
-      case "session_history" -> new SessionPersistenceException(message, responseJson, code, details, cause);
-      case "trace_error" -> new TraceException(message, responseJson, code, details, cause);
-      case "tool_execution" -> new ToolExecutionException(message, responseJson, code, details, cause);
-      case "tool_dispatch_error" -> new ToolDispatchException(message, responseJson, code, details, cause);
-      case "model_usage_error" -> new ModelUsageException(message, responseJson, code, details, cause);
-      case "model_failure" -> new ModelFailureException(message, responseJson, code, details, cause);
-      case "checkpoint_error" -> new CheckpointException(message, responseJson, code, details, cause);
-      case "subagent_depth_exceeded" -> new RecursionDepthExceededException(message, responseJson, code, details, cause);
-      case "subagent_cycle" -> new CircularDelegationException(message, responseJson, code, details, cause);
-      case "invalid_delegation" -> new InvalidDelegationException(message, responseJson, code, details, cause);
-      case "host_handle_access_denied", "data_plane_policy_violation" -> new DataPlanePolicyViolationException(message, responseJson, code, details, cause);
-      case "source_register_missing", "missing_handle" -> new MissingHandleException(message, responseJson, code, details, cause);
-      case "source_register_ambiguous_local", "source_register_ambiguous_inherited", "ambiguity" -> new AmbiguityException(message, responseJson, code, details, cause);
-      case "source_register_policy_error" -> new DataPlanePolicyException(message, responseJson, code, details, cause);
-      case "security_policy_violation" -> new SecurityPolicyException(message, responseJson, code, details, cause);
-      case "stream_cancelled" -> new CancelledException(message, responseJson, code, details, cause);
-      case "handler_timeout" -> new HandlerTimeoutException(message, responseJson, code, details, cause);
-      case "async_handler_in_sync_call" -> new AsyncHandlerInSyncCallException(message, responseJson, code, details, cause);
-      case "stream_handler_failed" -> new StreamHandlerFailedException(message, responseJson, code, details, cause);
-      case "host_callback_failed" -> new HostCallbackFailedException(message, responseJson, code, details, cause);
-      case "host_callback_not_registered" -> new HostCallbackNotRegisteredException(message, responseJson, code, details, cause);
-      case "client_closed" -> new ClientClosedException(message, responseJson, code, details, cause);
-      case "runner_closed" -> new RunnerClosedException(message, responseJson, code, details, cause);
-      case "stream_closed" -> new StreamClosedException(message, responseJson, code, details, cause);
-      case "stream_not_open" -> new StreamNotOpenException(message, responseJson, code, details, cause);
-      case "handle_closed" -> new HandleClosedException(message, responseJson, code, details, cause);
-      case "status_lookup_not_provided" -> new StatusLookupNotProvidedException(message, responseJson, code, details, cause);
-      case "catalog_page_limit", "catalog_cursor_repeated" -> new McpCatalogException(message, responseJson, code, details, cause);
-      case "lifecycle_hook_failed" -> new LifecycleHookFailedException(message, responseJson, code, details, cause);
-      case "manual_reconciliation_required" -> new ManualReconciliationRequiredException(message, responseJson, code, details, cause);
-      case "invalid_argument" -> new InvalidArgumentException(message, responseJson, code, details, cause);
-      case "invalid_type" -> new InvalidTypeException(message, responseJson, code, details, cause);
-      case "revision_conflict" -> new RevisionConflictException(message, responseJson, code, details, cause);
-      case "blob_not_found" -> new BlobNotFoundException(message, responseJson, code, details, cause);
-      case "context_key_not_found" -> new ContextKeyNotFoundException(message, responseJson, code, details, cause);
-      case "file_not_found" -> new FileNotFoundException(message, responseJson, code, details, cause);
-      case "permission_denied" -> new PermissionDeniedException(message, responseJson, code, details, cause);
-      case "not_implemented" -> new UnimplementedException(message, responseJson, code, details, cause);
-      case "feature_disabled" -> new FeatureDisabledException(message, responseJson, code, details, cause);
-      default -> new IshException(message, responseJson, code, details, cause);
-    };
+  /** The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. */
+  static JsonNode report(Throwable error) {
+    ObjectNode report = Json.object();
+    report.put("type", error.getClass().getSimpleName());
+    report.put("message", Objects.toString(error.getMessage(), ""));
+    Optional.of(error).filter(IshException.class::isInstance).map(IshException.class::cast).ifPresent(typed -> typed.code.ifPresent(code -> {
+      report.put("code", code);
+      report.set("details", typed.details);
+    }));
+    return report;
   }
 }

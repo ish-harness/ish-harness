@@ -2,23 +2,19 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) stream_closed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed). */
+/** A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed). */
 public final class StreamClosedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'stream_closed': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A StreamClosed error (code stream_closed) with its details. */
   public StreamClosedException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "stream_closed", details);
   }
 
-  /** A host-raised failure with code 'stream_closed' and a cause. */
-  public StreamClosedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "stream_closed", details, cause);
+  StreamClosedException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  StreamClosedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
+
 }

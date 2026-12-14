@@ -2,43 +2,37 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) guardrail_violation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message. */
+/** agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message. */
 public final class GuardrailViolationException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'guardrail_violation': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A GuardrailViolation error (code guardrail_violation) with its details. */
   public GuardrailViolationException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "guardrail_violation", details);
   }
 
-  /** A host-raised failure with code 'guardrail_violation' and a cause. */
-  public GuardrailViolationException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "guardrail_violation", details, cause);
+  GuardrailViolationException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  GuardrailViolationException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `kind` detail, when present and of its type. */
+  public Optional<String> kind() {
+    return Json.opt(details, "kind", Json::asString);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
+  /** The `stage` detail, when present and of its type. */
+  public Optional<String> stage() {
+    return Json.opt(details, "stage", Json::asString);
   }
 
-  /** The details member 'stage', or null when the envelope has none. */
-  public String stage() {
-    return detailText("stage");
+  /** The `violation_type` detail, when present and of its type. */
+  public Optional<String> violationType() {
+    return Json.opt(details, "violation_type", Json::asString);
   }
 
-  /** The details member 'violation_type', or null when the envelope has none. */
-  public String violationType() {
-    return detailText("violation_type");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The `message` detail, when present and of its type. */
+  public Optional<String> message() {
+    return Json.opt(details, "message", Json::asString);
   }
 }

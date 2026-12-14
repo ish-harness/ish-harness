@@ -2,43 +2,37 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) subagent_cycle (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it. */
+/** A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it. */
 public final class CircularDelegationException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'subagent_cycle': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A CircularDelegation error (code subagent_cycle) with its details. */
   public CircularDelegationException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "subagent_cycle", details);
   }
 
-  /** A host-raised failure with code 'subagent_cycle' and a cause. */
-  public CircularDelegationException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "subagent_cycle", details, cause);
+  CircularDelegationException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  CircularDelegationException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `depth` detail, when present and of its type. */
+  public Optional<Long> depth() {
+    return Json.opt(details, "depth", Json::asLong);
   }
 
-  /** The details member 'depth', or null when the envelope has none. */
-  public Long depth() {
-    return detailLong("depth");
+  /** The `max_depth` detail, when present and of its type. */
+  public Optional<Long> maxDepth() {
+    return Json.opt(details, "max_depth", Json::asLong);
   }
 
-  /** The details member 'max_depth', or null when the envelope has none. */
-  public Long maxDepth() {
-    return detailLong("max_depth");
+  /** The `chain` detail, when present and of its type. */
+  public Optional<List<JsonNode>> chain() {
+    return Json.opt(details, "chain", Json.readList(Json::asJson));
   }
 
-  /** The details member 'chain', or null when the envelope has none. */
-  public JsonNode chain() {
-    return detail("chain");
-  }
-
-  /** The details member 'target_agent', or null when the envelope has none. */
-  public String targetAgent() {
-    return detailText("target_agent");
+  /** The `target_agent` detail, when present and of its type. */
+  public Optional<String> targetAgent() {
+    return Json.opt(details, "target_agent", Json::asString);
   }
 }

@@ -141,7 +141,7 @@ def code_lines(path: Path, lang: str) -> list[str]:
 
 
 # Kernel files that sit next to generated code (the Java kernel shares the SDK package).
-KERNEL_FILES = {"java": {"Kernel.java", "Cancellation.java"}}
+KERNEL_FILES = {"java": set()}
 
 
 def files(lang: str) -> list[Path]:

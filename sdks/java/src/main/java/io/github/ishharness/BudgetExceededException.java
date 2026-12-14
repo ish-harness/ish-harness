@@ -2,43 +2,37 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) budget_exceeded (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: &lt;reason&gt; (tokens: &lt;n&gt;, cost: $&lt;x.xxxx&gt;)'. details: kind, reason, total_tokens, total_cost_usd. */
+/** agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: &lt;reason&gt; (tokens: &lt;n&gt;, cost: $&lt;x.xxxx&gt;)'. details: kind, reason, total_tokens, total_cost_usd. */
 public final class BudgetExceededException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'budget_exceeded': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A BudgetExceeded error (code budget_exceeded) with its details. */
   public BudgetExceededException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "budget_exceeded", details);
   }
 
-  /** A host-raised failure with code 'budget_exceeded' and a cause. */
-  public BudgetExceededException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "budget_exceeded", details, cause);
+  BudgetExceededException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  BudgetExceededException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `kind` detail, when present and of its type. */
+  public Optional<String> kind() {
+    return Json.opt(details, "kind", Json::asString);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
+  /** The `reason` detail, when present and of its type. */
+  public Optional<String> reason() {
+    return Json.opt(details, "reason", Json::asString);
   }
 
-  /** The details member 'reason', or null when the envelope has none. */
-  public String reason() {
-    return detailText("reason");
+  /** The `total_tokens` detail, when present and of its type. */
+  public Optional<Long> totalTokens() {
+    return Json.opt(details, "total_tokens", Json::asLong);
   }
 
-  /** The details member 'total_tokens', or null when the envelope has none. */
-  public Long totalTokens() {
-    return detailLong("total_tokens");
-  }
-
-  /** The details member 'total_cost_usd', or null when the envelope has none. */
-  public Double totalCostUsd() {
-    return detailDouble("total_cost_usd");
+  /** The `total_cost_usd` detail, when present and of its type. */
+  public Optional<Double> totalCostUsd() {
+    return Json.opt(details, "total_cost_usd", Json::asDouble);
   }
 }

@@ -2,38 +2,32 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) model_usage_error (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message. */
+/** agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message. */
 public final class ModelUsageException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'model_usage_error': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A ModelUsage error (code model_usage_error) with its details. */
   public ModelUsageException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "model_usage_error", details);
   }
 
-  /** A host-raised failure with code 'model_usage_error' and a cause. */
-  public ModelUsageException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "model_usage_error", details, cause);
+  ModelUsageException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  ModelUsageException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `kind` detail, when present and of its type. */
+  public Optional<String> kind() {
+    return Json.opt(details, "kind", Json::asString);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
+  /** The `reason` detail, when present and of its type. */
+  public Optional<String> reason() {
+    return Json.opt(details, "reason", Json::asString);
   }
 
-  /** The details member 'reason', or null when the envelope has none. */
-  public String reason() {
-    return detailText("reason");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The `message` detail, when present and of its type. */
+  public Optional<String> message() {
+    return Json.opt(details, "message", Json::asString);
   }
 }

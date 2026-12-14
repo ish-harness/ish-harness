@@ -2,23 +2,19 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) runner_closed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed). */
+/** A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed). */
 public final class RunnerClosedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'runner_closed': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A RunnerClosed error (code runner_closed) with its details. */
   public RunnerClosedException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "runner_closed", details);
   }
 
-  /** A host-raised failure with code 'runner_closed' and a cause. */
-  public RunnerClosedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "runner_closed", details, cause);
+  RunnerClosedException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  RunnerClosedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
+
 }

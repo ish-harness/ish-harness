@@ -1,0 +1,208 @@
+package io.github.ishharness.conformance;
+
+import static io.github.ishharness.conformance.CaseProbes.at;
+import static io.github.ishharness.conformance.CaseProbes.inv;
+import static io.github.ishharness.conformance.CaseProbes.o;
+import static io.github.ishharness.conformance.CaseProbes.s;
+import static io.github.ishharness.conformance.CaseProbes.sleep;
+import static io.github.ishharness.conformance.CaseProbes.u64;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.github.ishharness.*;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** http_server_socket: the Rust agent HTTP server over a real socket (main.rs SocketHost and its helpers). */
+public final class Sockets {
+  private Sockets() {}
+
+  /** The adapter of the socket case: run echoes the prompt ("approve" asks for approval without a snapshot, "fail"
+   * fails, "slow" waits for its cancellation), and the stream producer yields one item then fails. Every
+   * `__ish_cancel` request id is recorded. */
+  static final class SocketHost {
+    final Set<String> cancelled = new TreeSet<>();
+    final Map<String, Integer> pulls = new HashMap<>();
+  }
+
+  private static final SocketHost HOST = new SocketHost();
+
+  static SocketHost socketHost() {
+    return HOST;
+  }
+
+  private static IshException error(String message) {
+    return new IshException(message, Optional.empty(), Host.F.objectNode());
+  }
+
+  /** The host handlers of the socket case: `run` echoes (a client that leaves cancels the running handler's token,
+   * which `slow` records), `stream` starts a producer that yields one item and then fails. */
+  static Map<String, ToolHandler> socketHandlers() {
+    Map<String, ToolHandler> handlers = new TreeMap<>();
+    handlers.put("run", ToolHandler.blocking((name, args, cancel) -> {
+      SocketHost host = socketHost();
+      String prompt = s(at(args, "prompt"));
+      switch (prompt) {
+        case "approve":
+          return o("approval_required", o("reason", "needs review", "action", o("tool", "t")));
+        case "fail":
+          throw error("run failed");
+        case "slow": {
+          long deadline = System.nanoTime() + 10_000_000_000L;
+          while (System.nanoTime() < deadline && !isCancelled(cancel)) {
+            sleep(5);
+          }
+          if (isCancelled(cancel)) {
+            synchronized (host.cancelled) {
+              host.cancelled.add(s(at(args, "request_id")));
+            }
+          }
+          throw error("cancelled");
+        }
+        default:
+          return o("echo", prompt);
+      }
+    }));
+    handlers.put("stream", Host.toolHandler((name, args) -> {
+      synchronized (socketHost().pulls) {
+        socketHost().pulls.put(s(at(args, "request_id")), 0);
+      }
+      return Host.F.nullNode();
+    }));
+    handlers.put("stream_next", Host.toolHandler((name, args) -> {
+      Map<String, Integer> pulls = socketHost().pulls;
+      int count;
+      synchronized (pulls) {
+        count = pulls.merge(s(at(args, "request_id")), 1, Integer::sum);
+      }
+      if (count == 1) {
+        return CaseProbes.parse("{\"events\": [{\"n\": 1}], \"done\": false}");
+      }
+      throw error("producer failed");
+    }));
+    handlers.put("stream_close", Host.toolHandler((name, args) -> {
+      synchronized (socketHost().pulls) {
+        socketHost().pulls.remove(s(at(args, "request_id")));
+      }
+      return Host.F.nullNode();
+    }));
+    return handlers;
+  }
+
+  private static boolean isCancelled(java.util.concurrent.CompletableFuture<Void> cancel) {
+    return cancel != null && cancel.isDone();
+  }
+
+  static AgentHttpServer openSocketServer(List<String> handlers, JsonNode options) {
+    Map<String, ToolHandler> table = socketHandlers();
+    table.keySet().retainAll(handlers);
+    try {
+      HttpServerOpenRequest request = Host.typed(HttpServerOpenRequest.class, o("options", options));
+      return Host.client().openHttpServer(request, table);
+    } catch (IshException error) {
+      throw Host.InvokeError.from(error);
+    }
+  }
+
+  /** The case's raw requests are strings of code points below 256, one byte each. */
+  static byte[] latin1(String text) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    text.codePoints().forEach(c -> out.write(c & 0xff));
+    return out.toByteArray();
+  }
+
+  /** Send raw bytes and read until the server closes the connection (5 s at most). */
+  static String socketExchange(long port, byte[] raw) {
+    try (Socket socket = new Socket("127.0.0.1", (int) port)) {
+      socket.setSoTimeout(5000);
+      OutputStream output = socket.getOutputStream();
+      output.write(raw);
+      output.flush();
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      InputStream input = socket.getInputStream();
+      byte[] buffer = new byte[8192];
+      try {
+        for (int n = input.read(buffer); n >= 0; n = input.read(buffer)) {
+          out.write(buffer, 0, n);
+        }
+      } catch (SocketTimeoutException timeout) {
+        // read_to_end stops at the timeout with what it read
+      } catch (IOException ignored) {
+        // a reset connection ends the exchange like the Rust runner's ignored read error
+      }
+      return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    } catch (IOException error) {
+      throw new UncheckedIOException(error);
+    }
+  }
+
+  public static JsonNode httpServerSocketResults(JsonNode testCase) {
+    JsonNode spec = at(testCase, "socket");
+    JsonNode defaults;
+    try (AgentHttpServer defaultsServer = openSocketServer(List.of("run"), Host.F.nullNode())) {
+      try {
+        defaults = Host.toJson(defaultsServer.opened());
+        defaultsServer.stop(Host.typed(HttpServerStopRequest.class, o()));
+      } catch (IshException error) {
+        throw Host.InvokeError.from(error);
+      }
+    }
+    try (AgentHttpServer server = openSocketServer(List.of("run", "stream", "stream_next", "stream_close"), at(spec, "options"))) {
+      JsonNode handle = Host.F.textNode(server.handle());
+      JsonNode before = inv("http_server.address", o("handle", handle));
+      JsonNode started = inv("http_server.start", o("handle", handle));
+      Long portValue = u64(at(started, "port"));
+      long port = portValue == null ? 0 : portValue;
+      ObjectNode exchanges = Host.F.objectNode();
+      JsonNode requests = at(spec, "requests");
+      if (requests.isObject()) {
+        for (Iterator<Map.Entry<String, JsonNode>> it = requests.fields(); it.hasNext();) {
+          Map.Entry<String, JsonNode> request = it.next();
+          byte[] raw = latin1(s(request.getValue()));
+          exchanges.put(request.getKey(), socketExchange(port, raw));
+        }
+      }
+      // A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
+      int beforeCancel = cancelledCount();
+      byte[] disconnect = latin1(s(at(spec, "disconnect")));
+      try (Socket socket = new Socket("127.0.0.1", (int) port)) {
+        socket.getOutputStream().write(disconnect);
+        socket.getOutputStream().flush();
+        sleep(200);
+      } catch (IOException error) {
+        throw new UncheckedIOException(error);
+      }
+      long deadline = System.nanoTime() + 5_000_000_000L;
+      while (cancelledCount() == beforeCancel && System.nanoTime() < deadline) {
+        sleep(10);
+      }
+      boolean disconnectCancelled = cancelledCount() > beforeCancel;
+      JsonNode stopped = inv("http_server.stop", o("handle", handle));
+      JsonNode stoppedAgain = inv("http_server.stop", o("handle", handle));
+      return o(
+          "default_host", at(defaults, "host"),
+          "default_port", at(defaults, "port"),
+          "default_max_body_bytes", at(defaults, "max_body_bytes"),
+          "listening_before_start", at(before, "listening"),
+          "started_host", at(started, "host"),
+          "started_listening", at(started, "listening"),
+          "exchanges", exchanges,
+          "client_disconnect_cancelled", disconnectCancelled,
+          "stopped", at(stopped, "stopped"),
+          "stopped_again", at(stoppedAgain, "stopped"));
+    }
+  }
+
+  private static int cancelledCount() {
+    synchronized (HOST.cancelled) {
+      return HOST.cancelled.size();
+    }
+  }
+}

@@ -2,23 +2,19 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) stream_cancelled (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'. */
+/** The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'. */
 public final class CancelledException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'stream_cancelled': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A Cancelled error (code stream_cancelled) with its details. */
   public CancelledException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "stream_cancelled", details);
   }
 
-  /** A host-raised failure with code 'stream_cancelled' and a cause. */
-  public CancelledException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "stream_cancelled", details, cause);
+  CancelledException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  CancelledException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
+
 }

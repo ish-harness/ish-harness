@@ -2,38 +2,32 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) source_register_policy_error (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message. */
+/** agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message. */
 public final class DataPlanePolicyException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'source_register_policy_error': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A DataPlanePolicy error (code source_register_policy_error) with its details. */
   public DataPlanePolicyException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "source_register_policy_error", details);
   }
 
-  /** A host-raised failure with code 'source_register_policy_error' and a cause. */
-  public DataPlanePolicyException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "source_register_policy_error", details, cause);
+  DataPlanePolicyException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  DataPlanePolicyException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `kind` detail, when present and of its type. */
+  public Optional<String> kind() {
+    return Json.opt(details, "kind", Json::asString);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
+  /** The `resolution` detail, when present and of its type. */
+  public Optional<String> resolution() {
+    return Json.opt(details, "resolution", Json::asString);
   }
 
-  /** The details member 'resolution', or null when the envelope has none. */
-  public String resolution() {
-    return detailText("resolution");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The `message` detail, when present and of its type. */
+  public Optional<String> message() {
+    return Json.opt(details, "message", Json::asString);
   }
 }

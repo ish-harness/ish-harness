@@ -2,23 +2,19 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) handle_closed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A call was made on a facade object whose handle the host closed. The error text is '&lt;name&gt; is closed'. Raised through host.state.require (subject handle, state closed, name the object's name). */
+/** A call was made on a facade object whose handle the host closed. The error text is '&lt;name&gt; is closed'. Raised through host.state.require (subject handle, state closed, name the object's name). */
 public final class HandleClosedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'handle_closed': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A HandleClosed error (code handle_closed) with its details. */
   public HandleClosedException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "handle_closed", details);
   }
 
-  /** A host-raised failure with code 'handle_closed' and a cause. */
-  public HandleClosedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "handle_closed", details, cause);
+  HandleClosedException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  HandleClosedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
+
 }
