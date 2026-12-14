@@ -8689,3 +8689,354 @@ func (f *WorkflowGraphBuilder) Validate(request WorkflowGraphValidateRequest) (r
 func (f *WorkflowGraphBuilder) ValidateAsync(request WorkflowGraphValidateRequest) *Future[WorkflowGraphValidateResponse] {
 	return spawn(func() (WorkflowGraphValidateResponse, error) { return f.Validate(request) })
 }
+
+// A2ARouter is the A2ARouter class: a2a.
+type A2ARouter struct {
+	client Client
+	handle *handleCell
+}
+
+// CreateA2ARouter creates the handle (`a2a.create`) and owns it.
+func CreateA2ARouter(client Client, request A2aCreateRequest) (*A2ARouter, error) {
+	response, err := callOp[A2aCreateResponse](client, "a2a.create", request)
+	if err != nil {
+		return nil, err
+	}
+	handle := response.Handle
+	return &A2ARouter{client: client, handle: newHandleCell(handle, true, "A2ARouter")}, nil
+}
+
+// CreateA2ARouterAsync is the async form of CreateA2ARouter.
+func CreateA2ARouterAsync(client Client, request A2aCreateRequest) *Future[*A2ARouter] {
+	return spawn(func() (*A2ARouter, error) { return CreateA2ARouter(client, request) })
+}
+
+// AttachA2ARouter wraps a handle the host already holds; Close releases it.
+func AttachA2ARouter(client Client, handle string) *A2ARouter {
+	return &A2ARouter{client: client, handle: newHandleCell(handle, true, "A2ARouter")}
+}
+
+// HandleID is the handle this class is bound to.
+func (f *A2ARouter) HandleID() (string, error) {
+	return f.handle.id()
+}
+
+// Close releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's handle_closed error.
+func (f *A2ARouter) Close() error {
+	return f.handle.close()
+}
+
+// CloseAsync is the async form of Close.
+func (f *A2ARouter) CloseAsync() *Future[struct{}] {
+	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
+}
+
+// RegisterEndpoint runs `a2a.endpoint.register`.
+func (f *A2ARouter) RegisterEndpoint(request A2aEndpointRegisterRequest) (result *bool, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response A2aEndpointRegisterResponse
+	if response, err = callOp[A2aEndpointRegisterResponse](f.client, "a2a.endpoint.register", request); err != nil {
+		return
+	}
+	return response.Registered, nil
+}
+
+// RegisterEndpointAsync is the async form of RegisterEndpoint.
+func (f *A2ARouter) RegisterEndpointAsync(request A2aEndpointRegisterRequest) *Future[*bool] {
+	return spawn(func() (*bool, error) { return f.RegisterEndpoint(request) })
+}
+
+// UnregisterEndpoint runs `a2a.endpoint.unregister`.
+func (f *A2ARouter) UnregisterEndpoint(request A2aEndpointUnregisterRequest) (result *bool, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response A2aEndpointUnregisterResponse
+	if response, err = callOp[A2aEndpointUnregisterResponse](f.client, "a2a.endpoint.unregister", request); err != nil {
+		return
+	}
+	return response.Removed, nil
+}
+
+// UnregisterEndpointAsync is the async form of UnregisterEndpoint.
+func (f *A2ARouter) UnregisterEndpointAsync(request A2aEndpointUnregisterRequest) *Future[*bool] {
+	return spawn(func() (*bool, error) { return f.UnregisterEndpoint(request) })
+}
+
+// CreateMessage runs `a2a.message.create`.
+func (f *A2ARouter) CreateMessage(request A2aMessageCreateRequest) (result A2aMessageCreateResponseMessage, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response A2aMessageCreateResponse
+	if response, err = callOp[A2aMessageCreateResponse](f.client, "a2a.message.create", request); err != nil {
+		return
+	}
+	return response.Message, nil
+}
+
+// CreateMessageAsync is the async form of CreateMessage.
+func (f *A2ARouter) CreateMessageAsync(request A2aMessageCreateRequest) *Future[A2aMessageCreateResponseMessage] {
+	return spawn(func() (A2aMessageCreateResponseMessage, error) { return f.CreateMessage(request) })
+}
+
+// AppendMessage runs `a2a.message.append`.
+func (f *A2ARouter) AppendMessage(request A2aMessageAppendRequest) (result bool, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response A2aMessageAppendResponse
+	if response, err = callOp[A2aMessageAppendResponse](f.client, "a2a.message.append", request); err != nil {
+		return
+	}
+	return response.Appended, nil
+}
+
+// AppendMessageAsync is the async form of AppendMessage.
+func (f *A2ARouter) AppendMessageAsync(request A2aMessageAppendRequest) *Future[bool] {
+	return spawn(func() (bool, error) { return f.AppendMessage(request) })
+}
+
+// RouteMessage runs `a2a.message.route`.
+func (f *A2ARouter) RouteMessage(request A2aMessageRouteRequest) (result A2aMessageRouteResponse, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response A2aMessageRouteResponse
+	if response, err = callOp[A2aMessageRouteResponse](f.client, "a2a.message.route", request); err != nil {
+		return
+	}
+	return response, nil
+}
+
+// RouteMessageAsync is the async form of RouteMessage.
+func (f *A2ARouter) RouteMessageAsync(request A2aMessageRouteRequest) *Future[A2aMessageRouteResponse] {
+	return spawn(func() (A2aMessageRouteResponse, error) { return f.RouteMessage(request) })
+}
+
+// History runs `a2a.history`.
+func (f *A2ARouter) History(request A2aHistoryRequest) (result []any, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response A2aHistoryResponse
+	if response, err = callOp[A2aHistoryResponse](f.client, "a2a.history", request); err != nil {
+		return
+	}
+	return response.Messages, nil
+}
+
+// HistoryAsync is the async form of History.
+func (f *A2ARouter) HistoryAsync(request A2aHistoryRequest) *Future[[]any] {
+	return spawn(func() ([]any, error) { return f.History(request) })
+}
+
+// Stats runs `a2a.stats`.
+func (f *A2ARouter) Stats(request A2aStatsRequest) (result A2aStatsResponse, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response A2aStatsResponse
+	if response, err = callOp[A2aStatsResponse](f.client, "a2a.stats", request); err != nil {
+		return
+	}
+	return response, nil
+}
+
+// StatsAsync is the async form of Stats.
+func (f *A2ARouter) StatsAsync(request A2aStatsRequest) *Future[A2aStatsResponse] {
+	return spawn(func() (A2aStatsResponse, error) { return f.Stats(request) })
+}
+
+// Limits runs `a2a.limits`.
+func (f *A2ARouter) Limits(request A2aLimitsRequest) (result A2aLimitsResponse, err error) {
+	var response A2aLimitsResponse
+	if response, err = callOp[A2aLimitsResponse](f.client, "a2a.limits", request); err != nil {
+		return
+	}
+	return response, nil
+}
+
+// LimitsAsync is the async form of Limits.
+func (f *A2ARouter) LimitsAsync(request A2aLimitsRequest) *Future[A2aLimitsResponse] {
+	return spawn(func() (A2aLimitsResponse, error) { return f.Limits(request) })
+}
+
+// Clear runs `a2a.clear`.
+func (f *A2ARouter) Clear(request A2aClearRequest) (result bool, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response A2aClearResponse
+	if response, err = callOp[A2aClearResponse](f.client, "a2a.clear", request); err != nil {
+		return
+	}
+	return response.Cleared, nil
+}
+
+// ClearAsync is the async form of Clear.
+func (f *A2ARouter) ClearAsync(request A2aClearRequest) *Future[bool] {
+	return spawn(func() (bool, error) { return f.Clear(request) })
+}
+
+func (f *A2ARouter) sendImpl(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler, allowAsync bool) (result A2aMessageSendResponse, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response A2aMessageSendResponse
+	if response, err = runHandlersAs[A2aMessageSendResponse](ctx, f.client, "a2a.message.send", request, pointers(handlers), allowAsync); err != nil {
+		return
+	}
+	return response, nil
+}
+
+// Send runs `a2a.message.send` with one host handler per registered name (the names `register` answered).
+func (f *A2ARouter) Send(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler) (result A2aMessageSendResponse, err error) {
+	return f.sendImpl(ctx, request, handlers, false)
+}
+
+// SendAsync is the async form of Send.
+func (f *A2ARouter) SendAsync(ctx context.Context, request A2aMessageSendRequest, handlers map[string]ToolHandler) *Future[A2aMessageSendResponse] {
+	return spawn(func() (A2aMessageSendResponse, error) { return f.sendImpl(ctx, request, handlers, true) })
+}
+
+// ACPServer is the ACPServer class: acp.
+type ACPServer struct {
+	client Client
+	handle *handleCell
+}
+
+// CreateACPServer creates the handle (`acp.create`) and owns it.
+func CreateACPServer(client Client, request AcpCreateRequest) (*ACPServer, error) {
+	response, err := callOp[AcpCreateResponse](client, "acp.create", request)
+	if err != nil {
+		return nil, err
+	}
+	handle := response.Handle
+	return &ACPServer{client: client, handle: newHandleCell(handle, true, "ACPServer")}, nil
+}
+
+// CreateACPServerAsync is the async form of CreateACPServer.
+func CreateACPServerAsync(client Client, request AcpCreateRequest) *Future[*ACPServer] {
+	return spawn(func() (*ACPServer, error) { return CreateACPServer(client, request) })
+}
+
+// AttachACPServer wraps a handle the host already holds; Close releases it.
+func AttachACPServer(client Client, handle string) *ACPServer {
+	return &ACPServer{client: client, handle: newHandleCell(handle, true, "ACPServer")}
+}
+
+// HandleID is the handle this class is bound to.
+func (f *ACPServer) HandleID() (string, error) {
+	return f.handle.id()
+}
+
+// Close releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's handle_closed error.
+func (f *ACPServer) Close() error {
+	return f.handle.close()
+}
+
+// CloseAsync is the async form of Close.
+func (f *ACPServer) CloseAsync() *Future[struct{}] {
+	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
+}
+
+// HandleRpc runs `acp.handle_rpc`.
+func (f *ACPServer) HandleRpc(request AcpHandleRpcRequest) (result AcpHandleRpcResponse, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response AcpHandleRpcResponse
+	if response, err = callOp[AcpHandleRpcResponse](f.client, "acp.handle_rpc", request); err != nil {
+		return
+	}
+	return response, nil
+}
+
+// HandleRpcAsync is the async form of HandleRpc.
+func (f *ACPServer) HandleRpcAsync(request AcpHandleRpcRequest) *Future[AcpHandleRpcResponse] {
+	return spawn(func() (AcpHandleRpcResponse, error) { return f.HandleRpc(request) })
+}
+
+// CompleteTurn runs `acp.complete_turn`.
+func (f *ACPServer) CompleteTurn(request AcpCompleteTurnRequest) (result AcpCompleteTurnResponse, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response AcpCompleteTurnResponse
+	if response, err = callOp[AcpCompleteTurnResponse](f.client, "acp.complete_turn", request); err != nil {
+		return
+	}
+	return response, nil
+}
+
+// CompleteTurnAsync is the async form of CompleteTurn.
+func (f *ACPServer) CompleteTurnAsync(request AcpCompleteTurnRequest) *Future[AcpCompleteTurnResponse] {
+	return spawn(func() (AcpCompleteTurnResponse, error) { return f.CompleteTurn(request) })
+}
+
+// SessionStatus runs `acp.session_status`.
+func (f *ACPServer) SessionStatus(request AcpSessionStatusRequest) (result *string, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response AcpSessionStatusResponse
+	if response, err = callOp[AcpSessionStatusResponse](f.client, "acp.session_status", request); err != nil {
+		return
+	}
+	return response.Status, nil
+}
+
+// SessionStatusAsync is the async form of SessionStatus.
+func (f *ACPServer) SessionStatusAsync(request AcpSessionStatusRequest) *Future[*string] {
+	return spawn(func() (*string, error) { return f.SessionStatus(request) })
+}
+
+func (f *ACPServer) serveRpcImpl(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler, allowAsync bool) (result any, err error) {
+	var id string
+	if id, err = f.handle.id(); err != nil {
+		return
+	}
+	request.Handle = ptr(id)
+	var response AcpServeRpcResponse
+	if response, err = runHandlersAs[AcpServeRpcResponse](ctx, f.client, "acp.serve_rpc", request, pointers(handlers), allowAsync); err != nil {
+		return
+	}
+	return response.Response, nil
+}
+
+// ServeRpc runs `acp.serve_rpc` with one host handler per registered name (the names `register` answered).
+func (f *ACPServer) ServeRpc(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) (result any, err error) {
+	return f.serveRpcImpl(ctx, request, handlers, false)
+}
+
+// ServeRpcAsync is the async form of ServeRpc.
+func (f *ACPServer) ServeRpcAsync(ctx context.Context, request AcpServeRpcRequest, handlers map[string]ToolHandler) *Future[any] {
+	return spawn(func() (any, error) { return f.serveRpcImpl(ctx, request, handlers, true) })
+}

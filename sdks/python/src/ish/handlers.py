@@ -213,6 +213,11 @@ class AgentHandlers:
     """Host tools: each HostTool pairs the tool's descriptor (name, description, parameters, ... : Rust refuses a
     missing or blank name) with its handler. The model-facing callback name is the descriptor's name.
     """
+    workflows: list[HostWorkflow] = field(default_factory=list)
+    """Agent-callable workflows: each HostWorkflow pairs the workflow's descriptor (the same shape as a tool's)
+    with the handler that runs it. Rust makes it a model tool of entity type workflow (the request's workflows
+    member), reports its calls as workflow events and serves it by the descriptor's name.
+    """
     host_subagents: list[HostSubagent] = field(default_factory=list)
     """Host subagents: each HostSubagent pairs the descriptor (name, description, return_direct,
     requires_approval) with its handler. The name is whatever the descriptor says, identically in every

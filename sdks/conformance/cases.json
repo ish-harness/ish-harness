@@ -10170,7 +10170,7 @@
       "id": "rust_owned_error_codes",
       "kind": "basic",
       "temperature": null,
-      "description": "Rust gives every failure below its catalogue code, the same in every SDK: a missing context key (context_key_not_found), an unknown MCP client handle (missing_handle), a sandbox path outside its root (permission_denied), a snapshot payload_text with a non-finite number (invalid_argument), and a failed ACP turn reported with the host's failure report (JSON-RPC error data carries its code, never the host's class name).",
+      "description": "Rust gives every failure below its catalogue code, the same in every SDK: a missing context key (context_key_not_found), an unknown MCP client handle (missing_handle), a sandbox path outside its root (permission_denied), a snapshot payload_text with a non-finite number (invalid_argument), and a failed ACP turn reported with the host's failure report (JSON-RPC error data carries its type and code).",
       "temporary_directory": true,
       "operation_sequence": [
         {

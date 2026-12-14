@@ -4880,6 +4880,195 @@ class WorkflowGraphBuilder:
         return await asyncio.to_thread(self.validate, request)
 
 
+class A2ARouter:
+    """The A2ARouter class: owns the a2a handle."""
+    @classmethod
+    def create(cls, client: Client, request: A2aCreateRequest) -> A2ARouter:
+        """Creates the handle (`a2a.create`) and owns it."""
+        response = client._call("a2a.create", request, A2aCreateResponse)
+        return bind(cls, client, created_handle(response), True, response)
+
+    @classmethod
+    async def create_async(cls, client: Client, request: A2aCreateRequest) -> A2ARouter:
+        """The async version of `create`."""
+        return await asyncio.to_thread(cls.create, client, request)
+
+    @classmethod
+    def attach(cls, client: Client, handle: str) -> A2ARouter:
+        """Wraps a handle the host already holds; `close` releases it."""
+        return bind(cls, client, handle, True, None)
+
+    def handle_id(self) -> str:
+        """The handle this class is bound to."""
+        return self._cell.id()
+
+    def close(self) -> None:
+        """Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error."""
+        self._cell.close()
+
+    async def close_async(self) -> None:
+        """The async version of `close`."""
+        await asyncio.to_thread(self.close)
+
+    def register_endpoint(self, request: A2aEndpointRegisterRequest) -> bool | None:
+        """Calls `a2a.endpoint.register`."""
+        response = self._client._call("a2a.endpoint.register", filled(request, {"handle": self.handle_id()}), A2aEndpointRegisterResponse)
+        return response.registered
+
+    async def register_endpoint_async(self, request: A2aEndpointRegisterRequest) -> bool | None:
+        """The async version of `register_endpoint`."""
+        return await asyncio.to_thread(self.register_endpoint, request)
+
+    def unregister_endpoint(self, request: A2aEndpointUnregisterRequest) -> bool | None:
+        """Calls `a2a.endpoint.unregister`."""
+        response = self._client._call("a2a.endpoint.unregister", filled(request, {"handle": self.handle_id()}), A2aEndpointUnregisterResponse)
+        return response.removed
+
+    async def unregister_endpoint_async(self, request: A2aEndpointUnregisterRequest) -> bool | None:
+        """The async version of `unregister_endpoint`."""
+        return await asyncio.to_thread(self.unregister_endpoint, request)
+
+    def create_message(self, request: A2aMessageCreateRequest) -> A2aMessageCreateResponseMessage:
+        """Calls `a2a.message.create`."""
+        response = self._client._call("a2a.message.create", filled(request, {"handle": self.handle_id()}), A2aMessageCreateResponse)
+        return response.message
+
+    async def create_message_async(self, request: A2aMessageCreateRequest) -> A2aMessageCreateResponseMessage:
+        """The async version of `create_message`."""
+        return await asyncio.to_thread(self.create_message, request)
+
+    def append_message(self, request: A2aMessageAppendRequest) -> bool:
+        """Calls `a2a.message.append`."""
+        response = self._client._call("a2a.message.append", filled(request, {"handle": self.handle_id()}), A2aMessageAppendResponse)
+        return response.appended
+
+    async def append_message_async(self, request: A2aMessageAppendRequest) -> bool:
+        """The async version of `append_message`."""
+        return await asyncio.to_thread(self.append_message, request)
+
+    def route_message(self, request: A2aMessageRouteRequest) -> A2aMessageRouteResponse:
+        """Calls `a2a.message.route`."""
+        return self._client._call("a2a.message.route", filled(request, {"handle": self.handle_id()}), A2aMessageRouteResponse)
+
+    async def route_message_async(self, request: A2aMessageRouteRequest) -> A2aMessageRouteResponse:
+        """The async version of `route_message`."""
+        return await asyncio.to_thread(self.route_message, request)
+
+    def history(self, request: A2aHistoryRequest) -> list[Any]:
+        """Calls `a2a.history`."""
+        response = self._client._call("a2a.history", filled(request, {"handle": self.handle_id()}), A2aHistoryResponse)
+        return response.messages
+
+    async def history_async(self, request: A2aHistoryRequest) -> list[Any]:
+        """The async version of `history`."""
+        return await asyncio.to_thread(self.history, request)
+
+    def stats(self, request: A2aStatsRequest) -> A2aStatsResponse:
+        """Calls `a2a.stats`."""
+        return self._client._call("a2a.stats", filled(request, {"handle": self.handle_id()}), A2aStatsResponse)
+
+    async def stats_async(self, request: A2aStatsRequest) -> A2aStatsResponse:
+        """The async version of `stats`."""
+        return await asyncio.to_thread(self.stats, request)
+
+    def limits(self, request: A2aLimitsRequest) -> A2aLimitsResponse:
+        """Calls `a2a.limits`."""
+        return self._client._call("a2a.limits", request, A2aLimitsResponse)
+
+    async def limits_async(self, request: A2aLimitsRequest) -> A2aLimitsResponse:
+        """The async version of `limits`."""
+        return await asyncio.to_thread(self.limits, request)
+
+    def clear(self, request: A2aClearRequest) -> bool:
+        """Calls `a2a.clear`."""
+        response = self._client._call("a2a.clear", filled(request, {"handle": self.handle_id()}), A2aClearResponse)
+        return response.cleared
+
+    async def clear_async(self, request: A2aClearRequest) -> bool:
+        """The async version of `clear`."""
+        return await asyncio.to_thread(self.clear, request)
+
+    def _send_impl(self, request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None, loop: Any) -> A2aMessageSendResponse:
+        response = decode(A2aMessageSendResponse, run_handlers(self._client, "a2a.message.send", filled(request, {"handle": self.handle_id()}), handlers, cancellation, loop))
+        return response
+
+    def send(self, request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None = None) -> A2aMessageSendResponse:
+        """Runs `a2a.message.send` with one host handler per registered name (the names `register` answered)."""
+        return self._send_impl(request, handlers, cancellation, None)
+
+    async def send_async(self, request: A2aMessageSendRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None = None) -> A2aMessageSendResponse:
+        """The async version of `send`."""
+        return await offload(cancellation, self._send_impl, request, handlers)
+
+
+class ACPServer:
+    """The ACPServer class: owns the acp handle."""
+    @classmethod
+    def create(cls, client: Client, request: AcpCreateRequest) -> ACPServer:
+        """Creates the handle (`acp.create`) and owns it."""
+        response = client._call("acp.create", request, AcpCreateResponse)
+        return bind(cls, client, created_handle(response), True, response)
+
+    @classmethod
+    async def create_async(cls, client: Client, request: AcpCreateRequest) -> ACPServer:
+        """The async version of `create`."""
+        return await asyncio.to_thread(cls.create, client, request)
+
+    @classmethod
+    def attach(cls, client: Client, handle: str) -> ACPServer:
+        """Wraps a handle the host already holds; `close` releases it."""
+        return bind(cls, client, handle, True, None)
+
+    def handle_id(self) -> str:
+        """The handle this class is bound to."""
+        return self._cell.id()
+
+    def close(self) -> None:
+        """Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error."""
+        self._cell.close()
+
+    async def close_async(self) -> None:
+        """The async version of `close`."""
+        await asyncio.to_thread(self.close)
+
+    def handle_rpc(self, request: AcpHandleRpcRequest) -> AcpHandleRpcResponse:
+        """Calls `acp.handle_rpc`."""
+        return self._client._call("acp.handle_rpc", filled(request, {"handle": self.handle_id()}), AcpHandleRpcResponse)
+
+    async def handle_rpc_async(self, request: AcpHandleRpcRequest) -> AcpHandleRpcResponse:
+        """The async version of `handle_rpc`."""
+        return await asyncio.to_thread(self.handle_rpc, request)
+
+    def complete_turn(self, request: AcpCompleteTurnRequest) -> AcpCompleteTurnResponse:
+        """Calls `acp.complete_turn`."""
+        return self._client._call("acp.complete_turn", filled(request, {"handle": self.handle_id()}), AcpCompleteTurnResponse)
+
+    async def complete_turn_async(self, request: AcpCompleteTurnRequest) -> AcpCompleteTurnResponse:
+        """The async version of `complete_turn`."""
+        return await asyncio.to_thread(self.complete_turn, request)
+
+    def session_status(self, request: AcpSessionStatusRequest) -> str | None:
+        """Calls `acp.session_status`."""
+        response = self._client._call("acp.session_status", filled(request, {"handle": self.handle_id()}), AcpSessionStatusResponse)
+        return response.status
+
+    async def session_status_async(self, request: AcpSessionStatusRequest) -> str | None:
+        """The async version of `session_status`."""
+        return await asyncio.to_thread(self.session_status, request)
+
+    def _serve_rpc_impl(self, request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None, loop: Any) -> Any:
+        response = decode(AcpServeRpcResponse, run_handlers(self._client, "acp.serve_rpc", filled(request, {"handle": self.handle_id()}), handlers, cancellation, loop))
+        return response.response
+
+    def serve_rpc(self, request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None = None) -> Any:
+        """Runs `acp.serve_rpc` with one host handler per registered name (the names `register` answered)."""
+        return self._serve_rpc_impl(request, handlers, cancellation, None)
+
+    async def serve_rpc_async(self, request: AcpServeRpcRequest, handlers: dict[str, ToolHandler], cancellation: Cancellation | None = None) -> Any:
+        """The async version of `serve_rpc`."""
+        return await offload(cancellation, self._serve_rpc_impl, request, handlers)
+
+
 __all__ = [
     "PersistenceStore",
     "ContextStore",
@@ -4936,4 +5125,6 @@ __all__ = [
     "RunnerRegisters",
     "McpServer",
     "WorkflowGraphBuilder",
+    "A2ARouter",
+    "ACPServer",
 ]

@@ -4416,7 +4416,7 @@ export class Client {
     this.requireOpen();
     onlyNames(this.core, handlers, ["run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"]);
     const session = new Session(this.core, new Map(), tableRoute(handlers), ["__ish_http_server_closed"]);
-    const response = this.retain("ish_ffi_http_server_open_completion", { ...request, handlers: namesOf(handlers, ["stream_next", "stream_close"]) }, session) as unknown as HttpServerOpenResponse;
+    const response = this.retain("ish_ffi_http_server_open_completion", { ...request, handlers: namesOf(handlers, []) }, session) as unknown as HttpServerOpenResponse;
     return new AgentHttpServer(this, new HandleCell(this.core, response.handle, true, "AgentHttpServer"), response);
   }
 

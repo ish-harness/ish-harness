@@ -335,6 +335,8 @@ type HostSubagent struct {
 type AgentHandlers struct {
 	// Host tools: each HostTool pairs the tool's descriptor (name, description, parameters, ... : Rust refuses a missing or blank name) with its handler. The model-facing callback name is the descriptor's name.
 	Tools []HostTool
+	// Agent-callable workflows: each HostWorkflow pairs the workflow's descriptor (the same shape as a tool's) with the handler that runs it. Rust makes it a model tool of entity type workflow (the request's workflows member), reports its calls as workflow events and serves it by the descriptor's name.
+	Workflows []HostWorkflow
 	// Host subagents: each HostSubagent pairs the descriptor (name, description, return_direct, requires_approval) with its handler. The name is whatever the descriptor says, identically in every language; Rust decides its fallback ('subagent'), its refusals (a duplicate name) and the handler table order (agent.request.compose primitive_order). No SDK ever requires, derives or defaults a name.
 	HostSubagents []HostSubagent
 	// Host persistence hooks by hook name (host-callbacks.json callbacks.host_persistence): the names given are reported to agent.request.compose, which orders and validates them.
