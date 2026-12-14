@@ -40,7 +40,9 @@ fn rust_refuses_a_missing_member_and_a_non_finite_number() {
         timeout: Some(Float(f64::NAN)),
         ..Default::default()
     };
-    let error = c.agent_run(nan, AgentHandlers::default(), None).unwrap_err();
+    let error = c
+        .agent_run(nan, AgentHandlers::default(), None)
+        .unwrap_err();
     assert_eq!(error.code(), Some("invalid_argument"));
 }
 
@@ -72,7 +74,11 @@ async fn the_async_form_matches_the_blocking_form() {
 fn host_model(calls: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> ModelHandler {
     ModelHandler::blocking(move |request, _chunks, _cancel| {
         let n = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let has_tool_result = request.messages.iter().flatten().any(|m| m.role.as_deref() == Some("tool"));
+        let has_tool_result = request
+            .messages
+            .iter()
+            .flatten()
+            .any(|m| m.role.as_deref() == Some("tool"));
         if n == 0 && !has_tool_result {
             return Ok(ModelResponse {
                 tool_calls: Some(vec![serde_json::from_value(serde_json::json!({
