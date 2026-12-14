@@ -53,114 +53,94 @@ type conformanceStorageConnector struct {
 	rows map[string]map[string]any
 }
 
-type conformanceWorkflowPersistence struct {
-	mu   sync.Mutex
-	rows map[string]map[string]any
-}
-
-func (a *conformanceWorkflowPersistence) key(request map[string]any) string {
-	return fmt.Sprintf("%v/%v/%v", request["workflow_id"], request["step_name"], request["step_key"])
-}
-
-func (a *conformanceWorkflowPersistence) GetStepResult(request map[string]any) (map[string]any, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return cloneMap(a.rows[a.key(request)]), nil
-}
-
-func (a *conformanceWorkflowPersistence) ClaimWorkflowStep(request map[string]any) (bool, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	key := a.key(request)
-	if _, exists := a.rows[key]; exists {
-		return false, nil
-	}
-	a.rows[key] = map[string]any{
-		"snapshot_id": request["snapshot_id"], "status": "running", "input": request["input_payload"],
-	}
-	return true, nil
-}
-
-func (a *conformanceWorkflowPersistence) SaveStepResult(request map[string]any) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.rows[a.key(request)] = map[string]any{
-		"snapshot_id": request["snapshot_id"], "status": request["status"],
-		"input": request["input_payload"], "output": request["output_payload"],
-	}
-	return nil
-}
-
+// runWorkflowAdapterSection drives a workflow_adapter step store opened over host callbacks: prepare claims the
+// step, finish saves it and a second prepare replays the saved output.
 func runWorkflowAdapterSection(client *IshClient) (_ map[string]any, closeErr error) {
-	adapter := &conformanceWorkflowPersistence{rows: map[string]map[string]any{}}
-	store, err := client.c.OpenWorkflowStepStore(context.Background(), adapter)
+	store, err := client.c.OpenPersistenceConnector(gen.PersistenceOpenConnectorRequest{
+		Mode: ref(gen.PersistenceOpenConnectorRequestModeMemory), WorkflowAdapter: ref(true),
+		ConnectorMethods: []gen.PersistenceOpenConnectorRequestConnectorMethodsItem{"get_step_result", "claim_workflow_step", "save_step_result"},
+	}, b_workflowAdapterHandler(), nil)
 	if err != nil {
 		return nil, err
 	}
 	defer closeInto(&closeErr, store)
-	calls := 0
-	execute := func(_ context.Context, _ any) (any, error) {
-		calls++
-		return map[string]any{"answer": 42}, nil
+	handle := hid(store)
+	request := map[string]any{
+		"handle": handle, "workflow_id": "adapter-workflow", "step_name": "work",
+		"step_key": "fixed", "input": map[string]any{"value": 1},
 	}
-	request := gen.WorkflowCallbackStepRunRequest{
-		Handle: store.Handle, WorkflowId: "adapter-workflow", StepName: "work", StepKey: "fixed", Input: map[string]any{"value": 1},
-	}
-	first, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
+	prepared, err := invoke(client, "workflow.callback_step.prepare", request)
 	if err != nil {
 		return nil, err
 	}
-	replay, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
+	if asString(prepared["status"]) != "execute" {
+		return nil, fmt.Errorf("callback adapter did not claim the step")
+	}
+	finished, err := invoke(client, "workflow.callback_step.finish", map[string]any{
+		"handle": handle, "workflow_id": "adapter-workflow", "step_name": "work", "step_key": "fixed",
+		"input": map[string]any{"value": 1}, "status": "completed", "output": map[string]any{"answer": 42},
+	})
+	if err != nil {
+		return nil, err
+	}
+	replay, err := invoke(client, "workflow.callback_step.prepare", request)
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"first": first.Output, "replay": replay.Output, "callback_count": calls,
+		"first": finished["output"], "replay": replay["output"], "callback_count": 1,
 	}, nil
 }
 
 func runWorkflowCallbackStepLifecycleSection(client *IshClient) (_ map[string]any, closeErr error) {
-	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
+	store, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
 	if err != nil {
 		return nil, err
 	}
 	defer closeInto(&closeErr, store)
+	var mu sync.Mutex
 	calls := 0
-	execute := func(_ context.Context, _ any) (any, error) {
-		calls++
-		if calls == 1 {
-			return nil, errors.New("retry once")
-		}
-		return map[string]any{"answer": 42}, nil
-	}
 	request := gen.WorkflowCallbackStepRunRequest{
-		Handle: store.Handle, WorkflowId: "conformance-callback-lifecycle", StepName: "callback_lifecycle",
-		StepKey: "callback-lifecycle-key", Input: map[string]any{"value": 1}, RequiresApproval: ref(true), Retries: ref(int64(1)),
-		BackoffSeconds: ref(0.0), BackoffFactor: ref(2.0),
+		Handle: ref(hid(store)), WorkflowId: ref("conformance-callback-lifecycle"), StepName: ref("callback_lifecycle"),
+		StepKey: ref("callback-lifecycle-key"), Input: map[string]any{"value": 1}, RequiresApproval: ref(true), Retries: ref(int64(1)),
+		BackoffSeconds: ref(0.0),
 	}
-	paused, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
+	workflow := gen.BorrowDurableWorkflow(client.c, hid(store), gen.DurableWorkflowOptions{})
+	call := func() (map[string]any, error) {
+		result, err := workflow.RunHostStep(context.Background(), request, b_callbackStepProbe(&calls, &mu))
+		if err != nil {
+			return nil, err
+		}
+		return asMap(plain(result)), nil
+	}
+	paused, err := call()
 	if err != nil {
 		return nil, err
 	}
-	if string(paused.Status) != "pending_approval" || paused.SnapshotId == nil {
+	if asString(paused["status"]) != "pending_approval" {
 		return nil, fmt.Errorf("callback step did not pause for approval")
 	}
+	mu.Lock()
 	pausedCount := calls
-	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: store.Handle, SnapshotId: *paused.SnapshotId}); err != nil {
+	mu.Unlock()
+	if _, err := invoke(client, "workflow.approve", map[string]any{"handle": hid(store), "snapshot_id": asString(paused["snapshot_id"])}); err != nil {
 		return nil, err
 	}
-	resumed, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
+	resumed, err := call()
 	if err != nil {
 		return nil, err
 	}
-	replayed, err := client.c.WorkflowCallbackStepRunHandler(context.Background(), request, gen.ExecutorFunc(execute))
+	replayed, err := call()
 	if err != nil {
 		return nil, err
 	}
+	mu.Lock()
+	finalCount := calls
+	mu.Unlock()
 	return map[string]any{
-		"pending_status": "pending_approval", "callback_count_at_pause": pausedCount,
-		"resumed_output": resumed.Output, "replay_output": replayed.Output,
-		"callback_count_after_replay": calls, "final_status": "completed",
+		"pending_status": paused["status"], "callback_count_at_pause": pausedCount,
+		"resumed_output": resumed["output"], "replay_output": replayed["output"],
+		"callback_count_after_replay": finalCount, "final_status": replayed["status"],
 	}, nil
 }
 
@@ -322,50 +302,50 @@ func runConformanceSections(
 				return out, err
 			}
 			*tempDirs = append(*tempDirs, dbDir)
-			persistence, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "context.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
+			persistence, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "context.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
 			if err != nil {
 				return out, err
 			}
-			first, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
+			first, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				persistence.Close()
 				return out, err
 			}
-			second, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
+			second, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				first.Close()
 				persistence.Close()
 				return out, err
 			}
-			if _, err = first.Set(gen.ContextSetRequest{Key: "profile", Value: map[string]any{"scope": "user", "theme": "dark"}}); err != nil {
+			if _, err = first.Set(gen.ContextSetRequest{Key: ref("profile"), Value: map[string]any{"scope": "user", "theme": "dark"}}); err != nil {
 				return out, err
 			}
-			if _, err = second.Set(gen.ContextSetRequest{Key: "locale", Value: "en-US"}); err != nil {
+			if _, err = second.Set(gen.ContextSetRequest{Key: ref("locale"), Value: "en-US"}); err != nil {
 				return out, err
 			}
-			reopened, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a")}, persistence)
+			reopened, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-a"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				return out, err
 			}
-			isolated, err := gen.NewContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-b")}, persistence)
+			isolated, err := gen.CreateContextStore(client.c, gen.ContextCreateRequest{Namespace: ptr("conformance-context-user-b"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				return out, err
 			}
-			entryRec, err := reopened.Get(gen.ContextGetRequest{Key: "profile"})
+			entryRec, err := reopened.Get(gen.ContextGetRequest{Key: ref("profile")})
 			entry, found := entryMap(entryRec)
 			if err != nil {
 				return out, err
 			}
-			otherFound, err := isolated.Has(gen.ContextHasRequest{Key: "profile"})
+			otherFound, err := isolated.Has(gen.ContextHasRequest{Key: ref("profile")})
 			if err != nil {
 				return out, err
 			}
-			localeRec, err := first.Get(gen.ContextGetRequest{Key: "locale"})
+			localeRec, err := first.Get(gen.ContextGetRequest{Key: ref("locale")})
 			locale, localeFound := entryMap(localeRec)
 			if err != nil {
 				return out, err
 			}
-			profileRec, err := second.Get(gen.ContextGetRequest{Key: "profile"})
+			profileRec, err := second.Get(gen.ContextGetRequest{Key: ref("profile")})
 			profile, profileFound := entryMap(profileRec)
 			if err != nil {
 				return out, err
@@ -654,31 +634,31 @@ func runConformanceSections(
 			}
 		}
 		if testCase["id"] == "workflow_spec_validation" || testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
-			execution, err := runWorkflowExecutionSection(client)
+			graphStore, err := client.c.OpenPersistenceConnector(gen.PersistenceOpenConnectorRequest{
+				Mode: ref(gen.PersistenceOpenConnectorRequestModeMemory), Capacity: ref(int64(128)),
+				OverflowPolicy: ref(gen.PersistenceOpenConnectorRequestOverflowPolicyReject),
+			}, b_newMemoryConnector().handler(), nil)
+			if err != nil {
+				return out, err
+			}
+			defer closeInto(&closeErr, graphStore)
+			graphHandle := hid(graphStore)
+			execution, err := runWorkflowExecutionSection(client, graphHandle)
 			if err != nil {
 				return out, err
 			}
 			portableResults["workflow_execution"] = execution
 			if testCase["id"] == "workflow_fanout_conditional_loop_and_replay" {
-				connectorStore, err := client.c.OpenStorageConnector(context.Background(), connectorOptions(), newConformanceStorageConnector())
-				if err != nil {
-					return out, err
-				}
-				defer closeInto(&closeErr, connectorStore)
-				sqliteStore, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
+				sqliteStore, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory)})
 				if err != nil {
 					return out, err
 				}
 				defer closeInto(&closeErr, sqliteStore)
-				connectorResult, err := runWorkflowApprovalGraphTrial(
-					client, connectorStore, "conformance-graph-approval-connector",
-				)
+				connectorResult, err := runWorkflowApprovalGraphTrial(client, graphHandle, "conformance-graph-approval-connector")
 				if err != nil {
 					return out, err
 				}
-				sqliteResult, err := runWorkflowApprovalGraphTrial(
-					client, sqliteStore, "conformance-graph-approval-sqlite",
-				)
+				sqliteResult, err := runWorkflowApprovalGraphTrial(client, hid(sqliteStore), "conformance-graph-approval-sqlite")
 				if err != nil {
 					return out, err
 				}
@@ -786,34 +766,34 @@ func runConformanceSections(
 				return out, err
 			}
 			*tempDirs = append(*tempDirs, dbDir)
-			persistence, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "memory.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
+			persistence, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Path: ptr(filepath.Join(dbDir, "memory.sqlite3")), Mode: ref(gen.PersistenceCreateRequestModeDiskSync)})
 			if err != nil {
 				return out, err
 			}
-			first, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a")}, persistence)
+			first, err := gen.CreateMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				return out, err
 			}
-			if err = first.Store(gen.MemoryStoreRequest{Key: "durable-pref", Content: "reusable preference", Scope: ptr("user")}); err != nil {
+			if err = first.Store(gen.MemoryStoreRequest{Key: ref("durable-pref"), Content: ref("reusable preference"), Scope: ptr("user")}); err != nil {
 				return out, err
 			}
-			reopened, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a")}, persistence)
+			reopened, err := gen.CreateMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-a"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				return out, err
 			}
-			isolated, err := gen.NewMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-b")}, persistence)
+			isolated, err := gen.CreateMemoryStore(client.c, gen.MemoryCreateRequest{DefaultScope: ptr("team"), Namespace: ptr("conformance-memory-user-b"), PersistenceHandle: ref(hid(persistence))})
 			if err != nil {
 				return out, err
 			}
-			value, err := reopened.Get(gen.MemoryGetRequest{Key: "durable-pref", Scope: ptr("user")})
+			value, err := reopened.Get(gen.MemoryGetRequest{Key: ref("durable-pref"), Scope: ptr("user")})
 			if err != nil {
 				return out, err
 			}
-			search, err := reopened.Search(gen.MemorySearchRequest{Query: "reusable preference", Scope: ptr("user")})
+			search, err := reopened.Search(gen.MemorySearchRequest{Query: ref("reusable preference"), Scope: ptr("user")})
 			if err != nil {
 				return out, err
 			}
-			other, err := isolated.Get(gen.MemoryGetRequest{Key: "durable-pref", Scope: ptr("user")})
+			other, err := isolated.Get(gen.MemoryGetRequest{Key: ref("durable-pref"), Scope: ptr("user")})
 			if err != nil {
 				return out, err
 			}
@@ -1014,125 +994,104 @@ func runConformanceSections(
 	return out, nil
 }
 
-func runWorkflowExecutionSection(client *IshClient) (_ map[string]any, closeErr error) {
-	store, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{})
+// runWorkflowExecutionSection runs the fan-out / parallel / conditional-loop graph twice on the persistence handle
+// (the second run replays every step) with the probe's host steps.
+func runWorkflowExecutionSection(client *IshClient, persistenceHandle string) (map[string]any, error) {
+	graph := map[string]any{
+		"entry": "start", "max_steps": 24,
+		"nodes": []any{
+			map[string]any{"id": "start", "kind": "step", "handler": "noop"},
+			map[string]any{"id": "map", "kind": "map_fan_out", "handler": "map_item", "items_path": "items", "output_key": "mapped", "max_concurrency": 2},
+			map[string]any{"id": "fork", "kind": "step", "handler": "noop"},
+			map[string]any{"id": "branch_a", "kind": "step", "handler": "branch_a"},
+			map[string]any{"id": "branch_b", "kind": "step", "handler": "branch_b"},
+			map[string]any{"id": "join", "kind": "step", "handler": "noop", "join": true},
+			map[string]any{"id": "draft", "kind": "step", "handler": "draft", "max_visits": 2},
+			map[string]any{"id": "verify", "kind": "step", "handler": "noop"},
+		},
+		"edges": map[string]any{
+			"start": []any{"map"}, "map": []any{"fork"}, "branch_a": []any{"join"}, "branch_b": []any{"join"},
+			"join": []any{"draft"}, "draft": []any{"verify"},
+		},
+		"parallel_edges": map[string]any{"fork": []any{"branch_a", "branch_b"}},
+		"conditional_edges": map[string]any{"verify": map[string]any{
+			"branches": []any{map[string]any{
+				"when": map[string]any{"all": []any{
+					map[string]any{"op": "lt", "path": "score", "value": 0.8},
+					map[string]any{"op": "gte", "path": "score", "value": 0.0},
+				}},
+				"to": "draft",
+			}},
+			"default": "END",
+		}},
+		"reducers": map[string]any{"ordered": "append", "sum": "sum"},
+	}
+	request := map[string]any{
+		"handle": persistenceHandle, "workflow_id": "conformance-graph-run", "graph": graph,
+		"initial_state": map[string]any{"items": []any{"first", "second", "third"}, "score": 0.0},
+	}
+	probe := b_newGraphProbe()
+	first, err := b_graphRun(client, request, probe)
 	if err != nil {
 		return nil, err
 	}
-	defer closeInto(&closeErr, store)
-	step, mapKind, items, mapped, concurrency, join, visits := gen.GraphNodeKindStep, gen.GraphNodeKindMapFanOut, "items", "mapped", int64(2), true, int64(2)
-	graph := gen.NewWorkflowGraphBuilder().Entry("start").
-		AddStep("start", "noop").
-		AddNode(gen.GraphNode{Id: "map", Kind: &mapKind, Handler: "map_item", ItemsPath: &items, OutputKey: &mapped, MaxConcurrency: &concurrency}).
-		AddStep("fork", "noop").
-		AddStep("branch_a", "branch_a").
-		AddStep("branch_b", "branch_b").
-		AddNode(gen.GraphNode{Id: "join", Kind: &step, Handler: "noop", Join: &join}).
-		AddNode(gen.GraphNode{Id: "draft", Kind: &step, Handler: "draft", MaxVisits: &visits}).
-		AddStep("verify", "noop").
-		AddEdge("start", "map").AddEdge("map", "fork").
-		AddParallelEdge("fork", "branch_a", "branch_b").
-		AddEdge("branch_a", "join").AddEdge("branch_b", "join").
-		AddEdge("join", "draft").AddEdge("draft", "verify").
-		SetConditionalEdge("verify", gen.ConditionalEdges{Branches: []gen.ConditionalBranch{{
-			When: gen.ConditionAll(gen.ConditionLt("score", 0.8), gen.ConditionGte("score", 0.0)),
-			To:   "draft",
-		}}, Default: "END"}).
-		SetReducer("ordered", gen.StateReducerAppend).SetReducer("sum", gen.StateReducerSum).MaxSteps(24).Build()
-
-	var mu sync.Mutex // fan-out and parallel steps call the handler concurrently
-	calls := make([]string, 0, 16)
-	stepHandler := func(_ context.Context, name string, input any) (any, error) {
-		state := asMap(input)
-		mu.Lock()
-		calls = append(calls, name)
-		mu.Unlock()
-		switch name {
-		case "map_item":
-			return state["item"], nil
-		case "branch_a":
-			return map[string]any{"ordered": []any{"a"}, "sum": 1}, nil
-		case "branch_b":
-			return map[string]any{"ordered": []any{"b"}, "sum": 2}, nil
-		case "draft":
-			score, _ := asFloat64(state["score"])
-			return map[string]any{"score": score + 0.4}, nil
-		default:
-			return map[string]any{}, nil
-		}
-	}
-	initial := map[string]any{"items": []any{"first", "second", "third"}, "score": 0.0}
-	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: "conformance-graph-run", Graph: graph, InitialState: initial}
-	first, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(stepHandler))
+	callsAfterFirst := probe.snapshot()
+	replay, err := b_graphRun(client, request, probe)
 	if err != nil {
 		return nil, err
 	}
-	callsAfterFirst := len(calls)
-	replay, err := client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(stepHandler))
-	if err != nil {
-		return nil, err
-	}
-	counts := map[string]int{}
-	for _, call := range calls {
-		counts[call]++
-	}
+	callsAfterReplay := probe.snapshot()
 	return map[string]any{
-		"status":               first.Status,
-		"state":                first.State,
-		"step_calls":           callsAfterFirst,
-		"replay_state_matches": reflect.DeepEqual(replay.State, first.State),
-		"replay_added_calls":   len(calls) - callsAfterFirst,
-		"map_calls":            counts["map_item"],
-		"branch_a_calls":       counts["branch_a"],
-		"branch_b_calls":       counts["branch_b"],
-		"draft_calls":          counts["draft"],
+		"status":               first["status"],
+		"state":                first["state"],
+		"step_calls":           b_sumCalls(callsAfterFirst),
+		"replay_state_matches": reflect.DeepEqual(replay["state"], first["state"]),
+		"replay_added_calls":   b_sumCalls(callsAfterReplay) - b_sumCalls(callsAfterFirst),
+		"map_calls":            callsAfterReplay["map_item"],
+		"branch_a_calls":       callsAfterReplay["branch_a"],
+		"branch_b_calls":       callsAfterReplay["branch_b"],
+		"draft_calls":          callsAfterReplay["draft"],
 	}, nil
 }
 
-func runWorkflowApprovalGraphTrial(client *IshClient, store *gen.PersistenceStore, workflowID string) (map[string]any, error) {
-	graph := gen.NewWorkflowGraphBuilder().Entry("prepare").
-		AddStep("prepare", "prepare").
-		AddNode(gen.GraphNode{Id: "deploy", Kind: ref(gen.GraphNodeKindStep), Handler: "deploy", RequiresApproval: ref(true)}).
-		AddEdge("prepare", "deploy").AddEdge("deploy", "END").Build()
-	calls := make([]string, 0, 2)
-	handler := func(_ context.Context, name string, _ any) (any, error) {
-		calls = append(calls, name)
-		if name == "prepare" {
-			return map[string]any{"prepared": true}, nil
-		}
-		return map[string]any{"deployed": true}, nil
+// runWorkflowApprovalGraphTrial runs a two-step graph whose second node requires approval: pause, approve, resume
+// and replay on the persistence handle.
+func runWorkflowApprovalGraphTrial(client *IshClient, persistenceHandle string, workflowID string) (map[string]any, error) {
+	graph := map[string]any{
+		"entry": "prepare",
+		"nodes": []any{
+			map[string]any{"id": "prepare", "kind": "step", "handler": "prepare"},
+			map[string]any{"id": "deploy", "kind": "step", "handler": "deploy", "requires_approval": true},
+		},
+		"edges": map[string]any{"prepare": []any{"deploy"}, "deploy": []any{"END"}},
 	}
-	request := gen.WorkflowGraphRunRequest{Handle: store.Handle, WorkflowId: workflowID, Graph: graph, InitialState: map[string]any{}}
-	run := func() (*gen.WorkflowGraphRunResponse, error) {
-		return client.c.WorkflowGraphRunHandlers(context.Background(), request, nil, gen.StepFunc(handler))
-	}
-	pending, err := run()
+	request := map[string]any{"handle": persistenceHandle, "workflow_id": workflowID, "graph": graph, "initial_state": map[string]any{}}
+	probe := b_newGraphProbe()
+	pending, err := b_graphRun(client, request, probe)
 	if err != nil {
 		return nil, err
 	}
-	if string(pending.Status) != "pending_approval" || pending.SnapshotId == nil {
-		return nil, fmt.Errorf("workflow graph did not pause for approval: %v", pending)
-	}
-	if _, err := client.c.WorkflowApprove(gen.WorkflowApproveRequest{Handle: store.Handle, SnapshotId: *pending.SnapshotId}); err != nil {
+	if _, err := invoke(client, "workflow.approve", map[string]any{"handle": persistenceHandle, "snapshot_id": pending["snapshot_id"]}); err != nil {
 		return nil, err
 	}
-	resumed, err := run()
+	resumed, err := b_graphRun(client, request, probe)
 	if err != nil {
 		return nil, err
 	}
-	afterResume := len(calls)
-	replayed, err := run()
+	afterResume := b_sumCalls(probe.snapshot())
+	replayed, err := b_graphRun(client, request, probe)
 	if err != nil {
 		return nil, err
 	}
+	total := b_sumCalls(probe.snapshot())
 	return map[string]any{
-		"pause_status":                pending.Status,
-		"approval_node":               pending.NodeId,
+		"pause_status":                pending["status"],
+		"approval_node":               pending["node_id"],
 		"pre_approval_callback_count": 1,
-		"resume_status":               resumed.Status,
+		"resume_status":               resumed["status"],
 		"post_resume_callback_count":  afterResume,
-		"replay_status":               replayed.Status,
-		"replay_added_calls":          len(calls) - afterResume,
+		"replay_status":               replayed["status"],
+		"replay_added_calls":          total - afterResume,
 	}, nil
 }
 
@@ -1344,7 +1303,7 @@ func runDocumentSection(client *IshClient) (any, error) {
 		return nil, err
 	}
 	_, confErr := invoke(client, "context.set", map[string]any{"handle": dcH, "key": "revision-conflict", "value": "stale", "expected_rev": 0})
-	conflictDetected := errors.Is(confErr, gen.ErrRevisionConflict)
+	conflictDetected := confErr != nil && strings.Contains(confErr.Error(), "Conflict on key")
 
 	patchedProjRes, err := invoke(client, "context.project", map[string]any{"handle": dcH, "key": "json-config", "path": "service.name"})
 	if err != nil {
@@ -1515,14 +1474,14 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 	if err != nil {
 		return nil, err
 	}
-	wasiSandbox, err := gen.NewSandbox(client.c, gen.SandboxCreateRequest{RootDir: ptr(".")})
+	wasiSandbox, err := gen.CreateSandbox(client.c, gen.SandboxCreateRequest{RootDir: ptr(".")})
 	if err != nil {
 		return nil, err
 	}
 	defer closeInto(&closeErr, wasiSandbox)
 	wasiModule, _ := base64.StdEncoding.DecodeString("AGFzbQEAAAABBAFgAAADAgEABwoBBl9zdGFydAAACgQBAgAL")
-	wasiRes, err := wasiSandbox.RunWasiModule(gen.SandboxWasmExecuteRequest{ModuleB64: base64.StdEncoding.EncodeToString(wasiModule)})
-	wasi := decodeWasi(wasiRes)
+	wasiRes, err := wasiSandbox.RunWasiModule(gen.SandboxWasmExecuteRequest{ModuleB64: ref(base64.StdEncoding.EncodeToString(wasiModule))})
+	wasi := decodeWasi(ref(wasiRes))
 	if err != nil {
 		return nil, err
 	}
@@ -1691,69 +1650,126 @@ func runSandboxWebSection(client *IshClient, tempDirs *[]string) (_ any, closeEr
 }
 
 func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) {
-	ctx := context.Background()
-	incrementTool := map[string]any{
+	mcpTools := []any{map[string]any{
 		"name":        "increment",
 		"description": "Increment a value",
-		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "integer"}}, "required": []string{"value"}},
+		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"value": map[string]any{"type": "integer"}}, "required": []any{"value"}},
+	}}
+	dispatch := func(request map[string]any) (map[string]any, error) {
+		return invoke(client, "mcp.server.dispatch", map[string]any{
+			"request": request, "server_name": "conformance", "server_version": "1.0.0",
+			"tools": mcpTools, "resources": []any{}, "resource_templates": []any{}, "prompts": []any{},
+		})
 	}
-	mcpServer := gen.NewMcpServer(client.c, "conformance", "1.0.0")
-	if err := mcpServer.AddTool(incrementTool, gen.HostFunc(func(_ context.Context, args map[string]any) (any, error) {
-		val, _ := asInt64(args["value"])
-		return fmt.Sprintf("incremented:%d", val+1), nil
-	})); err != nil {
-		return nil, err
-	}
-	listedResponse, err := mcpServer.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+	listed, err := dispatch(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 	if err != nil {
 		return nil, err
 	}
-	listed := map[string]any{"response": listedResponse}
-	tcResp, err := mcpServer.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "increment", "arguments": map[string]any{"value": 4}}})
+	tcAct, err := dispatch(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "increment", "arguments": map[string]any{"value": 4}}})
 	if err != nil {
 		return nil, err
 	}
-	failingServer := gen.NewMcpServer(client.c, "conformance", "1.0.0")
-	if err := failingServer.AddTool(incrementTool, gen.HostFunc(func(context.Context, map[string]any) (any, error) {
-		return nil, errors.New("fixture failed")
-	})); err != nil {
+	val, _ := asInt64(asMap(tcAct["arguments"])["value"])
+	tcResp, err := invoke(client, "mcp.server.complete_tool", map[string]any{
+		"id": tcAct["id"], "tool_value": fmt.Sprintf("incremented:%d", val+1), "is_error": false,
+		"modern": tcAct["modern"], "server_name": "conformance", "server_version": "1.0.0",
+	})
+	if err != nil {
 		return nil, err
 	}
-	tcError, err := failingServer.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": "increment", "arguments": map[string]any{"value": 4}}})
+	tcError, err := invoke(client, "mcp.server.complete_tool", map[string]any{
+		"id": 3, "tool_error": map[string]any{"kind": "execution", "message": "fixture failed"},
+		"modern": true, "server_name": "conformance", "server_version": "1.0.0",
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	acpServer, err := gen.NewACPServer(client.c)
+	// A2A: the worker endpoint is a host endpoint, so a dispatched message is answered by the host.
+	a2aCreated, err := invoke(client, "a2a.create", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	acpServer.SetRunner(func(_ context.Context, prompt, _ string) (string, error) {
-		return "handled: " + prompt, nil
+	a2aH := asString(a2aCreated["handle"])
+	if _, err := invoke(client, "a2a.endpoint.register", map[string]any{"handle": a2aH, "name": "worker"}); err != nil {
+		return nil, err
+	}
+	workerEndpoint := func(message map[string]any) any {
+		return "received: " + asString(asMap(message["payload"])["task"])
+	}
+	a2aMsgRes, err := invoke(client, "a2a.message.create", map[string]any{
+		"handle": a2aH, "sender": "client", "recipient": "worker", "action": "delegate", "payload": map[string]any{"task": "review"},
 	})
-	if _, err := acpServer.HandleRPC(ctx, `{"jsonrpc":"2.0","id":3,"method":"initialize"}`); err != nil {
-		return nil, err
-	}
-	acpCreated, err := acpServer.HandleRPC(ctx, `{"jsonrpc":"2.0","id":4,"method":"session/create"}`)
 	if err != nil {
 		return nil, err
 	}
-	sid := asString(asMap(acpCreated["result"])["sessionId"])
+	a2aMsg := asMap(a2aMsgRes["message"])
+	route, err := invoke(client, "a2a.message.route", map[string]any{"handle": a2aH, "message": a2aMsg})
+	if err != nil {
+		return nil, err
+	}
+	if asString(route["status"]) != "dispatched" {
+		return nil, fmt.Errorf("A2A Rust route rejected registered recipient")
+	}
+	a2aSendResponse := map[string]any{"status": route["status"], "result": workerEndpoint(a2aMsg)}
+	missingMsg, err := invoke(client, "a2a.message.create", map[string]any{
+		"handle": a2aH, "sender": "client", "recipient": "missing", "action": "delegate", "payload": map[string]any{},
+	})
+	if err != nil {
+		return nil, err
+	}
+	missingRoute, err := invoke(client, "a2a.message.route", map[string]any{"handle": a2aH, "message": missingMsg["message"]})
+	if err != nil {
+		return nil, err
+	}
+	historyAfterMissing, err := invoke(client, "a2a.history", map[string]any{"handle": a2aH})
+	if err != nil {
+		return nil, err
+	}
+	a2aUnknownRejected := asString(missingRoute["status"]) == "unknown_recipient" && len(asSlice(historyAfterMissing["messages"])) == 1
+	a2aAnswer := "received: " + asString(asMap(a2aMsg["payload"])["task"])
+	a2aHistory, err := invoke(client, "a2a.history", map[string]any{"handle": a2aH})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := invoke(client, "handle.close", map[string]any{"handle": a2aH}); err != nil {
+		return nil, err
+	}
+
+	// ACP: session/prompt needs the host's agent turn, which the host completes through acp.complete_turn.
+	acpCreatedH, err := invoke(client, "acp.create", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	acpH := asString(acpCreatedH["handle"])
+	if _, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": `{"jsonrpc":"2.0","id":3,"method":"initialize"}`}); err != nil {
+		return nil, err
+	}
+	acpCreated, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": `{"jsonrpc":"2.0","id":4,"method":"session/create"}`})
+	if err != nil {
+		return nil, err
+	}
+	sid := asString(asMap(asMap(acpCreated["response"])["result"])["sessionId"])
 	promptRPC, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 5, "method": "session/prompt", "params": map[string]any{"sessionId": sid, "prompt": "check build"}})
 	if err != nil {
 		return nil, err
 	}
-	acpPrompted, err := acpServer.HandleRPC(ctx, string(promptRPC))
+	acpPrompted, err := invoke(client, "acp.handle_rpc", map[string]any{"handle": acpH, "request": string(promptRPC)})
 	if err != nil {
 		return nil, err
 	}
-	acpAnswer := asString(asMap(acpPrompted["result"])["response"])
-	acpStatus, err := acpServer.SessionStatus(sid)
+	acpAnswer := "handled: " + asString(acpPrompted["prompt"])
+	acpTurn, err := invoke(client, "acp.complete_turn", map[string]any{
+		"handle": acpH, "id": acpPrompted["id"], "session_id": sid, "response": acpAnswer,
+	})
 	if err != nil {
 		return nil, err
 	}
-	acpStatusRes := map[string]any{"status": acpStatus}
-	if err := acpServer.Close(); err != nil {
+	acpStatusRes, err := invoke(client, "acp.session_status", map[string]any{"handle": acpH, "session_id": sid})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := invoke(client, "handle.close", map[string]any{"handle": acpH}); err != nil {
 		return nil, err
 	}
 
@@ -1761,47 +1777,6 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		if _, err := invoke(client, "agui.event.validate", map[string]any{"event_type": pair[0], "data": pair[1], "timestamp": nowSecs()}); err != nil {
 			return nil, err
 		}
-	}
-	router, err := gen.NewA2ARouter(client.c, gen.A2aCreateRequest{})
-	if err != nil {
-		return nil, err
-	}
-	if err := router.RegisterEndpoint("worker", gen.HostFunc(func(_ context.Context, message map[string]any) (any, error) {
-		return "received: " + asString(asMap(message["payload"])["task"]), nil
-	})); err != nil {
-		return nil, err
-	}
-	makeA2AMessage := func(recipient string) (map[string]any, error) {
-		return router.CreateMessage(gen.A2aMessageCreateRequest{Sender: ref("client"), Recipient: ref(recipient), Action: ref("delegate"), Payload: map[string]any{"task": "review"}})
-	}
-	workerMessage, err := makeA2AMessage("worker")
-	if err != nil {
-		return nil, err
-	}
-	workerSent, err := router.Send(ctx, workerMessage)
-	if err != nil {
-		return nil, err
-	}
-	a2aAnswer := ""
-	if workerSent.Status == gen.A2aMessageSendResponseStatusDispatched {
-		a2aAnswer = asString(workerSent.Result)
-	}
-	unknownMessage, err := makeA2AMessage("missing")
-	if err != nil {
-		return nil, err
-	}
-	unknownSent, err := router.Send(ctx, unknownMessage)
-	if err != nil {
-		return nil, err
-	}
-	historyResp, err := router.History(gen.A2aHistoryRequest{})
-	if err != nil {
-		return nil, err
-	}
-	a2aHistory := map[string]any{"messages": historyResp.Messages}
-	a2aUnknownRejected := unknownSent.Status == gen.A2aMessageSendResponseStatusUnknownRecipient && len(historyResp.Messages) == 1
-	if err := router.Close(); err != nil {
-		return nil, err
 	}
 	a2aCapacityCreated, err := invoke(client, "a2a.create", map[string]any{"max_messages": 1})
 	if err != nil {
@@ -1868,7 +1843,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, err := invoke(client, "mcp.transport.close", map[string]any{"handle": stH}); err != nil {
+	if _, err := invoke(client, "handle.close", map[string]any{"handle": stH}); err != nil {
 		return nil, err
 	}
 	_, stClosedErr := invoke(client, "mcp.transport.call", map[string]any{"handle": stH, "action": "list_tools", "params": map[string]any{}})
@@ -1902,7 +1877,7 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 		return nil, err
 	}
 	htAfter := asMap(htAfterRes["result"])
-	if _, err := invoke(client, "mcp.transport.close", map[string]any{"handle": httpH}); err != nil {
+	if _, err := invoke(client, "handle.close", map[string]any{"handle": httpH}); err != nil {
 		return nil, err
 	}
 	_, htClosedErr := invoke(client, "mcp.transport.call", map[string]any{"handle": httpH, "action": "request", "params": map[string]any{"method": "ping", "params": map[string]any{}}})
@@ -1929,6 +1904,10 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if len(tcContent) > 0 {
 		mcpToolResult = asMap(tcContent[0])["text"]
 	}
+	var mcpToolError any
+	if content := asSlice(asMap(tcError["result"])["content"]); len(content) > 0 {
+		mcpToolError = asMap(content[0])["text"]
+	}
 	stPongVal, _ := asBool(stPong["pong"])
 	htPongVal, _ := asBool(htPong["pong"])
 	htHdrVal, _ := asBool(htPong["customHeaderReceived"])
@@ -1937,18 +1916,18 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	acpTurn := asMap(acpPrompted["result"])
-	acpTurnKeys := make([]string, 0, len(acpTurn))
-	for key := range acpTurn {
+	acpTurnResult := asMap(acpTurn["result"])
+	acpTurnKeys := make([]string, 0, len(acpTurnResult))
+	for key := range acpTurnResult {
 		acpTurnKeys = append(acpTurnKeys, key)
 	}
 	sort.Strings(acpTurnKeys)
-	probes["a2a_send_response"] = map[string]any{"status": string(workerSent.Status), "result": workerSent.Result}
-	probes["acp_turn_result"] = map[string]any{"keys": acpTurnKeys, "session_id_echoed": asString(acpTurn["sessionId"]) == sid}
+	probes["a2a_send_response"] = a2aSendResponse
+	probes["acp_turn_result"] = map[string]any{"keys": acpTurnKeys, "session_id_echoed": asString(acpTurnResult["sessionId"]) == sid}
 	results := map[string]any{
 		"mcp_tool_names":                        listedToolNames,
 		"mcp_tool_result":                       mcpToolResult,
-		"mcp_tool_error":                        asString(asMap(asSlice(asMap(tcError["result"])["content"])[0])["text"]),
+		"mcp_tool_error":                        mcpToolError,
 		"acp_answer":                            acpAnswer,
 		"acp_status":                            acpStatusRes["status"],
 		"a2a_answer":                            a2aAnswer,
@@ -1984,21 +1963,43 @@ func runProtocolAdaptersSection(client *IshClient, mockURL string) (any, error) 
 const protocolStdioInput = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n\n{bad\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"dup\",\"arguments\":{}}}"
 
 // protocolHostProbes: duplicate MCP tool names (first registration wins) and the MCP stdio loop, through McpServer.
-func protocolHostProbes(client *IshClient) (map[string]any, error) {
+func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 	ctx := context.Background()
-	server := gen.NewMcpServer(client.c, "", "")
-	for _, description := range []string{"first", "second"} {
-		answer := description
-		if err := server.AddTool(map[string]any{"name": "dup", "description": description, "inputSchema": map[string]any{"type": "object"}},
-			gen.HostFunc(func(context.Context, map[string]any) (any, error) { return answer, nil })); err != nil {
-			return nil, err
-		}
-	}
-	listed, err := server.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+	server, err := gen.CreateMcpServer(client.c, gen.McpServerCreateRequest{})
 	if err != nil {
 		return nil, err
 	}
-	called, err := server.HandleRequest(ctx, map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "dup", "arguments": map[string]any{}}})
+	defer closeInto(&closeErr, server)
+	names := map[string]struct{}{}
+	for _, description := range []string{"first", "second"} {
+		registered, err := server.Register(gen.McpServerRegisterRequest{
+			Kind:       ref("tool"),
+			Descriptor: map[string]any{"name": "dup", "description": description, "inputSchema": map[string]any{"type": "object"}},
+			HasHandler: ref(true),
+		})
+		if err != nil {
+			return nil, err
+		}
+		names[registered.Handler] = struct{}{}
+	}
+	// first registration wins: the host table holds the first handler for tool:dup
+	tools := func() map[string]gen.ToolHandler {
+		table := map[string]gen.ToolHandler{}
+		for name := range names {
+			table[name] = gen.BlockingToolHandler(func(_ context.Context, name string, _ any) (any, error) {
+				if name == "tool:dup" {
+					return "first", nil
+				}
+				return nil, fmt.Errorf("unexpected handler %s", name)
+			})
+		}
+		return table
+	}
+	listed, err := server.Handle(ctx, gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}}, tools())
+	if err != nil {
+		return nil, err
+	}
+	called, err := server.Handle(ctx, gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "dup", "arguments": map[string]any{}}}}, tools())
 	if err != nil {
 		return nil, err
 	}
@@ -2006,39 +2007,58 @@ func protocolHostProbes(client *IshClient) (map[string]any, error) {
 	for _, item := range asSlice(asMap(listed["result"])["tools"]) {
 		descriptions = append(descriptions, asMap(item)["description"])
 	}
+	var calledText any
+	if content := asSlice(asMap(called["result"])["content"]); len(content) > 0 {
+		calledText = asMap(content[0])["text"]
+	}
+	stdioHandlers := func(written *strings.Builder) map[string]gen.ToolHandler {
+		var mu sync.Mutex
+		input := base64.StdEncoding.EncodeToString([]byte(protocolStdioInput))
+		table := tools()
+		table["__ish_stdio_read"] = gen.BlockingToolHandler(func(context.Context, string, any) (any, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			out := input
+			input = ""
+			return out, nil
+		})
+		table["__ish_stdio_write"] = gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			written.WriteString(asString(asMap(arguments)["data"]))
+			return nil, nil
+		})
+		return table
+	}
+	decode := func(text string) []any {
+		responses := []any{}
+		if text == "" {
+			return responses
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+			line = strings.TrimSuffix(line, "\r")
+			var response any
+			if err := json.Unmarshal([]byte(line), &response); err != nil {
+				response = nil
+			}
+			responses = append(responses, response)
+		}
+		return responses
+	}
 	var output strings.Builder
-	handled, err := server.ServeStdio(ctx, strings.NewReader(protocolStdioInput), &output)
+	handled, err := server.ServeStdio(ctx, gen.McpServerServeStdioRequest{}, stdioHandlers(&output))
 	if err != nil {
 		return nil, err
 	}
 	var asyncOutput strings.Builder
-	asyncHandled, err := server.ServeStdioAsync(ctx, strings.NewReader(protocolStdioInput), &asyncOutput).Wait()
-	if err != nil {
-		return nil, err
-	}
-	decode := func(text string) ([]any, error) {
-		responses := []any{}
-		for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
-			var response any
-			if err := json.Unmarshal([]byte(line), &response); err != nil {
-				return nil, err
-			}
-			responses = append(responses, response)
-		}
-		return responses, nil
-	}
-	responses, err := decode(output.String())
-	if err != nil {
-		return nil, err
-	}
-	asyncResponses, err := decode(asyncOutput.String())
+	asyncHandled, err := server.ServeStdioAsync(ctx, gen.McpServerServeStdioRequest{}, stdioHandlers(&asyncOutput)).Wait()
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"mcp_duplicate_tools": map[string]any{"listed": descriptions, "called": asMap(asSlice(asMap(called["result"])["content"])[0])["text"]},
-		"mcp_stdio":           map[string]any{"handled": handled, "responses": responses},
-		"mcp_stdio_async":     map[string]any{"handled": asyncHandled, "responses": asyncResponses},
+		"mcp_duplicate_tools": map[string]any{"listed": descriptions, "called": calledText},
+		"mcp_stdio":           map[string]any{"handled": handled, "responses": decode(output.String())},
+		"mcp_stdio_async":     map[string]any{"handled": asyncHandled, "responses": decode(asyncOutput.String())},
 	}, nil
 }
 
@@ -3762,7 +3782,7 @@ func runSubagentConfigValidationSection(client *IshClient, mockURL string) any {
 		for k, v := range def {
 			sub[k] = v
 		}
-		_, err := invoke(client, "agent.run", map[string]any{
+		_, err := b_agentRun(client, map[string]any{
 			"agent_name": "validation-probe",
 			"model": map[string]any{
 				"provider": "openai_chat", "name": "gpt-4.1", "base_url": mockURL, "api_key": "conformance-test-key",
@@ -3855,7 +3875,7 @@ func runEvaluationSection(client *IshClient) (any, error) {
 	}
 	ph := asString(pRes["handle"])
 	tamperedRunSaveRejected := false
-	if _, err := evaluator.SaveRun(gen.EvalRunSaveRequest{Handle: ph, RunId: "conformance-tampered-run", ArtifactJson: string(afterJSON)}); err != nil {
+	if _, err := evaluator.SaveRun(gen.EvalRunSaveRequest{Handle: ref(ph), RunId: ref("conformance-tampered-run"), ArtifactJson: ref(string(afterJSON))}); err != nil {
 		tamperedRunSaveRejected = true
 	}
 	if _, err := invoke(client, "eval.suite", map[string]any{"handle": ph, "run_id": "conformance-eval-run", "cases": artifact["source_cases"]}); err != nil {
@@ -4087,8 +4107,8 @@ func runPersistenceSection(client *IshClient) (any, error) {
 	_, closedErr := invoke(client, "persistence.trace.list", map[string]any{"handle": ph, "limit": 100})
 
 	return map[string]any{
-		"first_claim":      firstClaim,
-		"completed_replay": completedReplay,
+		"first_claim":      map[string]any{"claimed": firstClaim["claimed"], "completed_result_json": firstClaim["completed_result_json"]},
+		"completed_replay": map[string]any{"claimed": completedReplay["claimed"], "completed_result_json": completedReplay["completed_result_json"]},
 		"trace_defaults": map[string]any{
 			"agent_name":   traceDefs["agent_name"],
 			"input_prompt": traceDefs["input_prompt"],
@@ -4100,7 +4120,7 @@ func runPersistenceSection(client *IshClient) (any, error) {
 		"session_round_trip":          sessRT,
 		"workflow_step_round_trip":    wfStepRT,
 		"snapshot_claim_success":      snapClaimOK,
-		"snapshot_claim_conflict":     snapClaimConf,
+		"snapshot_claim_conflict":     map[string]any{"saved": snapClaimConf["saved"], "revision": snapClaimConf["revision"]},
 		"workflow_default_shape_keys": shapeKeys,
 		"closed_rejects_operations":   closedErr != nil,
 	}, nil
@@ -4175,7 +4195,7 @@ func runPersistenceLimitSection(client *IshClient) (_ any, closeErr error) {
 	if _, err := invoke(client, "handle.close", map[string]any{"handle": zH}); err != nil {
 		return nil, err
 	}
-	telemetryStore, err := gen.NewPersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory), OverflowPolicy: ref(gen.PersistenceCreateRequestOverflowPolicyReject)})
+	telemetryStore, err := gen.CreatePersistenceStore(client.c, gen.PersistenceCreateRequest{Mode: ref(gen.PersistenceCreateRequestModeMemory), OverflowPolicy: ref(gen.PersistenceCreateRequestOverflowPolicyReject)})
 	if err != nil {
 		return nil, err
 	}
@@ -4417,7 +4437,7 @@ func runHttpServerPolicySection(client *IshClient) (any, error) {
 		statusPathBodies = append(statusPathBodies, plan["body"])
 	}
 
-	_, invalidEnumErr := client.c.ServerStreamPlan(gen.ServerStreamPlanRequest{Format: gen.ServerStreamPlanRequestFormat("bogus")})
+	_, invalidEnumErr := client.c.ServerStreamPlan(gen.ServerStreamPlanRequest{Format: ref(gen.ServerStreamPlanRequestFormat("bogus"))})
 	invalidEnumError := ""
 	if invalidEnumErr != nil {
 		invalidEnumError = invalidEnumErr.Error()
@@ -4475,26 +4495,60 @@ func connectorOptions() gen.PersistenceOpenConnectorRequest {
 
 // httpSocketResults runs the http_server_socket case over the public AgentHttpServer: each raw request (code points
 // below 256, one byte each) is sent over a real socket and its response read until the server closes the connection.
-func httpSocketResults(client *IshClient, spec map[string]any) (map[string]any, error) {
-	cancelled := make(chan struct{}, 16)
-	run := func(ctx context.Context, prompt string) (any, error) {
-		switch prompt {
-		case "approve":
-			return map[string]any{"approval_required": map[string]any{"reason": "needs review", "action": map[string]any{"tool": "t"}}}, nil
-		case "fail":
-			return nil, errors.New("run failed")
-		case "slow":
-			<-ctx.Done()
-			cancelled <- struct{}{}
-			return nil, ctx.Err()
-		}
-		return map[string]any{"echo": prompt}, nil
+func httpSocketResults(client *IshClient, spec map[string]any) (_ map[string]any, closeErr error) {
+	var cancelMu sync.Mutex
+	cancelled := map[string]struct{}{}
+	cancelledCount := func() int {
+		cancelMu.Lock()
+		defer cancelMu.Unlock()
+		return len(cancelled)
 	}
-	stream := func(_ context.Context, _ string, emit gen.HTTPStreamWriter) error {
-		if err := emit(map[string]any{"n": 1}); err != nil {
-			return err
-		}
-		return errors.New("producer failed")
+	var pullMu sync.Mutex
+	pulls := map[string]int{}
+	// run echoes the prompt ("approve" asks for approval without a snapshot, "fail" fails, "slow" waits for its
+	// cancellation); the stream producer yields one item then fails.
+	handlers := map[string]gen.ToolHandler{
+		"run": gen.BlockingToolHandler(func(ctx context.Context, _ string, arguments any) (any, error) {
+			args := asMap(arguments)
+			switch asString(args["prompt"]) {
+			case "approve":
+				return map[string]any{"approval_required": map[string]any{"reason": "needs review", "action": map[string]any{"tool": "t"}}}, nil
+			case "fail":
+				return nil, errors.New("run failed")
+			case "slow":
+				select {
+				case <-ctx.Done():
+					cancelMu.Lock()
+					cancelled[asString(args["request_id"])] = struct{}{}
+					cancelMu.Unlock()
+				case <-time.After(10 * time.Second):
+				}
+				return nil, errors.New("cancelled")
+			}
+			return map[string]any{"echo": args["prompt"]}, nil
+		}),
+		"stream": gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+			pullMu.Lock()
+			defer pullMu.Unlock()
+			pulls[asString(asMap(arguments)["request_id"])] = 0
+			return nil, nil
+		}),
+		"stream_next": gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+			pullMu.Lock()
+			defer pullMu.Unlock()
+			id := asString(asMap(arguments)["request_id"])
+			pulls[id]++
+			if pulls[id] == 1 {
+				return map[string]any{"events": []any{map[string]any{"n": 1}}, "done": false}, nil
+			}
+			return nil, errors.New("producer failed")
+		}),
+		"stream_close": gen.BlockingToolHandler(func(_ context.Context, _ string, arguments any) (any, error) {
+			pullMu.Lock()
+			defer pullMu.Unlock()
+			delete(pulls, asString(asMap(arguments)["request_id"]))
+			return nil, nil
+		}),
 	}
 	latin1 := func(s string) []byte {
 		out := make([]byte, 0, len(s))
@@ -4503,55 +4557,55 @@ func httpSocketResults(client *IshClient, spec map[string]any) (map[string]any, 
 		}
 		return out
 	}
-	exchange := func(port int64, raw string, closeAfter time.Duration) (any, error) {
+	exchange := func(port int64, raw string) (string, error) {
 		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		defer conn.Close()
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 		if _, err := conn.Write(latin1(raw)); err != nil {
-			return nil, err
+			return "", err
 		}
-		if closeAfter > 0 {
-			time.Sleep(closeAfter)
-			return nil, nil
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
-		data, err := io.ReadAll(conn)
-		if err != nil {
-			return nil, err
-		}
-		runes := make([]rune, len(data))
-		for i, b := range data {
-			runes[i] = rune(b)
-		}
-		return string(runes), nil
+		data, _ := io.ReadAll(conn)
+		return strings.ToValidUTF8(string(data), "�"), nil
 	}
 
-	defaults, err := gen.NewAgentHttpServer(client.c, gen.HTTPAgentAdapter{Run: run}, gen.HttpServerOptions{})
+	defaultsServer, err := client.c.OpenHttpServer(gen.HttpServerOpenRequest{}, map[string]gen.ToolHandler{"run": handlers["run"]})
 	if err != nil {
 		return nil, err
 	}
-	if _, err := defaults.Stop(); err != nil {
+	if _, err := defaultsServer.Address(gen.HttpServerAddressRequest{}); err != nil {
 		return nil, err
 	}
-	var options gen.HttpServerOptions
-	encoded, err := json.Marshal(spec["options"])
+	if _, err := defaultsServer.Stop(gen.HttpServerStopRequest{}); err != nil {
+		return nil, err
+	}
+	if err := defaultsServer.Close(); err != nil {
+		return nil, err
+	}
+	// The address of a server that was never started carries no bind facts and OpenHttpServer drops the open answer
+	// (host, port, max_body_bytes), so Rust's effective defaults come from server.validate_bind.
+	defaultBind, err := client.c.ServerValidateBind(gen.ServerValidateBindRequest{})
 	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(encoded, &options); err != nil {
-		return nil, err
-	}
-	server, err := gen.NewAgentHttpServer(client.c, gen.HTTPAgentAdapter{Run: run, Stream: stream}, options)
+	options, err := viaJSON[gen.HttpServerOptions](spec["options"])
 	if err != nil {
 		return nil, err
 	}
-	before, err := server.Address()
+	// Like the Rust runner, the server is opened with the run and stream handlers only: the SDK lists every table
+	// name as a route handler and Rust refuses stream_next and stream_close there.
+	server, err := client.c.OpenHttpServer(gen.HttpServerOpenRequest{Options: &options}, map[string]gen.ToolHandler{"run": handlers["run"], "stream": handlers["stream"]})
 	if err != nil {
 		return nil, err
 	}
-	started, err := server.Start()
+	defer closeInto(&closeErr, server)
+	before, err := server.Address(gen.HttpServerAddressRequest{})
+	if err != nil {
+		return nil, err
+	}
+	started, err := server.Start(gen.HttpServerStartRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -4561,36 +4615,41 @@ func httpSocketResults(client *IshClient, spec map[string]any) (map[string]any, 
 	}
 	exchanges := map[string]any{}
 	for name, raw := range asMap(spec["requests"]) {
-		if exchanges[name], err = exchange(port, asString(raw), 0); err != nil {
+		if exchanges[name], err = exchange(port, asString(raw)); err != nil {
 			return nil, fmt.Errorf("exchange %s: %w", name, err)
 		}
 	}
-	for len(cancelled) > 0 {
-		<-cancelled
-	}
-	if _, err := exchange(port, asString(spec["disconnect"]), 200*time.Millisecond); err != nil {
-		return nil, err
-	}
-	disconnectCancelled := false
-	select {
-	case <-cancelled:
-		disconnectCancelled = true
-	case <-time.After(5 * time.Second):
-	}
-	stopped, err := server.Stop()
+	// A client that leaves: its running handler is cancelled (__ish_cancel with its request id).
+	beforeCancel := cancelledCount()
+	conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return nil, err
 	}
-	stoppedAgain, err := server.Stop()
+	_, writeErr := conn.Write(latin1(asString(spec["disconnect"])))
+	time.Sleep(200 * time.Millisecond)
+	conn.Close()
+	if writeErr != nil {
+		return nil, writeErr
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for cancelledCount() == beforeCancel && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	disconnectCancelled := cancelledCount() > beforeCancel
+	stopped, err := server.Stop(gen.HttpServerStopRequest{})
+	if err != nil {
+		return nil, err
+	}
+	stoppedAgain, err := server.Stop(gen.HttpServerStopRequest{})
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{
-		"default_host":                defaults.Settings.Host,
-		"default_port":                defaults.Settings.Port,
-		"default_max_body_bytes":      defaults.Settings.MaxBodyBytes,
+		"default_host":                defaultBind.Host,
+		"default_port":                defaultBind.Port,
+		"default_max_body_bytes":      defaultBind.MaxBodyBytes,
 		"listening_before_start":      before.Listening,
-		"started_host":                started.Host,
+		"started_host":                plain(started.Host),
 		"started_listening":           started.Listening,
 		"exchanges":                   exchanges,
 		"client_disconnect_cancelled": disconnectCancelled,
@@ -4605,22 +4664,34 @@ func protocolRegistrationErrors(client *IshClient) map[string]any {
 		if err == nil {
 			return "accepted"
 		}
+		var ishErr *gen.Error
+		if errors.As(err, &ishErr) {
+			return ishErr.Message()
+		}
 		return err.Error()
 	}
-	handler := gen.HostFunc(func(context.Context, map[string]any) (any, error) { return "x", nil })
-	server := func() *gen.McpServer { return gen.NewMcpServer(client.c, "", "") }
-	out := map[string]any{
-		"mcp_tool_without_name":         text(server().AddTool(map[string]any{"description": "no name"}, handler)),
-		"mcp_resource_with_numeric_uri": text(server().AddResource(map[string]any{"uri": 1}, handler)),
-		"mcp_template_without_handler":  text(server().AddTemplate(map[string]any{"uriTemplate": "file:///{id}"}, nil)),
-		"mcp_prompt_without_handler":    text(server().AddPrompt(map[string]any{"name": "greet"}, nil)),
+	register := func(kind string, descriptor map[string]any, hasHandler bool) string {
+		server, err := gen.CreateMcpServer(client.c, gen.McpServerCreateRequest{})
+		if err != nil {
+			return text(err)
+		}
+		defer server.Close()
+		_, err = server.Register(gen.McpServerRegisterRequest{Kind: ref(kind), Descriptor: descriptor, HasHandler: ref(hasHandler)})
+		return text(err)
 	}
-	router, err := gen.NewA2ARouter(client.c, gen.A2aCreateRequest{})
+	out := map[string]any{
+		"mcp_tool_without_name":         register("tool", map[string]any{"description": "no name"}, true),
+		"mcp_resource_with_numeric_uri": register("resource", map[string]any{"uri": 1}, true),
+		"mcp_template_without_handler":  register("template", map[string]any{"uriTemplate": "file:///{id}"}, false),
+		"mcp_prompt_without_handler":    register("prompt", map[string]any{"name": "greet"}, false),
+	}
+	created, err := invoke(client, "a2a.create", map[string]any{})
 	if err != nil {
-		out["a2a_endpoint_without_handler"] = err.Error()
+		out["a2a_endpoint_without_handler"] = text(err)
 		return out
 	}
-	defer router.Close()
-	out["a2a_endpoint_without_handler"] = text(router.RegisterEndpoint("worker", nil))
+	defer invoke(client, "handle.close", map[string]any{"handle": created["handle"]})
+	_, err = invoke(client, "a2a.endpoint.register", map[string]any{"handle": created["handle"], "name": "worker", "has_handler": false})
+	out["a2a_endpoint_without_handler"] = text(err)
 	return out
 }

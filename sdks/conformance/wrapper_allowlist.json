@@ -99,38 +99,6 @@
       "max_branches": 4
     },
     {
-      "sdk": "go",
-      "file": "sdks/go/internal/kernel/kernel.go",
-      "symbol": "notify",
-      "category": "callback-invoke",
-      "reason": "delivers a Rust-initiated host callback to the registered host handler",
-      "max_branches": 6
-    },
-    {
-      "sdk": "go",
-      "file": "sdks/go/native/library_gen.go",
-      "symbol": "Locate",
-      "category": "native-load",
-      "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
-      "max_branches": 4
-    },
-    {
-      "sdk": "go",
-      "file": "sdks/go/native/library_gen.go",
-      "symbol": "Load",
-      "category": "native-load",
-      "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
-      "max_branches": 7
-    },
-    {
-      "sdk": "go",
-      "file": "sdks/go/native/marshal_gen.go",
-      "symbol": "Report",
-      "category": "abi-marshal",
-      "reason": "decodes the Rust status/envelope into the host's result or error; the error text is Rust's",
-      "max_branches": 4
-    },
-    {
       "sdk": "csharp",
       "file": "sdks/csharp/kernel/Kernel.cs",
       "symbol": "KernelClient.Notify",

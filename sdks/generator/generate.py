@@ -30,9 +30,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from spec import ROOT, Spec  # noqa: E402
-from targets import c_abi, csharp, go, java, java_runner, python, rust, rust_runner, typescript  # noqa: E402
+from targets import c_abi, csharp, go, go_runner, java, java_runner, python, rust, rust_runner, typescript  # noqa: E402
 
-TARGETS = {t.NAME: t for t in (c_abi, go, csharp, java, java_runner, python, rust, rust_runner, typescript)}
+TARGETS = {t.NAME: t for t in (c_abi, go, go_runner, csharp, java, java_runner, python, rust, rust_runner, typescript)}
 
 
 def run_target(target, spec, check: bool, files: dict[str, str] | None = None) -> int:

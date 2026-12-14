@@ -1,14 +1,14 @@
 package main
 
-// restored_cases.go runs the restored-surface conformance cases (u-surface B1) through the generated facades.
+// restored_cases.go runs the restored-surface conformance cases (u-surface B1): every behaviour is one Rust operation
+// (or a field of one); the data-policy engine operations go through DataPlanePolicy with a host policy engine.
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	gen "github.com/ish-harness/ish-harness/sdks/go/ish"
@@ -34,60 +34,68 @@ func plain(v any) any {
 	return out
 }
 
-// enginePolicy is a host policy engine that records each request and answers with answer.
-func enginePolicy(seen *[]any, answer func(args map[string]any) any) gen.HostHandler {
-	return gen.HostFunc(func(_ context.Context, args map[string]any) (any, error) {
-		*seen = append(*seen, plain(args))
-		return answer(args), nil
-	})
-}
-
-func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any, closeErr error) {
-	c := client.c
+func runRestoredSurfaceSection(client *IshClient, kind string) (map[string]any, error) {
+	create := func(op string, payload map[string]any) (string, error) {
+		created, err := invoke(client, op, payload)
+		if err != nil {
+			return "", err
+		}
+		return c_handle(created), nil
+	}
+	codeOf := func(_ map[string]any, err error) any { return c_code(err) }
 	switch kind {
 	case "persistence_write_diagnostics":
-		store, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+		store, err := create("persistence.create", map[string]any{})
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, store)
-		failed := errorCode(store.LogSpan(typed[gen.PersistenceSpanLogRequest](`{"handle":"","span_id":"s1","trace_id":"t1","name":"n","output":{"a":1},"output_text":"x"}`)))
-		rows, err := telemetryDiagnostics(store)
+		failed := codeOf(invoke(client, "persistence.span.log", map[string]any{"handle": store, "span_id": "s1", "trace_id": "t1", "name": "n",
+			"output": map[string]any{"a": 1}, "output_text": "x"}))
+		telemetry := map[string]any{"handle": store, "action": "diagnostics"}
+		before, err := invoke(client, "persistence.telemetry", telemetry)
 		if err != nil {
 			return nil, err
 		}
-		if err := store.StartTrace(gen.PersistenceTraceStartRequest{TraceId: ref("t1")}); err != nil {
+		rows := before["diagnostics"]
+		if _, err := invoke(client, "persistence.trace.start", map[string]any{"handle": store, "trace_id": "t1"}); err != nil {
 			return nil, err
 		}
-		after, err := telemetryDiagnostics(store)
+		after, err := invoke(client, "persistence.telemetry", telemetry)
 		if err != nil {
 			return nil, err
 		}
-		ops, types, msgs := []any{}, []any{}, []any{}
-		for _, row := range rows {
-			m := asMap(row)
-			ops, types, msgs = append(ops, m["operation"]), append(types, m["error_type"]), append(msgs, m["message"])
+		if err := c_close(client, store); err != nil {
+			return nil, err
 		}
-		return map[string]any{"failed_write_code": failed, "diagnostic_operations": ops, "diagnostic_error_types": types,
-			"diagnostic_messages": msgs, "diagnostics_after_successful_write": len(after)}, nil
+		return map[string]any{
+			"failed_write_code":                  failed,
+			"diagnostic_operations":              c_pluck(rows, "operation"),
+			"diagnostic_error_types":             c_pluck(rows, "error_type"),
+			"diagnostic_messages":                c_pluck(rows, "message"),
+			"diagnostics_after_successful_write": len(asSlice(after["diagnostics"])),
+		}, nil
 	case "snapshot_payload_validation":
-		store, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+		store, err := create("persistence.create", map[string]any{})
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, store)
-		codes := []any{}
-		for _, payload := range []any{"text", []any{1}} {
-			codes = append(codes, errorCode(store.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ref("bad"), Payload: payload})))
+		save := func(payload any) (map[string]any, error) {
+			return invoke(client, "persistence.snapshot.save", map[string]any{"handle": store, "snapshot_id": "bad", "payload": payload})
 		}
-		if err := store.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ref("good"), Payload: map[string]any{"status": "running"}}); err != nil {
+		stringCode := codeOf(save("text"))
+		arrayCode := codeOf(save([]any{1}))
+		if _, err := invoke(client, "persistence.snapshot.save", map[string]any{"handle": store, "snapshot_id": "good",
+			"payload": map[string]any{"status": "running"}}); err != nil {
 			return nil, err
 		}
-		saved, err := store.GetSnapshot(gen.PersistenceSnapshotGetRequest{SnapshotId: "good"})
+		saved, err := invoke(client, "persistence.snapshot.get", map[string]any{"handle": store, "snapshot_id": "good"})
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"string_payload_code": codes[0], "array_payload_code": codes[1], "object_payload": asMap(plain(saved))["payload"]}, nil
+		if err := c_close(client, store); err != nil {
+			return nil, err
+		}
+		return map[string]any{"string_payload_code": stringCode, "array_payload_code": arrayCode, "object_payload": saved["payload"]}, nil
 	case "persistence_db_path":
 		directory, err := os.MkdirTemp("", "ish-db-path-")
 		if err != nil {
@@ -95,248 +103,272 @@ func runRestoredSurfaceSection(client *IshClient, kind string) (_ map[string]any
 		}
 		defer os.RemoveAll(directory)
 		path := filepath.Join(directory, "store.db")
-		onDisk, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{Path: &path})
+		onDisk, err := invoke(client, "persistence.create", map[string]any{"path": path})
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, onDisk)
-		inMemory, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+		inMemory, err := invoke(client, "persistence.create", map[string]any{})
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, inMemory)
-		var memory any
-		if inMemory.DbPath != "" {
-			memory = inMemory.DbPath
+		for _, opened := range []map[string]any{onDisk, inMemory} {
+			if _, err := invoke(client, "handle.close", map[string]any{"handle": opened["handle"]}); err != nil {
+				return nil, err
+			}
 		}
-		return map[string]any{"file_db_path_matches": onDisk.DbPath == path, "memory_db_path": memory}, nil
+		dbPath, isText := onDisk["db_path"].(string)
+		return map[string]any{"file_db_path_matches": isText && dbPath == path, "memory_db_path": inMemory["db_path"]}, nil
 	case "tool_openai_tool":
-		definitions := gen.NewToolDefinitions(c)
-		tool, err := definitions.ToOpenaiTool(typed[gen.ToolOpenaiToolRequest](`{"name":"lookup","description":"Find a record","parameters_schema":{"type":"object","properties":{"query":{"type":"string","description":"What to find"}},"required":["query"]}}`))
+		tool := func(request map[string]any) (map[string]any, error) {
+			return invoke(client, "tool.openai_tool", request)
+		}
+		described, err := tool(map[string]any{"name": "lookup", "description": "Find a record", "parameters_schema": map[string]any{
+			"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string", "description": "What to find"}},
+			"required": []any{"query"}}})
 		if err != nil {
 			return nil, err
 		}
-		nameOnly, err := definitions.ToOpenaiTool(gen.ToolOpenaiToolRequest{Name: "ping"})
+		nameOnly, err := tool(map[string]any{"name": "ping"})
 		if err != nil {
 			return nil, err
 		}
-		_, emptyErr := definitions.ToOpenaiTool(gen.ToolOpenaiToolRequest{Name: ""})
-		return map[string]any{"tool": plain(tool), "name_only_tool": plain(nameOnly), "empty_name_code": errorCode(emptyErr)}, nil
+		return map[string]any{"tool": described["tool"], "name_only_tool": nameOnly["tool"],
+			"empty_name_code": codeOf(tool(map[string]any{"name": ""}))}, nil
 	case "mailbox_stats_fields":
-		mailbox, err := gen.NewBoundedMailbox(c, typed[gen.EventsMailboxCreateRequest](`{"max_queue_messages":2,"overflow_policy":"DropOldest"}`))
+		mailbox, err := create("events.mailbox.create", map[string]any{"max_queue_messages": 2, "overflow_policy": "DropOldest"})
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, mailbox)
-		read := func() (map[string]any, error) {
-			n, err := mailbox.Len()
-			if err != nil {
-				return nil, err
-			}
-			empty, err := mailbox.IsEmpty()
-			if err != nil {
-				return nil, err
-			}
-			bytes, err := mailbox.CurrentBytes()
-			if err != nil {
-				return nil, err
-			}
-			return map[string]any{"len": n, "is_empty": empty, "current_bytes": bytes}, nil
+		stats := func() (map[string]any, error) {
+			return invoke(client, "events.mailbox.stats", map[string]any{"handle": mailbox})
 		}
-		before, err := read()
+		empty, err := stats()
 		if err != nil {
 			return nil, err
 		}
-		for i := 0; i < 3; i++ {
-			if _, err := mailbox.Send(gen.EventsMailboxSendRequest{Topic: ref("t"), Payload: map[string]any{"n": i}}); err != nil {
+		for index := 0; index < 3; index++ {
+			if _, err := invoke(client, "events.mailbox.send", map[string]any{"handle": mailbox, "topic": "t", "payload": map[string]any{"n": index}}); err != nil {
 				return nil, err
 			}
 		}
-		after, err := read()
+		full, err := stats()
 		if err != nil {
 			return nil, err
 		}
-		quota, err := mailbox.Quota()
-		if err != nil {
+		if err := c_close(client, mailbox); err != nil {
 			return nil, err
 		}
-		policy, err := mailbox.OverflowPolicy()
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"empty_len": before["len"], "empty_is_empty": before["is_empty"], "empty_current_bytes": before["current_bytes"],
-			"len": after["len"], "is_empty": after["is_empty"], "current_bytes": after["current_bytes"],
-			"quota": plain(quota), "overflow_policy": plain(policy)}, nil
+		return map[string]any{
+			"empty_len": empty["len"], "empty_is_empty": empty["is_empty"], "empty_current_bytes": empty["current_bytes"],
+			"len": full["len"], "is_empty": full["is_empty"], "current_bytes": full["current_bytes"],
+			"quota": full["quota"], "overflow_policy": full["overflow_policy"],
+		}, nil
 	case "approval_resume_session_settle":
-		store, err := gen.NewPersistenceStore(c, gen.PersistenceCreateRequest{})
+		store, err := create("persistence.create", map[string]any{})
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, store)
-		if err := store.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ref("snap_settle"), Payload: map[string]any{
+		if _, err := invoke(client, "persistence.snapshot.save", map[string]any{"handle": store, "snapshot_id": "snap_settle", "payload": map[string]any{
 			"snapshot_id": "snap_settle", "trace_id": "tr_settle", "status": "pending_approval", "step_index": 0,
 			"history_json": "[]", "pending_actions_json": `[{"id":"call_1","name":"write","arguments":{}}]`}}); err != nil {
 			return nil, err
 		}
-		session, err := gen.NewApprovalResumeSession(c, gen.ApprovalResumeSessionBeginRequest{SnapshotId: "snap_settle"}, store)
+		session, err := create("approval.resume.session.begin", map[string]any{"persistence_handle": store, "snapshot_id": "snap_settle"})
 		if err != nil {
 			return nil, err
 		}
-		inspected, err := session.Inspect(gen.ApprovalResumeSessionInspectRequest{VerifyEnvironment: ref(false)})
+		inspected, err := invoke(client, "approval.resume.session.inspect", map[string]any{"handle": session, "verify_environment": false})
 		if err != nil {
 			return nil, err
 		}
-		history, err := session.History(typed[gen.ApprovalResumeHistoryRequest](`{"history":[{"role":"user","content":"go"}],"actions":[{"id":"call_1","name":"write","arguments":{}}],"action_results":[{"id":"call_1","content":"done"}]}`))
+		resumed, err := invoke(client, "approval.resume.history", map[string]any{
+			"history":        []any{map[string]any{"role": "user", "content": "go"}},
+			"actions":        []any{map[string]any{"id": "call_1", "name": "write", "arguments": map[string]any{}}},
+			"action_results": []any{map[string]any{"id": "call_1", "content": "done"}}})
 		if err != nil {
 			return nil, err
 		}
-		settled, err := session.Settle(gen.ApprovalResumeSessionSettleRequest{Outcome: "completed", History: history})
+		history := resumed["history"]
+		settled, err := invoke(client, "approval.resume.session.settle", map[string]any{"handle": session, "outcome": "completed", "history": history})
 		if err != nil {
 			return nil, err
 		}
-		_, secondErr := session.Settle(gen.ApprovalResumeSessionSettleRequest{Outcome: "completed"})
-		state, err := session.State()
+		_, secondErr := invoke(client, "approval.resume.session.settle", map[string]any{"handle": session, "outcome": "completed"})
+		state, err := invoke(client, "approval.resume.session.state", map[string]any{"handle": session})
 		if err != nil {
 			return nil, err
 		}
-		_ = session.Close()
-		claim, err := store.GetResumeClaim(gen.PersistenceSnapshotGetResumeClaimRequest{SnapshotId: "snap_settle"})
+		if err := c_close(client, session); err != nil {
+			return nil, err
+		}
+		claim, err := invoke(client, "persistence.snapshot.get_resume_claim", map[string]any{"handle": store, "snapshot_id": "snap_settle"})
 		if err != nil {
 			return nil, err
 		}
-		in := asMap(plain(inspected))
-		out := asMap(plain(settled))
-		return map[string]any{"inspect_blocked": in["blocked"], "inspect_revision": in["revision"],
-			"inspect_snapshot_status": asMap(in["snapshot"])["status"], "history": plain(history),
-			"settled": out["settled"], "settle_status": out["status"],
+		if err := c_close(client, store); err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"inspect_blocked": inspected["blocked"], "inspect_revision": inspected["revision"],
+			"inspect_snapshot_status": c_field(inspected, "snapshot", "status"), "history": history,
+			"settled": settled["settled"], "settle_status": settled["status"],
 			"second_settle_refused": secondErr != nil && strings.Contains(secondErr.Error(), "already finished"),
-			"claim_status":          asMap(plain(claim))["status"], "finished": state.Finished}, nil
+			"claim_status":          c_field(claim, "claim", "status"), "finished": state["finished"],
+		}, nil
 	case "skills_bind_tool":
-		catalog, err := gen.NewSkillCatalog(c)
+		catalog, err := create("skills.create", map[string]any{})
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, catalog)
-		if err := catalog.Register(gen.SkillsRegisterRequest{Name: ref("demo"), Description: ref("Demo"), Content: ref("Body")}); err != nil {
+		if _, err := invoke(client, "skills.register", map[string]any{"handle": catalog, "name": "demo", "description": "Demo", "content": "Body"}); err != nil {
 			return nil, err
 		}
-		bound, err := catalog.BindTool(gen.SkillsBindToolRequest{Tool: map[string]any{"name": "lookup", "description": "Find"}, SkillName: "demo"})
+		boundOut, err := invoke(client, "skills.bind_tool", map[string]any{"handle": catalog, "tool": map[string]any{"name": "lookup", "description": "Find"},
+			"skill_name": "demo"})
 		if err != nil {
 			return nil, err
 		}
-		_, emptyErr := catalog.BindTool(gen.SkillsBindToolRequest{Tool: map[string]any{"name": "lookup"}, SkillName: ""})
-		tool := asMap(plain(bound))
-		return map[string]any{"tool_name": tool["name"], "tool_description": tool["description"], "requires_skill": tool["requires_skill"],
-			"catalog_handle_matches": tool["skill_catalog_handle"] == catalog.Handle, "empty_skill_name_code": errorCode(emptyErr)}, nil
+		bound := asMap(boundOut["tool"])
+		empty := codeOf(invoke(client, "skills.bind_tool", map[string]any{"handle": catalog, "tool": map[string]any{"name": "lookup"}, "skill_name": ""}))
+		if err := c_close(client, catalog); err != nil {
+			return nil, err
+		}
+		boundHandle, isText := bound["skill_catalog_handle"].(string)
+		return map[string]any{
+			"tool_name": bound["name"], "tool_description": bound["description"], "requires_skill": bound["requires_skill"],
+			"catalog_handle_matches": isText && boundHandle == catalog, "empty_skill_name_code": empty,
+		}, nil
 	case "data_policy_engine":
-		ctx := context.Background()
-		policy, err := gen.NewDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](`{"rules":[{"agent_pattern":"worker","source_tool_pattern":"fetch","target_tool_pattern":"summarize","mode":"deny"}],"default_mode":"allow","mask_secrets":true}`))
-		if err != nil {
-			return nil, err
-		}
-		defer closeInto(&closeErr, policy)
-		masker, err := gen.NewSecretMasker(c, gen.SecurityMaskerCreateRequest{})
-		if err != nil {
-			return nil, err
-		}
-		defer closeInto(&closeErr, masker)
-		var seenCheck, seenSanitize, seenUnmask []any
-		check := typed[gen.DataPolicyEngineCheckRequest](`{"handle":"","agent_name":"worker","source_tool":"fetch","target_tool":"summarize","payload":"hello"}`)
-		without, err := policy.CheckWithEngine(ctx, check, nil)
-		if err != nil {
-			return nil, err
-		}
-		withEngine, err := policy.CheckWithEngine(ctx, check, enginePolicy(&seenCheck, func(map[string]any) any { return map[string]any{"allowed": true} }))
-		if err != nil {
-			return nil, err
-		}
-		plainText, err := policy.SanitizeWithEngine(ctx, gen.DataPolicyEngineSanitizeRequest{Payload: ref("api_key=sk-abcdef1234567890abcdef")}, nil)
-		if err != nil {
-			return nil, err
-		}
-		engined, err := policy.SanitizeWithEngine(ctx, gen.DataPolicyEngineSanitizeRequest{Payload: ref("hello"), AgentName: ref("worker"), SourceTool: ref("db")},
-			enginePolicy(&seenSanitize, func(args map[string]any) any {
-				return map[string]any{"allowed": true, "sanitized_payload": "engine:" + asString(args["payload"])}
-			}))
-		if err != nil {
-			return nil, err
-		}
-		var ignored []any
-		_, denial := policy.SanitizeWithEngine(ctx, gen.DataPolicyEngineSanitizeRequest{Payload: ref("hello")},
-			enginePolicy(&ignored, func(map[string]any) any { return map[string]any{"allowed": false, "reason": "blocked by engine"} }))
-		var denialMessage any
-		var ishErr *gen.Error
-		if errors.As(denial, &ishErr) {
-			denialMessage = ishErr.Error()
-		}
-		registered, err := masker.Register(gen.SecurityMaskerRegisterRequest{Secret: ref("hunter2-secret")})
-		if err != nil {
-			return nil, err
-		}
-		reference := registered
-		unmasked, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: masker.Handle, Value: map[string]any{"a": reference, "b": []any{reference}}}, nil)
-		if err != nil {
-			return nil, err
-		}
-		unmaskedEngine, err := policy.UnmaskWithEngine(ctx, gen.DataPolicyEngineUnmaskRequest{MaskerHandle: masker.Handle, Value: map[string]any{"a": reference}},
-			enginePolicy(&seenUnmask, func(map[string]any) any { return map[string]any{"allowed": true, "sanitized_payload": "[engine]"} }))
-		if err != nil {
-			return nil, err
-		}
-		payloads := []any{}
-		for _, args := range seenUnmask {
-			payloads = append(payloads, asMap(args)["payload"])
-		}
-		first := func(seen []any) any {
-			if len(seen) == 0 {
-				return nil
-			}
-			return seen[0]
-		}
-		return map[string]any{"check_without_engine": without.Allowed, "check_with_engine": withEngine.Allowed, "engine_check_request": first(seenCheck),
-			"sanitized_without_engine": plainText, "sanitized_with_engine": engined, "engine_sanitize_request": first(seenSanitize),
-			"engine_denial_code": errorCode(denial), "engine_denial_message": denialMessage,
-			"unmasked_without_engine": plain(unmasked), "unmasked_with_engine": plain(unmaskedEngine), "unmask_engine_payloads": payloads}, nil
+		return restoredDataPolicyEngine(client, create)
 	case "policy_rule_json":
-		permissions, err := gen.NewPermissionsManager(c, typed[gen.PermissionsCreateRequest](`{"default_mode":"deny","rules":[{"paths":["/vault/**"],"operations":["read"],"mode":"allow"}]}`))
+		permissions, err := create("permissions.create", map[string]any{"default_mode": "deny",
+			"rules": []any{map[string]any{"paths": []any{"/vault/**"}, "operations": []any{"read"}, "mode": "allow"}}})
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, permissions)
-		policy, err := gen.NewDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](`{"rules":[{"agent_pattern":"worker","source_tool_pattern":"fetch","target_tool_pattern":"summarize","mode":"deny"},{"agent_pattern":"*","source_tool_pattern":"db","mode":"allow"}],"default_mode":"allow","mask_secrets":true,"custom_patterns":[["SECRET-[0-9]+","[secret]"]]}`))
+		policy, err := create("data_policy.create", map[string]any{"rules": []any{
+			map[string]any{"agent_pattern": "worker", "source_tool_pattern": "fetch", "target_tool_pattern": "summarize", "mode": "deny"},
+			map[string]any{"agent_pattern": "*", "source_tool_pattern": "db", "mode": "allow"}},
+			"default_mode": "allow", "mask_secrets": true, "custom_patterns": []any{[]any{"SECRET-[0-9]+", "[secret]"}}})
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, policy)
-		described, err := permissions.Describe()
+		described, err := invoke(client, "permissions.describe", map[string]any{"handle": permissions})
 		if err != nil {
 			return nil, err
 		}
-		policyDescribed, err := policy.Describe()
+		policyDescribed, err := invoke(client, "data_policy.describe", map[string]any{"handle": policy})
 		if err != nil {
 			return nil, err
 		}
-		text := func(v any) string { raw, _ := json.Marshal(plain(v)); return string(raw) }
-		again, err := gen.NewPermissionsManager(c, typed[gen.PermissionsCreateRequest](text(described)))
+		again, err := create("permissions.create", cloneMap(described))
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, again)
-		policyAgain, err := gen.NewDataPlanePolicy(c, typed[gen.DataPolicyCreateRequest](text(policyDescribed)))
+		policyAgain, err := create("data_policy.create", cloneMap(policyDescribed))
 		if err != nil {
 			return nil, err
 		}
-		defer closeInto(&closeErr, policyAgain)
-		againDescribed, err := again.Describe()
+		againDescribed, err := invoke(client, "permissions.describe", map[string]any{"handle": again})
 		if err != nil {
 			return nil, err
 		}
-		policyAgainDescribed, err := policyAgain.Describe()
+		policyAgainDescribed, err := invoke(client, "data_policy.describe", map[string]any{"handle": policyAgain})
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"permissions": plain(described), "permissions_round_trip": text(againDescribed) == text(described),
-			"data_policy": plain(policyDescribed), "data_policy_round_trip": text(policyAgainDescribed) == text(policyDescribed)}, nil
+		for _, handle := range []string{permissions, policy, again, policyAgain} {
+			if err := c_close(client, handle); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{
+			"permissions": described, "permissions_round_trip": reflect.DeepEqual(againDescribed, described),
+			"data_policy": policyDescribed, "data_policy_round_trip": reflect.DeepEqual(policyAgainDescribed, policyDescribed),
+		}, nil
 	}
 	return nil, fmt.Errorf("not a restored-surface case kind: %s", kind)
+}
+
+// restoredDataPolicyEngine is the data_policy_engine case: check, sanitize and unmask with and without a host engine.
+func restoredDataPolicyEngine(client *IshClient, create func(string, map[string]any) (string, error)) (map[string]any, error) {
+	policy, err := create("data_policy.create", map[string]any{"rules": []any{map[string]any{"agent_pattern": "worker", "source_tool_pattern": "fetch",
+		"target_tool_pattern": "summarize", "mode": "deny"}}, "default_mode": "allow", "mask_secrets": true})
+	if err != nil {
+		return nil, err
+	}
+	masker, err := create("security.masker.create", map[string]any{})
+	if err != nil {
+		return nil, err
+	}
+	probe := func(answer func(map[string]any) any) *c_engineProbe { return &c_engineProbe{answer: answer} }
+	facade := gen.AttachDataPlanePolicy(client.c, policy)
+	withEngine := func(op string, payload map[string]any, engine *c_engineProbe) (map[string]any, error) {
+		return c_invokeWithEngine(facade, op, payload, engine)
+	}
+	check := map[string]any{"handle": policy, "agent_name": "worker", "source_tool": "fetch", "target_tool": "summarize", "payload": "hello"}
+	without, err := withEngine("data_policy.engine.check", check, nil)
+	if err != nil {
+		return nil, err
+	}
+	allow := probe(func(map[string]any) any { return map[string]any{"allowed": true} })
+	withAllow, err := withEngine("data_policy.engine.check", check, allow)
+	if err != nil {
+		return nil, err
+	}
+	plainSanitized, err := withEngine("data_policy.engine.sanitize", map[string]any{"handle": policy, "payload": "api_key=sk-abcdef1234567890abcdef"}, nil)
+	if err != nil {
+		return nil, err
+	}
+	rewrite := probe(func(args map[string]any) any {
+		return map[string]any{"allowed": true, "sanitized_payload": "engine:" + asString(args["payload"])}
+	})
+	engined, err := withEngine("data_policy.engine.sanitize", map[string]any{"handle": policy, "payload": "hello", "agent_name": "worker",
+		"source_tool": "db"}, rewrite)
+	if err != nil {
+		return nil, err
+	}
+	deny := probe(func(map[string]any) any { return map[string]any{"allowed": false, "reason": "blocked by engine"} })
+	_, denial := withEngine("data_policy.engine.sanitize", map[string]any{"handle": policy, "payload": "hello"}, deny)
+	registered, err := invoke(client, "security.masker.register", map[string]any{"handle": masker, "secret": "hunter2-secret"})
+	if err != nil {
+		return nil, err
+	}
+	reference := registered["reference"]
+	unmasked, err := withEngine("data_policy.engine.unmask", map[string]any{"handle": policy, "masker_handle": masker,
+		"value": map[string]any{"a": reference, "b": []any{reference}}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	replace := probe(func(map[string]any) any { return map[string]any{"allowed": true, "sanitized_payload": "[engine]"} })
+	unmaskedEngine, err := withEngine("data_policy.engine.unmask", map[string]any{"handle": policy, "masker_handle": masker,
+		"value": map[string]any{"a": reference}}, replace)
+	if err != nil {
+		return nil, err
+	}
+	for _, handle := range []string{masker, policy} {
+		if err := c_close(client, handle); err != nil {
+			return nil, err
+		}
+	}
+	unmaskPayloads := []any{}
+	replace.mu.Lock()
+	for _, args := range replace.seen {
+		unmaskPayloads = append(unmaskPayloads, asMap(args)["payload"])
+	}
+	replace.mu.Unlock()
+	var denialMessage any
+	if denial != nil {
+		denialMessage = denial.Error()
+	}
+	return map[string]any{
+		"check_without_engine": without["allowed"], "check_with_engine": withAllow["allowed"],
+		"engine_check_request":     allow.c_first(),
+		"sanitized_without_engine": plainSanitized["sanitized"], "sanitized_with_engine": engined["sanitized"],
+		"engine_sanitize_request": rewrite.c_first(),
+		"engine_denial_code":      c_code(denial),
+		"engine_denial_message":   denialMessage,
+		"unmasked_without_engine": unmasked["value"], "unmasked_with_engine": unmaskedEngine["value"],
+		"unmask_engine_payloads": unmaskPayloads,
+	}, nil
 }

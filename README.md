@@ -111,13 +111,13 @@ import (
     "github.com/ish-harness/ish-harness/sdks/go/ish"
 )
 
-client, err := ish.NewClient("")
+client, err := ish.OpenClient(ish.ClientOptions{})
 if err != nil { log.Fatal(err) }
 defer client.Close()
 
-system := "Answer clearly and briefly."
-agent := ish.NewAgent(client, ish.AgentRequest{Model: ish.ModelConfigFromName("gpt-4o-mini"), SystemPrompt: &system})
-result, err := agent.Run(context.Background(), "Explain a Rust ownership rule in one sentence.")
+system, prompt := "Answer clearly and briefly.", "Explain a Rust ownership rule in one sentence."
+model := ish.ModelConfigFromName("gpt-4o-mini")
+result, err := client.AgentRun(context.Background(), ish.AgentRunRequest{Model: &model, SystemPrompt: &system, UserPrompt: &prompt}, ish.AgentHandlers{})
 if err != nil { log.Fatal(err) }
 fmt.Println(result.Content)
 ```
@@ -282,20 +282,20 @@ client.close();
 
 #### Go
 
-`client` comes from `ish.NewClient`:
+`client` comes from `ish.OpenClient`:
 
 ```go
 port := int64(0)
-server, err := ish.NewControlPlaneServer(client, ish.ControlPlaneStartRequest{Port: &port})
+server, err := ish.CreateControlPlaneServer(client, ish.ControlPlaneStartRequest{Port: &port})
 if err != nil {
 	panic(err)
 }
 defer server.Close()
-status, err := server.Status()
+status, err := server.Status(ish.ControlPlaneStatusRequest{})
 if err != nil {
 	panic(err)
 }
-fmt.Println(server.Url, status.Running, status.UptimeSeconds)
+fmt.Println(*server.Url(), status.Running, status.UptimeSeconds)
 ```
 
 #### C#

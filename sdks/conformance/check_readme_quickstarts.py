@@ -668,7 +668,7 @@ def main(argv: list[str] | None = None) -> int:
     require(snippets["Rust"], ("use ish_harness::{Agent, OpenAIModel};", "Agent::builder", ".instructions(", ".run("), "Rust")
     require(snippets["Python"], ("from ish import Agent", '"provider": "openai_chat"', "instructions=", "await agent.run_async("), "Python")
     require(snippets["TypeScript"], ('import { Agent, IshClient }', "instructions:", "await agent.runAsync("), "TypeScript")
-    require(snippets["Go"], ("ish.NewClient(", "ish.NewAgent(client, ish.AgentRequest{", "SystemPrompt:", "agent.Run(context.Background(), \""), "Go")
+    require(snippets["Go"], ("ish.OpenClient(", "client.AgentRun(context.Background(), ish.AgentRunRequest{", "SystemPrompt:", "UserPrompt:"), "Go")
     require(snippets["C#"], ("new Agent(client, new AgentRequest", "agent.Run(\"", "SystemPrompt ="), "C#")
     require(snippets["Java"], ("new Agent(ish, request)", "new IshClient()", "agent.run()", "io.github.ishharness.Agent"), "Java")
     compile_rust_quickstart(snippets["Rust"])

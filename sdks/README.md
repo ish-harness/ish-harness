@@ -210,7 +210,7 @@ Every SDK has the same `ControlPlaneServer` facade:
 | --- | --- |
 | Python | `ish.ControlPlaneServer(...)` |
 | TypeScript | `new ControlPlaneServer(client, options)` |
-| Go | `ish.NewControlPlaneServer(client, request)` |
+| Go | `ish.CreateControlPlaneServer(client, request)` |
 | C# and Java | `new ControlPlaneServer(...)` |
 
 ## Durable workflows with storage connectors

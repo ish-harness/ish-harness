@@ -218,7 +218,7 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 		s.hostSubagentResults = map[string]any{"outer_invocations": 0}
 		s.hostSubagents = []AgentSubagent{{
 			Name: "reviewer", Description: "Review source evidence",
-			HostExecute: func(ctx context.Context, _ map[string]any) (any, error) {
+			HostExecute: func(ctx context.Context, args map[string]any) (any, error) {
 				s.mu.Lock()
 				s.hostSubagentResults["outer_invocations"] = s.hostSubagentResults["outer_invocations"].(int) + 1
 				s.mu.Unlock()
@@ -227,14 +227,14 @@ func (s *agentCallbackState) configureHostSubagents(kind string, client *IshClie
 					AgentName: "reviewer",
 					AdditionalProperties: map[string]any{
 						"model": model, "system_prompt": "Follow the user instruction exactly.", "user_prompt": "nested",
+						"delegation": args["delegation"],
 					},
 				})
-				var ishErr *gen.Error
 				s.mu.Lock()
 				defer s.mu.Unlock()
-				if errors.As(err, &ishErr) {
-					s.hostSubagentResults["nested_error"] = ishErr.Error()
-					s.hostSubagentResults["nested_error_code"] = ishErr.Code
+				if err != nil {
+					s.hostSubagentResults["nested_error"] = err.Error()
+					s.hostSubagentResults["nested_error_code"] = errorCode(err)
 				}
 				return "nested run refused", nil
 			},
@@ -531,16 +531,8 @@ func callAgentSDK(
 		delete(req.AdditionalProperties, "reasoning_effort")
 	}
 	if hasPolicy {
-		// The run names a data policy that keeps the sanitizer as its engine (WithEngine); Rust asks it.
-		policy, err := gen.NewDataPlanePolicy(client.c, gen.DataPolicyCreateRequest{})
-		if err != nil {
-			return nil, err
-		}
-		defer closeInto(&closeErr, policy)
-		if _, err := policy.WithEngine(gen.PolicyDecisionFunc(state.onPolicyDecision)); err != nil {
-			return nil, err
-		}
-		req.AdditionalProperties["data_policy_handle"] = policy.Handle
+		// The run's host policy decision is the sanitizer (Rust asks it for every literal argument).
+		req.PolicyDecision = state.onPolicyDecision
 	}
 	if hasLifecycle {
 		req.Lifecycle = state.onLifecycle
@@ -1050,12 +1042,12 @@ func runCase() (_ map[string]any, closeErr error) {
 		storageConnectorTest, _ := asBool(testCase["storage_connector_test"])
 		if storageConnectorTest {
 			agentTraceConnector = newConformanceStorageConnector()
-			store, err := client.c.OpenStorageConnector(context.Background(), connectorOptions(), agentTraceConnector)
+			store, err := client.c.OpenPersistenceConnector(connectorOptions(), a_storageHandler(agentTraceConnector), nil)
 			if err != nil {
 				return nil, err
 			}
 			agentTraceStore = store
-			agentTraceHandle = store.Handle
+			agentTraceHandle = hid(store)
 		} else {
 			res, err := invoke(client, "persistence.create", map[string]any{"mode": "Memory"})
 			if err != nil {
@@ -2334,23 +2326,23 @@ func runCase() (_ map[string]any, closeErr error) {
 					if err := agentTraceStore.SaveSnapshot(gen.PersistenceSnapshotSaveRequest{SnapshotId: ptr("connector-cas"), Payload: map[string]any{"value": 1}, UpdatedAt: &initialAt}); err != nil {
 						return nil, err
 					}
-					approvalClaimed, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner"})
+					approvalClaimed, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(int64(1)), ClaimToken: ref("connector-owner")})
 					if err != nil {
 						return nil, err
 					}
-					first, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "connector-owner", Payload: map[string]any{"value": 2}, UpdatedAt: &updatedAt})
+					first, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(int64(1)), ClaimToken: ref("connector-owner"), Payload: map[string]any{"value": 2}, UpdatedAt: &updatedAt})
 					if err != nil {
 						return nil, err
 					}
-					stale, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: "connector-cas", ExpectedRevision: 1, ClaimToken: "stale-owner", Payload: map[string]any{"value": 3}, UpdatedAt: &staleAt})
+					stale, err := agentTraceStore.SaveSnapshotClaimed(gen.PersistenceSnapshotSaveClaimedRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(int64(1)), ClaimToken: ref("stale-owner"), Payload: map[string]any{"value": 3}, UpdatedAt: &staleAt})
 					if err != nil {
 						return nil, err
 					}
-					approvalDuplicate, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: "connector-cas", ExpectedRevision: 2, ClaimToken: "approval-duplicate"})
+					approvalDuplicate, err := agentTraceStore.ClaimResume(gen.PersistenceSnapshotClaimResumeRequest{SnapshotId: ref("connector-cas"), ExpectedRevision: ref(int64(2)), ClaimToken: ref("approval-duplicate")})
 					if err != nil {
 						return nil, err
 					}
-					approvalFinished, err := agentTraceStore.FinishResume(gen.PersistenceSnapshotFinishResumeRequest{SnapshotId: "connector-cas", ClaimToken: "connector-owner", Status: gen.PersistenceSnapshotFinishResumeRequestStatusCompleted})
+					approvalFinished, err := agentTraceStore.FinishResume(gen.PersistenceSnapshotFinishResumeRequest{SnapshotId: ref("connector-cas"), ClaimToken: ref("connector-owner"), Status: ref(gen.PersistenceSnapshotFinishResumeRequestStatusCompleted)})
 					if err != nil {
 						return nil, err
 					}
@@ -2358,7 +2350,7 @@ func runCase() (_ map[string]any, closeErr error) {
 					if err != nil {
 						return nil, err
 					}
-					storedSpans, err := agentTraceStore.ListSpans(gen.PersistenceSpanListRequest{TraceId: traceID})
+					storedSpans, err := agentTraceStore.ListSpans(gen.PersistenceSpanListRequest{TraceId: ref(traceID)})
 					if err != nil {
 						return nil, err
 					}
