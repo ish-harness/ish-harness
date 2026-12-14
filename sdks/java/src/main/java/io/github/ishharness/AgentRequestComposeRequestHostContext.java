@@ -8,12 +8,12 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
- * @param key the key member
- * @param value the value member
+ * @param handle the handle member
+ * @param storageDir the storage_dir member (optional)
  */
-public record AgentRequestPlanRequestContextProjectionsItem(
-    @JsonProperty("key") @JsonInclude(JsonInclude.Include.ALWAYS) String key,
-    @JsonProperty("value") @JsonInclude(JsonInclude.Include.ALWAYS) String value
+public record AgentRequestComposeRequestHostContext(
+    @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
+    @JsonProperty("storage_dir") @JsonInclude(JsonInclude.Include.NON_NULL) String storageDir
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -31,47 +31,47 @@ public record AgentRequestPlanRequestContextProjectionsItem(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
-    $b.key = key;
-    $b.value = value;
+    $b.handle = handle;
+    $b.storageDir = storageDir;
     return $b;
   }
 
-  /** Builder of {@link AgentRequestPlanRequestContextProjectionsItem}. */
+  /** Builder of {@link AgentRequestComposeRequestHostContext}. */
   public static final class Builder {
-    private String key = "";
-    private String value = "";
+    private String handle = "";
+    private String storageDir;
 
     private Builder() {}
 
     /**
-     * Sets key.
+     * Sets handle.
      *
-     * @param value the key member
+     * @param value the handle member
      * @return this builder
      */
-    public Builder key(String value) {
-      this.key = value;
+    public Builder handle(String value) {
+      this.handle = value;
       return this;
     }
 
     /**
-     * Sets value.
+     * Sets storageDir.
      *
-     * @param value the value member
+     * @param value the storage_dir member (optional)
      * @return this builder
      */
-    public Builder value(String value) {
-      this.value = value;
+    public Builder storageDir(String value) {
+      this.storageDir = value;
       return this;
     }
 
     /**
-     * Builds the AgentRequestPlanRequestContextProjectionsItem.
+     * Builds the AgentRequestComposeRequestHostContext.
      *
      * @return the value
      */
-    public AgentRequestPlanRequestContextProjectionsItem build() {
-      return new AgentRequestPlanRequestContextProjectionsItem(key, value);
+    public AgentRequestComposeRequestHostContext build() {
+      return new AgentRequestComposeRequestHostContext(handle, storageDir);
     }
   }
 }

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from targets import callbacks, go_host, module_items, native_library, runner, sandboxes  # noqa: E402
 import surface_spec  # noqa: E402
-from spec import (surface_value_types, surface_constants, surface_functions, canonical_enum_names, canonical_struct_names, RUST_INTERNAL, BANNER, facade_field_note, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT, camel, fn_short,
+from spec import (RequestFields, surface_value_types, surface_constants, surface_functions, canonical_enum_names, canonical_struct_names, RUST_INTERNAL, BANNER, facade_field_note, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT, camel, fn_short,
                   pascal, singular)
 
 NAME = "go"
@@ -338,7 +338,7 @@ class Types:
         open_ = schema.get("additionalProperties", True) is not False
         fields, used = [], {"Extra"}
         keys = []
-        self.fields[name] = {}
+        self.fields[name] = RequestFields(name, lambda prop: (pascal(prop), "any"))
         for pname in sorted(props):
             ps = props[pname]
             gname = pascal(pname)

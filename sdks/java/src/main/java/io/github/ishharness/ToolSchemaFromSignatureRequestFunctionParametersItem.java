@@ -10,16 +10,18 @@ import java.util.*;
  *
  * @param annotation the annotation member (optional)
  * @param default_ the default member (optional)
+ * @param defaultRepr The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given.
  * @param hasDefault the has_default member (optional)
- * @param kind POSITIONAL_ONLY, POSITIONAL_OR_KEYWORD, VAR_POSITIONAL, KEYWORD_ONLY or VAR_KEYWORD
+ * @param kind Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused.
  * @param name the name member
  * @param extra members the schema does not name
  */
 public record ToolSchemaFromSignatureRequestFunctionParametersItem(
     @JsonProperty("annotation") @JsonInclude(JsonInclude.Include.NON_NULL) Object annotation,
     @JsonProperty("default") @JsonInclude(JsonInclude.Include.NON_NULL) Object default_,
+    @JsonProperty("default_repr") @JsonInclude(JsonInclude.Include.NON_NULL) String defaultRepr,
     @JsonProperty("has_default") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean hasDefault,
-    @JsonProperty("kind") @JsonInclude(JsonInclude.Include.NON_NULL) String kind,
+    @JsonProperty("kind") @JsonInclude(JsonInclude.Include.NON_NULL) ToolSchemaFromSignatureRequestFunctionParametersItemKind kind,
     @JsonProperty("name") @JsonInclude(JsonInclude.Include.ALWAYS) String name,
     @JsonAnySetter Map<String, Object> extra
 ) {
@@ -51,6 +53,7 @@ public record ToolSchemaFromSignatureRequestFunctionParametersItem(
     Builder $b = new Builder();
     $b.annotation = annotation;
     $b.default_ = default_;
+    $b.defaultRepr = defaultRepr;
     $b.hasDefault = hasDefault;
     $b.kind = kind;
     $b.name = name;
@@ -62,8 +65,9 @@ public record ToolSchemaFromSignatureRequestFunctionParametersItem(
   public static final class Builder {
     private Object annotation;
     private Object default_;
+    private String defaultRepr;
     private Boolean hasDefault;
-    private String kind;
+    private ToolSchemaFromSignatureRequestFunctionParametersItemKind kind;
     private String name = "";
     private Map<String, Object> extra;
 
@@ -92,6 +96,17 @@ public record ToolSchemaFromSignatureRequestFunctionParametersItem(
     }
 
     /**
+     * Sets defaultRepr.
+     *
+     * @param value The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given.
+     * @return this builder
+     */
+    public Builder defaultRepr(String value) {
+      this.defaultRepr = value;
+      return this;
+    }
+
+    /**
      * Sets hasDefault.
      *
      * @param value the has_default member (optional)
@@ -105,10 +120,10 @@ public record ToolSchemaFromSignatureRequestFunctionParametersItem(
     /**
      * Sets kind.
      *
-     * @param value POSITIONAL_ONLY, POSITIONAL_OR_KEYWORD, VAR_POSITIONAL, KEYWORD_ONLY or VAR_KEYWORD
+     * @param value Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused.
      * @return this builder
      */
-    public Builder kind(String value) {
+    public Builder kind(ToolSchemaFromSignatureRequestFunctionParametersItemKind value) {
       this.kind = value;
       return this;
     }
@@ -141,7 +156,7 @@ public record ToolSchemaFromSignatureRequestFunctionParametersItem(
      * @return the value
      */
     public ToolSchemaFromSignatureRequestFunctionParametersItem build() {
-      return new ToolSchemaFromSignatureRequestFunctionParametersItem(annotation, default_, hasDefault, kind, name, extra);
+      return new ToolSchemaFromSignatureRequestFunctionParametersItem(annotation, default_, defaultRepr, hasDefault, kind, name, extra);
     }
   }
 }

@@ -8,7 +8,7 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
- * @param description Omitted from the tool when absent.
+ * @param description Omitted from the tool when absent or empty.
  * @param minify Minify the schema first (schema.minify).
  * @param name the name member
  * @param parametersSchema JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters. Omitted when absent.
@@ -54,7 +54,7 @@ public record ToolOpenaiToolRequest(
     /**
      * Sets description.
      *
-     * @param value Omitted from the tool when absent.
+     * @param value Omitted from the tool when absent or empty.
      * @return this builder
      */
     public Builder description(String value) {

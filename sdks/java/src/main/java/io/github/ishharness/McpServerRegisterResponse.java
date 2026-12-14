@@ -6,25 +6,16 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /**
- * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
  *
+ * @param added False when the key was already registered: the descriptor is not added and the host keeps the first handler.
  * @param handler The host handler name (&lt;kind&gt;:&lt;key&gt;) that serves the entry in mcp.server.handle and mcp.server.serve_stdio.
- * @param extra members the schema does not name
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public record McpServerRegisterResponse(
-    @JsonProperty("handler") @JsonInclude(JsonInclude.Include.ALWAYS) String handler,
-    @JsonAnySetter Map<String, Object> extra
+    @JsonProperty("added") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean added,
+    @JsonProperty("handler") @JsonInclude(JsonInclude.Include.ALWAYS) String handler
 ) {
-  /**
-   * Members the schema does not name.
-   *
-   * @return the unnamed members, or null
-   */
-  @JsonAnyGetter
-  public Map<String, Object> extra() {
-    return extra;
-  }
-
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
    *
@@ -41,17 +32,28 @@ public record McpServerRegisterResponse(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
+    $b.added = added;
     $b.handler = handler;
-    $b.extra = extra;
     return $b;
   }
 
   /** Builder of {@link McpServerRegisterResponse}. */
   public static final class Builder {
+    private Boolean added;
     private String handler = "";
-    private Map<String, Object> extra;
 
     private Builder() {}
+
+    /**
+     * Sets added.
+     *
+     * @param value False when the key was already registered: the descriptor is not added and the host keeps the first handler.
+     * @return this builder
+     */
+    public Builder added(Boolean value) {
+      this.added = value;
+      return this;
+    }
 
     /**
      * Sets handler.
@@ -65,23 +67,12 @@ public record McpServerRegisterResponse(
     }
 
     /**
-     * Sets the members the schema does not name.
-     *
-     * @param value the unnamed members
-     * @return this builder
-     */
-    public Builder extra(Map<String, Object> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /**
      * Builds the McpServerRegisterResponse.
      *
      * @return the value
      */
     public McpServerRegisterResponse build() {
-      return new McpServerRegisterResponse(handler, extra);
+      return new McpServerRegisterResponse(added, handler);
     }
   }
 }

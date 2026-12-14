@@ -121,11 +121,11 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'agent.request.compose' on the thread pool.</summary>
     public Task<AgentRequestComposeResponse> AgentRequestComposeAsync(AgentRequestComposeRequest request) => CallAsync<AgentRequestComposeResponse>(Ops.AgentRequestCompose, request);
 
-    /// <summary>Calls Rust operation 'agent.request.plan'.</summary>
-    public AgentRequestPlanResponse AgentRequestPlan(AgentRequestPlanRequest? request = null) => Call<AgentRequestPlanResponse>(Ops.AgentRequestPlan, request ?? new AgentRequestPlanRequest());
+    /// <summary>Calls Rust operation 'agent.request.layer'.</summary>
+    public AgentRequestLayerResponse AgentRequestLayer(AgentRequestLayerRequest request) => Call<AgentRequestLayerResponse>(Ops.AgentRequestLayer, request);
 
-    /// <summary>Calls Rust operation 'agent.request.plan' on the thread pool.</summary>
-    public Task<AgentRequestPlanResponse> AgentRequestPlanAsync(AgentRequestPlanRequest? request = null) => CallAsync<AgentRequestPlanResponse>(Ops.AgentRequestPlan, request ?? new AgentRequestPlanRequest());
+    /// <summary>Calls Rust operation 'agent.request.layer' on the thread pool.</summary>
+    public Task<AgentRequestLayerResponse> AgentRequestLayerAsync(AgentRequestLayerRequest request) => CallAsync<AgentRequestLayerResponse>(Ops.AgentRequestLayer, request);
 
     /// <summary>Calls Rust operation 'agent.resume.plan'.</summary>
     public AgentResumePlanResponse AgentResumePlan(AgentResumePlanRequest request) => Call<AgentResumePlanResponse>(Ops.AgentResumePlan, request);
@@ -150,6 +150,12 @@ public sealed partial class IshClient
 
     /// <summary>Calls Rust operation 'agent.stream.close' on the thread pool.</summary>
     public Task<AgentStreamCloseResponse> AgentStreamCloseAsync(AgentStreamCloseRequest request) => CallAsync<AgentStreamCloseResponse>(Ops.AgentStreamClose, request);
+
+    /// <summary>Calls Rust operation 'agent.stream.demand'.</summary>
+    public AgentStreamDemandResponse AgentStreamDemand(AgentStreamDemandRequest request) => Call<AgentStreamDemandResponse>(Ops.AgentStreamDemand, request);
+
+    /// <summary>Calls Rust operation 'agent.stream.demand' on the thread pool.</summary>
+    public Task<AgentStreamDemandResponse> AgentStreamDemandAsync(AgentStreamDemandRequest request) => CallAsync<AgentStreamDemandResponse>(Ops.AgentStreamDemand, request);
 
     /// <summary>Calls Rust operation 'agent.stream.event'.</summary>
     public AgentStreamEventResponse AgentStreamEvent(AgentStreamEventRequest request) => Call<AgentStreamEventResponse>(Ops.AgentStreamEvent, request);
@@ -1177,12 +1183,6 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'events.durable_mailbox.claim' on the thread pool.</summary>
     public Task<EventsDurableMailboxClaimResponse> EventsDurableMailboxClaimAsync(EventsDurableMailboxClaimRequest request) => CallAsync<EventsDurableMailboxClaimResponse>(Ops.EventsDurableMailboxClaim, request);
 
-    /// <summary>Calls Rust operation 'events.durable_mailbox.close'.</summary>
-    public EventsDurableMailboxCloseResponse EventsDurableMailboxClose(EventsDurableMailboxCloseRequest request) => Call<EventsDurableMailboxCloseResponse>(Ops.EventsDurableMailboxClose, request);
-
-    /// <summary>Calls Rust operation 'events.durable_mailbox.close' on the thread pool.</summary>
-    public Task<EventsDurableMailboxCloseResponse> EventsDurableMailboxCloseAsync(EventsDurableMailboxCloseRequest request) => CallAsync<EventsDurableMailboxCloseResponse>(Ops.EventsDurableMailboxClose, request);
-
     /// <summary>Calls Rust operation 'events.durable_mailbox.open'.</summary>
     public EventsDurableMailboxOpenResponse EventsDurableMailboxOpen(EventsDurableMailboxOpenRequest request) => Call<EventsDurableMailboxOpenResponse>(Ops.EventsDurableMailboxOpen, request);
 
@@ -1340,6 +1340,12 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'host.options.validate' on the thread pool.</summary>
     public Task<HostOptionsValidateResponse> HostOptionsValidateAsync(HostOptionsValidateRequest request) => CallAsync<HostOptionsValidateResponse>(Ops.HostOptionsValidate, request);
 
+    /// <summary>Calls Rust operation 'host.state.require'.</summary>
+    public HostStateRequireResponse HostStateRequire(HostStateRequireRequest request) => Call<HostStateRequireResponse>(Ops.HostStateRequire, request);
+
+    /// <summary>Calls Rust operation 'host.state.require' on the thread pool.</summary>
+    public Task<HostStateRequireResponse> HostStateRequireAsync(HostStateRequireRequest request) => CallAsync<HostStateRequireResponse>(Ops.HostStateRequire, request);
+
     /// <summary>Calls Rust operation 'host.value.require'.</summary>
     public HostValueRequireResponse HostValueRequire(HostValueRequireRequest request) => Call<HostValueRequireResponse>(Ops.HostValueRequire, request);
 
@@ -1436,6 +1442,18 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'mcp.server.complete_tool' on the thread pool.</summary>
     public Task<McpServerCompleteToolResponse> McpServerCompleteToolAsync(McpServerCompleteToolRequest request) => CallAsync<McpServerCompleteToolResponse>(Ops.McpServerCompleteTool, request);
 
+    /// <summary>Calls Rust operation 'mcp.server.configure'.</summary>
+    public McpServerConfigureResponse McpServerConfigure(McpServerConfigureRequest request) => Call<McpServerConfigureResponse>(Ops.McpServerConfigure, request);
+
+    /// <summary>Calls Rust operation 'mcp.server.configure' on the thread pool.</summary>
+    public Task<McpServerConfigureResponse> McpServerConfigureAsync(McpServerConfigureRequest request) => CallAsync<McpServerConfigureResponse>(Ops.McpServerConfigure, request);
+
+    /// <summary>Calls Rust operation 'mcp.server.create'.</summary>
+    public McpServerCreateResponse McpServerCreate(McpServerCreateRequest? request = null) => Call<McpServerCreateResponse>(Ops.McpServerCreate, request ?? new McpServerCreateRequest());
+
+    /// <summary>Calls Rust operation 'mcp.server.create' on the thread pool.</summary>
+    public Task<McpServerCreateResponse> McpServerCreateAsync(McpServerCreateRequest? request = null) => CallAsync<McpServerCreateResponse>(Ops.McpServerCreate, request ?? new McpServerCreateRequest());
+
     /// <summary>Calls Rust operation 'mcp.server.dispatch'.</summary>
     public McpServerDispatchResponse McpServerDispatch(McpServerDispatchRequest request) => Call<McpServerDispatchResponse>(Ops.McpServerDispatch, request);
 
@@ -1471,12 +1489,6 @@ public sealed partial class IshClient
 
     /// <summary>Calls Rust operation 'mcp.transport.call_tool' on the thread pool.</summary>
     public Task<McpTransportCallToolResponse> McpTransportCallToolAsync(McpTransportCallToolRequest request) => CallAsync<McpTransportCallToolResponse>(Ops.McpTransportCallTool, request);
-
-    /// <summary>Calls Rust operation 'mcp.transport.close'.</summary>
-    public McpTransportCloseResponse McpTransportClose(McpTransportCloseRequest request) => Call<McpTransportCloseResponse>(Ops.McpTransportClose, request);
-
-    /// <summary>Calls Rust operation 'mcp.transport.close' on the thread pool.</summary>
-    public Task<McpTransportCloseResponse> McpTransportCloseAsync(McpTransportCloseRequest request) => CallAsync<McpTransportCloseResponse>(Ops.McpTransportClose, request);
 
     /// <summary>Calls Rust operation 'mcp.transport.get_prompt'.</summary>
     public McpTransportGetPromptResponse McpTransportGetPrompt(McpTransportGetPromptRequest request) => Call<McpTransportGetPromptResponse>(Ops.McpTransportGetPrompt, request);
@@ -1766,12 +1778,6 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'permissions.explain_file_tool' on the thread pool.</summary>
     public Task<PermissionsExplainFileToolResponse> PermissionsExplainFileToolAsync(PermissionsExplainFileToolRequest request) => CallAsync<PermissionsExplainFileToolResponse>(Ops.PermissionsExplainFileTool, request);
 
-    /// <summary>Calls Rust operation 'permissions.remove'.</summary>
-    public PermissionsRemoveResponse PermissionsRemove(PermissionsRemoveRequest request) => Call<PermissionsRemoveResponse>(Ops.PermissionsRemove, request);
-
-    /// <summary>Calls Rust operation 'permissions.remove' on the thread pool.</summary>
-    public Task<PermissionsRemoveResponse> PermissionsRemoveAsync(PermissionsRemoveRequest request) => CallAsync<PermissionsRemoveResponse>(Ops.PermissionsRemove, request);
-
     /// <summary>Calls Rust operation 'persistence.argument.check'.</summary>
     public PersistenceArgumentCheckResponse PersistenceArgumentCheck(PersistenceArgumentCheckRequest request) => Call<PersistenceArgumentCheckResponse>(Ops.PersistenceArgumentCheck, request);
 
@@ -2053,6 +2059,48 @@ public sealed partial class IshClient
 
     /// <summary>Calls Rust operation 'runner.options.validate' on the thread pool.</summary>
     public Task<RunnerOptionsValidateResponse> RunnerOptionsValidateAsync(RunnerOptionsValidateRequest? request = null) => CallAsync<RunnerOptionsValidateResponse>(Ops.RunnerOptionsValidate, request ?? new RunnerOptionsValidateRequest());
+
+    /// <summary>Calls Rust operation 'runner.registers.clone'.</summary>
+    public RunnerRegistersCloneResponse RunnerRegistersClone(RunnerRegistersCloneRequest request) => Call<RunnerRegistersCloneResponse>(Ops.RunnerRegistersClone, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.clone' on the thread pool.</summary>
+    public Task<RunnerRegistersCloneResponse> RunnerRegistersCloneAsync(RunnerRegistersCloneRequest request) => CallAsync<RunnerRegistersCloneResponse>(Ops.RunnerRegistersClone, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.create'.</summary>
+    public RunnerRegistersCreateResponse RunnerRegistersCreate(RunnerRegistersCreateRequest? request = null) => Call<RunnerRegistersCreateResponse>(Ops.RunnerRegistersCreate, request ?? new RunnerRegistersCreateRequest());
+
+    /// <summary>Calls Rust operation 'runner.registers.create' on the thread pool.</summary>
+    public Task<RunnerRegistersCreateResponse> RunnerRegistersCreateAsync(RunnerRegistersCreateRequest? request = null) => CallAsync<RunnerRegistersCreateResponse>(Ops.RunnerRegistersCreate, request ?? new RunnerRegistersCreateRequest());
+
+    /// <summary>Calls Rust operation 'runner.registers.defer'.</summary>
+    public RunnerRegistersDeferResponse RunnerRegistersDefer(RunnerRegistersDeferRequest request) => Call<RunnerRegistersDeferResponse>(Ops.RunnerRegistersDefer, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.defer' on the thread pool.</summary>
+    public Task<RunnerRegistersDeferResponse> RunnerRegistersDeferAsync(RunnerRegistersDeferRequest request) => CallAsync<RunnerRegistersDeferResponse>(Ops.RunnerRegistersDefer, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.finish'.</summary>
+    public RunnerRegistersFinishResponse RunnerRegistersFinish(RunnerRegistersFinishRequest request) => Call<RunnerRegistersFinishResponse>(Ops.RunnerRegistersFinish, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.finish' on the thread pool.</summary>
+    public Task<RunnerRegistersFinishResponse> RunnerRegistersFinishAsync(RunnerRegistersFinishRequest request) => CallAsync<RunnerRegistersFinishResponse>(Ops.RunnerRegistersFinish, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.get'.</summary>
+    public RunnerRegistersGetResponse RunnerRegistersGet(RunnerRegistersGetRequest request) => Call<RunnerRegistersGetResponse>(Ops.RunnerRegistersGet, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.get' on the thread pool.</summary>
+    public Task<RunnerRegistersGetResponse> RunnerRegistersGetAsync(RunnerRegistersGetRequest request) => CallAsync<RunnerRegistersGetResponse>(Ops.RunnerRegistersGet, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.publish'.</summary>
+    public RunnerRegistersPublishResponse RunnerRegistersPublish(RunnerRegistersPublishRequest request) => Call<RunnerRegistersPublishResponse>(Ops.RunnerRegistersPublish, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.publish' on the thread pool.</summary>
+    public Task<RunnerRegistersPublishResponse> RunnerRegistersPublishAsync(RunnerRegistersPublishRequest request) => CallAsync<RunnerRegistersPublishResponse>(Ops.RunnerRegistersPublish, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.set'.</summary>
+    public RunnerRegistersSetResponse RunnerRegistersSet(RunnerRegistersSetRequest request) => Call<RunnerRegistersSetResponse>(Ops.RunnerRegistersSet, request);
+
+    /// <summary>Calls Rust operation 'runner.registers.set' on the thread pool.</summary>
+    public Task<RunnerRegistersSetResponse> RunnerRegistersSetAsync(RunnerRegistersSetRequest request) => CallAsync<RunnerRegistersSetResponse>(Ops.RunnerRegistersSet, request);
 
     /// <summary>Calls Rust operation 'runner.transcript.after_persisted_prefix'.</summary>
     public RunnerTranscriptAfterPersistedPrefixResponse RunnerTranscriptAfterPersistedPrefix(RunnerTranscriptAfterPersistedPrefixRequest request) => Call<RunnerTranscriptAfterPersistedPrefixResponse>(Ops.RunnerTranscriptAfterPersistedPrefix, request);
@@ -2492,6 +2540,12 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'sqlite.path_is_memory' on the thread pool.</summary>
     public Task<SqlitePathIsMemoryResponse> SqlitePathIsMemoryAsync(SqlitePathIsMemoryRequest? request = null) => CallAsync<SqlitePathIsMemoryResponse>(Ops.SqlitePathIsMemory, request ?? new SqlitePathIsMemoryRequest());
 
+    /// <summary>Calls Rust operation 'storage.callback.plan'.</summary>
+    public StorageCallbackPlanResponse StorageCallbackPlan(StorageCallbackPlanRequest request) => Call<StorageCallbackPlanResponse>(Ops.StorageCallbackPlan, request);
+
+    /// <summary>Calls Rust operation 'storage.callback.plan' on the thread pool.</summary>
+    public Task<StorageCallbackPlanResponse> StorageCallbackPlanAsync(StorageCallbackPlanRequest request) => CallAsync<StorageCallbackPlanResponse>(Ops.StorageCallbackPlan, request);
+
     /// <summary>Calls Rust operation 'stream.demand.validate'.</summary>
     public StreamDemandValidateResponse StreamDemandValidate(StreamDemandValidateRequest request) => Call<StreamDemandValidateResponse>(Ops.StreamDemandValidate, request);
 
@@ -2630,11 +2684,65 @@ public sealed partial class IshClient
     /// <summary>Calls Rust operation 'workflow.callback_step.prepare' on the thread pool.</summary>
     public Task<WorkflowCallbackStepPrepareResponse> WorkflowCallbackStepPrepareAsync(WorkflowCallbackStepPrepareRequest request) => CallAsync<WorkflowCallbackStepPrepareResponse>(Ops.WorkflowCallbackStepPrepare, request);
 
+    /// <summary>Calls Rust operation 'workflow.condition.build'.</summary>
+    public WorkflowConditionBuildResponse WorkflowConditionBuild(WorkflowConditionBuildRequest request) => Call<WorkflowConditionBuildResponse>(Ops.WorkflowConditionBuild, request);
+
+    /// <summary>Calls Rust operation 'workflow.condition.build' on the thread pool.</summary>
+    public Task<WorkflowConditionBuildResponse> WorkflowConditionBuildAsync(WorkflowConditionBuildRequest request) => CallAsync<WorkflowConditionBuildResponse>(Ops.WorkflowConditionBuild, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.add_conditional'.</summary>
+    public WorkflowGraphAddConditionalResponse WorkflowGraphAddConditional(WorkflowGraphAddConditionalRequest request) => Call<WorkflowGraphAddConditionalResponse>(Ops.WorkflowGraphAddConditional, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.add_conditional' on the thread pool.</summary>
+    public Task<WorkflowGraphAddConditionalResponse> WorkflowGraphAddConditionalAsync(WorkflowGraphAddConditionalRequest request) => CallAsync<WorkflowGraphAddConditionalResponse>(Ops.WorkflowGraphAddConditional, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.add_edge'.</summary>
+    public WorkflowGraphAddEdgeResponse WorkflowGraphAddEdge(WorkflowGraphAddEdgeRequest request) => Call<WorkflowGraphAddEdgeResponse>(Ops.WorkflowGraphAddEdge, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.add_edge' on the thread pool.</summary>
+    public Task<WorkflowGraphAddEdgeResponse> WorkflowGraphAddEdgeAsync(WorkflowGraphAddEdgeRequest request) => CallAsync<WorkflowGraphAddEdgeResponse>(Ops.WorkflowGraphAddEdge, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.add_node'.</summary>
+    public WorkflowGraphAddNodeResponse WorkflowGraphAddNode(WorkflowGraphAddNodeRequest request) => Call<WorkflowGraphAddNodeResponse>(Ops.WorkflowGraphAddNode, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.add_node' on the thread pool.</summary>
+    public Task<WorkflowGraphAddNodeResponse> WorkflowGraphAddNodeAsync(WorkflowGraphAddNodeRequest request) => CallAsync<WorkflowGraphAddNodeResponse>(Ops.WorkflowGraphAddNode, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.add_parallel'.</summary>
+    public WorkflowGraphAddParallelResponse WorkflowGraphAddParallel(WorkflowGraphAddParallelRequest request) => Call<WorkflowGraphAddParallelResponse>(Ops.WorkflowGraphAddParallel, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.add_parallel' on the thread pool.</summary>
+    public Task<WorkflowGraphAddParallelResponse> WorkflowGraphAddParallelAsync(WorkflowGraphAddParallelRequest request) => CallAsync<WorkflowGraphAddParallelResponse>(Ops.WorkflowGraphAddParallel, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.build'.</summary>
+    public WorkflowGraphBuildResponse WorkflowGraphBuild(WorkflowGraphBuildRequest request) => Call<WorkflowGraphBuildResponse>(Ops.WorkflowGraphBuild, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.build' on the thread pool.</summary>
+    public Task<WorkflowGraphBuildResponse> WorkflowGraphBuildAsync(WorkflowGraphBuildRequest request) => CallAsync<WorkflowGraphBuildResponse>(Ops.WorkflowGraphBuild, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.configure'.</summary>
+    public WorkflowGraphConfigureResponse WorkflowGraphConfigure(WorkflowGraphConfigureRequest request) => Call<WorkflowGraphConfigureResponse>(Ops.WorkflowGraphConfigure, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.configure' on the thread pool.</summary>
+    public Task<WorkflowGraphConfigureResponse> WorkflowGraphConfigureAsync(WorkflowGraphConfigureRequest request) => CallAsync<WorkflowGraphConfigureResponse>(Ops.WorkflowGraphConfigure, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.create'.</summary>
+    public WorkflowGraphCreateResponse WorkflowGraphCreate(WorkflowGraphCreateRequest? request = null) => Call<WorkflowGraphCreateResponse>(Ops.WorkflowGraphCreate, request ?? new WorkflowGraphCreateRequest());
+
+    /// <summary>Calls Rust operation 'workflow.graph.create' on the thread pool.</summary>
+    public Task<WorkflowGraphCreateResponse> WorkflowGraphCreateAsync(WorkflowGraphCreateRequest? request = null) => CallAsync<WorkflowGraphCreateResponse>(Ops.WorkflowGraphCreate, request ?? new WorkflowGraphCreateRequest());
+
+    /// <summary>Calls Rust operation 'workflow.graph.set_reducer'.</summary>
+    public WorkflowGraphSetReducerResponse WorkflowGraphSetReducer(WorkflowGraphSetReducerRequest request) => Call<WorkflowGraphSetReducerResponse>(Ops.WorkflowGraphSetReducer, request);
+
+    /// <summary>Calls Rust operation 'workflow.graph.set_reducer' on the thread pool.</summary>
+    public Task<WorkflowGraphSetReducerResponse> WorkflowGraphSetReducerAsync(WorkflowGraphSetReducerRequest request) => CallAsync<WorkflowGraphSetReducerResponse>(Ops.WorkflowGraphSetReducer, request);
+
     /// <summary>Calls Rust operation 'workflow.graph.validate'.</summary>
-    public WorkflowGraphValidateResponse WorkflowGraphValidate(WorkflowGraphValidateRequest request) => Call<WorkflowGraphValidateResponse>(Ops.WorkflowGraphValidate, request);
+    public WorkflowGraphValidateResponse WorkflowGraphValidate(WorkflowGraphValidateRequest? request = null) => Call<WorkflowGraphValidateResponse>(Ops.WorkflowGraphValidate, request ?? new WorkflowGraphValidateRequest());
 
     /// <summary>Calls Rust operation 'workflow.graph.validate' on the thread pool.</summary>
-    public Task<WorkflowGraphValidateResponse> WorkflowGraphValidateAsync(WorkflowGraphValidateRequest request) => CallAsync<WorkflowGraphValidateResponse>(Ops.WorkflowGraphValidate, request);
+    public Task<WorkflowGraphValidateResponse> WorkflowGraphValidateAsync(WorkflowGraphValidateRequest? request = null) => CallAsync<WorkflowGraphValidateResponse>(Ops.WorkflowGraphValidate, request ?? new WorkflowGraphValidateRequest());
 
     /// <summary>Calls Rust operation 'workflow.positions.create'.</summary>
     public WorkflowPositionsCreateResponse WorkflowPositionsCreate(WorkflowPositionsCreateRequest? request = null) => Call<WorkflowPositionsCreateResponse>(Ops.WorkflowPositionsCreate, request ?? new WorkflowPositionsCreateRequest());

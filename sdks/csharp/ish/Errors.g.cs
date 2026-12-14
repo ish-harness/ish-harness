@@ -721,7 +721,7 @@ public sealed class HostCallbackFailedException : IshException
     public string? DetailMessage => DetailText("message");
 }
 
-/// <summary>A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'").</summary>
+/// <summary>A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method ("no host handler for &lt;name&gt;", "host subagent '&lt;name&gt;' is not registered", "host persistence does not implement &lt;hook&gt;", "the connector does not implement &lt;method&gt;").</summary>
 public sealed class HostCallbackNotRegisteredException : IshException
 {
     // The envelope codes this type stands for; a host-constructed error carries the first.
@@ -734,6 +734,96 @@ public sealed class HostCallbackNotRegisteredException : IshException
 
     /// <summary>Creates the error a host raises (from a tool, step or handler): code host_callback_not_registered, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
     public HostCallbackNotRegisteredException(string message, object? details = null, Exception? cause = null)
+        : base(message, null, cause, Codes[0], details)
+    {
+    }
+}
+
+/// <summary>A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK.</summary>
+public sealed class ClientClosedException : IshException
+{
+    // The envelope codes this type stands for; a host-constructed error carries the first.
+    internal static readonly IReadOnlyList<string> Codes = ["client_closed"];
+
+    internal ClientClosedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
+        : base(message, responseJson, innerException, envelope)
+    {
+    }
+
+    /// <summary>Creates the error a host raises (from a tool, step or handler): code client_closed, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
+    public ClientClosedException(string message, object? details = null, Exception? cause = null)
+        : base(message, null, cause, Codes[0], details)
+    {
+    }
+}
+
+/// <summary>A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed).</summary>
+public sealed class RunnerClosedException : IshException
+{
+    // The envelope codes this type stands for; a host-constructed error carries the first.
+    internal static readonly IReadOnlyList<string> Codes = ["runner_closed"];
+
+    internal RunnerClosedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
+        : base(message, responseJson, innerException, envelope)
+    {
+    }
+
+    /// <summary>Creates the error a host raises (from a tool, step or handler): code runner_closed, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
+    public RunnerClosedException(string message, object? details = null, Exception? cause = null)
+        : base(message, null, cause, Codes[0], details)
+    {
+    }
+}
+
+/// <summary>A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed).</summary>
+public sealed class StreamClosedException : IshException
+{
+    // The envelope codes this type stands for; a host-constructed error carries the first.
+    internal static readonly IReadOnlyList<string> Codes = ["stream_closed"];
+
+    internal StreamClosedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
+        : base(message, responseJson, innerException, envelope)
+    {
+    }
+
+    /// <summary>Creates the error a host raises (from a tool, step or handler): code stream_closed, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
+    public StreamClosedException(string message, object? details = null, Exception? cause = null)
+        : base(message, null, cause, Codes[0], details)
+    {
+    }
+}
+
+/// <summary>The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request &lt;request_id&gt;'. Raised through host.state.require (subject http_stream, state missing).</summary>
+public sealed class StreamNotOpenException : IshException
+{
+    // The envelope codes this type stands for; a host-constructed error carries the first.
+    internal static readonly IReadOnlyList<string> Codes = ["stream_not_open"];
+
+    internal StreamNotOpenException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
+        : base(message, responseJson, innerException, envelope)
+    {
+    }
+
+    /// <summary>Creates the error a host raises (from a tool, step or handler): code stream_not_open, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
+    public StreamNotOpenException(string message, object? details = null, Exception? cause = null)
+        : base(message, null, cause, Codes[0], details)
+    {
+    }
+}
+
+/// <summary>A call was made on a facade object whose handle the host closed. The error text is '&lt;name&gt; is closed'. Raised through host.state.require (subject handle, state closed, name the object's name).</summary>
+public sealed class HandleClosedException : IshException
+{
+    // The envelope codes this type stands for; a host-constructed error carries the first.
+    internal static readonly IReadOnlyList<string> Codes = ["handle_closed"];
+
+    internal HandleClosedException(string? message, string? responseJson, Exception? innerException, JsonElement envelope)
+        : base(message, responseJson, innerException, envelope)
+    {
+    }
+
+    /// <summary>Creates the error a host raises (from a tool, step or handler): code handle_closed, details (any JSON value, serialized), and the host exception that caused it. The kernel reports code and details to Rust.</summary>
+    public HandleClosedException(string message, object? details = null, Exception? cause = null)
         : base(message, null, cause, Codes[0], details)
     {
     }
@@ -1026,6 +1116,11 @@ public partial class IshException
             "stream_handler_failed" => new StreamHandlerFailedException(message, responseJson, innerException, envelope),
             "host_callback_failed" => new HostCallbackFailedException(message, responseJson, innerException, envelope),
             "host_callback_not_registered" => new HostCallbackNotRegisteredException(message, responseJson, innerException, envelope),
+            "client_closed" => new ClientClosedException(message, responseJson, innerException, envelope),
+            "runner_closed" => new RunnerClosedException(message, responseJson, innerException, envelope),
+            "stream_closed" => new StreamClosedException(message, responseJson, innerException, envelope),
+            "stream_not_open" => new StreamNotOpenException(message, responseJson, innerException, envelope),
+            "handle_closed" => new HandleClosedException(message, responseJson, innerException, envelope),
             "status_lookup_not_provided" => new StatusLookupNotProvidedException(message, responseJson, innerException, envelope),
             "catalog_page_limit" or "catalog_cursor_repeated" => new McpCatalogException(message, responseJson, innerException, envelope),
             "lifecycle_hook_failed" => new LifecycleHookFailedException(message, responseJson, innerException, envelope),

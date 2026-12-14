@@ -22,6 +22,25 @@ export const A2aMessageSendResponseStatus = {
 /** The values of A2aMessageSendResponseStatus (a string the Rust schema restricts to these). */
 export type A2aMessageSendResponseStatus = (typeof A2aMessageSendResponseStatus)[keyof typeof A2aMessageSendResponseStatus];
 
+/** The values of AgentRequestComposeRequestHostPrimitivesItemKind (a string the Rust schema restricts to these). */
+export const AgentRequestComposeRequestHostPrimitivesItemKind = {
+  Tool: "tool",
+  Workflow: "workflow",
+  SubagentDefinition: "subagent_definition",
+  HostSubagent: "host_subagent",
+  Other: "other",
+} as const;
+/** The values of AgentRequestComposeRequestHostPrimitivesItemKind (a string the Rust schema restricts to these). */
+export type AgentRequestComposeRequestHostPrimitivesItemKind = (typeof AgentRequestComposeRequestHostPrimitivesItemKind)[keyof typeof AgentRequestComposeRequestHostPrimitivesItemKind];
+
+/** The values of AgentRequestComposeResponseSubagentRunsItemRun (a string the Rust schema restricts to these). */
+export const AgentRequestComposeResponseSubagentRunsItemRun = {
+  Execute: "execute",
+  Agent: "agent",
+} as const;
+/** The values of AgentRequestComposeResponseSubagentRunsItemRun (a string the Rust schema restricts to these). */
+export type AgentRequestComposeResponseSubagentRunsItemRun = (typeof AgentRequestComposeResponseSubagentRunsItemRun)[keyof typeof AgentRequestComposeResponseSubagentRunsItemRun];
+
 /** The values of AgentRunRequestOnBudgetExceeded (a string the Rust schema restricts to these). */
 export const AgentRunRequestOnBudgetExceeded = {
   Raise: "raise",
@@ -407,6 +426,35 @@ export const HostPersistenceRequestHook = {
 /** The values of HostPersistenceRequestHook (a string the Rust schema restricts to these). */
 export type HostPersistenceRequestHook = (typeof HostPersistenceRequestHook)[keyof typeof HostPersistenceRequestHook];
 
+/** The values of HostStateRequireRequestState (a string the Rust schema restricts to these). */
+export const HostStateRequireRequestState = {
+  Closed: "closed",
+  Missing: "missing",
+  NotRegistered: "not_registered",
+  NotImplemented: "not_implemented",
+  Unknown: "unknown",
+} as const;
+/** The values of HostStateRequireRequestState (a string the Rust schema restricts to these). */
+export type HostStateRequireRequestState = (typeof HostStateRequireRequestState)[keyof typeof HostStateRequireRequestState];
+
+/** The values of HostStateRequireRequestSubject (a string the Rust schema restricts to these). */
+export const HostStateRequireRequestSubject = {
+  Client: "client",
+  Runner: "runner",
+  Stream: "stream",
+  HttpStream: "http_stream",
+  Handle: "handle",
+  Handler: "handler",
+  Tool: "tool",
+  WorkflowStep: "workflow_step",
+  WorkflowStepStore: "workflow_step_store",
+  Subagent: "subagent",
+  HostPersistence: "host_persistence",
+  StorageConnector: "storage_connector",
+} as const;
+/** The values of HostStateRequireRequestSubject (a string the Rust schema restricts to these). */
+export type HostStateRequireRequestSubject = (typeof HostStateRequireRequestSubject)[keyof typeof HostStateRequireRequestSubject];
+
 /** The values of HttpServerOpenRequestHandlersItem (a string the Rust schema restricts to these). */
 export const HttpServerOpenRequestHandlersItem = {
   Run: "run",
@@ -758,6 +806,21 @@ export const PersistenceIntentUpdateRequestStatus = {
 /** The values of PersistenceIntentUpdateRequestStatus (a string the Rust schema restricts to these). */
 export type PersistenceIntentUpdateRequestStatus = (typeof PersistenceIntentUpdateRequestStatus)[keyof typeof PersistenceIntentUpdateRequestStatus];
 
+/** The values of PersistenceOpenConnectorRequestConnectorMethodsItem (a string the Rust schema restricts to these). */
+export const PersistenceOpenConnectorRequestConnectorMethodsItem = {
+  Get: "get",
+  Put: "put",
+  PutIf: "put_if",
+  Query: "query",
+  Scan: "scan",
+  Delete: "delete",
+  GetStepResult: "get_step_result",
+  ClaimWorkflowStep: "claim_workflow_step",
+  SaveStepResult: "save_step_result",
+} as const;
+/** The values of PersistenceOpenConnectorRequestConnectorMethodsItem (a string the Rust schema restricts to these). */
+export type PersistenceOpenConnectorRequestConnectorMethodsItem = (typeof PersistenceOpenConnectorRequestConnectorMethodsItem)[keyof typeof PersistenceOpenConnectorRequestConnectorMethodsItem];
+
 /** The values of PersistenceOpenConnectorRequestMode (a string the Rust schema restricts to these). */
 export const PersistenceOpenConnectorRequestMode = {
   Memory: "Memory",
@@ -871,6 +934,22 @@ export const PlanStepsResponseStepsItemStatus = {
 } as const;
 /** The values of PlanStepsResponseStepsItemStatus (a string the Rust schema restricts to these). */
 export type PlanStepsResponseStepsItemStatus = (typeof PlanStepsResponseStepsItemStatus)[keyof typeof PlanStepsResponseStepsItemStatus];
+
+/** The values of RunnerRegistersGetRequestRegister (a string the Rust schema restricts to these). */
+export const RunnerRegistersGetRequestRegister = {
+  Source: "source",
+  Inherited: "inherited",
+} as const;
+/** The values of RunnerRegistersGetRequestRegister (a string the Rust schema restricts to these). */
+export type RunnerRegistersGetRequestRegister = (typeof RunnerRegistersGetRequestRegister)[keyof typeof RunnerRegistersGetRequestRegister];
+
+/** The values of RunnerRegistersSetRequestRegister (a string the Rust schema restricts to these). */
+export const RunnerRegistersSetRequestRegister = {
+  Source: "source",
+  Inherited: "inherited",
+} as const;
+/** The values of RunnerRegistersSetRequestRegister (a string the Rust schema restricts to these). */
+export type RunnerRegistersSetRequestRegister = (typeof RunnerRegistersSetRequestRegister)[keyof typeof RunnerRegistersSetRequestRegister];
 
 /** The values of ServerResponsePlanRequestOutcome (a string the Rust schema restricts to these). */
 export const ServerResponsePlanRequestOutcome = {
@@ -997,6 +1076,44 @@ export const StateReducer = {
 /** The values of StateReducer (a string the Rust schema restricts to these). */
 export type StateReducer = (typeof StateReducer)[keyof typeof StateReducer];
 
+/** The values of StorageCallbackPlanResponseMethod (a string the Rust schema restricts to these). */
+export const StorageCallbackPlanResponseMethod = {
+  Get: "get",
+  Put: "put",
+  PutIf: "put_if",
+  Query: "query",
+  Scan: "scan",
+  Delete: "delete",
+  GetStepResult: "get_step_result",
+  ClaimWorkflowStep: "claim_workflow_step",
+  SaveStepResult: "save_step_result",
+} as const;
+/** The values of StorageCallbackPlanResponseMethod (a string the Rust schema restricts to these). */
+export type StorageCallbackPlanResponseMethod = (typeof StorageCallbackPlanResponseMethod)[keyof typeof StorageCallbackPlanResponseMethod];
+
+/** The values of StorageCallbackPlanResponseOp (a string the Rust schema restricts to these). */
+export const StorageCallbackPlanResponseOp = {
+  Get: "get",
+  Put: "put",
+  PutIf: "put_if",
+  Query: "query",
+  Scan: "scan",
+  Delete: "delete",
+  WorkflowAdapter: "workflow_adapter",
+} as const;
+/** The values of StorageCallbackPlanResponseOp (a string the Rust schema restricts to these). */
+export type StorageCallbackPlanResponseOp = (typeof StorageCallbackPlanResponseOp)[keyof typeof StorageCallbackPlanResponseOp];
+
+/** The values of StorageCallbackPlanResponseResult (a string the Rust schema restricts to these). */
+export const StorageCallbackPlanResponseResult = {
+  RecordOrNull: "record_or_null",
+  Records: "records",
+  Bool: "bool",
+  Ack: "ack",
+} as const;
+/** The values of StorageCallbackPlanResponseResult (a string the Rust schema restricts to these). */
+export type StorageCallbackPlanResponseResult = (typeof StorageCallbackPlanResponseResult)[keyof typeof StorageCallbackPlanResponseResult];
+
 /** The values of SubagentGuardCheckResponseReason (a string the Rust schema restricts to these). */
 export const SubagentGuardCheckResponseReason = {
   Cycle: "cycle",
@@ -1004,6 +1121,23 @@ export const SubagentGuardCheckResponseReason = {
 } as const;
 /** The values of SubagentGuardCheckResponseReason (a string the Rust schema restricts to these). */
 export type SubagentGuardCheckResponseReason = (typeof SubagentGuardCheckResponseReason)[keyof typeof SubagentGuardCheckResponseReason];
+
+/** The values of SubagentTaskPrepareResponseRun (a string the Rust schema restricts to these). */
+export const SubagentTaskPrepareResponseRun = {
+  Execute: "execute",
+  Agent: "agent",
+} as const;
+/** The values of SubagentTaskPrepareResponseRun (a string the Rust schema restricts to these). */
+export type SubagentTaskPrepareResponseRun = (typeof SubagentTaskPrepareResponseRun)[keyof typeof SubagentTaskPrepareResponseRun];
+
+/** The values of ToolSchemaFromSignatureRequestFunctionParametersItemKind (a string the Rust schema restricts to these). */
+export const ToolSchemaFromSignatureRequestFunctionParametersItemKind = {
+  Positional: "positional",
+  Named: "named",
+  Variadic: "variadic",
+} as const;
+/** The values of ToolSchemaFromSignatureRequestFunctionParametersItemKind (a string the Rust schema restricts to these). */
+export type ToolSchemaFromSignatureRequestFunctionParametersItemKind = (typeof ToolSchemaFromSignatureRequestFunctionParametersItemKind)[keyof typeof ToolSchemaFromSignatureRequestFunctionParametersItemKind];
 
 /** The values of TransactionalSideEffectRunRequestCapabilityTier (a string the Rust schema restricts to these). */
 export const TransactionalSideEffectRunRequestCapabilityTier = {
@@ -1014,6 +1148,35 @@ export const TransactionalSideEffectRunRequestCapabilityTier = {
 /** The values of TransactionalSideEffectRunRequestCapabilityTier (a string the Rust schema restricts to these). */
 export type TransactionalSideEffectRunRequestCapabilityTier = (typeof TransactionalSideEffectRunRequestCapabilityTier)[keyof typeof TransactionalSideEffectRunRequestCapabilityTier];
 
+/** The values of WorkflowConditionBuildRequestOp (a string the Rust schema restricts to these). */
+export const WorkflowConditionBuildRequestOp = {
+  Eq: "eq",
+  Ne: "ne",
+  Gt: "gt",
+  Gte: "gte",
+  Lt: "lt",
+  Lte: "lte",
+  In: "in",
+  NotIn: "not_in",
+  Contains: "contains",
+  StartsWith: "starts_with",
+  Exists: "exists",
+  IsEmpty: "is_empty",
+  All: "all",
+  Any: "any",
+  Not: "not",
+} as const;
+/** The values of WorkflowConditionBuildRequestOp (a string the Rust schema restricts to these). */
+export type WorkflowConditionBuildRequestOp = (typeof WorkflowConditionBuildRequestOp)[keyof typeof WorkflowConditionBuildRequestOp];
+
+/** The values of WorkflowGraphAddNodeRequestNodeKind (a string the Rust schema restricts to these). */
+export const WorkflowGraphAddNodeRequestNodeKind = {
+  Step: "step",
+  MapFanOut: "map_fan_out",
+} as const;
+/** The values of WorkflowGraphAddNodeRequestNodeKind (a string the Rust schema restricts to these). */
+export type WorkflowGraphAddNodeRequestNodeKind = (typeof WorkflowGraphAddNodeRequestNodeKind)[keyof typeof WorkflowGraphAddNodeRequestNodeKind];
+
 /** The values of WorkflowGraphRunResponseStatus (a string the Rust schema restricts to these). */
 export const WorkflowGraphRunResponseStatus = {
   Completed: "completed",
@@ -1021,6 +1184,18 @@ export const WorkflowGraphRunResponseStatus = {
 } as const;
 /** The values of WorkflowGraphRunResponseStatus (a string the Rust schema restricts to these). */
 export type WorkflowGraphRunResponseStatus = (typeof WorkflowGraphRunResponseStatus)[keyof typeof WorkflowGraphRunResponseStatus];
+
+/** The values of WorkflowGraphSetReducerRequestReducer (a string the Rust schema restricts to these). */
+export const WorkflowGraphSetReducerRequestReducer = {
+  Replace: "replace",
+  Append: "append",
+  MergeObject: "merge_object",
+  Sum: "sum",
+  Min: "min",
+  Max: "max",
+} as const;
+/** The values of WorkflowGraphSetReducerRequestReducer (a string the Rust schema restricts to these). */
+export type WorkflowGraphSetReducerRequestReducer = (typeof WorkflowGraphSetReducerRequestReducer)[keyof typeof WorkflowGraphSetReducerRequestReducer];
 
 /** The values of WorkflowReconcileClaimRequestResolution (a string the Rust schema restricts to these). */
 export const WorkflowReconcileClaimRequestResolution = {
@@ -1255,7 +1430,7 @@ export interface AcpCompleteTurnRequest {
   request?: string;
   response: JsonValue;
   session_id: string | null;
-  /** The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: <message>', data {sessionId, type, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving. */
+  /** The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: <message>', data {sessionId, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving. */
   error?: string | null;
 }
 
@@ -1361,10 +1536,12 @@ export interface AgentHostRunnerPrepareRequest {
   handles?: AgentHostRunnerPrepareRequestHandles | null;
   /** The host serves a speculative draft model (the request gets {"host": true}) */
   speculative_draft_model?: boolean;
-  /** Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged */
+  /** Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged The host's tools are sorted by name (stable). */
   tools?: { [key: string]: JsonValue }[] | null;
   /** Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json) */
   config_text?: string | null;
+  /** The run is given a policy engine: it answers the data policy, so a data_policy_handle in handles is not sent. */
+  has_policy_engine?: boolean;
 }
 
 /** Native handle fields of the request (null = not attached) */
@@ -1385,8 +1562,8 @@ export interface AgentHostRunnerPrepareResponse {
   host_model: boolean;
   /** Descriptor name of each host tool, in input order */
   tool_names: JsonValue[];
-  /** Present when config_text was ignored: it parsed as a JSON object, but a field has a JSON type the agent.run request schema does not allow (0.1.2 dropped such a configuration silently) */
-  warnings?: string[];
+  /** Always present (empty when none): the host passes them in its run request as host_warnings and Rust returns them as warnings on the run result. */
+  warnings: string[];
 }
 
 /** The request of Rust operation agent.options.validate. */
@@ -1410,8 +1587,46 @@ export interface AgentOptionsValidateResponse {
 export interface AgentRequestComposeRequest {
   /** The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object. */
   request: { [key: string]: JsonValue };
-  /** Host-adapter metadata accepted by agent.request.plan. These fields override request fields for planning only. */
+  /** Host-adapter metadata (for example prompt previews) used for planning only. These fields override request fields for planning only. */
   planner?: { [key: string]: JsonValue } | null;
+  /** The facts the host reports about what it was given; Rust decides from them. primitives: [{kind: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context, function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name, else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field, host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset context_handle and context_storage_dir. handles {<handle field>: handle} fill unset handle fields. system_prompt wins over its alias instructions. */
+  host?: AgentRequestComposeRequestHost | null;
+}
+
+/** The facts the host reports about what it was given; Rust decides from them. primitives: [{kind: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context, function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name, else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field, host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset context_handle and context_storage_dir. handles {<handle field>: handle} fill unset handle fields. system_prompt wins over its alias instructions. */
+export interface AgentRequestComposeRequestHost {
+  primitives?: AgentRequestComposeRequestHostPrimitivesItem[] | null;
+  model_arguments?: AgentRequestComposeRequestHostModelArgumentsItem[] | null;
+  model_provider_options?: { [key: string]: JsonValue } | null;
+  persistence_hooks?: string[] | null;
+  ambient_delegation?: JsonValue;
+  context?: AgentRequestComposeRequestHostContext | null;
+  handles?: { [key: string]: string } | null;
+}
+
+/** The AgentRequestComposeRequestHostContext object of the Rust schemas. */
+export interface AgentRequestComposeRequestHostContext {
+  handle: string;
+  storage_dir?: string | null;
+}
+
+/** The AgentRequestComposeRequestHostModelArgumentsItem object of the Rust schemas. */
+export interface AgentRequestComposeRequestHostModelArgumentsItem {
+  field: string;
+  host_provider: boolean;
+  config: boolean;
+}
+
+/** The AgentRequestComposeRequestHostPrimitivesItem object of the Rust schemas. */
+export interface AgentRequestComposeRequestHostPrimitivesItem {
+  kind: AgentRequestComposeRequestHostPrimitivesItemKind;
+  name?: string | null;
+  has_executor?: boolean | null;
+  has_agent?: boolean | null;
+  accepts_context?: boolean | null;
+  function_name?: string | null;
+  agent_name?: string | null;
+  descriptor?: { [key: string]: JsonValue } | null;
 }
 
 /** The response of Rust operation agent.request.compose. */
@@ -1420,51 +1635,27 @@ export interface AgentRequestComposeResponse {
   request: { [key: string]: JsonValue };
   host_subagent_names: string[];
   context_tool_names: string[];
+  /** The names of every primitive the host sent (subagents included) in Rust's order: the order of the host's table of callables. */
+  primitive_order: string[];
+  /** How each host subagent runs: through its execute handler or its agent instance. */
+  subagent_runs: AgentRequestComposeResponseSubagentRunsItem[];
 }
 
-/** The request of Rust operation agent.request.plan. */
-export interface AgentRequestPlanRequest {
-  agent_name?: string;
-  instructions?: string;
-  system_prompt?: string;
-  /** Host tool descriptors. An entry may carry `entity_type`; entries of type `subagent` are host primitives that are not model tools (they only take part in `host_tool_order`). */
-  tools?: { [key: string]: JsonValue }[];
-  /** Agent-callable workflows (host tool descriptors): planned after `tools` as model tools that keep `entity_type: "workflow"`, so the run reports their lifecycle as workflow events. */
-  workflows?: { [key: string]: JsonValue }[] | null;
-  subagents?: { [key: string]: JsonValue }[];
-  host_subagents?: { [key: string]: JsonValue }[];
-  context_handle?: string;
-  context_keys?: string[];
-  context_host_entries?: { [key: string]: JsonValue }[];
-  context_projections?: AgentRequestPlanRequestContextProjectionsItem[];
-  context_tools?: { [key: string]: JsonValue }[];
-  context_prompt?: string;
-  skill_prompt?: string;
-  context_default_key?: string;
-  context_storage_dir?: string;
-  skill_catalog_handle?: string;
-  max_active_skills?: number | null;
-  max_skill_prompt_items?: number;
-  catalog_format?: string;
-  /** Return `host_tool_order`: the order a host keeps its tool callbacks in. */
-  order_host_tools?: boolean;
+/** The AgentRequestComposeResponseSubagentRunsItem object of the Rust schemas. */
+export interface AgentRequestComposeResponseSubagentRunsItem {
+  name: string;
+  run: AgentRequestComposeResponseSubagentRunsItemRun;
+  accepts_context: boolean;
 }
 
-/** The AgentRequestPlanRequestContextProjectionsItem object of the Rust schemas. */
-export interface AgentRequestPlanRequestContextProjectionsItem {
-  key: string;
-  value: string;
+/** The request of Rust operation agent.request.layer. */
+export interface AgentRequestLayerRequest {
+  layers: { [key: string]: JsonValue }[];
 }
 
-/** The response of Rust operation agent.request.plan. */
-export interface AgentRequestPlanResponse {
-  system_prompt: string;
-  tools: { [key: string]: JsonValue }[];
-  subagents: { [key: string]: JsonValue }[];
-  host_subagent_names: string[];
-  context_tool_names: string[];
-  /** With `order_host_tools: true`: the names of the sent tools (every entity type) in Rust's precedence order, followed by the other sent names in request order. */
-  host_tool_order?: string[];
+/** The response of Rust operation agent.request.layer. */
+export interface AgentRequestLayerResponse {
+  request: { [key: string]: JsonValue };
 }
 
 /** The request of Rust operation agent.resume.plan. */
@@ -1596,6 +1787,8 @@ export interface AgentRunRequest {
   context_projections?: AgentRunRequestContextProjectionsItem[];
   context_prompt?: string;
   skill_prompt?: string;
+  /** Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result. */
+  host_warnings?: string[] | null;
   /** The members the Rust schema does not name (kept as received and sent as given). */
   [key: string]: unknown;
 }
@@ -1706,7 +1899,7 @@ export interface AgentRunRequestToolsItem {
   return_direct?: boolean;
   parallel_safe?: boolean;
   mutates?: boolean;
-  /** Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2. */
+  /** Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2. */
   staged?: boolean;
   /** Allow the Rust runner to fan array-valued arguments into multiple tool calls. */
   unfoldable?: boolean;
@@ -1741,7 +1934,7 @@ export interface AgentRunRequestWorkflowsItem {
   return_direct?: boolean;
   parallel_safe?: boolean;
   mutates?: boolean;
-  /** Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2. */
+  /** Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2. */
   staged?: boolean;
   /** Allow the Rust runner to fan array-valued arguments into multiple tool calls. */
   unfoldable?: boolean;
@@ -1767,6 +1960,8 @@ export interface AgentRunResponse {
   cost_is_estimate?: boolean;
   model_usages?: AgentRunResponseModelUsagesItem[];
   data?: JsonValue;
+  /** The request's host_warnings (an empty array when none). */
+  warnings?: string[];
   /** The members the Rust schema does not name (kept as received and sent as given). */
   [key: string]: unknown;
 }
@@ -1782,12 +1977,16 @@ export interface AgentRunResponseModelUsagesItem {
 /** The request of Rust operation agent.stream.advance. */
 export interface AgentStreamAdvanceRequest {
   stream: string;
+  /** Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false. */
+  demanded?: boolean;
 }
 
 /** The response of Rust operation agent.stream.advance. */
 export interface AgentStreamAdvanceResponse {
   /** A stream event, as Rust emits it. */
   event: { [key: string]: JsonValue } | null;
+  /** The demand still outstanding after this pull; present only when the request set demanded. */
+  pending?: number;
 }
 
 /** The request of Rust operation agent.stream.close. */
@@ -1799,6 +1998,7 @@ export interface AgentStreamCloseRequest {
 
 /** A consumer failure: the run then ends with code stream_handler_failed instead of stream_cancelled. */
 export interface AgentStreamCloseRequestFailure {
+  /** The host's error class name; informational, never read or shown. */
   type?: string;
   message?: string;
   /** The members the Rust schema does not name (kept as received and sent as given). */
@@ -1808,6 +2008,21 @@ export interface AgentStreamCloseRequestFailure {
 /** The response of Rust operation agent.stream.close. */
 export interface AgentStreamCloseResponse {
   closed: boolean;
+}
+
+/** The request of Rust operation agent.stream.demand. */
+export interface AgentStreamDemandRequest {
+  stream: string;
+  /** The number of events the consumer asks for. */
+  n: number;
+}
+
+/** The response of Rust operation agent.stream.demand. */
+export interface AgentStreamDemandResponse {
+  /** n, as accepted. */
+  requested: number;
+  /** The demand outstanding after this request, saturating at 9223372036854775807. */
+  pending: number;
 }
 
 /** The request of Rust operation agent.stream.event. */
@@ -2313,7 +2528,10 @@ export interface AsyncFleetCloseRequest {
 
 /** The response of Rust operation async_fleet.close. */
 export interface AsyncFleetCloseResponse {
+  /** True when this call closed the fleet, or waited for the close that was already running; false when the fleet was closed before the call or the handle is unknown. */
   closed: boolean;
+  /** The number of running jobs the close cancelled. */
+  cancelled: number;
 }
 
 /** The request of Rust operation async_fleet.drain. */
@@ -5071,19 +5289,6 @@ export interface EventsDurableMailboxClaimResponseClaimMessage {
   timestamp: number;
 }
 
-/** The request of Rust operation events.durable_mailbox.close. */
-export interface EventsDurableMailboxCloseRequest {
-  /** Handle returned by events.durable_mailbox.open. */
-  handle: string;
-}
-
-/** The response of Rust operation events.durable_mailbox.close. */
-export interface EventsDurableMailboxCloseResponse {
-  closed: boolean;
-  /** The members the Rust schema does not name (kept as received and sent as given). */
-  [key: string]: unknown;
-}
-
 /** The request of Rust operation events.durable_mailbox.open. */
 export interface EventsDurableMailboxOpenRequest {
   /** SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default. */
@@ -5657,15 +5862,29 @@ export interface HostPersistenceRequest {
   name?: string | null;
 }
 
+/** The request of Rust operation host.state.require. */
+export interface HostStateRequireRequest {
+  /** What the host found in that state. */
+  subject: HostStateRequireRequestSubject;
+  /** The state: closed, missing, not_registered, not_implemented or unknown. */
+  state: HostStateRequireRequestState;
+  /** The name the error text mentions (a tool, step, handler, subagent, hook, connector method, request id or object); required where the text names one. */
+  name?: string;
+}
+
+/** The response of Rust operation host.state.require. */
+export interface HostStateRequireResponse {
+}
+
 /** The request of Rust operation host.value.require. */
 export interface HostValueRequireRequest {
-  /** What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table or blob_table; Rust rejects any other rule. */
+  /** What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule. */
   rule: string;
   /** The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other. */
   kind: string;
-  /** The argument or registered primitive the message names; required by the present, callable, string and runner_primitive rules. */
+  /** The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules. */
   name?: string;
-  /** The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table rules): whether the value is one the rule accepts. */
+  /** The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts. */
   matches?: boolean;
 }
 
@@ -6029,6 +6248,40 @@ export interface McpServerCompleteToolResponse {
   [key: string]: unknown;
 }
 
+/** The request of Rust operation mcp.server.configure. */
+export interface McpServerConfigureRequest {
+  /** mcp_server handle of mcp.server.create. */
+  handle: string;
+  /** Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'. */
+  server_name?: string | null;
+  /** Server version in the initialize result; omitted, null or empty selects the ISH core version. */
+  server_version?: string | null;
+  instructions?: string | null;
+  /** Items per catalog list page; null keeps the Rust default (100). */
+  catalog_page_size?: number | null;
+}
+
+/** The response of Rust operation mcp.server.configure. */
+export interface McpServerConfigureResponse {
+}
+
+/** The request of Rust operation mcp.server.create. */
+export interface McpServerCreateRequest {
+  /** Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'. */
+  server_name?: string | null;
+  /** Server version in the initialize result; omitted, null or empty selects the ISH core version. */
+  server_version?: string | null;
+  instructions?: string | null;
+  /** Items per catalog list page; null keeps the Rust default (100). */
+  catalog_page_size?: number | null;
+}
+
+/** The response of Rust operation mcp.server.create. */
+export interface McpServerCreateResponse {
+  /** The MCP server handle: Rust keeps its catalog (mcp.server.register) and identity (close with handle.close). */
+  handle: string;
+}
+
 /** The request of Rust operation mcp.server.dispatch. */
 export interface McpServerDispatchRequest {
   /** Items per catalog list page; omitted/null keeps the Rust default (100). */
@@ -6067,23 +6320,10 @@ export interface McpServerErrorResponse {
 
 /** The request of Rust operation mcp.server.handle. */
 export interface McpServerHandleRequest {
+  /** mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it. */
+  handle: string;
   /** JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response. */
   request: JsonValue;
-  /** Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'. */
-  server_name?: string;
-  /** Server version in the initialize result; omitted, null or empty selects the ISH core version. */
-  server_version?: string;
-  /** Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'. */
-  tools?: { [key: string]: JsonValue }[];
-  /** Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins. */
-  resources?: { [key: string]: JsonValue }[];
-  /** Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins. */
-  resource_templates?: { [key: string]: JsonValue }[];
-  /** Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins. */
-  prompts?: { [key: string]: JsonValue }[];
-  instructions?: string | null;
-  /** Items per catalog list page; omitted/null keeps the Rust default (100). */
-  catalog_page_size?: number | null;
 }
 
 /** The response of Rust operation mcp.server.handle. */
@@ -6094,9 +6334,11 @@ export interface McpServerHandleResponse {
 
 /** The request of Rust operation mcp.server.register. */
 export interface McpServerRegisterRequest {
+  /** mcp_server handle of mcp.server.create. */
+  handle: string;
   /** tool, resource, template or prompt; Rust refuses any other value. */
   kind: string;
-  /** The entry's descriptor; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). */
+  /** The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins. */
   descriptor: JsonValue;
   /** Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one. */
   has_handler: boolean;
@@ -6106,29 +6348,16 @@ export interface McpServerRegisterRequest {
 export interface McpServerRegisterResponse {
   /** The host handler name (<kind>:<key>) that serves the entry in mcp.server.handle and mcp.server.serve_stdio. */
   handler: string;
-  /** The members the Rust schema does not name (kept as received and sent as given). */
-  [key: string]: unknown;
+  /** False when the key was already registered: the descriptor is not added and the host keeps the first handler. */
+  added: boolean;
 }
 
 /** The request of Rust operation mcp.server.serve_stdio. */
 export interface McpServerServeStdioRequest {
-  /** Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'. */
-  server_name?: string;
-  /** Server version in the initialize result; omitted, null or empty selects the ISH core version. */
-  server_version?: string;
-  /** Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'. */
-  tools?: { [key: string]: JsonValue }[];
-  /** Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins. */
-  resources?: { [key: string]: JsonValue }[];
-  /** Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins. */
-  resource_templates?: { [key: string]: JsonValue }[];
-  /** Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins. */
-  prompts?: { [key: string]: JsonValue }[];
-  instructions?: string | null;
+  /** mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it. */
+  handle: string;
   /** Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB). */
   max_line_bytes?: number;
-  /** Items per catalog list page; omitted/null keeps the Rust default (100). */
-  catalog_page_size?: number | null;
 }
 
 /** The response of Rust operation mcp.server.serve_stdio. */
@@ -6187,16 +6416,6 @@ export interface McpTransportCallToolRequest {
 /** The response of Rust operation mcp.transport.call_tool. */
 export interface McpTransportCallToolResponse {
   text: string;
-}
-
-/** The request of Rust operation mcp.transport.close. */
-export interface McpTransportCloseRequest {
-  handle: string;
-}
-
-/** The response of Rust operation mcp.transport.close. */
-export interface McpTransportCloseResponse {
-  closed: boolean;
 }
 
 /** The request of Rust operation mcp.transport.get_prompt. */
@@ -7203,16 +7422,6 @@ export interface PermissionsExplainFileToolResponse {
   decision: { [key: string]: JsonValue } | null;
 }
 
-/** The request of Rust operation permissions.remove. */
-export interface PermissionsRemoveRequest {
-  handle: string;
-}
-
-/** The response of Rust operation permissions.remove. */
-export interface PermissionsRemoveResponse {
-  removed: boolean;
-}
-
 /** The request of Rust operation persistence.argument.check. */
 export interface PersistenceArgumentCheckRequest {
   /** Which persistence argument the host is checking. */
@@ -7429,14 +7638,12 @@ export interface PersistenceOpenConnectorRequest {
   capacity?: number;
   mode?: PersistenceOpenConnectorRequestMode;
   overflow_policy?: PersistenceOpenConnectorRequestOverflowPolicy;
-  /** When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_query/connector_scan reported, Rust decides: scan_mode is true when requested or when the connector does not implement query. */
+  /** When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_methods declared, Rust decides: scan_mode is true when requested or when the connector does not implement query. */
   scan_mode?: boolean;
-  /** Host fact: the host connector implements query. Report it with connector_scan and Rust chooses pushdown or scan mode (scan_mode true when the connector has no query); a connector with neither is refused with invalid_argument 'StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)'. */
-  connector_query?: boolean;
-  /** Host fact: the host connector implements scan. Required when the handle is opened in scan mode. */
-  connector_scan?: boolean;
   /** When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored. */
   workflow_adapter?: boolean;
+  /** Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked. */
+  connector_methods?: PersistenceOpenConnectorRequestConnectorMethodsItem[];
 }
 
 /** The response of host entry point ish_ffi_persistence_open_connector. */
@@ -8213,6 +8420,116 @@ export interface RunnerOptionsValidateRequest {
 export interface RunnerOptionsValidateResponse {
   valid: boolean;
   worker_id: number | null;
+}
+
+/** The request of Rust operation runner.registers.clone. */
+export interface RunnerRegistersCloneRequest {
+  /** runner_registers handle of runner.registers.create. */
+  handle: string;
+}
+
+/** The response of Rust operation runner.registers.clone. */
+export interface RunnerRegistersCloneResponse {
+  /** A new runner registers handle holding a copy of both registers (every worker scope); deferred outputs are not copied. */
+  handle: string;
+}
+
+/** The request of Rust operation runner.registers.create. */
+export interface RunnerRegistersCreateRequest {
+  /** The root source register to start from; absent or null is empty. */
+  source?: { [key: string]: JsonValue } | null;
+  /** The root inherited-source register to start from; absent or null is empty. */
+  inherited?: { [key: string]: JsonValue } | null;
+}
+
+/** The response of Rust operation runner.registers.create. */
+export interface RunnerRegistersCreateResponse {
+  /** The runner registers handle (close with handle.close). */
+  handle: string;
+}
+
+/** The request of Rust operation runner.registers.defer. */
+export interface RunnerRegistersDeferRequest {
+  /** runner_registers handle of runner.registers.create. */
+  handle: string;
+  /** The source register key (a tool name). */
+  key: string;
+  /** The output to hold back until finish; absent is null. */
+  value?: JsonValue;
+}
+
+/** The response of Rust operation runner.registers.defer. */
+export interface RunnerRegistersDeferResponse {
+  /** Outputs now held for the key, oldest first. */
+  pending: number;
+}
+
+/** The request of Rust operation runner.registers.finish. */
+export interface RunnerRegistersFinishRequest {
+  /** runner_registers handle of runner.registers.create. */
+  handle: string;
+  /** The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's. */
+  worker_id?: number | null;
+  /** The source register key (a tool name). */
+  key: string;
+  /** The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false. */
+  publish?: boolean | null;
+}
+
+/** The response of Rust operation runner.registers.finish. */
+export interface RunnerRegistersFinishResponse {
+  /** True when the oldest deferred output of the key was published to the worker's source register. */
+  published: boolean;
+}
+
+/** The request of Rust operation runner.registers.get. */
+export interface RunnerRegistersGetRequest {
+  /** runner_registers handle of runner.registers.create. */
+  handle: string;
+  /** Which register. */
+  register: RunnerRegistersGetRequestRegister;
+  /** The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's. */
+  worker_id?: number | null;
+}
+
+/** The response of Rust operation runner.registers.get. */
+export interface RunnerRegistersGetResponse {
+  /** The register as the worker sees it: its own scope, else the root's. */
+  value: { [key: string]: JsonValue };
+}
+
+/** The request of Rust operation runner.registers.publish. */
+export interface RunnerRegistersPublishRequest {
+  /** runner_registers handle of runner.registers.create. */
+  handle: string;
+  /** The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's. */
+  worker_id?: number | null;
+  /** The source register key (a tool name). */
+  key: string;
+  /** The published value; absent is null. */
+  value?: JsonValue;
+}
+
+/** The response of Rust operation runner.registers.publish. */
+export interface RunnerRegistersPublishResponse {
+  /** Entries the worker's source register now holds. */
+  count: number;
+}
+
+/** The request of Rust operation runner.registers.set. */
+export interface RunnerRegistersSetRequest {
+  /** runner_registers handle of runner.registers.create. */
+  handle: string;
+  /** Which register. */
+  register: RunnerRegistersSetRequestRegister;
+  /** The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's. */
+  worker_id?: number | null;
+  /** The scope's new contents; null empties it. */
+  value?: { [key: string]: JsonValue } | null;
+}
+
+/** The response of Rust operation runner.registers.set. */
+export interface RunnerRegistersSetResponse {
 }
 
 /** The request of Rust operation runner.transcript.after_persisted_prefix. */
@@ -9456,6 +9773,23 @@ export interface StatisticsPercentilesResponse {
   [key: string]: unknown;
 }
 
+/** The request of Rust operation storage.callback.plan. */
+export interface StorageCallbackPlanRequest {
+  /** The request Rust sent the host storage callback (an object or its JSON text). */
+  request: JsonValue;
+}
+
+/** The response of Rust operation storage.callback.plan. */
+export interface StorageCallbackPlanResponse {
+  op: StorageCallbackPlanResponseOp;
+  /** The connector method to call. */
+  method: StorageCallbackPlanResponseMethod;
+  /** Its positional arguments. */
+  args: JsonValue[];
+  /** What the method returns; the host answers the callback with the JSON result untouched (a null records answer is an empty list). */
+  result: StorageCallbackPlanResponseResult;
+}
+
 /** The request of Rust operation stream.demand.validate. */
 export interface StreamDemandValidateRequest {
   /** The number of items a host stream consumer asks for (a Reactive Streams request(n)). */
@@ -9533,6 +9867,17 @@ export interface SubagentTaskPrepareRequest {
   source_data: SubagentTaskPrepareRequestSourceDataItem[];
   pass_by_reference?: boolean;
   subagent_instructions?: string;
+  /** How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins. */
+  executor?: SubagentTaskPrepareRequestExecutor | null;
+  /** The context string of the task (with executor). */
+  context?: string | null;
+}
+
+/** How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins. */
+export interface SubagentTaskPrepareRequestExecutor {
+  execute: boolean;
+  agent: boolean;
+  accepts_context?: boolean;
 }
 
 /** The SubagentTaskPrepareRequestSourceDataItem object of the Rust schemas. */
@@ -9546,6 +9891,9 @@ export interface SubagentTaskPrepareResponse {
   prompt: string;
   source_data: { [key: string]: string };
   context_keys?: string[];
+  run?: SubagentTaskPrepareResponseRun;
+  pass_context?: boolean;
+  inherited_source_data?: { [key: string]: string };
 }
 
 /** The request of Rust operation subagent.task.schema. */
@@ -9698,7 +10046,7 @@ export interface ToolNamesValidateResponse {
 /** The request of Rust operation tool.openai_tool. */
 export interface ToolOpenaiToolRequest {
   name: string;
-  /** Omitted from the tool when absent. */
+  /** Omitted from the tool when absent or empty. */
   description?: string | null;
   /** JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters. Omitted when absent. */
   parameters_schema?: { [key: string]: JsonValue } | null;
@@ -9799,11 +10147,13 @@ export interface ToolSchemaFromSignatureRequestFunction {
 /** The ToolSchemaFromSignatureRequestFunctionParametersItem object of the Rust schemas. */
 export interface ToolSchemaFromSignatureRequestFunctionParametersItem {
   name: string;
-  /** POSITIONAL_ONLY, POSITIONAL_OR_KEYWORD, VAR_POSITIONAL, KEYWORD_ONLY or VAR_KEYWORD */
-  kind?: string | null;
+  /** Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused. */
+  kind?: ToolSchemaFromSignatureRequestFunctionParametersItemKind | null;
   annotation?: JsonValue;
   has_default?: boolean | null;
   default?: JsonValue;
+  /** The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given. */
+  default_repr?: string | null;
   /** The members the Rust schema does not name (kept as received and sent as given). */
   [key: string]: unknown;
 }
@@ -10007,6 +10357,25 @@ export interface WorkflowCallbackStepRunResponse {
   error?: string;
 }
 
+/** The request of Rust operation workflow.condition.build. */
+export interface WorkflowConditionBuildRequest {
+  /** A comparison, a unary test (no value) or a combinator. */
+  op: WorkflowConditionBuildRequestOp;
+  /** Dotted state path (comparisons and unary tests). */
+  path?: string;
+  /** The literal of a comparison; a present value is kept, null included; absent means null. */
+  value?: JsonValue;
+  /** all and any: the conditions. */
+  conditions?: { [key: string]: JsonValue }[];
+  /** not: the condition. */
+  condition?: { [key: string]: JsonValue };
+}
+
+/** The response of Rust operation workflow.condition.build. */
+export interface WorkflowConditionBuildResponse {
+  condition: { [key: string]: JsonValue };
+}
+
 /** Declarative workflow graph. Rust validates, routes, fans out, reduces and replays it. */
 export interface WorkflowGraph {
   entry: string;
@@ -10017,6 +10386,126 @@ export interface WorkflowGraph {
   parallel_edges?: { [key: string]: string[] };
   reducers?: { [key: string]: StateReducer };
   compensate_on_failure?: boolean;
+}
+
+/** The request of Rust operation workflow.graph.add_conditional. */
+export interface WorkflowGraphAddConditionalRequest {
+  /** workflow_graph handle of workflow.graph.create. */
+  handle: string;
+  /** Source node id. */
+  from: string;
+  /** First matching branch wins; replaces the source's earlier conditional edges. */
+  branches: ConditionalBranch[];
+  /** Target when no branch matches. */
+  default: string;
+}
+
+/** The response of Rust operation workflow.graph.add_conditional. */
+export interface WorkflowGraphAddConditionalResponse {
+  branches: number;
+}
+
+/** The request of Rust operation workflow.graph.add_edge. */
+export interface WorkflowGraphAddEdgeRequest {
+  /** workflow_graph handle of workflow.graph.create. */
+  handle: string;
+  /** Source node id. */
+  from: string;
+  /** Target node id or END. */
+  to: string;
+}
+
+/** The response of Rust operation workflow.graph.add_edge. */
+export interface WorkflowGraphAddEdgeResponse {
+  /** Targets the source node now has. */
+  targets: number;
+}
+
+/** The request of Rust operation workflow.graph.add_node. */
+export interface WorkflowGraphAddNodeRequest {
+  /** workflow_graph handle of workflow.graph.create. */
+  handle: string;
+  node: WorkflowGraphAddNodeRequestNode;
+}
+
+/** The WorkflowGraphAddNodeRequestNode object of the Rust schemas. */
+export interface WorkflowGraphAddNodeRequestNode {
+  id: string;
+  kind?: WorkflowGraphAddNodeRequestNodeKind;
+  /** Host handler name Rust calls for this node; omitted: the node id. */
+  handler?: string;
+  /** State key that receives a map_fan_out result. */
+  output_key?: string | null;
+  /** Dotted state path of the items a map_fan_out node maps over. */
+  items_path?: string | null;
+  max_concurrency?: number | null;
+  max_visits?: number | null;
+  requires_approval?: boolean;
+  /** Handler name called to undo this node when compensate_on_failure is set. */
+  compensate?: string | null;
+  /** Marks the join node of a parallel fan-out. */
+  join?: boolean;
+}
+
+/** The response of Rust operation workflow.graph.add_node. */
+export interface WorkflowGraphAddNodeResponse {
+  id: string;
+  handler: string;
+}
+
+/** The request of Rust operation workflow.graph.add_parallel. */
+export interface WorkflowGraphAddParallelRequest {
+  /** workflow_graph handle of workflow.graph.create. */
+  handle: string;
+  /** Source node id. */
+  from: string;
+  /** The fan-out targets; replaces the source's earlier parallel edges. */
+  targets: string[];
+}
+
+/** The response of Rust operation workflow.graph.add_parallel. */
+export interface WorkflowGraphAddParallelResponse {
+}
+
+/** The request of Rust operation workflow.graph.build. */
+export interface WorkflowGraphBuildRequest {
+  /** workflow_graph handle of workflow.graph.create. */
+  handle: string;
+}
+
+/** The response of Rust operation workflow.graph.build. */
+export interface WorkflowGraphBuildResponse {
+  graph: { [key: string]: JsonValue };
+  /** The distinct node handler names in node order (the registered_handlers of a run). */
+  handlers: string[];
+}
+
+/** The request of Rust operation workflow.graph.configure. */
+export interface WorkflowGraphConfigureRequest {
+  /** workflow_graph handle of workflow.graph.create. */
+  handle: string;
+  /** The entry node id. */
+  entry?: string;
+  max_steps?: number;
+  compensate_on_failure?: boolean;
+}
+
+/** The response of Rust operation workflow.graph.configure. */
+export interface WorkflowGraphConfigureResponse {
+}
+
+/** The request of Rust operation workflow.graph.create. */
+export interface WorkflowGraphCreateRequest {
+  /** The entry node id. */
+  entry?: string;
+  max_steps?: number;
+  compensate_on_failure?: boolean;
+}
+
+/** The response of Rust operation workflow.graph.create. */
+export interface WorkflowGraphCreateResponse {
+  /** The workflow graph handle (close with handle.close). */
+  handle: string;
 }
 
 /** The request of host entry point ish_ffi_workflow_graph_run. */
@@ -10062,11 +10551,26 @@ export interface WorkflowGraphRunResponseApprovalAction {
   arguments: { [key: string]: JsonValue };
 }
 
+/** The request of Rust operation workflow.graph.set_reducer. */
+export interface WorkflowGraphSetReducerRequest {
+  /** workflow_graph handle of workflow.graph.create. */
+  handle: string;
+  /** The state field. */
+  field: string;
+  reducer: WorkflowGraphSetReducerRequestReducer;
+}
+
+/** The response of Rust operation workflow.graph.set_reducer. */
+export interface WorkflowGraphSetReducerResponse {
+}
+
 /** The request of Rust operation workflow.graph.validate. */
 export interface WorkflowGraphValidateRequest {
-  graph: WorkflowGraph;
+  graph?: WorkflowGraph;
   /** The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name. */
   registered_handlers?: string[];
+  /** workflow_graph handle of workflow.graph.create, instead of graph. */
+  handle?: string;
 }
 
 /** The response of Rust operation workflow.graph.validate. */
@@ -10274,11 +10778,12 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.AgentHostRunnerPrepare]: "AgentHostRunnerPrepareRequest",
   [Op.AgentOptionsValidate]: "AgentOptionsValidateRequest",
   [Op.AgentRequestCompose]: "AgentRequestComposeRequest",
-  [Op.AgentRequestPlan]: "AgentRequestPlanRequest",
+  [Op.AgentRequestLayer]: "AgentRequestLayerRequest",
   [Op.AgentResumePlan]: "AgentResumePlanRequest",
   [Op.AgentRun]: "AgentRunRequest",
   [Op.AgentStreamAdvance]: "AgentStreamAdvanceRequest",
   [Op.AgentStreamClose]: "AgentStreamCloseRequest",
+  [Op.AgentStreamDemand]: "AgentStreamDemandRequest",
   [Op.AgentStreamEvent]: "AgentStreamEventRequest",
   [Op.AgentStreamOpen]: "AgentStreamOpenRequest",
   [Op.AgentStreamResult]: "AgentStreamResultRequest",
@@ -10453,7 +10958,6 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.EventsCreate]: "EventsCreateRequest",
   [Op.EventsDurableMailboxAck]: "EventsDurableMailboxAckRequest",
   [Op.EventsDurableMailboxClaim]: "EventsDurableMailboxClaimRequest",
-  [Op.EventsDurableMailboxClose]: "EventsDurableMailboxCloseRequest",
   [Op.EventsDurableMailboxOpen]: "EventsDurableMailboxOpenRequest",
   [Op.EventsDurableMailboxPop]: "EventsDurableMailboxPopRequest",
   [Op.EventsDurableMailboxSend]: "EventsDurableMailboxSendRequest",
@@ -10480,6 +10984,7 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.HandleClose]: "HandleCloseRequest",
   [Op.HostHandlersAdd]: "HostHandlersAddRequest",
   [Op.HostOptionsValidate]: "HostOptionsValidateRequest",
+  [Op.HostStateRequire]: "HostStateRequireRequest",
   [Op.HostValueRequire]: "HostValueRequireRequest",
   [Op.HttpServerAddress]: "HttpServerAddressRequest",
   [Op.HttpServerStart]: "HttpServerStartRequest",
@@ -10496,6 +11001,8 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.McpClientTools]: "McpClientToolsRequest",
   [Op.McpServerCompleteResult]: "McpServerCompleteResultRequest",
   [Op.McpServerCompleteTool]: "McpServerCompleteToolRequest",
+  [Op.McpServerConfigure]: "McpServerConfigureRequest",
+  [Op.McpServerCreate]: "McpServerCreateRequest",
   [Op.McpServerDispatch]: "McpServerDispatchRequest",
   [Op.McpServerError]: "McpServerErrorRequest",
   [Op.McpServerHandle]: "McpServerHandleRequest",
@@ -10504,7 +11011,6 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.McpTransportAgentTools]: "McpTransportAgentToolsRequest",
   [Op.McpTransportCall]: "McpTransportCallRequest",
   [Op.McpTransportCallTool]: "McpTransportCallToolRequest",
-  [Op.McpTransportClose]: "McpTransportCloseRequest",
   [Op.McpTransportGetPrompt]: "McpTransportGetPromptRequest",
   [Op.McpTransportListPrompts]: "McpTransportListPromptsRequest",
   [Op.McpTransportListResources]: "McpTransportListResourcesRequest",
@@ -10553,7 +11059,6 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.PermissionsCreate]: "PermissionsCreateRequest",
   [Op.PermissionsDescribe]: "PermissionsDescribeRequest",
   [Op.PermissionsExplainFileTool]: "PermissionsExplainFileToolRequest",
-  [Op.PermissionsRemove]: "PermissionsRemoveRequest",
   [Op.PersistenceArgumentCheck]: "PersistenceArgumentCheckRequest",
   [Op.PersistenceAwaitDurableAck]: "PersistenceAwaitDurableAckRequest",
   [Op.PersistenceCreate]: "PersistenceCreateRequest",
@@ -10601,6 +11106,13 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.RunnerCheckpointReconcile]: "RunnerCheckpointReconcileRequest",
   [Op.RunnerCheckpointValidateControls]: "RunnerCheckpointValidateControlsRequest",
   [Op.RunnerOptionsValidate]: "RunnerOptionsValidateRequest",
+  [Op.RunnerRegistersClone]: "RunnerRegistersCloneRequest",
+  [Op.RunnerRegistersCreate]: "RunnerRegistersCreateRequest",
+  [Op.RunnerRegistersDefer]: "RunnerRegistersDeferRequest",
+  [Op.RunnerRegistersFinish]: "RunnerRegistersFinishRequest",
+  [Op.RunnerRegistersGet]: "RunnerRegistersGetRequest",
+  [Op.RunnerRegistersPublish]: "RunnerRegistersPublishRequest",
+  [Op.RunnerRegistersSet]: "RunnerRegistersSetRequest",
   [Op.RunnerTranscriptAfterPersistedPrefix]: "RunnerTranscriptAfterPersistedPrefixRequest",
   [Op.RunnerTranscriptNewRunMessages]: "RunnerTranscriptNewRunMessagesRequest",
   [Op.SandboxAssess]: "SandboxAssessRequest",
@@ -10674,6 +11186,7 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.SkillsSearch]: "SkillsSearchRequest",
   [Op.SqliteDsnParse]: "SqliteDsnParseRequest",
   [Op.SqlitePathIsMemory]: "SqlitePathIsMemoryRequest",
+  [Op.StorageCallbackPlan]: "StorageCallbackPlanRequest",
   [Op.StreamDemandValidate]: "StreamDemandValidateRequest",
   [Op.SubagentDefinitionNormalize]: "SubagentDefinitionNormalizeRequest",
   [Op.SubagentGuardCheck]: "SubagentGuardCheckRequest",
@@ -10697,6 +11210,15 @@ export const RequestTypes: Readonly<Record<string, string>> = {
   [Op.WorkflowApprove]: "WorkflowApproveRequest",
   [Op.WorkflowCallbackStepFinish]: "WorkflowCallbackStepFinishRequest",
   [Op.WorkflowCallbackStepPrepare]: "WorkflowCallbackStepPrepareRequest",
+  [Op.WorkflowConditionBuild]: "WorkflowConditionBuildRequest",
+  [Op.WorkflowGraphAddConditional]: "WorkflowGraphAddConditionalRequest",
+  [Op.WorkflowGraphAddEdge]: "WorkflowGraphAddEdgeRequest",
+  [Op.WorkflowGraphAddNode]: "WorkflowGraphAddNodeRequest",
+  [Op.WorkflowGraphAddParallel]: "WorkflowGraphAddParallelRequest",
+  [Op.WorkflowGraphBuild]: "WorkflowGraphBuildRequest",
+  [Op.WorkflowGraphConfigure]: "WorkflowGraphConfigureRequest",
+  [Op.WorkflowGraphCreate]: "WorkflowGraphCreateRequest",
+  [Op.WorkflowGraphSetReducer]: "WorkflowGraphSetReducerRequest",
   [Op.WorkflowGraphValidate]: "WorkflowGraphValidateRequest",
   [Op.WorkflowPositionsCreate]: "WorkflowPositionsCreateRequest",
   [Op.WorkflowPositionsNext]: "WorkflowPositionsNextRequest",
@@ -10733,11 +11255,12 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.AgentHostRunnerPrepare]: "AgentHostRunnerPrepareResponse",
   [Op.AgentOptionsValidate]: "AgentOptionsValidateResponse",
   [Op.AgentRequestCompose]: "AgentRequestComposeResponse",
-  [Op.AgentRequestPlan]: "AgentRequestPlanResponse",
+  [Op.AgentRequestLayer]: "AgentRequestLayerResponse",
   [Op.AgentResumePlan]: "AgentResumePlanResponse",
   [Op.AgentRun]: "AgentRunResponse",
   [Op.AgentStreamAdvance]: "AgentStreamAdvanceResponse",
   [Op.AgentStreamClose]: "AgentStreamCloseResponse",
+  [Op.AgentStreamDemand]: "AgentStreamDemandResponse",
   [Op.AgentStreamEvent]: "AgentStreamEventResponse",
   [Op.AgentStreamOpen]: "AgentStreamOpenResponse",
   [Op.AgentStreamResult]: "AgentStreamResultResponse",
@@ -10912,7 +11435,6 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.EventsCreate]: "EventsCreateResponse",
   [Op.EventsDurableMailboxAck]: "EventsDurableMailboxAckResponse",
   [Op.EventsDurableMailboxClaim]: "EventsDurableMailboxClaimResponse",
-  [Op.EventsDurableMailboxClose]: "EventsDurableMailboxCloseResponse",
   [Op.EventsDurableMailboxOpen]: "EventsDurableMailboxOpenResponse",
   [Op.EventsDurableMailboxPop]: "EventsDurableMailboxPopResponse",
   [Op.EventsDurableMailboxSend]: "EventsDurableMailboxSendResponse",
@@ -10939,6 +11461,7 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.HandleClose]: "HandleCloseResponse",
   [Op.HostHandlersAdd]: "HostHandlersAddResponse",
   [Op.HostOptionsValidate]: "HostOptionsValidateResponse",
+  [Op.HostStateRequire]: "HostStateRequireResponse",
   [Op.HostValueRequire]: "HostValueRequireResponse",
   [Op.HttpServerAddress]: "HttpServerAddressResponse",
   [Op.HttpServerStart]: "HttpServerStartResponse",
@@ -10955,6 +11478,8 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.McpClientTools]: "McpClientToolsResponse",
   [Op.McpServerCompleteResult]: "McpServerCompleteResultResponse",
   [Op.McpServerCompleteTool]: "McpServerCompleteToolResponse",
+  [Op.McpServerConfigure]: "McpServerConfigureResponse",
+  [Op.McpServerCreate]: "McpServerCreateResponse",
   [Op.McpServerDispatch]: "McpServerDispatchResponse",
   [Op.McpServerError]: "McpServerErrorResponse",
   [Op.McpServerHandle]: "McpServerHandleResponse",
@@ -10963,7 +11488,6 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.McpTransportAgentTools]: "McpTransportAgentToolsResponse",
   [Op.McpTransportCall]: "McpTransportCallResponse",
   [Op.McpTransportCallTool]: "McpTransportCallToolResponse",
-  [Op.McpTransportClose]: "McpTransportCloseResponse",
   [Op.McpTransportGetPrompt]: "McpTransportGetPromptResponse",
   [Op.McpTransportListPrompts]: "McpTransportListPromptsResponse",
   [Op.McpTransportListResources]: "McpTransportListResourcesResponse",
@@ -11012,7 +11536,6 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.PermissionsCreate]: "PermissionsCreateResponse",
   [Op.PermissionsDescribe]: "PermissionsDescribeResponse",
   [Op.PermissionsExplainFileTool]: "PermissionsExplainFileToolResponse",
-  [Op.PermissionsRemove]: "PermissionsRemoveResponse",
   [Op.PersistenceArgumentCheck]: "PersistenceArgumentCheckResponse",
   [Op.PersistenceAwaitDurableAck]: "PersistenceAwaitDurableAckResponse",
   [Op.PersistenceCreate]: "PersistenceCreateResponse",
@@ -11060,6 +11583,13 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.RunnerCheckpointReconcile]: "RunnerCheckpointReconcileResponse",
   [Op.RunnerCheckpointValidateControls]: "RunnerCheckpointValidateControlsResponse",
   [Op.RunnerOptionsValidate]: "RunnerOptionsValidateResponse",
+  [Op.RunnerRegistersClone]: "RunnerRegistersCloneResponse",
+  [Op.RunnerRegistersCreate]: "RunnerRegistersCreateResponse",
+  [Op.RunnerRegistersDefer]: "RunnerRegistersDeferResponse",
+  [Op.RunnerRegistersFinish]: "RunnerRegistersFinishResponse",
+  [Op.RunnerRegistersGet]: "RunnerRegistersGetResponse",
+  [Op.RunnerRegistersPublish]: "RunnerRegistersPublishResponse",
+  [Op.RunnerRegistersSet]: "RunnerRegistersSetResponse",
   [Op.RunnerTranscriptAfterPersistedPrefix]: "RunnerTranscriptAfterPersistedPrefixResponse",
   [Op.RunnerTranscriptNewRunMessages]: "RunnerTranscriptNewRunMessagesResponse",
   [Op.SandboxAssess]: "SandboxAssessResponse",
@@ -11133,6 +11663,7 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.SkillsSearch]: "SkillsSearchResponse",
   [Op.SqliteDsnParse]: "SqliteDsnParseResponse",
   [Op.SqlitePathIsMemory]: "SqlitePathIsMemoryResponse",
+  [Op.StorageCallbackPlan]: "StorageCallbackPlanResponse",
   [Op.StreamDemandValidate]: "StreamDemandValidateResponse",
   [Op.SubagentDefinitionNormalize]: "SubagentDefinitionNormalizeResponse",
   [Op.SubagentGuardCheck]: "SubagentGuardCheckResponse",
@@ -11156,6 +11687,15 @@ export const ResponseTypes: Readonly<Record<string, string>> = {
   [Op.WorkflowApprove]: "WorkflowApproveResponse",
   [Op.WorkflowCallbackStepFinish]: "WorkflowCallbackStepFinishResponse",
   [Op.WorkflowCallbackStepPrepare]: "WorkflowCallbackStepPrepareResponse",
+  [Op.WorkflowConditionBuild]: "WorkflowConditionBuildResponse",
+  [Op.WorkflowGraphAddConditional]: "WorkflowGraphAddConditionalResponse",
+  [Op.WorkflowGraphAddEdge]: "WorkflowGraphAddEdgeResponse",
+  [Op.WorkflowGraphAddNode]: "WorkflowGraphAddNodeResponse",
+  [Op.WorkflowGraphAddParallel]: "WorkflowGraphAddParallelResponse",
+  [Op.WorkflowGraphBuild]: "WorkflowGraphBuildResponse",
+  [Op.WorkflowGraphConfigure]: "WorkflowGraphConfigureResponse",
+  [Op.WorkflowGraphCreate]: "WorkflowGraphCreateResponse",
+  [Op.WorkflowGraphSetReducer]: "WorkflowGraphSetReducerResponse",
   [Op.WorkflowGraphValidate]: "WorkflowGraphValidateResponse",
   [Op.WorkflowPositionsCreate]: "WorkflowPositionsCreateResponse",
   [Op.WorkflowPositionsNext]: "WorkflowPositionsNextResponse",

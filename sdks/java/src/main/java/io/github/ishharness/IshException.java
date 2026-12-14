@@ -130,6 +130,11 @@ public class IshException extends RuntimeException {
       case "stream_handler_failed" -> new StreamHandlerFailedException(message, responseJson, code, details, cause);
       case "host_callback_failed" -> new HostCallbackFailedException(message, responseJson, code, details, cause);
       case "host_callback_not_registered" -> new HostCallbackNotRegisteredException(message, responseJson, code, details, cause);
+      case "client_closed" -> new ClientClosedException(message, responseJson, code, details, cause);
+      case "runner_closed" -> new RunnerClosedException(message, responseJson, code, details, cause);
+      case "stream_closed" -> new StreamClosedException(message, responseJson, code, details, cause);
+      case "stream_not_open" -> new StreamNotOpenException(message, responseJson, code, details, cause);
+      case "handle_closed" -> new HandleClosedException(message, responseJson, code, details, cause);
       case "status_lookup_not_provided" -> new StatusLookupNotProvidedException(message, responseJson, code, details, cause);
       case "catalog_page_limit", "catalog_cursor_repeated" -> new McpCatalogException(message, responseJson, code, details, cause);
       case "lifecycle_hook_failed" -> new LifecycleHookFailedException(message, responseJson, code, details, cause);

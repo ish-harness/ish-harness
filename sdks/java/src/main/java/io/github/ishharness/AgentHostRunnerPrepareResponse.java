@@ -11,14 +11,14 @@ import java.util.*;
  * @param hostModel The host must serve the model (__ish_model)
  * @param request The agent.run request (null fields dropped except system_prompt)
  * @param toolNames Descriptor name of each host tool, in input order
- * @param warnings Present when config_text was ignored: it parsed as a JSON object, but a field has a JSON type the agent.run request schema does not allow (0.1.2 dropped such a configuration silently)
+ * @param warnings Always present (empty when none): the host passes them in its run request as host_warnings and Rust returns them as warnings on the run result.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AgentHostRunnerPrepareResponse(
     @JsonProperty("host_model") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean hostModel,
     @JsonProperty("request") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> request,
     @JsonProperty("tool_names") @JsonInclude(JsonInclude.Include.ALWAYS) List<Object> toolNames,
-    @JsonProperty("warnings") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> warnings
+    @JsonProperty("warnings") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> warnings
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -48,7 +48,7 @@ public record AgentHostRunnerPrepareResponse(
     private Boolean hostModel;
     private Map<String, Object> request = Map.of();
     private List<Object> toolNames = List.of();
-    private List<String> warnings;
+    private List<String> warnings = List.of();
 
     private Builder() {}
 
@@ -88,7 +88,7 @@ public record AgentHostRunnerPrepareResponse(
     /**
      * Sets warnings.
      *
-     * @param value Present when config_text was ignored: it parsed as a JSON object, but a field has a JSON type the agent.run request schema does not allow (0.1.2 dropped such a configuration silently)
+     * @param value Always present (empty when none): the host passes them in its run request as host_warnings and Rust returns them as warnings on the run result.
      * @return this builder
      */
     public Builder warnings(List<String> value) {

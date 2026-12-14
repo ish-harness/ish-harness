@@ -8,11 +8,11 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
  *
- * @param removed the removed member
+ * @param value The register as the worker sees it: its own scope, else the root's.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record PermissionsRemoveResponse(
-    @JsonProperty("removed") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean removed
+public record RunnerRegistersGetResponse(
+    @JsonProperty("value") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> value
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -30,34 +30,34 @@ public record PermissionsRemoveResponse(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
-    $b.removed = removed;
+    $b.value = value;
     return $b;
   }
 
-  /** Builder of {@link PermissionsRemoveResponse}. */
+  /** Builder of {@link RunnerRegistersGetResponse}. */
   public static final class Builder {
-    private Boolean removed;
+    private Map<String, Object> value = Map.of();
 
     private Builder() {}
 
     /**
-     * Sets removed.
+     * Sets value.
      *
-     * @param value the removed member
+     * @param value The register as the worker sees it: its own scope, else the root's.
      * @return this builder
      */
-    public Builder removed(Boolean value) {
-      this.removed = value;
+    public Builder value(Map<String, Object> value) {
+      this.value = value;
       return this;
     }
 
     /**
-     * Builds the PermissionsRemoveResponse.
+     * Builds the RunnerRegistersGetResponse.
      *
      * @return the value
      */
-    public PermissionsRemoveResponse build() {
-      return new PermissionsRemoveResponse(removed);
+    public RunnerRegistersGetResponse build() {
+      return new RunnerRegistersGetResponse(value);
     }
   }
 }

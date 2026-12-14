@@ -212,7 +212,7 @@ One library is loaded per process: the first client decides, and a later path na
 
 ### ABI version check
 
-The `IshClient` constructor throws `NotSupportedException` when the library's ABI major differs or its minor is below 3.0 (the ABI this SDK was generated against).
+The `IshClient` constructor throws `NotSupportedException` when the library's ABI major differs or its minor is below 4.0 (the ABI this SDK was generated against).
 
 ## Building from source
 

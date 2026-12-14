@@ -9,7 +9,7 @@ import java.util.*;
  * Generated from the Rust JSON Schema. The schema is open: members it does not name are kept in extra.
  *
  * @param message the message member (optional)
- * @param type the type member (optional)
+ * @param type The host's error class name; informational, never read or shown.
  * @param extra members the schema does not name
  */
 public record AgentStreamCloseRequestFailure(
@@ -71,7 +71,7 @@ public record AgentStreamCloseRequestFailure(
     /**
      * Sets type.
      *
-     * @param value the type member (optional)
+     * @param value The host's error class name; informational, never read or shown.
      * @return this builder
      */
     public Builder type(String value) {

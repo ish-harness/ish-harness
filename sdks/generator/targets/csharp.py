@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 
-from spec import (surface_value_types, surface_constants, surface_functions, canonical_enum_names, canonical_struct_names, RUST_INTERNAL, BANNER, facade_field_note, CALLBACK_SEMANTICS, COMPLETION_MODE_ENTRY_POINTS, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT,
+from spec import (RequestFields, surface_value_types, surface_constants, surface_functions, canonical_enum_names, canonical_struct_names, RUST_INTERNAL, BANNER, facade_field_note, CALLBACK_SEMANTICS, COMPLETION_MODE_ENTRY_POINTS, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT,
                   callback_kind, camel, fn_short, pascal, singular, split_param)
 
 from targets import csharp_agent, csharp_fleet, csharp_host, module_items, native_library, runner, sandboxes, streams  # noqa: E402
@@ -312,7 +312,7 @@ class Types:
         open_ = schema.get("additionalProperties", True) is not False
         used = {name, "Extra", "EqualityContract"}
         rows = []
-        self.fields[name] = {}
+        self.fields[name] = RequestFields(name, lambda prop: (pascal(prop), "object", "object?"))
         for pname in sorted(props):
             ps = props[pname]
             cname = pascal(pname)
@@ -610,7 +610,7 @@ CSPROJ = """\
     <RootNamespace>Ish.Harness</RootNamespace>
     <AssemblyName>Ish.Harness</AssemblyName>
     <PackageId>Ish.Harness</PackageId>
-    <Version>0.1.5</Version>
+    <Version>0.1.6</Version>
     <Description>Native .NET bindings for the ISH agent runtime, generated from the Rust core's published specs.</Description>
     <Authors>ISH Contributors</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>

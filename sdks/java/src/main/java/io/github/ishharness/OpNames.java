@@ -28,11 +28,12 @@ final class OpNames {
   public static final String AGENT_HOST_RUNNER_PREPARE = "agent.host_runner.prepare";
   public static final String AGENT_OPTIONS_VALIDATE = "agent.options.validate";
   public static final String AGENT_REQUEST_COMPOSE = "agent.request.compose";
-  public static final String AGENT_REQUEST_PLAN = "agent.request.plan";
+  public static final String AGENT_REQUEST_LAYER = "agent.request.layer";
   public static final String AGENT_RESUME_PLAN = "agent.resume.plan";
   public static final String AGENT_RUN = "agent.run";
   public static final String AGENT_STREAM_ADVANCE = "agent.stream.advance";
   public static final String AGENT_STREAM_CLOSE = "agent.stream.close";
+  public static final String AGENT_STREAM_DEMAND = "agent.stream.demand";
   public static final String AGENT_STREAM_EVENT = "agent.stream.event";
   public static final String AGENT_STREAM_OPEN = "agent.stream.open";
   public static final String AGENT_STREAM_RESULT = "agent.stream.result";
@@ -213,7 +214,6 @@ final class OpNames {
   public static final String EVENTS_CREATE = "events.create";
   public static final String EVENTS_DURABLE_MAILBOX_ACK = "events.durable_mailbox.ack";
   public static final String EVENTS_DURABLE_MAILBOX_CLAIM = "events.durable_mailbox.claim";
-  public static final String EVENTS_DURABLE_MAILBOX_CLOSE = "events.durable_mailbox.close";
   public static final String EVENTS_DURABLE_MAILBOX_OPEN = "events.durable_mailbox.open";
   public static final String EVENTS_DURABLE_MAILBOX_POP = "events.durable_mailbox.pop";
   public static final String EVENTS_DURABLE_MAILBOX_SEND = "events.durable_mailbox.send";
@@ -241,6 +241,7 @@ final class OpNames {
   public static final String HANDLE_CLOSE = "handle.close";
   public static final String HOST_HANDLERS_ADD = "host.handlers.add";
   public static final String HOST_OPTIONS_VALIDATE = "host.options.validate";
+  public static final String HOST_STATE_REQUIRE = "host.state.require";
   public static final String HOST_VALUE_REQUIRE = "host.value.require";
   public static final String HTTP_SERVER_ADDRESS = "http_server.address";
   public static final String HTTP_SERVER_START = "http_server.start";
@@ -257,6 +258,8 @@ final class OpNames {
   public static final String MCP_CLIENT_TOOLS = "mcp.client.tools";
   public static final String MCP_SERVER_COMPLETE_RESULT = "mcp.server.complete_result";
   public static final String MCP_SERVER_COMPLETE_TOOL = "mcp.server.complete_tool";
+  public static final String MCP_SERVER_CONFIGURE = "mcp.server.configure";
+  public static final String MCP_SERVER_CREATE = "mcp.server.create";
   public static final String MCP_SERVER_DISPATCH = "mcp.server.dispatch";
   public static final String MCP_SERVER_ERROR = "mcp.server.error";
   public static final String MCP_SERVER_HANDLE = "mcp.server.handle";
@@ -265,7 +268,6 @@ final class OpNames {
   public static final String MCP_TRANSPORT_AGENT_TOOLS = "mcp.transport.agent_tools";
   public static final String MCP_TRANSPORT_CALL = "mcp.transport.call";
   public static final String MCP_TRANSPORT_CALL_TOOL = "mcp.transport.call_tool";
-  public static final String MCP_TRANSPORT_CLOSE = "mcp.transport.close";
   public static final String MCP_TRANSPORT_GET_PROMPT = "mcp.transport.get_prompt";
   public static final String MCP_TRANSPORT_LIST_PROMPTS = "mcp.transport.list_prompts";
   public static final String MCP_TRANSPORT_LIST_RESOURCES = "mcp.transport.list_resources";
@@ -317,7 +319,6 @@ final class OpNames {
   public static final String PERMISSIONS_CREATE = "permissions.create";
   public static final String PERMISSIONS_DESCRIBE = "permissions.describe";
   public static final String PERMISSIONS_EXPLAIN_FILE_TOOL = "permissions.explain_file_tool";
-  public static final String PERMISSIONS_REMOVE = "permissions.remove";
   public static final String PERSISTENCE_ARGUMENT_CHECK = "persistence.argument.check";
   public static final String PERSISTENCE_AWAIT_DURABLE_ACK = "persistence.await_durable_ack";
   public static final String PERSISTENCE_CREATE = "persistence.create";
@@ -368,6 +369,13 @@ final class OpNames {
   public static final String RUNNER_CHECKPOINT_RECONCILE = "runner.checkpoint.reconcile";
   public static final String RUNNER_CHECKPOINT_VALIDATE_CONTROLS = "runner.checkpoint.validate_controls";
   public static final String RUNNER_OPTIONS_VALIDATE = "runner.options.validate";
+  public static final String RUNNER_REGISTERS_CLONE = "runner.registers.clone";
+  public static final String RUNNER_REGISTERS_CREATE = "runner.registers.create";
+  public static final String RUNNER_REGISTERS_DEFER = "runner.registers.defer";
+  public static final String RUNNER_REGISTERS_FINISH = "runner.registers.finish";
+  public static final String RUNNER_REGISTERS_GET = "runner.registers.get";
+  public static final String RUNNER_REGISTERS_PUBLISH = "runner.registers.publish";
+  public static final String RUNNER_REGISTERS_SET = "runner.registers.set";
   public static final String RUNNER_TRANSCRIPT_AFTER_PERSISTED_PREFIX = "runner.transcript.after_persisted_prefix";
   public static final String RUNNER_TRANSCRIPT_NEW_RUN_MESSAGES = "runner.transcript.new_run_messages";
   public static final String SANDBOX_ASSESS = "sandbox.assess";
@@ -443,6 +451,7 @@ final class OpNames {
   public static final String SQLITE_DSN_PARSE = "sqlite.dsn.parse";
   public static final String SQLITE_PATH_IS_MEMORY = "sqlite.path_is_memory";
   public static final String STATISTICS_PERCENTILES = "statistics.percentiles";
+  public static final String STORAGE_CALLBACK_PLAN = "storage.callback.plan";
   public static final String STREAM_DEMAND_VALIDATE = "stream.demand.validate";
   public static final String SUBAGENT_DEFINITION_NORMALIZE = "subagent.definition.normalize";
   public static final String SUBAGENT_GUARD_CHECK = "subagent.guard.check";
@@ -469,6 +478,15 @@ final class OpNames {
   public static final String WORKFLOW_APPROVE = "workflow.approve";
   public static final String WORKFLOW_CALLBACK_STEP_FINISH = "workflow.callback_step.finish";
   public static final String WORKFLOW_CALLBACK_STEP_PREPARE = "workflow.callback_step.prepare";
+  public static final String WORKFLOW_CONDITION_BUILD = "workflow.condition.build";
+  public static final String WORKFLOW_GRAPH_ADD_CONDITIONAL = "workflow.graph.add_conditional";
+  public static final String WORKFLOW_GRAPH_ADD_EDGE = "workflow.graph.add_edge";
+  public static final String WORKFLOW_GRAPH_ADD_NODE = "workflow.graph.add_node";
+  public static final String WORKFLOW_GRAPH_ADD_PARALLEL = "workflow.graph.add_parallel";
+  public static final String WORKFLOW_GRAPH_BUILD = "workflow.graph.build";
+  public static final String WORKFLOW_GRAPH_CONFIGURE = "workflow.graph.configure";
+  public static final String WORKFLOW_GRAPH_CREATE = "workflow.graph.create";
+  public static final String WORKFLOW_GRAPH_SET_REDUCER = "workflow.graph.set_reducer";
   public static final String WORKFLOW_GRAPH_VALIDATE = "workflow.graph.validate";
   public static final String WORKFLOW_POSITIONS_CREATE = "workflow.positions.create";
   public static final String WORKFLOW_POSITIONS_NEXT = "workflow.positions.next";
@@ -504,11 +522,12 @@ final class OpNames {
       AGENT_HOST_RUNNER_PREPARE,
       AGENT_OPTIONS_VALIDATE,
       AGENT_REQUEST_COMPOSE,
-      AGENT_REQUEST_PLAN,
+      AGENT_REQUEST_LAYER,
       AGENT_RESUME_PLAN,
       AGENT_RUN,
       AGENT_STREAM_ADVANCE,
       AGENT_STREAM_CLOSE,
+      AGENT_STREAM_DEMAND,
       AGENT_STREAM_EVENT,
       AGENT_STREAM_OPEN,
       AGENT_STREAM_RESULT,
@@ -689,7 +708,6 @@ final class OpNames {
       EVENTS_CREATE,
       EVENTS_DURABLE_MAILBOX_ACK,
       EVENTS_DURABLE_MAILBOX_CLAIM,
-      EVENTS_DURABLE_MAILBOX_CLOSE,
       EVENTS_DURABLE_MAILBOX_OPEN,
       EVENTS_DURABLE_MAILBOX_POP,
       EVENTS_DURABLE_MAILBOX_SEND,
@@ -717,6 +735,7 @@ final class OpNames {
       HANDLE_CLOSE,
       HOST_HANDLERS_ADD,
       HOST_OPTIONS_VALIDATE,
+      HOST_STATE_REQUIRE,
       HOST_VALUE_REQUIRE,
       HTTP_SERVER_ADDRESS,
       HTTP_SERVER_START,
@@ -733,6 +752,8 @@ final class OpNames {
       MCP_CLIENT_TOOLS,
       MCP_SERVER_COMPLETE_RESULT,
       MCP_SERVER_COMPLETE_TOOL,
+      MCP_SERVER_CONFIGURE,
+      MCP_SERVER_CREATE,
       MCP_SERVER_DISPATCH,
       MCP_SERVER_ERROR,
       MCP_SERVER_HANDLE,
@@ -741,7 +762,6 @@ final class OpNames {
       MCP_TRANSPORT_AGENT_TOOLS,
       MCP_TRANSPORT_CALL,
       MCP_TRANSPORT_CALL_TOOL,
-      MCP_TRANSPORT_CLOSE,
       MCP_TRANSPORT_GET_PROMPT,
       MCP_TRANSPORT_LIST_PROMPTS,
       MCP_TRANSPORT_LIST_RESOURCES,
@@ -793,7 +813,6 @@ final class OpNames {
       PERMISSIONS_CREATE,
       PERMISSIONS_DESCRIBE,
       PERMISSIONS_EXPLAIN_FILE_TOOL,
-      PERMISSIONS_REMOVE,
       PERSISTENCE_ARGUMENT_CHECK,
       PERSISTENCE_AWAIT_DURABLE_ACK,
       PERSISTENCE_CREATE,
@@ -844,6 +863,13 @@ final class OpNames {
       RUNNER_CHECKPOINT_RECONCILE,
       RUNNER_CHECKPOINT_VALIDATE_CONTROLS,
       RUNNER_OPTIONS_VALIDATE,
+      RUNNER_REGISTERS_CLONE,
+      RUNNER_REGISTERS_CREATE,
+      RUNNER_REGISTERS_DEFER,
+      RUNNER_REGISTERS_FINISH,
+      RUNNER_REGISTERS_GET,
+      RUNNER_REGISTERS_PUBLISH,
+      RUNNER_REGISTERS_SET,
       RUNNER_TRANSCRIPT_AFTER_PERSISTED_PREFIX,
       RUNNER_TRANSCRIPT_NEW_RUN_MESSAGES,
       SANDBOX_ASSESS,
@@ -919,6 +945,7 @@ final class OpNames {
       SQLITE_DSN_PARSE,
       SQLITE_PATH_IS_MEMORY,
       STATISTICS_PERCENTILES,
+      STORAGE_CALLBACK_PLAN,
       STREAM_DEMAND_VALIDATE,
       SUBAGENT_DEFINITION_NORMALIZE,
       SUBAGENT_GUARD_CHECK,
@@ -945,6 +972,15 @@ final class OpNames {
       WORKFLOW_APPROVE,
       WORKFLOW_CALLBACK_STEP_FINISH,
       WORKFLOW_CALLBACK_STEP_PREPARE,
+      WORKFLOW_CONDITION_BUILD,
+      WORKFLOW_GRAPH_ADD_CONDITIONAL,
+      WORKFLOW_GRAPH_ADD_EDGE,
+      WORKFLOW_GRAPH_ADD_NODE,
+      WORKFLOW_GRAPH_ADD_PARALLEL,
+      WORKFLOW_GRAPH_BUILD,
+      WORKFLOW_GRAPH_CONFIGURE,
+      WORKFLOW_GRAPH_CREATE,
+      WORKFLOW_GRAPH_SET_REDUCER,
       WORKFLOW_GRAPH_VALIDATE,
       WORKFLOW_POSITIONS_CREATE,
       WORKFLOW_POSITIONS_NEXT,

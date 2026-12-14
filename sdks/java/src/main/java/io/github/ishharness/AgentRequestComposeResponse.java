@@ -10,13 +10,17 @@ import java.util.*;
  *
  * @param contextToolNames the context_tool_names member
  * @param hostSubagentNames the host_subagent_names member
+ * @param primitiveOrder The names of every primitive the host sent (subagents included) in Rust's order: the order of the host's table of callables.
  * @param request The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and registered_tools is Rust's host callback order.
+ * @param subagentRuns How each host subagent runs: through its execute handler or its agent instance.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AgentRequestComposeResponse(
     @JsonProperty("context_tool_names") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> contextToolNames,
     @JsonProperty("host_subagent_names") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> hostSubagentNames,
-    @JsonProperty("request") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> request
+    @JsonProperty("primitive_order") @JsonInclude(JsonInclude.Include.ALWAYS) List<String> primitiveOrder,
+    @JsonProperty("request") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> request,
+    @JsonProperty("subagent_runs") @JsonInclude(JsonInclude.Include.ALWAYS) List<AgentRequestComposeResponseSubagentRunsItem> subagentRuns
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -36,7 +40,9 @@ public record AgentRequestComposeResponse(
     Builder $b = new Builder();
     $b.contextToolNames = contextToolNames;
     $b.hostSubagentNames = hostSubagentNames;
+    $b.primitiveOrder = primitiveOrder;
     $b.request = request;
+    $b.subagentRuns = subagentRuns;
     return $b;
   }
 
@@ -44,7 +50,9 @@ public record AgentRequestComposeResponse(
   public static final class Builder {
     private List<String> contextToolNames = List.of();
     private List<String> hostSubagentNames = List.of();
+    private List<String> primitiveOrder = List.of();
     private Map<String, Object> request = Map.of();
+    private List<AgentRequestComposeResponseSubagentRunsItem> subagentRuns = List.of();
 
     private Builder() {}
 
@@ -71,6 +79,17 @@ public record AgentRequestComposeResponse(
     }
 
     /**
+     * Sets primitiveOrder.
+     *
+     * @param value The names of every primitive the host sent (subagents included) in Rust's order: the order of the host's table of callables.
+     * @return this builder
+     */
+    public Builder primitiveOrder(List<String> value) {
+      this.primitiveOrder = value;
+      return this;
+    }
+
+    /**
      * Sets request.
      *
      * @param value The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and registered_tools is Rust's host callback order.
@@ -82,12 +101,23 @@ public record AgentRequestComposeResponse(
     }
 
     /**
+     * Sets subagentRuns.
+     *
+     * @param value How each host subagent runs: through its execute handler or its agent instance.
+     * @return this builder
+     */
+    public Builder subagentRuns(List<AgentRequestComposeResponseSubagentRunsItem> value) {
+      this.subagentRuns = value;
+      return this;
+    }
+
+    /**
      * Builds the AgentRequestComposeResponse.
      *
      * @return the value
      */
     public AgentRequestComposeResponse build() {
-      return new AgentRequestComposeResponse(contextToolNames, hostSubagentNames, request);
+      return new AgentRequestComposeResponse(contextToolNames, hostSubagentNames, primitiveOrder, request, subagentRuns);
     }
   }
 }

@@ -29,10 +29,9 @@ def test_checked_in_surface_loads_and_matches_abi() -> None:
     assert len(surface.objects) > 0
     assert len(surface.features) > 0
     assert surface.agent_contract.rust_compose_operation == "agent.request.compose"
-    assert surface.agent_contract.rust_planner_operation == "agent.request.plan"
     assert len(surface.agent_contract.call_forms) == 7
     assert len(surface.agent_contract.registrations) == 3
-    assert len(surface.error_records) == 40
+    assert len(surface.error_records) == 45
 
 
 def test_mechanical_naming_across_five_sdks() -> None:

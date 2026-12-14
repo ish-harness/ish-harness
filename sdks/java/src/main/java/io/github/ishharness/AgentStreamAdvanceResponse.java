@@ -9,10 +9,12 @@ import java.util.*;
  * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
  *
  * @param event A stream event, as Rust emits it.
+ * @param pending The demand still outstanding after this pull; present only when the request set demanded.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AgentStreamAdvanceResponse(
-    @JsonProperty("event") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> event
+    @JsonProperty("event") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, Object> event,
+    @JsonProperty("pending") @JsonInclude(JsonInclude.Include.NON_NULL) Long pending
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -31,12 +33,14 @@ public record AgentStreamAdvanceResponse(
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.event = event;
+    $b.pending = pending;
     return $b;
   }
 
   /** Builder of {@link AgentStreamAdvanceResponse}. */
   public static final class Builder {
     private Map<String, Object> event = Map.of();
+    private Long pending;
 
     private Builder() {}
 
@@ -52,12 +56,23 @@ public record AgentStreamAdvanceResponse(
     }
 
     /**
+     * Sets pending.
+     *
+     * @param value The demand still outstanding after this pull; present only when the request set demanded.
+     * @return this builder
+     */
+    public Builder pending(Long value) {
+      this.pending = value;
+      return this;
+    }
+
+    /**
      * Builds the AgentStreamAdvanceResponse.
      *
      * @return the value
      */
     public AgentStreamAdvanceResponse build() {
-      return new AgentStreamAdvanceResponse(event);
+      return new AgentStreamAdvanceResponse(event, pending);
     }
   }
 }

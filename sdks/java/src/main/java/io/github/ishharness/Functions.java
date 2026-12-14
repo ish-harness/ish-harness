@@ -323,7 +323,7 @@ public final class Functions {
   public static final boolean HAS_RUST_CORE = true;
 
   /** Module constant 'version' (sdks/generator/surface/functions.json). */
-  public static final String VERSION = "0.1.5";
+  public static final String VERSION = "0.1.6";
 
   /** Builds a Tool from a host function: the module form of its constructor (Python's tool decorator); options are the constructor's. */
   public static IshClient.Tool tool(String name, IshClient.ToolHandler execute, java.util.Map<String, ?> options) {

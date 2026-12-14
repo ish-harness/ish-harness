@@ -47,10 +47,10 @@ public final class PermissionsManager implements AutoCloseable, RustHandle {
     return client;
   }
 
-  /** Releases the Rust handle (operation 'permissions.remove'); later calls are no-ops. */
+  /** Releases the Rust handle (operation 'handle.close'); later calls are no-ops. */
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true)) client.permissionsRemove(PermissionsRemoveRequest.builder().handle(handle).build());
+    if (closed.compareAndSet(false, true)) client.handleClose(HandleCloseRequest.builder().handle(handle).build());
   }
 
   /** Calls Rust operation 'permissions.check'. The handle member is set by the facade. */

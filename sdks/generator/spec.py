@@ -184,6 +184,23 @@ def singular(name: str) -> str:
     return name[:-1] if name.endswith("s") else name
 
 
+class RequestFields(dict):
+    """The fields of one generated request record (`{json property: spelling tuple}`). A host template that names a
+    property its operation no longer takes (the request changed in the Rust ABI) gets `fallback(property)` and a note
+    on stderr instead of a crash: the emitted code names a member that does not exist and fails to compile, which is
+    what the SDK regeneration that follows an ABI change has to fix."""
+
+    def __init__(self, record, fallback):
+        super().__init__()
+        self.record, self.fallback = record, fallback
+
+    def __missing__(self, prop):
+        import sys
+
+        print(f"generator: {self.record} has no property {prop!r}; the emitted code names a member that does not exist", file=sys.stderr)
+        return self.fallback(prop)
+
+
 class Spec:
     """Every Rust-owned input, read once and normalised for the targets."""
 

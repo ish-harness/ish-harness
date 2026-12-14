@@ -66,6 +66,16 @@ var (
 	ErrHostCallbackFailed = errors.New("ish: host callback failed")
 	// ErrHostCallbackNotRegistered is the sentinel of the host_callback_not_registered code.
 	ErrHostCallbackNotRegistered = errors.New("ish: host callback not registered")
+	// ErrClientClosed is the sentinel of the client_closed code.
+	ErrClientClosed = errors.New("ish: client closed")
+	// ErrRunnerClosed is the sentinel of the runner_closed code.
+	ErrRunnerClosed = errors.New("ish: runner closed")
+	// ErrStreamClosed is the sentinel of the stream_closed code.
+	ErrStreamClosed = errors.New("ish: stream closed")
+	// ErrStreamNotOpen is the sentinel of the stream_not_open code.
+	ErrStreamNotOpen = errors.New("ish: stream not open")
+	// ErrHandleClosed is the sentinel of the handle_closed code.
+	ErrHandleClosed = errors.New("ish: handle closed")
 	// ErrStatusLookupNotProvided is the sentinel of the status_lookup_not_provided code.
 	ErrStatusLookupNotProvided = errors.New("ish: status lookup not provided")
 	// ErrMcpCatalog is the sentinel of the catalog_page_limit, catalog_cursor_repeated codes.
@@ -127,6 +137,11 @@ var errorTypes = map[string]error{
 	"stream_handler_failed":               ErrStreamHandlerFailed,
 	"host_callback_failed":                ErrHostCallbackFailed,
 	"host_callback_not_registered":        ErrHostCallbackNotRegistered,
+	"client_closed":                       ErrClientClosed,
+	"runner_closed":                       ErrRunnerClosed,
+	"stream_closed":                       ErrStreamClosed,
+	"stream_not_open":                     ErrStreamNotOpen,
+	"handle_closed":                       ErrHandleClosed,
 	"status_lookup_not_provided":          ErrStatusLookupNotProvided,
 	"catalog_page_limit":                  ErrMcpCatalog,
 	"catalog_cursor_repeated":             ErrMcpCatalog,
@@ -176,6 +191,11 @@ var errorTypeNames = map[string]string{
 	"stream_handler_failed":               "StreamHandlerFailedError",
 	"host_callback_failed":                "HostCallbackFailedError",
 	"host_callback_not_registered":        "HostCallbackNotRegisteredError",
+	"client_closed":                       "ClientClosedError",
+	"runner_closed":                       "RunnerClosedError",
+	"stream_closed":                       "StreamClosedError",
+	"stream_not_open":                     "StreamNotOpenError",
+	"handle_closed":                       "HandleClosedError",
 	"status_lookup_not_provided":          "StatusLookupNotProvidedError",
 	"catalog_page_limit":                  "McpCatalogError",
 	"catalog_cursor_repeated":             "McpCatalogError",
@@ -313,6 +333,16 @@ func (e *Error) As(target any) bool {
 		return errorAs(e, ErrHostCallbackFailed, t, &HostCallbackFailedError{err: e})
 	case **HostCallbackNotRegisteredError:
 		return errorAs(e, ErrHostCallbackNotRegistered, t, &HostCallbackNotRegisteredError{err: e})
+	case **ClientClosedError:
+		return errorAs(e, ErrClientClosed, t, &ClientClosedError{err: e})
+	case **RunnerClosedError:
+		return errorAs(e, ErrRunnerClosed, t, &RunnerClosedError{err: e})
+	case **StreamClosedError:
+		return errorAs(e, ErrStreamClosed, t, &StreamClosedError{err: e})
+	case **StreamNotOpenError:
+		return errorAs(e, ErrStreamNotOpen, t, &StreamNotOpenError{err: e})
+	case **HandleClosedError:
+		return errorAs(e, ErrHandleClosed, t, &HandleClosedError{err: e})
 	case **StatusLookupNotProvidedError:
 		return errorAs(e, ErrStatusLookupNotProvided, t, &StatusLookupNotProvidedError{err: e})
 	case **McpCatalogError:
@@ -2054,6 +2084,306 @@ func (e *HostCallbackNotRegisteredError) Unwrap() error {
 // Is reports whether target is ErrHostCallbackNotRegistered.
 func (e *HostCallbackNotRegisteredError) Is(target error) bool {
 	return target == ErrHostCallbackNotRegistered
+}
+
+// ClientClosedError is the typed view of an *Error with code client_closed: errors.As(err, &target) fills it
+// from the envelope's details; Unwrap returns the *Error it was read from.
+type ClientClosedError struct {
+	CallbackID   uint64 `json:"callback_id"`
+	CallbackKind string `json:"callback_kind"`
+	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
+}
+
+// NewClientClosedError creates the error a host raises: a host callback that returns it fails with code client_closed, message,
+// details and cause (Rust classifies the failure).
+func NewClientClosedError(message string, details map[string]any, cause error) *ClientClosedError {
+	view := &ClientClosedError{err: NewError(message, "client_closed", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
+	}
+	return view
+}
+
+// Code is the error's code (client_closed for a view built by hand).
+func (e *ClientClosedError) Code() string {
+	if e.err == nil {
+		return "client_closed"
+	}
+	return e.err.Code
+}
+
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *ClientClosedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
+	}
+	return e.err.Details
+}
+
+func (e *ClientClosedError) Error() string {
+	if e.err == nil {
+		return ErrClientClosed.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *ClientClosedError) failureReport() (string, string, json.RawMessage) {
+	return "ClientClosedError", e.Code(), e.Details()
+}
+
+// Unwrap returns the *Error the view was read from (nil for a view built by hand).
+func (e *ClientClosedError) Unwrap() error {
+	if e.err == nil {
+		return nil
+	}
+	return e.err
+}
+
+// Is reports whether target is ErrClientClosed.
+func (e *ClientClosedError) Is(target error) bool {
+	return target == ErrClientClosed
+}
+
+// RunnerClosedError is the typed view of an *Error with code runner_closed: errors.As(err, &target) fills it
+// from the envelope's details; Unwrap returns the *Error it was read from.
+type RunnerClosedError struct {
+	CallbackID   uint64 `json:"callback_id"`
+	CallbackKind string `json:"callback_kind"`
+	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
+}
+
+// NewRunnerClosedError creates the error a host raises: a host callback that returns it fails with code runner_closed, message,
+// details and cause (Rust classifies the failure).
+func NewRunnerClosedError(message string, details map[string]any, cause error) *RunnerClosedError {
+	view := &RunnerClosedError{err: NewError(message, "runner_closed", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
+	}
+	return view
+}
+
+// Code is the error's code (runner_closed for a view built by hand).
+func (e *RunnerClosedError) Code() string {
+	if e.err == nil {
+		return "runner_closed"
+	}
+	return e.err.Code
+}
+
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *RunnerClosedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
+	}
+	return e.err.Details
+}
+
+func (e *RunnerClosedError) Error() string {
+	if e.err == nil {
+		return ErrRunnerClosed.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *RunnerClosedError) failureReport() (string, string, json.RawMessage) {
+	return "RunnerClosedError", e.Code(), e.Details()
+}
+
+// Unwrap returns the *Error the view was read from (nil for a view built by hand).
+func (e *RunnerClosedError) Unwrap() error {
+	if e.err == nil {
+		return nil
+	}
+	return e.err
+}
+
+// Is reports whether target is ErrRunnerClosed.
+func (e *RunnerClosedError) Is(target error) bool {
+	return target == ErrRunnerClosed
+}
+
+// StreamClosedError is the typed view of an *Error with code stream_closed: errors.As(err, &target) fills it
+// from the envelope's details; Unwrap returns the *Error it was read from.
+type StreamClosedError struct {
+	CallbackID   uint64 `json:"callback_id"`
+	CallbackKind string `json:"callback_kind"`
+	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
+}
+
+// NewStreamClosedError creates the error a host raises: a host callback that returns it fails with code stream_closed, message,
+// details and cause (Rust classifies the failure).
+func NewStreamClosedError(message string, details map[string]any, cause error) *StreamClosedError {
+	view := &StreamClosedError{err: NewError(message, "stream_closed", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
+	}
+	return view
+}
+
+// Code is the error's code (stream_closed for a view built by hand).
+func (e *StreamClosedError) Code() string {
+	if e.err == nil {
+		return "stream_closed"
+	}
+	return e.err.Code
+}
+
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *StreamClosedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
+	}
+	return e.err.Details
+}
+
+func (e *StreamClosedError) Error() string {
+	if e.err == nil {
+		return ErrStreamClosed.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *StreamClosedError) failureReport() (string, string, json.RawMessage) {
+	return "StreamClosedError", e.Code(), e.Details()
+}
+
+// Unwrap returns the *Error the view was read from (nil for a view built by hand).
+func (e *StreamClosedError) Unwrap() error {
+	if e.err == nil {
+		return nil
+	}
+	return e.err
+}
+
+// Is reports whether target is ErrStreamClosed.
+func (e *StreamClosedError) Is(target error) bool {
+	return target == ErrStreamClosed
+}
+
+// StreamNotOpenError is the typed view of an *Error with code stream_not_open: errors.As(err, &target) fills it
+// from the envelope's details; Unwrap returns the *Error it was read from.
+type StreamNotOpenError struct {
+	CallbackID   uint64 `json:"callback_id"`
+	CallbackKind string `json:"callback_kind"`
+	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
+}
+
+// NewStreamNotOpenError creates the error a host raises: a host callback that returns it fails with code stream_not_open, message,
+// details and cause (Rust classifies the failure).
+func NewStreamNotOpenError(message string, details map[string]any, cause error) *StreamNotOpenError {
+	view := &StreamNotOpenError{err: NewError(message, "stream_not_open", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
+	}
+	return view
+}
+
+// Code is the error's code (stream_not_open for a view built by hand).
+func (e *StreamNotOpenError) Code() string {
+	if e.err == nil {
+		return "stream_not_open"
+	}
+	return e.err.Code
+}
+
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *StreamNotOpenError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
+	}
+	return e.err.Details
+}
+
+func (e *StreamNotOpenError) Error() string {
+	if e.err == nil {
+		return ErrStreamNotOpen.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *StreamNotOpenError) failureReport() (string, string, json.RawMessage) {
+	return "StreamNotOpenError", e.Code(), e.Details()
+}
+
+// Unwrap returns the *Error the view was read from (nil for a view built by hand).
+func (e *StreamNotOpenError) Unwrap() error {
+	if e.err == nil {
+		return nil
+	}
+	return e.err
+}
+
+// Is reports whether target is ErrStreamNotOpen.
+func (e *StreamNotOpenError) Is(target error) bool {
+	return target == ErrStreamNotOpen
+}
+
+// HandleClosedError is the typed view of an *Error with code handle_closed: errors.As(err, &target) fills it
+// from the envelope's details; Unwrap returns the *Error it was read from.
+type HandleClosedError struct {
+	CallbackID   uint64 `json:"callback_id"`
+	CallbackKind string `json:"callback_kind"`
+	CallbackName string `json:"callback_name"`
+	err          *Error `json:"-"`
+}
+
+// NewHandleClosedError creates the error a host raises: a host callback that returns it fails with code handle_closed, message,
+// details and cause (Rust classifies the failure).
+func NewHandleClosedError(message string, details map[string]any, cause error) *HandleClosedError {
+	view := &HandleClosedError{err: NewError(message, "handle_closed", details, cause)}
+	if len(view.err.Details) > 0 {
+		_ = decodeJSON(view.err.Details, view)
+	}
+	return view
+}
+
+// Code is the error's code (handle_closed for a view built by hand).
+func (e *HandleClosedError) Code() string {
+	if e.err == nil {
+		return "handle_closed"
+	}
+	return e.err.Code
+}
+
+// Details is the error's details (the view's fields for a view built by hand).
+func (e *HandleClosedError) Details() json.RawMessage {
+	if e.err == nil {
+		details, _ := encodeJSON(e)
+		return details
+	}
+	return e.err.Details
+}
+
+func (e *HandleClosedError) Error() string {
+	if e.err == nil {
+		return ErrHandleClosed.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *HandleClosedError) failureReport() (string, string, json.RawMessage) {
+	return "HandleClosedError", e.Code(), e.Details()
+}
+
+// Unwrap returns the *Error the view was read from (nil for a view built by hand).
+func (e *HandleClosedError) Unwrap() error {
+	if e.err == nil {
+		return nil
+	}
+	return e.err
+}
+
+// Is reports whether target is ErrHandleClosed.
+func (e *HandleClosedError) Is(target error) bool {
+	return target == ErrHandleClosed
 }
 
 // StatusLookupNotProvidedError is the typed view of an *Error with code status_lookup_not_provided: errors.As(err, &target) fills it

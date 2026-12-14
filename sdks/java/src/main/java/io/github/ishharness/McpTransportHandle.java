@@ -47,16 +47,6 @@ final class McpTransportHandle implements AutoCloseable {
     return client.mcpTransportCallTool(req.toBuilder().handle(id).build());
   }
 
-  /** Calls 'mcp.transport.close' with this handle. */
-  public McpTransportCloseResponse closeOp(McpTransportCloseRequest req) {
-    return client.mcpTransportClose(req.toBuilder().handle(id).build());
-  }
-
-  /** Calls 'mcp.transport.close' with this handle and no other member. */
-  public McpTransportCloseResponse closeOp() {
-    return closeOp(McpTransportCloseRequest.builder().build());
-  }
-
   /** Calls 'mcp.transport.get_prompt' with this handle. */
   public McpTransportGetPromptResponse getPrompt(McpTransportGetPromptRequest req) {
     return client.mcpTransportGetPrompt(req.toBuilder().handle(id).build());

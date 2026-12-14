@@ -20,6 +20,7 @@ import java.util.*;
  * @param totalCostUsd the total_cost_usd member
  * @param totalTokens the total_tokens member
  * @param traceId the trace_id member
+ * @param warnings The request's host_warnings (an empty array when none).
  * @param extra members the schema does not name
  */
 public record AgentRunResponse(
@@ -35,6 +36,7 @@ public record AgentRunResponse(
     @JsonProperty("total_cost_usd") @JsonInclude(JsonInclude.Include.ALWAYS) Double totalCostUsd,
     @JsonProperty("total_tokens") @JsonInclude(JsonInclude.Include.ALWAYS) Long totalTokens,
     @JsonProperty("trace_id") @JsonInclude(JsonInclude.Include.ALWAYS) String traceId,
+    @JsonProperty("warnings") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> warnings,
     @JsonAnySetter Map<String, Object> extra
 ) {
   /**
@@ -75,6 +77,7 @@ public record AgentRunResponse(
     $b.totalCostUsd = totalCostUsd;
     $b.totalTokens = totalTokens;
     $b.traceId = traceId;
+    $b.warnings = warnings;
     $b.extra = extra;
     return $b;
   }
@@ -93,6 +96,7 @@ public record AgentRunResponse(
     private Double totalCostUsd;
     private Long totalTokens;
     private String traceId = "";
+    private List<String> warnings;
     private Map<String, Object> extra;
 
     private Builder() {}
@@ -230,6 +234,17 @@ public record AgentRunResponse(
     }
 
     /**
+     * Sets warnings.
+     *
+     * @param value The request's host_warnings (an empty array when none).
+     * @return this builder
+     */
+    public Builder warnings(List<String> value) {
+      this.warnings = value;
+      return this;
+    }
+
+    /**
      * Sets the members the schema does not name.
      *
      * @param value the unnamed members
@@ -246,7 +261,7 @@ public record AgentRunResponse(
      * @return the value
      */
     public AgentRunResponse build() {
-      return new AgentRunResponse(completionTokens, content, costIsEstimate, data, durationMs, history, modelUsages, promptTokens, toolCallsCount, totalCostUsd, totalTokens, traceId, extra);
+      return new AgentRunResponse(completionTokens, content, costIsEstimate, data, durationMs, history, modelUsages, promptTokens, toolCallsCount, totalCostUsd, totalTokens, traceId, warnings, extra);
     }
   }
 }

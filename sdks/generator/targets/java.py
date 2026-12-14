@@ -23,7 +23,7 @@ from pathlib import Path
 from .java_agent import render_agent
 from . import callbacks, java_host, java_forms, module_items, runner, sandboxes
 from spec import COMPLETION_MODE_ENTRY_POINTS, split_param
-from spec import (surface_value_types, surface_constants, surface_functions, canonical_enum_names, canonical_struct_names, RUST_INTERNAL, BANNER, facade_field_note, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT, camel, fn_short,
+from spec import (RequestFields, surface_value_types, surface_constants, surface_functions, canonical_enum_names, canonical_struct_names, RUST_INTERNAL, BANNER, facade_field_note, ENVELOPE_ERROR_FIELDS, HANDLE_CLOSE_OP, ROOT, camel, fn_short,
                   pascal, singular)
 
 NAME = "java"
@@ -399,7 +399,7 @@ class Types:
         open_ = schema.get("additionalProperties", True) is not False
         used = {name, "extra", "builder", "toBuilder"}
         comps, rows, params = [], [], []
-        self.fields[name] = {}
+        self.fields[name] = RequestFields(name, lambda prop: (ident(prop), "Object", "Object", False))
         for pname in sorted(props):
             ps = props[pname]
             cname = ident(pname)
@@ -772,7 +772,7 @@ POM = """\
   <modelVersion>4.0.0</modelVersion>
   <groupId>io.github.ish-harness</groupId>
   <artifactId>ish-harness</artifactId>
-  <version>0.1.5</version>
+  <version>0.1.6</version>
   <name>ISH Java SDK</name>
   <description>Java FFM bindings for the ISH Rust C ABI.</description>
   <url>https://github.com/ish-harness/ish-harness/tree/main/sdks/java</url>

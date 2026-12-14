@@ -66,12 +66,18 @@ struct FleetState {
     /// `__ish_cancel` helper threads that have not finished yet. `shutdown` waits for them so the
     /// host callback is never released while one of them can still call it.
     pending_cancels: usize,
+    /// The number of jobs the close cancelled, set once the close has finished (`on_close` ran). A close that
+    /// finds the fleet closing waits for it and answers the same.
+    closed_with: Option<usize>,
 }
 
 thread_local! {
     /// True on a `__ish_cancel` helper thread, so a cancel handler that closes its own fleet does
     /// not wait for itself.
     static ON_CANCEL_HELPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The fleet (`FleetInner` address) whose job or cancel-helper thread this is, or 0. A close that arrives
+    /// on such a thread while the fleet closes must not wait: the close is waiting for that thread.
+    static FLEET_THREAD: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Marks one `__ish_cancel` helper as finished, even on a panic.
@@ -95,6 +101,8 @@ struct FleetInner {
     state: Mutex<FleetState>,
     idle: Condvar,
     cancels_done: Condvar,
+    /// Signalled when a close finished (`FleetState::closed_with` is set).
+    close_done: Condvar,
     /// Most job handlers running at once; `None` (the default) is unbounded.
     max_concurrency: Option<usize>,
     /// Wakes job threads waiting for a free handler slot.
@@ -162,6 +170,7 @@ impl FleetInner {
         // A fresh thread keeps the host callback out of any Tokio context of the caller.
         let _ = super::run_on_host_callback_thread_sync("ish-async-fleet-cancel", move || {
             ON_CANCEL_HELPER.with(|flag| flag.set(true));
+            FLEET_THREAD.with(|fleet| fleet.set(Arc::as_ptr(&inner) as usize));
             inner.deliver_cancel(&id);
         });
     }
@@ -261,6 +270,7 @@ impl FleetInner {
         prompt: String,
         cancel: CancellationToken,
     ) {
+        FLEET_THREAD.with(|fleet| fleet.set(Arc::as_ptr(&self) as usize));
         let _guard = JobGuard {
             inner: self.clone(),
             job_id: job_id.clone(),
@@ -319,13 +329,21 @@ impl FleetInner {
 
     /// Cancel every running job, wait for the job threads, then release the host callback: when it
     /// returns no handler is running and `on_close` ran. The number of running jobs it cancelled
-    /// (0 when the fleet was closed already). Idempotent; a handler that closes its own fleet is
-    /// not joined from its own thread.
+    /// (the same count for every close: one that arrives while the fleet is closing waits for that close to
+    /// finish and answers what it answered). Idempotent; a handler that closes its own fleet is not joined
+    /// from its own thread, and a close from one of the fleet's own handler or cancel threads does not wait
+    /// for the close that is waiting for that thread (it answers 0).
     fn shutdown(self: &Arc<Self>) -> usize {
         let (running, threads) = {
             let mut state = self.state.lock();
             if state.closed {
-                return 0;
+                if FLEET_THREAD.with(|fleet| fleet.get()) == Arc::as_ptr(self) as usize {
+                    return state.closed_with.unwrap_or(0);
+                }
+                while state.closed_with.is_none() {
+                    self.close_done.wait(&mut state);
+                }
+                return state.closed_with.unwrap_or(0);
             }
             state.closed = true;
             self.slots.notify_all();
@@ -357,6 +375,8 @@ impl FleetInner {
         if let Some(on_close) = self.on_close.lock().take() {
             on_close();
         }
+        self.state.lock().closed_with = Some(cancelled);
+        self.close_done.notify_all();
         cancelled
     }
 }
@@ -471,9 +491,11 @@ pub(crate) fn open_fleet(
                 active: 0,
                 threads: Vec::new(),
                 pending_cancels: 0,
+                closed_with: None,
             }),
             idle: Condvar::new(),
             cancels_done: Condvar::new(),
+            close_done: Condvar::new(),
             max_concurrency,
             slots: Condvar::new(),
         }),
@@ -485,10 +507,12 @@ pub(crate) fn open_fleet(
 
 /// Close a fleet handle: cancel its running jobs, wait until every handler has returned, call `on_close`
 /// and release the job store. The number of running jobs it cancelled; `None` when the handle is not an
-/// open fleet (unknown, or closed by an earlier call).
+/// open fleet (unknown, or whose close has finished). The handle stays registered until the close is over, so
+/// a second close that arrives meanwhile waits for it and answers the same.
 pub(super) fn close_fleet(reg: &UniversalHandleRegistry, handle: &str) -> Option<usize> {
-    let (_, fleet) = reg.async_fleets.remove(handle)?;
+    let fleet = reg.async_fleets.get(handle)?.value().clone();
     let cancelled = fleet.shutdown();
+    reg.async_fleets.remove(handle);
     reg.async_jobs.remove(fleet.store_handle());
     Some(cancelled)
 }
@@ -1360,6 +1384,82 @@ mod tests {
         canceller.join().unwrap();
         closer.join().unwrap();
         assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_second_close_while_the_first_is_closing_waits_and_answers_the_same() {
+        // The cancel host call blocks, so the first close is still closing when the second arrives.
+        let (entered_tx, entered_rx) = mpsc::channel::<()>();
+        let entered_tx = Mutex::new(entered_tx);
+        let release: Arc<(Mutex<bool>, Condvar)> = Arc::default();
+        let gate = release.clone();
+        let cancel_seen = Arc::new(AtomicBool::new(false));
+        let seen = cancel_seen.clone();
+        let job_started = Arc::new(AtomicBool::new(false));
+        let started = job_started.clone();
+        let fixture = Arc::new(
+            open(json!({"subagents": ["slow"]}), move |name, _| {
+                if name == CANCEL_HANDLER {
+                    seen.store(true, Ordering::SeqCst);
+                    let _ = entered_tx.lock().send(());
+                    let (flag, cv) = &*gate;
+                    let mut open = flag.lock();
+                    while !*open {
+                        cv.wait(&mut open);
+                    }
+                    return Ok(json!(null));
+                }
+                started.store(true, Ordering::SeqCst);
+                while !seen.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err("context canceled".into())
+            })
+            .unwrap(),
+        );
+        fixture.launch("slow", "long");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !job_started.load(Ordering::SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the job reached the host"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let first = {
+            let fixture = fixture.clone();
+            std::thread::spawn(move || fixture.op("async_fleet.close", json!({})).unwrap())
+        };
+        entered_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the close reached the host");
+        let (done_tx, done_rx) = mpsc::channel::<Value>();
+        let second = {
+            let fixture = fixture.clone();
+            std::thread::spawn(move || {
+                let _ = done_tx.send(fixture.op("async_fleet.close", json!({})).unwrap());
+            })
+        };
+        assert!(
+            done_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+            "the second close returned while the first was still closing"
+        );
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 0);
+        *release.0.lock() = true;
+        release.1.notify_all();
+        let answer = first.join().unwrap();
+        assert_eq!(answer, json!({"closed": true, "cancelled": 1}));
+        assert_eq!(
+            done_rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            answer
+        );
+        second.join().unwrap();
+        assert_eq!(fixture.closed.load(Ordering::SeqCst), 1);
+        // Once the close is over the handle is gone.
+        assert_eq!(
+            fixture.op("async_fleet.close", json!({})).unwrap(),
+            json!({"closed": false, "cancelled": 0})
+        );
     }
 
     #[test]

@@ -13,6 +13,7 @@ import java.util.*;
  * @param configText Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)
  * @param expectedArtifacts Used with artifact_barrier (absent = [])
  * @param handles Native handle fields of the request (null = not attached)
+ * @param hasPolicyEngine The run is given a policy engine: it answers the data policy, so a data_policy_handle in handles is not sent.
  * @param hostModelOptions Options of a host model provider (used only when the host serves the model)
  * @param hostModelProvider The host model object is a host model provider whose options are sent as the model options
  * @param maxArtifactRetries Used with artifact_barrier when not null
@@ -20,7 +21,7 @@ import java.util.*;
  * @param modelConfig The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model
  * @param modelTimeoutOverride Positive finite seconds applied to a single-provider or default model configuration; validated as runner.options.validate timeout_seconds
  * @param speculativeDraftModel The host serves a speculative draft model (the request gets {"host": true})
- * @param tools Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged
+ * @param tools Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged The host's tools are sorted by name (stable).
  */
 public record AgentHostRunnerPrepareRequest(
     @JsonProperty("artifact_barrier") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean artifactBarrier,
@@ -28,6 +29,7 @@ public record AgentHostRunnerPrepareRequest(
     @JsonProperty("config_text") @JsonInclude(JsonInclude.Include.NON_NULL) String configText,
     @JsonProperty("expected_artifacts") @JsonInclude(JsonInclude.Include.NON_NULL) List<Object> expectedArtifacts,
     @JsonProperty("handles") @JsonInclude(JsonInclude.Include.NON_NULL) AgentHostRunnerPrepareRequestHandles handles,
+    @JsonProperty("has_policy_engine") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean hasPolicyEngine,
     @JsonProperty("host_model_options") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, Object> hostModelOptions,
     @JsonProperty("host_model_provider") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean hostModelProvider,
     @JsonProperty("max_artifact_retries") @JsonInclude(JsonInclude.Include.NON_NULL) Object maxArtifactRetries,
@@ -58,6 +60,7 @@ public record AgentHostRunnerPrepareRequest(
     $b.configText = configText;
     $b.expectedArtifacts = expectedArtifacts;
     $b.handles = handles;
+    $b.hasPolicyEngine = hasPolicyEngine;
     $b.hostModelOptions = hostModelOptions;
     $b.hostModelProvider = hostModelProvider;
     $b.maxArtifactRetries = maxArtifactRetries;
@@ -76,6 +79,7 @@ public record AgentHostRunnerPrepareRequest(
     private String configText;
     private List<Object> expectedArtifacts;
     private AgentHostRunnerPrepareRequestHandles handles;
+    private Boolean hasPolicyEngine;
     private Map<String, Object> hostModelOptions;
     private Boolean hostModelProvider;
     private Object maxArtifactRetries;
@@ -139,6 +143,17 @@ public record AgentHostRunnerPrepareRequest(
      */
     public Builder handles(AgentHostRunnerPrepareRequestHandles value) {
       this.handles = value;
+      return this;
+    }
+
+    /**
+     * Sets hasPolicyEngine.
+     *
+     * @param value The run is given a policy engine: it answers the data policy, so a data_policy_handle in handles is not sent.
+     * @return this builder
+     */
+    public Builder hasPolicyEngine(Boolean value) {
+      this.hasPolicyEngine = value;
       return this;
     }
 
@@ -222,7 +237,7 @@ public record AgentHostRunnerPrepareRequest(
     /**
      * Sets tools.
      *
-     * @param value Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged
+     * @param value Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged The host's tools are sorted by name (stable).
      * @return this builder
      */
     public Builder tools(List<Map<String, Object>> value) {
@@ -236,7 +251,7 @@ public record AgentHostRunnerPrepareRequest(
      * @return the value
      */
     public AgentHostRunnerPrepareRequest build() {
-      return new AgentHostRunnerPrepareRequest(artifactBarrier, config, configText, expectedArtifacts, handles, hostModelOptions, hostModelProvider, maxArtifactRetries, maxTurns, modelConfig, modelTimeoutOverride, speculativeDraftModel, tools);
+      return new AgentHostRunnerPrepareRequest(artifactBarrier, config, configText, expectedArtifacts, handles, hasPolicyEngine, hostModelOptions, hostModelProvider, maxArtifactRetries, maxTurns, modelConfig, modelTimeoutOverride, speculativeDraftModel, tools);
     }
   }
 }

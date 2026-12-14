@@ -733,6 +733,7 @@ type AgentRequest struct {
 	Guardrails                       *AgentRunRequestGuardrails
 	History                          []ChatMessage
 	HostSubagents                    []AgentRunRequestHostSubagentsItem
+	HostWarnings                     []string
 	InheritedSourceData              map[string]string
 	InitialSourceData                map[string]string
 	Instructions                     *string
@@ -828,6 +829,7 @@ func (r *AgentRequest) wire() AgentRunRequest {
 		Guardrails:                       r.Guardrails,
 		History:                          r.History,
 		HostSubagents:                    r.HostSubagents,
+		HostWarnings:                     r.HostWarnings,
 		InheritedSourceData:              r.InheritedSourceData,
 		InitialSourceData:                r.InitialSourceData,
 		Instructions:                     r.Instructions,

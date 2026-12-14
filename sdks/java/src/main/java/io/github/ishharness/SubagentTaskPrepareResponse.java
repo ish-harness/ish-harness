@@ -9,13 +9,19 @@ import java.util.*;
  * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
  *
  * @param contextKeys the context_keys member (optional)
+ * @param inheritedSourceData the inherited_source_data member (optional)
+ * @param passContext the pass_context member (optional)
  * @param prompt the prompt member
+ * @param run the run member (optional)
  * @param sourceData the source_data member
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SubagentTaskPrepareResponse(
     @JsonProperty("context_keys") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> contextKeys,
+    @JsonProperty("inherited_source_data") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, String> inheritedSourceData,
+    @JsonProperty("pass_context") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean passContext,
     @JsonProperty("prompt") @JsonInclude(JsonInclude.Include.ALWAYS) String prompt,
+    @JsonProperty("run") @JsonInclude(JsonInclude.Include.NON_NULL) SubagentTaskPrepareResponseRun run,
     @JsonProperty("source_data") @JsonInclude(JsonInclude.Include.ALWAYS) Map<String, String> sourceData
 ) {
   /**
@@ -35,7 +41,10 @@ public record SubagentTaskPrepareResponse(
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.contextKeys = contextKeys;
+    $b.inheritedSourceData = inheritedSourceData;
+    $b.passContext = passContext;
     $b.prompt = prompt;
+    $b.run = run;
     $b.sourceData = sourceData;
     return $b;
   }
@@ -43,7 +52,10 @@ public record SubagentTaskPrepareResponse(
   /** Builder of {@link SubagentTaskPrepareResponse}. */
   public static final class Builder {
     private List<String> contextKeys;
+    private Map<String, String> inheritedSourceData;
+    private Boolean passContext;
     private String prompt = "";
+    private SubagentTaskPrepareResponseRun run;
     private Map<String, String> sourceData = Map.of();
 
     private Builder() {}
@@ -60,6 +72,28 @@ public record SubagentTaskPrepareResponse(
     }
 
     /**
+     * Sets inheritedSourceData.
+     *
+     * @param value the inherited_source_data member (optional)
+     * @return this builder
+     */
+    public Builder inheritedSourceData(Map<String, String> value) {
+      this.inheritedSourceData = value;
+      return this;
+    }
+
+    /**
+     * Sets passContext.
+     *
+     * @param value the pass_context member (optional)
+     * @return this builder
+     */
+    public Builder passContext(Boolean value) {
+      this.passContext = value;
+      return this;
+    }
+
+    /**
      * Sets prompt.
      *
      * @param value the prompt member
@@ -67,6 +101,17 @@ public record SubagentTaskPrepareResponse(
      */
     public Builder prompt(String value) {
       this.prompt = value;
+      return this;
+    }
+
+    /**
+     * Sets run.
+     *
+     * @param value the run member (optional)
+     * @return this builder
+     */
+    public Builder run(SubagentTaskPrepareResponseRun value) {
+      this.run = value;
       return this;
     }
 
@@ -87,7 +132,7 @@ public record SubagentTaskPrepareResponse(
      * @return the value
      */
     public SubagentTaskPrepareResponse build() {
-      return new SubagentTaskPrepareResponse(contextKeys, prompt, sourceData);
+      return new SubagentTaskPrepareResponse(contextKeys, inheritedSourceData, passContext, prompt, run, sourceData);
     }
   }
 }

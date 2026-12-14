@@ -66,14 +66,4 @@ final class PermissionsHandle implements AutoCloseable {
   public PermissionsExplainFileToolResponse explainFileTool(PermissionsExplainFileToolRequest req) {
     return client.permissionsExplainFileTool(req.toBuilder().handle(id).build());
   }
-
-  /** Calls 'permissions.remove' with this handle. */
-  public PermissionsRemoveResponse remove(PermissionsRemoveRequest req) {
-    return client.permissionsRemove(req.toBuilder().handle(id).build());
-  }
-
-  /** Calls 'permissions.remove' with this handle and no other member. */
-  public PermissionsRemoveResponse remove() {
-    return remove(PermissionsRemoveRequest.builder().build());
-  }
 }

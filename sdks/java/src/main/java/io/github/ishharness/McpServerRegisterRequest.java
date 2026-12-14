@@ -8,12 +8,14 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
- * @param descriptor The entry's descriptor; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template).
+ * @param descriptor The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins.
+ * @param handle mcp_server handle of mcp.server.create.
  * @param hasHandler Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one.
  * @param kind tool, resource, template or prompt; Rust refuses any other value.
  */
 public record McpServerRegisterRequest(
     @JsonProperty("descriptor") @JsonInclude(JsonInclude.Include.ALWAYS) Object descriptor,
+    @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
     @JsonProperty("has_handler") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean hasHandler,
     @JsonProperty("kind") @JsonInclude(JsonInclude.Include.ALWAYS) String kind
 ) {
@@ -34,6 +36,7 @@ public record McpServerRegisterRequest(
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.descriptor = descriptor;
+    $b.handle = handle;
     $b.hasHandler = hasHandler;
     $b.kind = kind;
     return $b;
@@ -42,6 +45,7 @@ public record McpServerRegisterRequest(
   /** Builder of {@link McpServerRegisterRequest}. */
   public static final class Builder {
     private Object descriptor;
+    private String handle = "";
     private Boolean hasHandler;
     private String kind = "";
 
@@ -50,11 +54,22 @@ public record McpServerRegisterRequest(
     /**
      * Sets descriptor.
      *
-     * @param value The entry's descriptor; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template).
+     * @param value The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins.
      * @return this builder
      */
     public Builder descriptor(Object value) {
       this.descriptor = value;
+      return this;
+    }
+
+    /**
+     * Sets handle.
+     *
+     * @param value mcp_server handle of mcp.server.create.
+     * @return this builder
+     */
+    public Builder handle(String value) {
+      this.handle = value;
       return this;
     }
 
@@ -86,7 +101,7 @@ public record McpServerRegisterRequest(
      * @return the value
      */
     public McpServerRegisterRequest build() {
-      return new McpServerRegisterRequest(descriptor, hasHandler, kind);
+      return new McpServerRegisterRequest(descriptor, handle, hasHandler, kind);
     }
   }
 }

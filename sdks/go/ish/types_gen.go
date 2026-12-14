@@ -649,6 +649,7 @@ type AgentHostRunnerPrepareRequest struct {
 	ConfigText            *string                               `json:"config_text,omitzero"`
 	ExpectedArtifacts     []any                                 `json:"expected_artifacts,omitzero"`
 	Handles               *AgentHostRunnerPrepareRequestHandles `json:"handles,omitzero"`
+	HasPolicyEngine       *bool                                 `json:"has_policy_engine,omitzero"`
 	HostModelOptions      map[string]any                        `json:"host_model_options,omitzero"`
 	HostModelProvider     *bool                                 `json:"host_model_provider,omitzero"`
 	MaxArtifactRetries    any                                   `json:"max_artifact_retries,omitzero"`
@@ -669,7 +670,7 @@ type AgentHostRunnerPrepareResponse struct {
 	HostModel bool           `json:"host_model"`
 	Request   map[string]any `json:"request"`
 	ToolNames []any          `json:"tool_names"`
-	Warnings  []string       `json:"warnings,omitzero"`
+	Warnings  []string       `json:"warnings"`
 }
 
 func (v *AgentHostRunnerPrepareResponse) UnmarshalJSON(data []byte) error {
@@ -700,10 +701,77 @@ func (v *AgentOptionsValidateResponse) UnmarshalJSON(data []byte) error {
 	return decodeJSON(data, (*plain)(v))
 }
 
+// AgentRequestComposeRequestHostContext is generated from the Rust JSON Schema.
+type AgentRequestComposeRequestHostContext struct {
+	Handle     string  `json:"handle"`
+	StorageDir *string `json:"storage_dir,omitzero"`
+}
+
+func (v *AgentRequestComposeRequestHostContext) UnmarshalJSON(data []byte) error {
+	type plain AgentRequestComposeRequestHostContext
+	return decodeStrict(data, (*plain)(v))
+}
+
+// AgentRequestComposeRequestHostModelArgumentsItem is generated from the Rust JSON Schema.
+type AgentRequestComposeRequestHostModelArgumentsItem struct {
+	Config       bool   `json:"config"`
+	Field        string `json:"field"`
+	HostProvider bool   `json:"host_provider"`
+}
+
+func (v *AgentRequestComposeRequestHostModelArgumentsItem) UnmarshalJSON(data []byte) error {
+	type plain AgentRequestComposeRequestHostModelArgumentsItem
+	return decodeStrict(data, (*plain)(v))
+}
+
+type AgentRequestComposeRequestHostPrimitivesItemKind string
+
+const (
+	AgentRequestComposeRequestHostPrimitivesItemKindTool               AgentRequestComposeRequestHostPrimitivesItemKind = "tool"
+	AgentRequestComposeRequestHostPrimitivesItemKindWorkflow           AgentRequestComposeRequestHostPrimitivesItemKind = "workflow"
+	AgentRequestComposeRequestHostPrimitivesItemKindSubagentDefinition AgentRequestComposeRequestHostPrimitivesItemKind = "subagent_definition"
+	AgentRequestComposeRequestHostPrimitivesItemKindHostSubagent       AgentRequestComposeRequestHostPrimitivesItemKind = "host_subagent"
+	AgentRequestComposeRequestHostPrimitivesItemKindOther              AgentRequestComposeRequestHostPrimitivesItemKind = "other"
+)
+
+// AgentRequestComposeRequestHostPrimitivesItem is generated from the Rust JSON Schema.
+type AgentRequestComposeRequestHostPrimitivesItem struct {
+	AcceptsContext *bool                                            `json:"accepts_context,omitzero"`
+	AgentName      *string                                          `json:"agent_name,omitzero"`
+	Descriptor     map[string]any                                   `json:"descriptor,omitzero"`
+	FunctionName   *string                                          `json:"function_name,omitzero"`
+	HasAgent       *bool                                            `json:"has_agent,omitzero"`
+	HasExecutor    *bool                                            `json:"has_executor,omitzero"`
+	Kind           AgentRequestComposeRequestHostPrimitivesItemKind `json:"kind"`
+	Name           *string                                          `json:"name,omitzero"`
+}
+
+func (v *AgentRequestComposeRequestHostPrimitivesItem) UnmarshalJSON(data []byte) error {
+	type plain AgentRequestComposeRequestHostPrimitivesItem
+	return decodeStrict(data, (*plain)(v))
+}
+
+// AgentRequestComposeRequestHost is generated from the Rust JSON Schema.
+type AgentRequestComposeRequestHost struct {
+	AmbientDelegation    any                                                `json:"ambient_delegation,omitzero"`
+	Context              *AgentRequestComposeRequestHostContext             `json:"context,omitzero"`
+	Handles              map[string]string                                  `json:"handles,omitzero"`
+	ModelArguments       []AgentRequestComposeRequestHostModelArgumentsItem `json:"model_arguments,omitzero"`
+	ModelProviderOptions map[string]any                                     `json:"model_provider_options,omitzero"`
+	PersistenceHooks     []string                                           `json:"persistence_hooks,omitzero"`
+	Primitives           []AgentRequestComposeRequestHostPrimitivesItem     `json:"primitives,omitzero"`
+}
+
+func (v *AgentRequestComposeRequestHost) UnmarshalJSON(data []byte) error {
+	type plain AgentRequestComposeRequestHost
+	return decodeStrict(data, (*plain)(v))
+}
+
 // AgentRequestComposeRequest is generated from the Rust JSON Schema.
 type AgentRequestComposeRequest struct {
-	Planner map[string]any `json:"planner,omitzero"`
-	Request map[string]any `json:"request"`
+	Host    *AgentRequestComposeRequestHost `json:"host,omitzero"`
+	Planner map[string]any                  `json:"planner,omitzero"`
+	Request map[string]any                  `json:"request"`
 }
 
 func (v *AgentRequestComposeRequest) UnmarshalJSON(data []byte) error {
@@ -711,11 +779,32 @@ func (v *AgentRequestComposeRequest) UnmarshalJSON(data []byte) error {
 	return decodeStrict(data, (*plain)(v))
 }
 
+type AgentRequestComposeResponseSubagentRunsItemRun string
+
+const (
+	AgentRequestComposeResponseSubagentRunsItemRunExecute AgentRequestComposeResponseSubagentRunsItemRun = "execute"
+	AgentRequestComposeResponseSubagentRunsItemRunAgent   AgentRequestComposeResponseSubagentRunsItemRun = "agent"
+)
+
+// AgentRequestComposeResponseSubagentRunsItem is generated from the Rust JSON Schema.
+type AgentRequestComposeResponseSubagentRunsItem struct {
+	AcceptsContext bool                                           `json:"accepts_context"`
+	Name           string                                         `json:"name"`
+	Run            AgentRequestComposeResponseSubagentRunsItemRun `json:"run"`
+}
+
+func (v *AgentRequestComposeResponseSubagentRunsItem) UnmarshalJSON(data []byte) error {
+	type plain AgentRequestComposeResponseSubagentRunsItem
+	return decodeJSON(data, (*plain)(v))
+}
+
 // AgentRequestComposeResponse is generated from the Rust JSON Schema.
 type AgentRequestComposeResponse struct {
-	ContextToolNames  []string       `json:"context_tool_names"`
-	HostSubagentNames []string       `json:"host_subagent_names"`
-	Request           map[string]any `json:"request"`
+	ContextToolNames  []string                                      `json:"context_tool_names"`
+	HostSubagentNames []string                                      `json:"host_subagent_names"`
+	PrimitiveOrder    []string                                      `json:"primitive_order"`
+	Request           map[string]any                                `json:"request"`
+	SubagentRuns      []AgentRequestComposeResponseSubagentRunsItem `json:"subagent_runs"`
 }
 
 func (v *AgentRequestComposeResponse) UnmarshalJSON(data []byte) error {
@@ -723,59 +812,23 @@ func (v *AgentRequestComposeResponse) UnmarshalJSON(data []byte) error {
 	return decodeJSON(data, (*plain)(v))
 }
 
-// AgentRequestPlanRequestContextProjectionsItem is generated from the Rust JSON Schema.
-type AgentRequestPlanRequestContextProjectionsItem struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+// AgentRequestLayerRequest is generated from the Rust JSON Schema.
+type AgentRequestLayerRequest struct {
+	Layers []map[string]any `json:"layers"`
 }
 
-func (v *AgentRequestPlanRequestContextProjectionsItem) UnmarshalJSON(data []byte) error {
-	type plain AgentRequestPlanRequestContextProjectionsItem
+func (v *AgentRequestLayerRequest) UnmarshalJSON(data []byte) error {
+	type plain AgentRequestLayerRequest
 	return decodeStrict(data, (*plain)(v))
 }
 
-// AgentRequestPlanRequest is generated from the Rust JSON Schema.
-type AgentRequestPlanRequest struct {
-	AgentName           *string                                         `json:"agent_name,omitzero"`
-	CatalogFormat       *string                                         `json:"catalog_format,omitzero"`
-	ContextDefaultKey   *string                                         `json:"context_default_key,omitzero"`
-	ContextHandle       *string                                         `json:"context_handle,omitzero"`
-	ContextHostEntries  []map[string]any                                `json:"context_host_entries,omitzero"`
-	ContextKeys         []string                                        `json:"context_keys,omitzero"`
-	ContextProjections  []AgentRequestPlanRequestContextProjectionsItem `json:"context_projections,omitzero"`
-	ContextPrompt       *string                                         `json:"context_prompt,omitzero"`
-	ContextStorageDir   *string                                         `json:"context_storage_dir,omitzero"`
-	ContextTools        []map[string]any                                `json:"context_tools,omitzero"`
-	HostSubagents       []map[string]any                                `json:"host_subagents,omitzero"`
-	Instructions        *string                                         `json:"instructions,omitzero"`
-	MaxActiveSkills     *int64                                          `json:"max_active_skills,omitzero"`
-	MaxSkillPromptItems *int64                                          `json:"max_skill_prompt_items,omitzero"`
-	OrderHostTools      *bool                                           `json:"order_host_tools,omitzero"`
-	SkillCatalogHandle  *string                                         `json:"skill_catalog_handle,omitzero"`
-	SkillPrompt         *string                                         `json:"skill_prompt,omitzero"`
-	Subagents           []map[string]any                                `json:"subagents,omitzero"`
-	SystemPrompt        *string                                         `json:"system_prompt,omitzero"`
-	Tools               []map[string]any                                `json:"tools,omitzero"`
-	Workflows           []map[string]any                                `json:"workflows,omitzero"`
+// AgentRequestLayerResponse is generated from the Rust JSON Schema.
+type AgentRequestLayerResponse struct {
+	Request map[string]any `json:"request"`
 }
 
-func (v *AgentRequestPlanRequest) UnmarshalJSON(data []byte) error {
-	type plain AgentRequestPlanRequest
-	return decodeStrict(data, (*plain)(v))
-}
-
-// AgentRequestPlanResponse is generated from the Rust JSON Schema.
-type AgentRequestPlanResponse struct {
-	ContextToolNames  []string         `json:"context_tool_names"`
-	HostSubagentNames []string         `json:"host_subagent_names"`
-	HostToolOrder     []string         `json:"host_tool_order,omitzero"`
-	Subagents         []map[string]any `json:"subagents"`
-	SystemPrompt      string           `json:"system_prompt"`
-	Tools             []map[string]any `json:"tools"`
-}
-
-func (v *AgentRequestPlanResponse) UnmarshalJSON(data []byte) error {
-	type plain AgentRequestPlanResponse
+func (v *AgentRequestLayerResponse) UnmarshalJSON(data []byte) error {
+	type plain AgentRequestLayerResponse
 	return decodeJSON(data, (*plain)(v))
 }
 
@@ -1365,6 +1418,7 @@ type AgentRunRequest struct {
 	History                          []ChatMessage                           `json:"history,omitzero"`
 	HostPersistence                  any                                     `json:"host_persistence,omitzero"`
 	HostSubagents                    []AgentRunRequestHostSubagentsItem      `json:"host_subagents,omitzero"`
+	HostWarnings                     []string                                `json:"host_warnings,omitzero"`
 	InheritedSourceData              map[string]string                       `json:"inherited_source_data,omitzero"`
 	InitialSourceData                map[string]string                       `json:"initial_source_data,omitzero"`
 	Instructions                     *string                                 `json:"instructions,omitzero"`
@@ -1417,7 +1471,7 @@ type AgentRunRequest struct {
 	Extra                            map[string]any                          `json:"-"`
 }
 
-var agentRunRequestKeys = []string{"agent_name", "approved_actions", "artifact_barrier", "auto_virtualize", "blob_table_handle", "cache_write_cost_per_million_tokens", "cached_prompt_cost_per_million_tokens", "catalog_format", "checkpoint_run_id", "circuit_breaker_threshold", "compaction_turn_threshold", "completion_cost_per_million_tokens", "context_compaction", "context_default_key", "context_handle", "context_host_entries", "context_keys", "context_offload", "context_projections", "context_prompt", "context_storage_dir", "context_tools", "context_window_tokens", "cost_rate_provenance", "data_plane_policy", "data_policy_handle", "delegation", "enable_circuit_breaker", "execution_fingerprint", "expected_artifacts", "guardrails", "history", "host_persistence", "host_subagents", "inherited_source_data", "initial_source_data", "instructions", "known_secrets", "lifecycle_observers", "max_active_skills", "max_artifact_retries", "max_cost_usd", "max_depth", "max_skill_prompt_items", "max_total_tokens", "max_turns", "max_unfolded_calls", "model", "object_table_handle", "on_budget_exceeded", "pass_by_reference", "persistence_handle", "preset", "prompt_cost_per_million_tokens", "reasoning_effort", "registered_tools", "resolve_source_data_in_rust", "resume_checkpoint", "sanitize_literal_arguments", "secret_masker_handle", "session_id", "skill_catalog_handle", "skill_prompt", "skip_rust_deref", "sovereign", "speculative_draft_model", "speculative_gate", "stream_handle", "structured_output_retries", "structured_output_schema", "subagents", "system_prompt", "timeout", "tombstone_observations", "tombstone_threshold", "tool_errors", "tools", "trace_context", "trace_id", "user_prompt", "virtualize_threshold", "worker_id", "workflows"}
+var agentRunRequestKeys = []string{"agent_name", "approved_actions", "artifact_barrier", "auto_virtualize", "blob_table_handle", "cache_write_cost_per_million_tokens", "cached_prompt_cost_per_million_tokens", "catalog_format", "checkpoint_run_id", "circuit_breaker_threshold", "compaction_turn_threshold", "completion_cost_per_million_tokens", "context_compaction", "context_default_key", "context_handle", "context_host_entries", "context_keys", "context_offload", "context_projections", "context_prompt", "context_storage_dir", "context_tools", "context_window_tokens", "cost_rate_provenance", "data_plane_policy", "data_policy_handle", "delegation", "enable_circuit_breaker", "execution_fingerprint", "expected_artifacts", "guardrails", "history", "host_persistence", "host_subagents", "host_warnings", "inherited_source_data", "initial_source_data", "instructions", "known_secrets", "lifecycle_observers", "max_active_skills", "max_artifact_retries", "max_cost_usd", "max_depth", "max_skill_prompt_items", "max_total_tokens", "max_turns", "max_unfolded_calls", "model", "object_table_handle", "on_budget_exceeded", "pass_by_reference", "persistence_handle", "preset", "prompt_cost_per_million_tokens", "reasoning_effort", "registered_tools", "resolve_source_data_in_rust", "resume_checkpoint", "sanitize_literal_arguments", "secret_masker_handle", "session_id", "skill_catalog_handle", "skill_prompt", "skip_rust_deref", "sovereign", "speculative_draft_model", "speculative_gate", "stream_handle", "structured_output_retries", "structured_output_schema", "subagents", "system_prompt", "timeout", "tombstone_observations", "tombstone_threshold", "tool_errors", "tools", "trace_context", "trace_id", "user_prompt", "virtualize_threshold", "worker_id", "workflows"}
 
 func (v AgentRunRequest) MarshalJSON() ([]byte, error) {
 	type plain AgentRunRequest
@@ -1476,10 +1530,11 @@ type AgentRunResponse struct {
 	TotalCostUsd     float64                           `json:"total_cost_usd"`
 	TotalTokens      int64                             `json:"total_tokens"`
 	TraceId          string                            `json:"trace_id"`
+	Warnings         []string                          `json:"warnings,omitzero"`
 	Extra            map[string]any                    `json:"-"`
 }
 
-var agentRunResponseKeys = []string{"completion_tokens", "content", "cost_is_estimate", "data", "duration_ms", "history", "model_usages", "prompt_tokens", "tool_calls_count", "total_cost_usd", "total_tokens", "trace_id"}
+var agentRunResponseKeys = []string{"completion_tokens", "content", "cost_is_estimate", "data", "duration_ms", "history", "model_usages", "prompt_tokens", "tool_calls_count", "total_cost_usd", "total_tokens", "trace_id", "warnings"}
 
 func (v AgentRunResponse) MarshalJSON() ([]byte, error) {
 	type plain AgentRunResponse
@@ -1500,7 +1555,8 @@ func (v *AgentRunResponse) UnmarshalJSON(data []byte) error {
 
 // AgentStreamAdvanceRequest is generated from the Rust JSON Schema.
 type AgentStreamAdvanceRequest struct {
-	Stream string `json:"stream"`
+	Demanded *bool  `json:"demanded,omitzero"`
+	Stream   string `json:"stream"`
 }
 
 func (v *AgentStreamAdvanceRequest) UnmarshalJSON(data []byte) error {
@@ -1510,7 +1566,8 @@ func (v *AgentStreamAdvanceRequest) UnmarshalJSON(data []byte) error {
 
 // AgentStreamAdvanceResponse is generated from the Rust JSON Schema.
 type AgentStreamAdvanceResponse struct {
-	Event map[string]any `json:"event"`
+	Event   map[string]any `json:"event"`
+	Pending *int64         `json:"pending,omitzero"`
 }
 
 func (v *AgentStreamAdvanceResponse) UnmarshalJSON(data []byte) error {
@@ -1562,6 +1619,28 @@ type AgentStreamCloseResponse struct {
 
 func (v *AgentStreamCloseResponse) UnmarshalJSON(data []byte) error {
 	type plain AgentStreamCloseResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// AgentStreamDemandRequest is generated from the Rust JSON Schema.
+type AgentStreamDemandRequest struct {
+	N      int64  `json:"n"`
+	Stream string `json:"stream"`
+}
+
+func (v *AgentStreamDemandRequest) UnmarshalJSON(data []byte) error {
+	type plain AgentStreamDemandRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// AgentStreamDemandResponse is generated from the Rust JSON Schema.
+type AgentStreamDemandResponse struct {
+	Pending   int64 `json:"pending"`
+	Requested int64 `json:"requested"`
+}
+
+func (v *AgentStreamDemandResponse) UnmarshalJSON(data []byte) error {
+	type plain AgentStreamDemandResponse
 	return decodeJSON(data, (*plain)(v))
 }
 
@@ -2609,7 +2688,8 @@ func (v *AsyncFleetCloseRequest) UnmarshalJSON(data []byte) error {
 
 // AsyncFleetCloseResponse is generated from the Rust JSON Schema.
 type AsyncFleetCloseResponse struct {
-	Closed bool `json:"closed"`
+	Cancelled int64 `json:"cancelled"`
+	Closed    bool  `json:"closed"`
 }
 
 func (v *AsyncFleetCloseResponse) UnmarshalJSON(data []byte) error {
@@ -8128,41 +8208,6 @@ func (v *EventsDurableMailboxClaimResponse) UnmarshalJSON(data []byte) error {
 	return decodeJSON(data, (*plain)(v))
 }
 
-// EventsDurableMailboxCloseRequest is generated from the Rust JSON Schema.
-type EventsDurableMailboxCloseRequest struct {
-	Handle string `json:"handle"`
-}
-
-func (v *EventsDurableMailboxCloseRequest) UnmarshalJSON(data []byte) error {
-	type plain EventsDurableMailboxCloseRequest
-	return decodeStrict(data, (*plain)(v))
-}
-
-// EventsDurableMailboxCloseResponse is generated from the Rust JSON Schema.
-type EventsDurableMailboxCloseResponse struct {
-	Closed bool           `json:"closed"`
-	Extra  map[string]any `json:"-"`
-}
-
-var eventsDurableMailboxCloseResponseKeys = []string{"closed"}
-
-func (v EventsDurableMailboxCloseResponse) MarshalJSON() ([]byte, error) {
-	type plain EventsDurableMailboxCloseResponse
-	return marshalWithExtra(plain(v), v.Extra)
-}
-
-func (v *EventsDurableMailboxCloseResponse) UnmarshalJSON(data []byte) error {
-	type plain EventsDurableMailboxCloseResponse
-	var p plain
-	extra, err := unmarshalWithExtra(data, &p, eventsDurableMailboxCloseResponseKeys)
-	if err != nil {
-		return err
-	}
-	*v = EventsDurableMailboxCloseResponse(p)
-	v.Extra = extra
-	return nil
-}
-
 // EventsDurableMailboxOpenRequest is generated from the Rust JSON Schema.
 type EventsDurableMailboxOpenRequest struct {
 	MaxMessageBytes       *int64  `json:"max_message_bytes,omitzero"`
@@ -9124,6 +9169,54 @@ func (v *HostOptionsValidateResponse) UnmarshalJSON(data []byte) error {
 	return decodeJSON(data, (*plain)(v))
 }
 
+type HostStateRequireRequestState string
+
+const (
+	HostStateRequireRequestStateClosed         HostStateRequireRequestState = "closed"
+	HostStateRequireRequestStateMissing        HostStateRequireRequestState = "missing"
+	HostStateRequireRequestStateNotRegistered  HostStateRequireRequestState = "not_registered"
+	HostStateRequireRequestStateNotImplemented HostStateRequireRequestState = "not_implemented"
+	HostStateRequireRequestStateUnknown        HostStateRequireRequestState = "unknown"
+)
+
+type HostStateRequireRequestSubject string
+
+const (
+	HostStateRequireRequestSubjectClient            HostStateRequireRequestSubject = "client"
+	HostStateRequireRequestSubjectRunner            HostStateRequireRequestSubject = "runner"
+	HostStateRequireRequestSubjectStream            HostStateRequireRequestSubject = "stream"
+	HostStateRequireRequestSubjectHttpStream        HostStateRequireRequestSubject = "http_stream"
+	HostStateRequireRequestSubjectHandle            HostStateRequireRequestSubject = "handle"
+	HostStateRequireRequestSubjectHandler           HostStateRequireRequestSubject = "handler"
+	HostStateRequireRequestSubjectTool              HostStateRequireRequestSubject = "tool"
+	HostStateRequireRequestSubjectWorkflowStep      HostStateRequireRequestSubject = "workflow_step"
+	HostStateRequireRequestSubjectWorkflowStepStore HostStateRequireRequestSubject = "workflow_step_store"
+	HostStateRequireRequestSubjectSubagent          HostStateRequireRequestSubject = "subagent"
+	HostStateRequireRequestSubjectHostPersistence   HostStateRequireRequestSubject = "host_persistence"
+	HostStateRequireRequestSubjectStorageConnector  HostStateRequireRequestSubject = "storage_connector"
+)
+
+// HostStateRequireRequest is generated from the Rust JSON Schema.
+type HostStateRequireRequest struct {
+	Name    *string                        `json:"name,omitzero"`
+	State   HostStateRequireRequestState   `json:"state"`
+	Subject HostStateRequireRequestSubject `json:"subject"`
+}
+
+func (v *HostStateRequireRequest) UnmarshalJSON(data []byte) error {
+	type plain HostStateRequireRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// HostStateRequireResponse is generated from the Rust JSON Schema.
+type HostStateRequireResponse struct {
+}
+
+func (v *HostStateRequireResponse) UnmarshalJSON(data []byte) error {
+	type plain HostStateRequireResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
 // HostValueRequireRequest is generated from the Rust JSON Schema.
 type HostValueRequireRequest struct {
 	Kind    string  `json:"kind"`
@@ -9667,6 +9760,52 @@ func (v *McpServerCompleteToolResponse) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// McpServerConfigureRequest is generated from the Rust JSON Schema.
+type McpServerConfigureRequest struct {
+	CatalogPageSize *int64  `json:"catalog_page_size,omitzero"`
+	Handle          string  `json:"handle"`
+	Instructions    *string `json:"instructions,omitzero"`
+	ServerName      *string `json:"server_name,omitzero"`
+	ServerVersion   *string `json:"server_version,omitzero"`
+}
+
+func (v *McpServerConfigureRequest) UnmarshalJSON(data []byte) error {
+	type plain McpServerConfigureRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// McpServerConfigureResponse is generated from the Rust JSON Schema.
+type McpServerConfigureResponse struct {
+}
+
+func (v *McpServerConfigureResponse) UnmarshalJSON(data []byte) error {
+	type plain McpServerConfigureResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// McpServerCreateRequest is generated from the Rust JSON Schema.
+type McpServerCreateRequest struct {
+	CatalogPageSize *int64  `json:"catalog_page_size,omitzero"`
+	Instructions    *string `json:"instructions,omitzero"`
+	ServerName      *string `json:"server_name,omitzero"`
+	ServerVersion   *string `json:"server_version,omitzero"`
+}
+
+func (v *McpServerCreateRequest) UnmarshalJSON(data []byte) error {
+	type plain McpServerCreateRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// McpServerCreateResponse is generated from the Rust JSON Schema.
+type McpServerCreateResponse struct {
+	Handle string `json:"handle"`
+}
+
+func (v *McpServerCreateResponse) UnmarshalJSON(data []byte) error {
+	type plain McpServerCreateResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
 // McpServerDispatchRequest is generated from the Rust JSON Schema.
 type McpServerDispatchRequest struct {
 	CatalogPageSize   *int64           `json:"catalog_page_size,omitzero"`
@@ -9756,15 +9895,8 @@ func (v *McpServerErrorResponse) UnmarshalJSON(data []byte) error {
 
 // McpServerHandleRequest is generated from the Rust JSON Schema.
 type McpServerHandleRequest struct {
-	CatalogPageSize   *int64           `json:"catalog_page_size,omitzero"`
-	Instructions      *string          `json:"instructions,omitzero"`
-	Prompts           []map[string]any `json:"prompts,omitzero"`
-	Request           any              `json:"request"`
-	ResourceTemplates []map[string]any `json:"resource_templates,omitzero"`
-	Resources         []map[string]any `json:"resources,omitzero"`
-	ServerName        *string          `json:"server_name,omitzero"`
-	ServerVersion     *string          `json:"server_version,omitzero"`
-	Tools             []map[string]any `json:"tools,omitzero"`
+	Handle  string `json:"handle"`
+	Request any    `json:"request"`
 }
 
 func (v *McpServerHandleRequest) UnmarshalJSON(data []byte) error {
@@ -9785,6 +9917,7 @@ func (v *McpServerHandleResponse) UnmarshalJSON(data []byte) error {
 // McpServerRegisterRequest is generated from the Rust JSON Schema.
 type McpServerRegisterRequest struct {
 	Descriptor any    `json:"descriptor"`
+	Handle     string `json:"handle"`
 	HasHandler bool   `json:"has_handler"`
 	Kind       string `json:"kind"`
 }
@@ -9796,40 +9929,19 @@ func (v *McpServerRegisterRequest) UnmarshalJSON(data []byte) error {
 
 // McpServerRegisterResponse is generated from the Rust JSON Schema.
 type McpServerRegisterResponse struct {
-	Handler string         `json:"handler"`
-	Extra   map[string]any `json:"-"`
-}
-
-var mcpServerRegisterResponseKeys = []string{"handler"}
-
-func (v McpServerRegisterResponse) MarshalJSON() ([]byte, error) {
-	type plain McpServerRegisterResponse
-	return marshalWithExtra(plain(v), v.Extra)
+	Added   bool   `json:"added"`
+	Handler string `json:"handler"`
 }
 
 func (v *McpServerRegisterResponse) UnmarshalJSON(data []byte) error {
 	type plain McpServerRegisterResponse
-	var p plain
-	extra, err := unmarshalWithExtra(data, &p, mcpServerRegisterResponseKeys)
-	if err != nil {
-		return err
-	}
-	*v = McpServerRegisterResponse(p)
-	v.Extra = extra
-	return nil
+	return decodeJSON(data, (*plain)(v))
 }
 
 // McpServerServeStdioRequest is generated from the Rust JSON Schema.
 type McpServerServeStdioRequest struct {
-	CatalogPageSize   *int64           `json:"catalog_page_size,omitzero"`
-	Instructions      *string          `json:"instructions,omitzero"`
-	MaxLineBytes      *int64           `json:"max_line_bytes,omitzero"`
-	Prompts           []map[string]any `json:"prompts,omitzero"`
-	ResourceTemplates []map[string]any `json:"resource_templates,omitzero"`
-	Resources         []map[string]any `json:"resources,omitzero"`
-	ServerName        *string          `json:"server_name,omitzero"`
-	ServerVersion     *string          `json:"server_version,omitzero"`
-	Tools             []map[string]any `json:"tools,omitzero"`
+	Handle       string `json:"handle"`
+	MaxLineBytes *int64 `json:"max_line_bytes,omitzero"`
 }
 
 func (v *McpServerServeStdioRequest) UnmarshalJSON(data []byte) error {
@@ -9951,26 +10063,6 @@ type McpTransportCallToolResponse struct {
 
 func (v *McpTransportCallToolResponse) UnmarshalJSON(data []byte) error {
 	type plain McpTransportCallToolResponse
-	return decodeJSON(data, (*plain)(v))
-}
-
-// McpTransportCloseRequest is generated from the Rust JSON Schema.
-type McpTransportCloseRequest struct {
-	Handle string `json:"handle"`
-}
-
-func (v *McpTransportCloseRequest) UnmarshalJSON(data []byte) error {
-	type plain McpTransportCloseRequest
-	return decodeStrict(data, (*plain)(v))
-}
-
-// McpTransportCloseResponse is generated from the Rust JSON Schema.
-type McpTransportCloseResponse struct {
-	Closed bool `json:"closed"`
-}
-
-func (v *McpTransportCloseResponse) UnmarshalJSON(data []byte) error {
-	type plain McpTransportCloseResponse
 	return decodeJSON(data, (*plain)(v))
 }
 
@@ -11715,26 +11807,6 @@ type PermissionsExplainFileToolResponse struct {
 
 func (v *PermissionsExplainFileToolResponse) UnmarshalJSON(data []byte) error {
 	type plain PermissionsExplainFileToolResponse
-	return decodeJSON(data, (*plain)(v))
-}
-
-// PermissionsRemoveRequest is generated from the Rust JSON Schema.
-type PermissionsRemoveRequest struct {
-	Handle string `json:"handle"`
-}
-
-func (v *PermissionsRemoveRequest) UnmarshalJSON(data []byte) error {
-	type plain PermissionsRemoveRequest
-	return decodeStrict(data, (*plain)(v))
-}
-
-// PermissionsRemoveResponse is generated from the Rust JSON Schema.
-type PermissionsRemoveResponse struct {
-	Removed bool `json:"removed"`
-}
-
-func (v *PermissionsRemoveResponse) UnmarshalJSON(data []byte) error {
-	type plain PermissionsRemoveResponse
 	return decodeJSON(data, (*plain)(v))
 }
 
@@ -13618,6 +13690,173 @@ type RunnerOptionsValidateResponse struct {
 
 func (v *RunnerOptionsValidateResponse) UnmarshalJSON(data []byte) error {
 	type plain RunnerOptionsValidateResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// RunnerRegistersCloneRequest is generated from the Rust JSON Schema.
+type RunnerRegistersCloneRequest struct {
+	Handle string `json:"handle"`
+}
+
+func (v *RunnerRegistersCloneRequest) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersCloneRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// RunnerRegistersCloneResponse is generated from the Rust JSON Schema.
+type RunnerRegistersCloneResponse struct {
+	Handle string `json:"handle"`
+}
+
+func (v *RunnerRegistersCloneResponse) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersCloneResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// RunnerRegistersCreateRequest is generated from the Rust JSON Schema.
+type RunnerRegistersCreateRequest struct {
+	Inherited map[string]any `json:"inherited,omitzero"`
+	Source    map[string]any `json:"source,omitzero"`
+}
+
+func (v *RunnerRegistersCreateRequest) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersCreateRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// RunnerRegistersCreateResponse is generated from the Rust JSON Schema.
+type RunnerRegistersCreateResponse struct {
+	Handle string `json:"handle"`
+}
+
+func (v *RunnerRegistersCreateResponse) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersCreateResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// RunnerRegistersDeferRequest is generated from the Rust JSON Schema.
+type RunnerRegistersDeferRequest struct {
+	Handle string `json:"handle"`
+	Key    string `json:"key"`
+	Value  any    `json:"value,omitzero"`
+}
+
+func (v *RunnerRegistersDeferRequest) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersDeferRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// RunnerRegistersDeferResponse is generated from the Rust JSON Schema.
+type RunnerRegistersDeferResponse struct {
+	Pending int64 `json:"pending"`
+}
+
+func (v *RunnerRegistersDeferResponse) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersDeferResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// RunnerRegistersFinishRequest is generated from the Rust JSON Schema.
+type RunnerRegistersFinishRequest struct {
+	Handle   string `json:"handle"`
+	Key      string `json:"key"`
+	Publish  *bool  `json:"publish,omitzero"`
+	WorkerId *int64 `json:"worker_id,omitzero"`
+}
+
+func (v *RunnerRegistersFinishRequest) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersFinishRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// RunnerRegistersFinishResponse is generated from the Rust JSON Schema.
+type RunnerRegistersFinishResponse struct {
+	Published bool `json:"published"`
+}
+
+func (v *RunnerRegistersFinishResponse) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersFinishResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+type RunnerRegistersGetRequestRegister string
+
+const (
+	RunnerRegistersGetRequestRegisterSource    RunnerRegistersGetRequestRegister = "source"
+	RunnerRegistersGetRequestRegisterInherited RunnerRegistersGetRequestRegister = "inherited"
+)
+
+// RunnerRegistersGetRequest is generated from the Rust JSON Schema.
+type RunnerRegistersGetRequest struct {
+	Handle   string                            `json:"handle"`
+	Register RunnerRegistersGetRequestRegister `json:"register"`
+	WorkerId *int64                            `json:"worker_id,omitzero"`
+}
+
+func (v *RunnerRegistersGetRequest) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersGetRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// RunnerRegistersGetResponse is generated from the Rust JSON Schema.
+type RunnerRegistersGetResponse struct {
+	Value map[string]any `json:"value"`
+}
+
+func (v *RunnerRegistersGetResponse) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersGetResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// RunnerRegistersPublishRequest is generated from the Rust JSON Schema.
+type RunnerRegistersPublishRequest struct {
+	Handle   string `json:"handle"`
+	Key      string `json:"key"`
+	Value    any    `json:"value,omitzero"`
+	WorkerId *int64 `json:"worker_id,omitzero"`
+}
+
+func (v *RunnerRegistersPublishRequest) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersPublishRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// RunnerRegistersPublishResponse is generated from the Rust JSON Schema.
+type RunnerRegistersPublishResponse struct {
+	Count int64 `json:"count"`
+}
+
+func (v *RunnerRegistersPublishResponse) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersPublishResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+type RunnerRegistersSetRequestRegister string
+
+const (
+	RunnerRegistersSetRequestRegisterSource    RunnerRegistersSetRequestRegister = "source"
+	RunnerRegistersSetRequestRegisterInherited RunnerRegistersSetRequestRegister = "inherited"
+)
+
+// RunnerRegistersSetRequest is generated from the Rust JSON Schema.
+type RunnerRegistersSetRequest struct {
+	Handle   string                            `json:"handle"`
+	Register RunnerRegistersSetRequestRegister `json:"register"`
+	Value    map[string]any                    `json:"value,omitzero"`
+	WorkerId *int64                            `json:"worker_id,omitzero"`
+}
+
+func (v *RunnerRegistersSetRequest) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersSetRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// RunnerRegistersSetResponse is generated from the Rust JSON Schema.
+type RunnerRegistersSetResponse struct {
+}
+
+func (v *RunnerRegistersSetResponse) UnmarshalJSON(data []byte) error {
+	type plain RunnerRegistersSetResponse
 	return decodeJSON(data, (*plain)(v))
 }
 
@@ -16004,6 +16243,64 @@ func (v *StatisticsPercentilesResponse) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// StorageCallbackPlanRequest is generated from the Rust JSON Schema.
+type StorageCallbackPlanRequest struct {
+	Request any `json:"request"`
+}
+
+func (v *StorageCallbackPlanRequest) UnmarshalJSON(data []byte) error {
+	type plain StorageCallbackPlanRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+type StorageCallbackPlanResponseMethod string
+
+const (
+	StorageCallbackPlanResponseMethodGet               StorageCallbackPlanResponseMethod = "get"
+	StorageCallbackPlanResponseMethodPut               StorageCallbackPlanResponseMethod = "put"
+	StorageCallbackPlanResponseMethodPutIf             StorageCallbackPlanResponseMethod = "put_if"
+	StorageCallbackPlanResponseMethodQuery             StorageCallbackPlanResponseMethod = "query"
+	StorageCallbackPlanResponseMethodScan              StorageCallbackPlanResponseMethod = "scan"
+	StorageCallbackPlanResponseMethodDelete            StorageCallbackPlanResponseMethod = "delete"
+	StorageCallbackPlanResponseMethodGetStepResult     StorageCallbackPlanResponseMethod = "get_step_result"
+	StorageCallbackPlanResponseMethodClaimWorkflowStep StorageCallbackPlanResponseMethod = "claim_workflow_step"
+	StorageCallbackPlanResponseMethodSaveStepResult    StorageCallbackPlanResponseMethod = "save_step_result"
+)
+
+type StorageCallbackPlanResponseOp string
+
+const (
+	StorageCallbackPlanResponseOpGet             StorageCallbackPlanResponseOp = "get"
+	StorageCallbackPlanResponseOpPut             StorageCallbackPlanResponseOp = "put"
+	StorageCallbackPlanResponseOpPutIf           StorageCallbackPlanResponseOp = "put_if"
+	StorageCallbackPlanResponseOpQuery           StorageCallbackPlanResponseOp = "query"
+	StorageCallbackPlanResponseOpScan            StorageCallbackPlanResponseOp = "scan"
+	StorageCallbackPlanResponseOpDelete          StorageCallbackPlanResponseOp = "delete"
+	StorageCallbackPlanResponseOpWorkflowAdapter StorageCallbackPlanResponseOp = "workflow_adapter"
+)
+
+type StorageCallbackPlanResponseResult string
+
+const (
+	StorageCallbackPlanResponseResultRecordOrNull StorageCallbackPlanResponseResult = "record_or_null"
+	StorageCallbackPlanResponseResultRecords      StorageCallbackPlanResponseResult = "records"
+	StorageCallbackPlanResponseResultBool         StorageCallbackPlanResponseResult = "bool"
+	StorageCallbackPlanResponseResultAck          StorageCallbackPlanResponseResult = "ack"
+)
+
+// StorageCallbackPlanResponse is generated from the Rust JSON Schema.
+type StorageCallbackPlanResponse struct {
+	Args   []any                             `json:"args"`
+	Method StorageCallbackPlanResponseMethod `json:"method"`
+	Op     StorageCallbackPlanResponseOp     `json:"op"`
+	Result StorageCallbackPlanResponseResult `json:"result"`
+}
+
+func (v *StorageCallbackPlanResponse) UnmarshalJSON(data []byte) error {
+	type plain StorageCallbackPlanResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
 // StreamDemandValidateRequest is generated from the Rust JSON Schema.
 type StreamDemandValidateRequest struct {
 	Demand int64 `json:"demand"`
@@ -16153,6 +16450,18 @@ func (v *SubagentTaskNormalizeResponse) UnmarshalJSON(data []byte) error {
 	return decodeJSON(data, (*plain)(v))
 }
 
+// SubagentTaskPrepareRequestExecutor is generated from the Rust JSON Schema.
+type SubagentTaskPrepareRequestExecutor struct {
+	AcceptsContext *bool `json:"accepts_context,omitzero"`
+	Agent          bool  `json:"agent"`
+	Execute        bool  `json:"execute"`
+}
+
+func (v *SubagentTaskPrepareRequestExecutor) UnmarshalJSON(data []byte) error {
+	type plain SubagentTaskPrepareRequestExecutor
+	return decodeStrict(data, (*plain)(v))
+}
+
 // SubagentTaskPrepareRequestSourceDataItem is generated from the Rust JSON Schema.
 type SubagentTaskPrepareRequestSourceDataItem struct {
 	Key   string `json:"key"`
@@ -16166,6 +16475,8 @@ func (v *SubagentTaskPrepareRequestSourceDataItem) UnmarshalJSON(data []byte) er
 
 // SubagentTaskPrepareRequest is generated from the Rust JSON Schema.
 type SubagentTaskPrepareRequest struct {
+	Context              *string                                    `json:"context,omitzero"`
+	Executor             *SubagentTaskPrepareRequestExecutor        `json:"executor,omitzero"`
 	PassByReference      *bool                                      `json:"pass_by_reference,omitzero"`
 	Prompt               string                                     `json:"prompt"`
 	SourceData           []SubagentTaskPrepareRequestSourceDataItem `json:"source_data"`
@@ -16177,11 +16488,21 @@ func (v *SubagentTaskPrepareRequest) UnmarshalJSON(data []byte) error {
 	return decodeStrict(data, (*plain)(v))
 }
 
+type SubagentTaskPrepareResponseRun string
+
+const (
+	SubagentTaskPrepareResponseRunExecute SubagentTaskPrepareResponseRun = "execute"
+	SubagentTaskPrepareResponseRunAgent   SubagentTaskPrepareResponseRun = "agent"
+)
+
 // SubagentTaskPrepareResponse is generated from the Rust JSON Schema.
 type SubagentTaskPrepareResponse struct {
-	ContextKeys []string          `json:"context_keys,omitzero"`
-	Prompt      string            `json:"prompt"`
-	SourceData  map[string]string `json:"source_data"`
+	ContextKeys         []string                        `json:"context_keys,omitzero"`
+	InheritedSourceData map[string]string               `json:"inherited_source_data,omitzero"`
+	PassContext         *bool                           `json:"pass_context,omitzero"`
+	Prompt              string                          `json:"prompt"`
+	Run                 *SubagentTaskPrepareResponseRun `json:"run,omitzero"`
+	SourceData          map[string]string               `json:"source_data"`
 }
 
 func (v *SubagentTaskPrepareResponse) UnmarshalJSON(data []byte) error {
@@ -16640,17 +16961,26 @@ func (v *ToolOperationResultResponse) UnmarshalJSON(data []byte) error {
 	return decodeJSON(data, (*plain)(v))
 }
 
+type ToolSchemaFromSignatureRequestFunctionParametersItemKind string
+
+const (
+	ToolSchemaFromSignatureRequestFunctionParametersItemKindPositional ToolSchemaFromSignatureRequestFunctionParametersItemKind = "positional"
+	ToolSchemaFromSignatureRequestFunctionParametersItemKindNamed      ToolSchemaFromSignatureRequestFunctionParametersItemKind = "named"
+	ToolSchemaFromSignatureRequestFunctionParametersItemKindVariadic   ToolSchemaFromSignatureRequestFunctionParametersItemKind = "variadic"
+)
+
 // ToolSchemaFromSignatureRequestFunctionParametersItem is generated from the Rust JSON Schema.
 type ToolSchemaFromSignatureRequestFunctionParametersItem struct {
-	Annotation any            `json:"annotation,omitzero"`
-	Default    any            `json:"default,omitzero"`
-	HasDefault *bool          `json:"has_default,omitzero"`
-	Kind       *string        `json:"kind,omitzero"`
-	Name       string         `json:"name"`
-	Extra      map[string]any `json:"-"`
+	Annotation  any                                                       `json:"annotation,omitzero"`
+	Default     any                                                       `json:"default,omitzero"`
+	DefaultRepr *string                                                   `json:"default_repr,omitzero"`
+	HasDefault  *bool                                                     `json:"has_default,omitzero"`
+	Kind        *ToolSchemaFromSignatureRequestFunctionParametersItemKind `json:"kind,omitzero"`
+	Name        string                                                    `json:"name"`
+	Extra       map[string]any                                            `json:"-"`
 }
 
-var toolSchemaFromSignatureRequestFunctionParametersItemKeys = []string{"annotation", "default", "has_default", "kind", "name"}
+var toolSchemaFromSignatureRequestFunctionParametersItemKeys = []string{"annotation", "default", "default_repr", "has_default", "kind", "name"}
 
 func (v ToolSchemaFromSignatureRequestFunctionParametersItem) MarshalJSON() ([]byte, error) {
 	type plain ToolSchemaFromSignatureRequestFunctionParametersItem
@@ -16976,6 +17306,50 @@ func (v *WorkflowCallbackStepPrepareResponse) UnmarshalJSON(data []byte) error {
 	return decodeJSON(data, (*plain)(v))
 }
 
+type WorkflowConditionBuildRequestOp string
+
+const (
+	WorkflowConditionBuildRequestOpEq         WorkflowConditionBuildRequestOp = "eq"
+	WorkflowConditionBuildRequestOpNe         WorkflowConditionBuildRequestOp = "ne"
+	WorkflowConditionBuildRequestOpGt         WorkflowConditionBuildRequestOp = "gt"
+	WorkflowConditionBuildRequestOpGte        WorkflowConditionBuildRequestOp = "gte"
+	WorkflowConditionBuildRequestOpLt         WorkflowConditionBuildRequestOp = "lt"
+	WorkflowConditionBuildRequestOpLte        WorkflowConditionBuildRequestOp = "lte"
+	WorkflowConditionBuildRequestOpIn         WorkflowConditionBuildRequestOp = "in"
+	WorkflowConditionBuildRequestOpNotIn      WorkflowConditionBuildRequestOp = "not_in"
+	WorkflowConditionBuildRequestOpContains   WorkflowConditionBuildRequestOp = "contains"
+	WorkflowConditionBuildRequestOpStartsWith WorkflowConditionBuildRequestOp = "starts_with"
+	WorkflowConditionBuildRequestOpExists     WorkflowConditionBuildRequestOp = "exists"
+	WorkflowConditionBuildRequestOpIsEmpty    WorkflowConditionBuildRequestOp = "is_empty"
+	WorkflowConditionBuildRequestOpAll        WorkflowConditionBuildRequestOp = "all"
+	WorkflowConditionBuildRequestOpAny        WorkflowConditionBuildRequestOp = "any"
+	WorkflowConditionBuildRequestOpNot        WorkflowConditionBuildRequestOp = "not"
+)
+
+// WorkflowConditionBuildRequest is generated from the Rust JSON Schema.
+type WorkflowConditionBuildRequest struct {
+	Condition  map[string]any                  `json:"condition,omitzero"`
+	Conditions []map[string]any                `json:"conditions,omitzero"`
+	Op         WorkflowConditionBuildRequestOp `json:"op"`
+	Path       *string                         `json:"path,omitzero"`
+	Value      any                             `json:"value,omitzero"`
+}
+
+func (v *WorkflowConditionBuildRequest) UnmarshalJSON(data []byte) error {
+	type plain WorkflowConditionBuildRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowConditionBuildResponse is generated from the Rust JSON Schema.
+type WorkflowConditionBuildResponse struct {
+	Condition map[string]any `json:"condition"`
+}
+
+func (v *WorkflowConditionBuildResponse) UnmarshalJSON(data []byte) error {
+	type plain WorkflowConditionBuildResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
 // ConditionalBranch is generated from the Rust JSON Schema.
 type ConditionalBranch struct {
 	To   string    `json:"to"`
@@ -16984,6 +17358,217 @@ type ConditionalBranch struct {
 
 func (v *ConditionalBranch) UnmarshalJSON(data []byte) error {
 	type plain ConditionalBranch
+	return decodeJSON(data, (*plain)(v))
+}
+
+// WorkflowGraphAddConditionalRequest is generated from the Rust JSON Schema.
+type WorkflowGraphAddConditionalRequest struct {
+	Branches []ConditionalBranch `json:"branches"`
+	Default  string              `json:"default"`
+	From     string              `json:"from"`
+	Handle   string              `json:"handle"`
+}
+
+func (v *WorkflowGraphAddConditionalRequest) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphAddConditionalRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowGraphAddConditionalResponse is generated from the Rust JSON Schema.
+type WorkflowGraphAddConditionalResponse struct {
+	Branches int64 `json:"branches"`
+}
+
+func (v *WorkflowGraphAddConditionalResponse) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphAddConditionalResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// WorkflowGraphAddEdgeRequest is generated from the Rust JSON Schema.
+type WorkflowGraphAddEdgeRequest struct {
+	From   string `json:"from"`
+	Handle string `json:"handle"`
+	To     string `json:"to"`
+}
+
+func (v *WorkflowGraphAddEdgeRequest) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphAddEdgeRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowGraphAddEdgeResponse is generated from the Rust JSON Schema.
+type WorkflowGraphAddEdgeResponse struct {
+	Targets int64 `json:"targets"`
+}
+
+func (v *WorkflowGraphAddEdgeResponse) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphAddEdgeResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+type WorkflowGraphAddNodeRequestNodeKind string
+
+const (
+	WorkflowGraphAddNodeRequestNodeKindStep      WorkflowGraphAddNodeRequestNodeKind = "step"
+	WorkflowGraphAddNodeRequestNodeKindMapFanOut WorkflowGraphAddNodeRequestNodeKind = "map_fan_out"
+)
+
+// WorkflowGraphAddNodeRequestNode is generated from the Rust JSON Schema.
+type WorkflowGraphAddNodeRequestNode struct {
+	Compensate       *string                              `json:"compensate,omitzero"`
+	Handler          *string                              `json:"handler,omitzero"`
+	Id               string                               `json:"id"`
+	ItemsPath        *string                              `json:"items_path,omitzero"`
+	Join             *bool                                `json:"join,omitzero"`
+	Kind             *WorkflowGraphAddNodeRequestNodeKind `json:"kind,omitzero"`
+	MaxConcurrency   *int64                               `json:"max_concurrency,omitzero"`
+	MaxVisits        *int64                               `json:"max_visits,omitzero"`
+	OutputKey        *string                              `json:"output_key,omitzero"`
+	RequiresApproval *bool                                `json:"requires_approval,omitzero"`
+}
+
+func (v *WorkflowGraphAddNodeRequestNode) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphAddNodeRequestNode
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowGraphAddNodeRequest is generated from the Rust JSON Schema.
+type WorkflowGraphAddNodeRequest struct {
+	Handle string                          `json:"handle"`
+	Node   WorkflowGraphAddNodeRequestNode `json:"node"`
+}
+
+func (v *WorkflowGraphAddNodeRequest) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphAddNodeRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowGraphAddNodeResponse is generated from the Rust JSON Schema.
+type WorkflowGraphAddNodeResponse struct {
+	Handler string `json:"handler"`
+	Id      string `json:"id"`
+}
+
+func (v *WorkflowGraphAddNodeResponse) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphAddNodeResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// WorkflowGraphAddParallelRequest is generated from the Rust JSON Schema.
+type WorkflowGraphAddParallelRequest struct {
+	From    string   `json:"from"`
+	Handle  string   `json:"handle"`
+	Targets []string `json:"targets"`
+}
+
+func (v *WorkflowGraphAddParallelRequest) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphAddParallelRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowGraphAddParallelResponse is generated from the Rust JSON Schema.
+type WorkflowGraphAddParallelResponse struct {
+}
+
+func (v *WorkflowGraphAddParallelResponse) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphAddParallelResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// WorkflowGraphBuildRequest is generated from the Rust JSON Schema.
+type WorkflowGraphBuildRequest struct {
+	Handle string `json:"handle"`
+}
+
+func (v *WorkflowGraphBuildRequest) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphBuildRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowGraphBuildResponse is generated from the Rust JSON Schema.
+type WorkflowGraphBuildResponse struct {
+	Graph    map[string]any `json:"graph"`
+	Handlers []string       `json:"handlers"`
+}
+
+func (v *WorkflowGraphBuildResponse) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphBuildResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// WorkflowGraphConfigureRequest is generated from the Rust JSON Schema.
+type WorkflowGraphConfigureRequest struct {
+	CompensateOnFailure *bool   `json:"compensate_on_failure,omitzero"`
+	Entry               *string `json:"entry,omitzero"`
+	Handle              string  `json:"handle"`
+	MaxSteps            *int64  `json:"max_steps,omitzero"`
+}
+
+func (v *WorkflowGraphConfigureRequest) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphConfigureRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowGraphConfigureResponse is generated from the Rust JSON Schema.
+type WorkflowGraphConfigureResponse struct {
+}
+
+func (v *WorkflowGraphConfigureResponse) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphConfigureResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+// WorkflowGraphCreateRequest is generated from the Rust JSON Schema.
+type WorkflowGraphCreateRequest struct {
+	CompensateOnFailure *bool   `json:"compensate_on_failure,omitzero"`
+	Entry               *string `json:"entry,omitzero"`
+	MaxSteps            *int64  `json:"max_steps,omitzero"`
+}
+
+func (v *WorkflowGraphCreateRequest) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphCreateRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowGraphCreateResponse is generated from the Rust JSON Schema.
+type WorkflowGraphCreateResponse struct {
+	Handle string `json:"handle"`
+}
+
+func (v *WorkflowGraphCreateResponse) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphCreateResponse
+	return decodeJSON(data, (*plain)(v))
+}
+
+type WorkflowGraphSetReducerRequestReducer string
+
+const (
+	WorkflowGraphSetReducerRequestReducerReplace     WorkflowGraphSetReducerRequestReducer = "replace"
+	WorkflowGraphSetReducerRequestReducerAppend      WorkflowGraphSetReducerRequestReducer = "append"
+	WorkflowGraphSetReducerRequestReducerMergeObject WorkflowGraphSetReducerRequestReducer = "merge_object"
+	WorkflowGraphSetReducerRequestReducerSum         WorkflowGraphSetReducerRequestReducer = "sum"
+	WorkflowGraphSetReducerRequestReducerMin         WorkflowGraphSetReducerRequestReducer = "min"
+	WorkflowGraphSetReducerRequestReducerMax         WorkflowGraphSetReducerRequestReducer = "max"
+)
+
+// WorkflowGraphSetReducerRequest is generated from the Rust JSON Schema.
+type WorkflowGraphSetReducerRequest struct {
+	Field   string                                `json:"field"`
+	Handle  string                                `json:"handle"`
+	Reducer WorkflowGraphSetReducerRequestReducer `json:"reducer"`
+}
+
+func (v *WorkflowGraphSetReducerRequest) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphSetReducerRequest
+	return decodeStrict(data, (*plain)(v))
+}
+
+// WorkflowGraphSetReducerResponse is generated from the Rust JSON Schema.
+type WorkflowGraphSetReducerResponse struct {
+}
+
+func (v *WorkflowGraphSetReducerResponse) UnmarshalJSON(data []byte) error {
+	type plain WorkflowGraphSetReducerResponse
 	return decodeJSON(data, (*plain)(v))
 }
 
@@ -17054,8 +17639,9 @@ func (v *WorkflowGraph) UnmarshalJSON(data []byte) error {
 
 // WorkflowGraphValidateRequest is generated from the Rust JSON Schema.
 type WorkflowGraphValidateRequest struct {
-	Graph              WorkflowGraph `json:"graph"`
-	RegisteredHandlers []string      `json:"registered_handlers,omitzero"`
+	Graph              *WorkflowGraph `json:"graph,omitzero"`
+	Handle             *string        `json:"handle,omitzero"`
+	RegisteredHandlers []string       `json:"registered_handlers,omitzero"`
 }
 
 func (v *WorkflowGraphValidateRequest) UnmarshalJSON(data []byte) error {
@@ -17630,6 +18216,20 @@ func (v *HttpServerOpenResponse) UnmarshalJSON(data []byte) error {
 	return decodeJSON(data, (*plain)(v))
 }
 
+type PersistenceOpenConnectorRequestConnectorMethodsItem string
+
+const (
+	PersistenceOpenConnectorRequestConnectorMethodsItemGet               PersistenceOpenConnectorRequestConnectorMethodsItem = "get"
+	PersistenceOpenConnectorRequestConnectorMethodsItemPut               PersistenceOpenConnectorRequestConnectorMethodsItem = "put"
+	PersistenceOpenConnectorRequestConnectorMethodsItemPutIf             PersistenceOpenConnectorRequestConnectorMethodsItem = "put_if"
+	PersistenceOpenConnectorRequestConnectorMethodsItemQuery             PersistenceOpenConnectorRequestConnectorMethodsItem = "query"
+	PersistenceOpenConnectorRequestConnectorMethodsItemScan              PersistenceOpenConnectorRequestConnectorMethodsItem = "scan"
+	PersistenceOpenConnectorRequestConnectorMethodsItemDelete            PersistenceOpenConnectorRequestConnectorMethodsItem = "delete"
+	PersistenceOpenConnectorRequestConnectorMethodsItemGetStepResult     PersistenceOpenConnectorRequestConnectorMethodsItem = "get_step_result"
+	PersistenceOpenConnectorRequestConnectorMethodsItemClaimWorkflowStep PersistenceOpenConnectorRequestConnectorMethodsItem = "claim_workflow_step"
+	PersistenceOpenConnectorRequestConnectorMethodsItemSaveStepResult    PersistenceOpenConnectorRequestConnectorMethodsItem = "save_step_result"
+)
+
 type PersistenceOpenConnectorRequestMode string
 
 const (
@@ -17648,13 +18248,12 @@ const (
 
 // PersistenceOpenConnectorRequest is generated from the Rust JSON Schema.
 type PersistenceOpenConnectorRequest struct {
-	Capacity        *int64                                         `json:"capacity,omitzero"`
-	ConnectorQuery  *bool                                          `json:"connector_query,omitzero"`
-	ConnectorScan   *bool                                          `json:"connector_scan,omitzero"`
-	Mode            *PersistenceOpenConnectorRequestMode           `json:"mode,omitzero"`
-	OverflowPolicy  *PersistenceOpenConnectorRequestOverflowPolicy `json:"overflow_policy,omitzero"`
-	ScanMode        *bool                                          `json:"scan_mode,omitzero"`
-	WorkflowAdapter *bool                                          `json:"workflow_adapter,omitzero"`
+	Capacity         *int64                                                `json:"capacity,omitzero"`
+	ConnectorMethods []PersistenceOpenConnectorRequestConnectorMethodsItem `json:"connector_methods,omitzero"`
+	Mode             *PersistenceOpenConnectorRequestMode                  `json:"mode,omitzero"`
+	OverflowPolicy   *PersistenceOpenConnectorRequestOverflowPolicy        `json:"overflow_policy,omitzero"`
+	ScanMode         *bool                                                 `json:"scan_mode,omitzero"`
+	WorkflowAdapter  *bool                                                 `json:"workflow_adapter,omitzero"`
 }
 
 func (v *PersistenceOpenConnectorRequest) UnmarshalJSON(data []byte) error {

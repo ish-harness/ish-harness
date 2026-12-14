@@ -329,19 +329,19 @@ func (c *Client) AgentRequestComposeAsync(request AgentRequestComposeRequest) *F
 	})
 }
 
-// AgentRequestPlan calls Rust operation 'agent.request.plan'.
-func (c *Client) AgentRequestPlan(request AgentRequestPlanRequest) (*AgentRequestPlanResponse, error) {
-	var out AgentRequestPlanResponse
-	if err := c.call(opAgentRequestPlan, request, &out); err != nil {
+// AgentRequestLayer calls Rust operation 'agent.request.layer'.
+func (c *Client) AgentRequestLayer(request AgentRequestLayerRequest) (*AgentRequestLayerResponse, error) {
+	var out AgentRequestLayerResponse
+	if err := c.call(opAgentRequestLayer, request, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
 }
 
-// AgentRequestPlanAsync is the asynchronous form of AgentRequestPlan: it returns at once with the future of its result.
-func (c *Client) AgentRequestPlanAsync(request AgentRequestPlanRequest) *Future[*AgentRequestPlanResponse] {
-	return Go(func() (*AgentRequestPlanResponse, error) {
-		return c.AgentRequestPlan(request)
+// AgentRequestLayerAsync is the asynchronous form of AgentRequestLayer: it returns at once with the future of its result.
+func (c *Client) AgentRequestLayerAsync(request AgentRequestLayerRequest) *Future[*AgentRequestLayerResponse] {
+	return Go(func() (*AgentRequestLayerResponse, error) {
+		return c.AgentRequestLayer(request)
 	})
 }
 
@@ -406,6 +406,22 @@ func (c *Client) AgentStreamClose(request AgentStreamCloseRequest) (*AgentStream
 func (c *Client) AgentStreamCloseAsync(request AgentStreamCloseRequest) *Future[*AgentStreamCloseResponse] {
 	return Go(func() (*AgentStreamCloseResponse, error) {
 		return c.AgentStreamClose(request)
+	})
+}
+
+// AgentStreamDemand calls Rust operation 'agent.stream.demand'.
+func (c *Client) AgentStreamDemand(request AgentStreamDemandRequest) (*AgentStreamDemandResponse, error) {
+	var out AgentStreamDemandResponse
+	if err := c.call(opAgentStreamDemand, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// AgentStreamDemandAsync is the asynchronous form of AgentStreamDemand: it returns at once with the future of its result.
+func (c *Client) AgentStreamDemandAsync(request AgentStreamDemandRequest) *Future[*AgentStreamDemandResponse] {
+	return Go(func() (*AgentStreamDemandResponse, error) {
+		return c.AgentStreamDemand(request)
 	})
 }
 
@@ -3172,22 +3188,6 @@ func (c *Client) EventsDurableMailboxClaimAsync(request EventsDurableMailboxClai
 	})
 }
 
-// EventsDurableMailboxClose calls Rust operation 'events.durable_mailbox.close'.
-func (c *Client) EventsDurableMailboxClose(request EventsDurableMailboxCloseRequest) (*EventsDurableMailboxCloseResponse, error) {
-	var out EventsDurableMailboxCloseResponse
-	if err := c.call(opEventsDurableMailboxClose, request, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// EventsDurableMailboxCloseAsync is the asynchronous form of EventsDurableMailboxClose: it returns at once with the future of its result.
-func (c *Client) EventsDurableMailboxCloseAsync(request EventsDurableMailboxCloseRequest) *Future[*EventsDurableMailboxCloseResponse] {
-	return Go(func() (*EventsDurableMailboxCloseResponse, error) {
-		return c.EventsDurableMailboxClose(request)
-	})
-}
-
 // EventsDurableMailboxOpen calls Rust operation 'events.durable_mailbox.open'.
 func (c *Client) EventsDurableMailboxOpen(request EventsDurableMailboxOpenRequest) (*EventsDurableMailboxOpenResponse, error) {
 	var out EventsDurableMailboxOpenResponse
@@ -3597,6 +3597,22 @@ func (c *Client) HostOptionsValidateAsync(request HostOptionsValidateRequest) *F
 	})
 }
 
+// HostStateRequire calls Rust operation 'host.state.require'.
+func (c *Client) HostStateRequire(request HostStateRequireRequest) (*HostStateRequireResponse, error) {
+	var out HostStateRequireResponse
+	if err := c.call(opHostStateRequire, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// HostStateRequireAsync is the asynchronous form of HostStateRequire: it returns at once with the future of its result.
+func (c *Client) HostStateRequireAsync(request HostStateRequireRequest) *Future[*HostStateRequireResponse] {
+	return Go(func() (*HostStateRequireResponse, error) {
+		return c.HostStateRequire(request)
+	})
+}
+
 // HostValueRequire calls Rust operation 'host.value.require'.
 func (c *Client) HostValueRequire(request HostValueRequireRequest) (*HostValueRequireResponse, error) {
 	var out HostValueRequireResponse
@@ -3853,6 +3869,38 @@ func (c *Client) McpServerCompleteToolAsync(request McpServerCompleteToolRequest
 	})
 }
 
+// McpServerConfigure calls Rust operation 'mcp.server.configure'.
+func (c *Client) McpServerConfigure(request McpServerConfigureRequest) (*McpServerConfigureResponse, error) {
+	var out McpServerConfigureResponse
+	if err := c.call(opMcpServerConfigure, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// McpServerConfigureAsync is the asynchronous form of McpServerConfigure: it returns at once with the future of its result.
+func (c *Client) McpServerConfigureAsync(request McpServerConfigureRequest) *Future[*McpServerConfigureResponse] {
+	return Go(func() (*McpServerConfigureResponse, error) {
+		return c.McpServerConfigure(request)
+	})
+}
+
+// McpServerCreate calls Rust operation 'mcp.server.create'.
+func (c *Client) McpServerCreate(request McpServerCreateRequest) (*McpServerCreateResponse, error) {
+	var out McpServerCreateResponse
+	if err := c.call(opMcpServerCreate, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// McpServerCreateAsync is the asynchronous form of McpServerCreate: it returns at once with the future of its result.
+func (c *Client) McpServerCreateAsync(request McpServerCreateRequest) *Future[*McpServerCreateResponse] {
+	return Go(func() (*McpServerCreateResponse, error) {
+		return c.McpServerCreate(request)
+	})
+}
+
 // McpServerDispatch calls Rust operation 'mcp.server.dispatch'.
 func (c *Client) McpServerDispatch(request McpServerDispatchRequest) (*McpServerDispatchResponse, error) {
 	var out McpServerDispatchResponse
@@ -3964,22 +4012,6 @@ func (c *Client) McpTransportCallTool(request McpTransportCallToolRequest) (*Mcp
 func (c *Client) McpTransportCallToolAsync(request McpTransportCallToolRequest) *Future[*McpTransportCallToolResponse] {
 	return Go(func() (*McpTransportCallToolResponse, error) {
 		return c.McpTransportCallTool(request)
-	})
-}
-
-// McpTransportClose calls Rust operation 'mcp.transport.close'.
-func (c *Client) McpTransportClose(request McpTransportCloseRequest) (*McpTransportCloseResponse, error) {
-	var out McpTransportCloseResponse
-	if err := c.call(opMcpTransportClose, request, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// McpTransportCloseAsync is the asynchronous form of McpTransportClose: it returns at once with the future of its result.
-func (c *Client) McpTransportCloseAsync(request McpTransportCloseRequest) *Future[*McpTransportCloseResponse] {
-	return Go(func() (*McpTransportCloseResponse, error) {
-		return c.McpTransportClose(request)
 	})
 }
 
@@ -4751,22 +4783,6 @@ func (c *Client) PermissionsExplainFileToolAsync(request PermissionsExplainFileT
 	})
 }
 
-// PermissionsRemove calls Rust operation 'permissions.remove'.
-func (c *Client) PermissionsRemove(request PermissionsRemoveRequest) (*PermissionsRemoveResponse, error) {
-	var out PermissionsRemoveResponse
-	if err := c.call(opPermissionsRemove, request, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// PermissionsRemoveAsync is the asynchronous form of PermissionsRemove: it returns at once with the future of its result.
-func (c *Client) PermissionsRemoveAsync(request PermissionsRemoveRequest) *Future[*PermissionsRemoveResponse] {
-	return Go(func() (*PermissionsRemoveResponse, error) {
-		return c.PermissionsRemove(request)
-	})
-}
-
 // PersistenceArgumentCheck calls Rust operation 'persistence.argument.check'.
 func (c *Client) PersistenceArgumentCheck(request PersistenceArgumentCheckRequest) (*PersistenceArgumentCheckResponse, error) {
 	var out PersistenceArgumentCheckResponse
@@ -5516,6 +5532,118 @@ func (c *Client) RunnerOptionsValidate(request RunnerOptionsValidateRequest) (*R
 func (c *Client) RunnerOptionsValidateAsync(request RunnerOptionsValidateRequest) *Future[*RunnerOptionsValidateResponse] {
 	return Go(func() (*RunnerOptionsValidateResponse, error) {
 		return c.RunnerOptionsValidate(request)
+	})
+}
+
+// RunnerRegistersClone calls Rust operation 'runner.registers.clone'.
+func (c *Client) RunnerRegistersClone(request RunnerRegistersCloneRequest) (*RunnerRegistersCloneResponse, error) {
+	var out RunnerRegistersCloneResponse
+	if err := c.call(opRunnerRegistersClone, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RunnerRegistersCloneAsync is the asynchronous form of RunnerRegistersClone: it returns at once with the future of its result.
+func (c *Client) RunnerRegistersCloneAsync(request RunnerRegistersCloneRequest) *Future[*RunnerRegistersCloneResponse] {
+	return Go(func() (*RunnerRegistersCloneResponse, error) {
+		return c.RunnerRegistersClone(request)
+	})
+}
+
+// RunnerRegistersCreate calls Rust operation 'runner.registers.create'.
+func (c *Client) RunnerRegistersCreate(request RunnerRegistersCreateRequest) (*RunnerRegistersCreateResponse, error) {
+	var out RunnerRegistersCreateResponse
+	if err := c.call(opRunnerRegistersCreate, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RunnerRegistersCreateAsync is the asynchronous form of RunnerRegistersCreate: it returns at once with the future of its result.
+func (c *Client) RunnerRegistersCreateAsync(request RunnerRegistersCreateRequest) *Future[*RunnerRegistersCreateResponse] {
+	return Go(func() (*RunnerRegistersCreateResponse, error) {
+		return c.RunnerRegistersCreate(request)
+	})
+}
+
+// RunnerRegistersDefer calls Rust operation 'runner.registers.defer'.
+func (c *Client) RunnerRegistersDefer(request RunnerRegistersDeferRequest) (*RunnerRegistersDeferResponse, error) {
+	var out RunnerRegistersDeferResponse
+	if err := c.call(opRunnerRegistersDefer, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RunnerRegistersDeferAsync is the asynchronous form of RunnerRegistersDefer: it returns at once with the future of its result.
+func (c *Client) RunnerRegistersDeferAsync(request RunnerRegistersDeferRequest) *Future[*RunnerRegistersDeferResponse] {
+	return Go(func() (*RunnerRegistersDeferResponse, error) {
+		return c.RunnerRegistersDefer(request)
+	})
+}
+
+// RunnerRegistersFinish calls Rust operation 'runner.registers.finish'.
+func (c *Client) RunnerRegistersFinish(request RunnerRegistersFinishRequest) (*RunnerRegistersFinishResponse, error) {
+	var out RunnerRegistersFinishResponse
+	if err := c.call(opRunnerRegistersFinish, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RunnerRegistersFinishAsync is the asynchronous form of RunnerRegistersFinish: it returns at once with the future of its result.
+func (c *Client) RunnerRegistersFinishAsync(request RunnerRegistersFinishRequest) *Future[*RunnerRegistersFinishResponse] {
+	return Go(func() (*RunnerRegistersFinishResponse, error) {
+		return c.RunnerRegistersFinish(request)
+	})
+}
+
+// RunnerRegistersGet calls Rust operation 'runner.registers.get'.
+func (c *Client) RunnerRegistersGet(request RunnerRegistersGetRequest) (*RunnerRegistersGetResponse, error) {
+	var out RunnerRegistersGetResponse
+	if err := c.call(opRunnerRegistersGet, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RunnerRegistersGetAsync is the asynchronous form of RunnerRegistersGet: it returns at once with the future of its result.
+func (c *Client) RunnerRegistersGetAsync(request RunnerRegistersGetRequest) *Future[*RunnerRegistersGetResponse] {
+	return Go(func() (*RunnerRegistersGetResponse, error) {
+		return c.RunnerRegistersGet(request)
+	})
+}
+
+// RunnerRegistersPublish calls Rust operation 'runner.registers.publish'.
+func (c *Client) RunnerRegistersPublish(request RunnerRegistersPublishRequest) (*RunnerRegistersPublishResponse, error) {
+	var out RunnerRegistersPublishResponse
+	if err := c.call(opRunnerRegistersPublish, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RunnerRegistersPublishAsync is the asynchronous form of RunnerRegistersPublish: it returns at once with the future of its result.
+func (c *Client) RunnerRegistersPublishAsync(request RunnerRegistersPublishRequest) *Future[*RunnerRegistersPublishResponse] {
+	return Go(func() (*RunnerRegistersPublishResponse, error) {
+		return c.RunnerRegistersPublish(request)
+	})
+}
+
+// RunnerRegistersSet calls Rust operation 'runner.registers.set'.
+func (c *Client) RunnerRegistersSet(request RunnerRegistersSetRequest) (*RunnerRegistersSetResponse, error) {
+	var out RunnerRegistersSetResponse
+	if err := c.call(opRunnerRegistersSet, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// RunnerRegistersSetAsync is the asynchronous form of RunnerRegistersSet: it returns at once with the future of its result.
+func (c *Client) RunnerRegistersSetAsync(request RunnerRegistersSetRequest) *Future[*RunnerRegistersSetResponse] {
+	return Go(func() (*RunnerRegistersSetResponse, error) {
+		return c.RunnerRegistersSet(request)
 	})
 }
 
@@ -6687,6 +6815,22 @@ func (c *Client) SqlitePathIsMemoryAsync(request SqlitePathIsMemoryRequest) *Fut
 	})
 }
 
+// StorageCallbackPlan calls Rust operation 'storage.callback.plan'.
+func (c *Client) StorageCallbackPlan(request StorageCallbackPlanRequest) (*StorageCallbackPlanResponse, error) {
+	var out StorageCallbackPlanResponse
+	if err := c.call(opStorageCallbackPlan, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// StorageCallbackPlanAsync is the asynchronous form of StorageCallbackPlan: it returns at once with the future of its result.
+func (c *Client) StorageCallbackPlanAsync(request StorageCallbackPlanRequest) *Future[*StorageCallbackPlanResponse] {
+	return Go(func() (*StorageCallbackPlanResponse, error) {
+		return c.StorageCallbackPlan(request)
+	})
+}
+
 // StreamDemandValidate calls Rust operation 'stream.demand.validate'.
 func (c *Client) StreamDemandValidate(request StreamDemandValidateRequest) (*StreamDemandValidateResponse, error) {
 	var out StreamDemandValidateResponse
@@ -7052,6 +7196,150 @@ func (c *Client) WorkflowCallbackStepPrepare(request WorkflowCallbackStepPrepare
 func (c *Client) WorkflowCallbackStepPrepareAsync(request WorkflowCallbackStepPrepareRequest) *Future[*WorkflowCallbackStepPrepareResponse] {
 	return Go(func() (*WorkflowCallbackStepPrepareResponse, error) {
 		return c.WorkflowCallbackStepPrepare(request)
+	})
+}
+
+// WorkflowConditionBuild calls Rust operation 'workflow.condition.build'.
+func (c *Client) WorkflowConditionBuild(request WorkflowConditionBuildRequest) (*WorkflowConditionBuildResponse, error) {
+	var out WorkflowConditionBuildResponse
+	if err := c.call(opWorkflowConditionBuild, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WorkflowConditionBuildAsync is the asynchronous form of WorkflowConditionBuild: it returns at once with the future of its result.
+func (c *Client) WorkflowConditionBuildAsync(request WorkflowConditionBuildRequest) *Future[*WorkflowConditionBuildResponse] {
+	return Go(func() (*WorkflowConditionBuildResponse, error) {
+		return c.WorkflowConditionBuild(request)
+	})
+}
+
+// WorkflowGraphAddConditional calls Rust operation 'workflow.graph.add_conditional'.
+func (c *Client) WorkflowGraphAddConditional(request WorkflowGraphAddConditionalRequest) (*WorkflowGraphAddConditionalResponse, error) {
+	var out WorkflowGraphAddConditionalResponse
+	if err := c.call(opWorkflowGraphAddConditional, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WorkflowGraphAddConditionalAsync is the asynchronous form of WorkflowGraphAddConditional: it returns at once with the future of its result.
+func (c *Client) WorkflowGraphAddConditionalAsync(request WorkflowGraphAddConditionalRequest) *Future[*WorkflowGraphAddConditionalResponse] {
+	return Go(func() (*WorkflowGraphAddConditionalResponse, error) {
+		return c.WorkflowGraphAddConditional(request)
+	})
+}
+
+// WorkflowGraphAddEdge calls Rust operation 'workflow.graph.add_edge'.
+func (c *Client) WorkflowGraphAddEdge(request WorkflowGraphAddEdgeRequest) (*WorkflowGraphAddEdgeResponse, error) {
+	var out WorkflowGraphAddEdgeResponse
+	if err := c.call(opWorkflowGraphAddEdge, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WorkflowGraphAddEdgeAsync is the asynchronous form of WorkflowGraphAddEdge: it returns at once with the future of its result.
+func (c *Client) WorkflowGraphAddEdgeAsync(request WorkflowGraphAddEdgeRequest) *Future[*WorkflowGraphAddEdgeResponse] {
+	return Go(func() (*WorkflowGraphAddEdgeResponse, error) {
+		return c.WorkflowGraphAddEdge(request)
+	})
+}
+
+// WorkflowGraphAddNode calls Rust operation 'workflow.graph.add_node'.
+func (c *Client) WorkflowGraphAddNode(request WorkflowGraphAddNodeRequest) (*WorkflowGraphAddNodeResponse, error) {
+	var out WorkflowGraphAddNodeResponse
+	if err := c.call(opWorkflowGraphAddNode, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WorkflowGraphAddNodeAsync is the asynchronous form of WorkflowGraphAddNode: it returns at once with the future of its result.
+func (c *Client) WorkflowGraphAddNodeAsync(request WorkflowGraphAddNodeRequest) *Future[*WorkflowGraphAddNodeResponse] {
+	return Go(func() (*WorkflowGraphAddNodeResponse, error) {
+		return c.WorkflowGraphAddNode(request)
+	})
+}
+
+// WorkflowGraphAddParallel calls Rust operation 'workflow.graph.add_parallel'.
+func (c *Client) WorkflowGraphAddParallel(request WorkflowGraphAddParallelRequest) (*WorkflowGraphAddParallelResponse, error) {
+	var out WorkflowGraphAddParallelResponse
+	if err := c.call(opWorkflowGraphAddParallel, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WorkflowGraphAddParallelAsync is the asynchronous form of WorkflowGraphAddParallel: it returns at once with the future of its result.
+func (c *Client) WorkflowGraphAddParallelAsync(request WorkflowGraphAddParallelRequest) *Future[*WorkflowGraphAddParallelResponse] {
+	return Go(func() (*WorkflowGraphAddParallelResponse, error) {
+		return c.WorkflowGraphAddParallel(request)
+	})
+}
+
+// WorkflowGraphBuild calls Rust operation 'workflow.graph.build'.
+func (c *Client) WorkflowGraphBuild(request WorkflowGraphBuildRequest) (*WorkflowGraphBuildResponse, error) {
+	var out WorkflowGraphBuildResponse
+	if err := c.call(opWorkflowGraphBuild, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WorkflowGraphBuildAsync is the asynchronous form of WorkflowGraphBuild: it returns at once with the future of its result.
+func (c *Client) WorkflowGraphBuildAsync(request WorkflowGraphBuildRequest) *Future[*WorkflowGraphBuildResponse] {
+	return Go(func() (*WorkflowGraphBuildResponse, error) {
+		return c.WorkflowGraphBuild(request)
+	})
+}
+
+// WorkflowGraphConfigure calls Rust operation 'workflow.graph.configure'.
+func (c *Client) WorkflowGraphConfigure(request WorkflowGraphConfigureRequest) (*WorkflowGraphConfigureResponse, error) {
+	var out WorkflowGraphConfigureResponse
+	if err := c.call(opWorkflowGraphConfigure, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WorkflowGraphConfigureAsync is the asynchronous form of WorkflowGraphConfigure: it returns at once with the future of its result.
+func (c *Client) WorkflowGraphConfigureAsync(request WorkflowGraphConfigureRequest) *Future[*WorkflowGraphConfigureResponse] {
+	return Go(func() (*WorkflowGraphConfigureResponse, error) {
+		return c.WorkflowGraphConfigure(request)
+	})
+}
+
+// WorkflowGraphCreate calls Rust operation 'workflow.graph.create'.
+func (c *Client) WorkflowGraphCreate(request WorkflowGraphCreateRequest) (*WorkflowGraphCreateResponse, error) {
+	var out WorkflowGraphCreateResponse
+	if err := c.call(opWorkflowGraphCreate, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WorkflowGraphCreateAsync is the asynchronous form of WorkflowGraphCreate: it returns at once with the future of its result.
+func (c *Client) WorkflowGraphCreateAsync(request WorkflowGraphCreateRequest) *Future[*WorkflowGraphCreateResponse] {
+	return Go(func() (*WorkflowGraphCreateResponse, error) {
+		return c.WorkflowGraphCreate(request)
+	})
+}
+
+// WorkflowGraphSetReducer calls Rust operation 'workflow.graph.set_reducer'.
+func (c *Client) WorkflowGraphSetReducer(request WorkflowGraphSetReducerRequest) (*WorkflowGraphSetReducerResponse, error) {
+	var out WorkflowGraphSetReducerResponse
+	if err := c.call(opWorkflowGraphSetReducer, request, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// WorkflowGraphSetReducerAsync is the asynchronous form of WorkflowGraphSetReducer: it returns at once with the future of its result.
+func (c *Client) WorkflowGraphSetReducerAsync(request WorkflowGraphSetReducerRequest) *Future[*WorkflowGraphSetReducerResponse] {
+	return Go(func() (*WorkflowGraphSetReducerResponse, error) {
+		return c.WorkflowGraphSetReducer(request)
 	})
 }
 

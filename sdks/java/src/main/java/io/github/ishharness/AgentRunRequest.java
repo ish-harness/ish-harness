@@ -42,6 +42,7 @@ import java.util.*;
  * @param history the history member (optional)
  * @param hostPersistence A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks, or {"hooks": [...]} for those the host implements (at least one: an empty list is refused with invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence` (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust store. Not with persistence_handle.
  * @param hostSubagents Child agents executed by the host. When present, Rust exposes one model-facing `task` tool, normalises its arguments (including the legacy aliases), answers unknown names itself with "Error: Unknown subagent '&lt;name&gt;'. Available: &lt;names&gt;", refuses circular delegation, and calls the host tool callback under the reserved name `__ish_host_subagent` with the invocation object published as `callbacks.host_subagent` in host-callbacks.json. A tool named `task` cannot be declared alongside ("Host subagents reserve the model-facing tool name 'task'"), and combining host subagents with `subagents` fails the run. Hosts forward the descriptors exactly as the caller gave them: Rust treats a missing, null or blank description as 'Subagent &lt;name&gt;' in the prompt and a missing return_direct or requires_approval as false.
+ * @param hostWarnings Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.
  * @param inheritedSourceData the inherited_source_data member (optional)
  * @param initialSourceData the initial_source_data member (optional)
  * @param instructions Alias of system_prompt used when system_prompt is absent.
@@ -128,6 +129,7 @@ public record AgentRunRequest(
     @JsonProperty("history") @JsonInclude(JsonInclude.Include.NON_NULL) List<ChatMessage> history,
     @JsonProperty("host_persistence") @JsonInclude(JsonInclude.Include.NON_NULL) Object hostPersistence,
     @JsonProperty("host_subagents") @JsonInclude(JsonInclude.Include.NON_NULL) List<AgentRunRequestHostSubagentsItem> hostSubagents,
+    @JsonProperty("host_warnings") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> hostWarnings,
     @JsonProperty("inherited_source_data") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, String> inheritedSourceData,
     @JsonProperty("initial_source_data") @JsonInclude(JsonInclude.Include.NON_NULL) Map<String, String> initialSourceData,
     @JsonProperty("instructions") @JsonInclude(JsonInclude.Include.NON_NULL) String instructions,
@@ -239,6 +241,7 @@ public record AgentRunRequest(
     $b.history = history;
     $b.hostPersistence = hostPersistence;
     $b.hostSubagents = hostSubagents;
+    $b.hostWarnings = hostWarnings;
     $b.inheritedSourceData = inheritedSourceData;
     $b.initialSourceData = initialSourceData;
     $b.instructions = instructions;
@@ -328,6 +331,7 @@ public record AgentRunRequest(
     private List<ChatMessage> history;
     private Object hostPersistence;
     private List<AgentRunRequestHostSubagentsItem> hostSubagents;
+    private List<String> hostWarnings;
     private Map<String, String> inheritedSourceData;
     private Map<String, String> initialSourceData;
     private String instructions;
@@ -752,6 +756,17 @@ public record AgentRunRequest(
      */
     public Builder hostSubagents(List<AgentRunRequestHostSubagentsItem> value) {
       this.hostSubagents = value;
+      return this;
+    }
+
+    /**
+     * Sets hostWarnings.
+     *
+     * @param value Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.
+     * @return this builder
+     */
+    public Builder hostWarnings(List<String> value) {
+      this.hostWarnings = value;
       return this;
     }
 
@@ -1311,7 +1326,7 @@ public record AgentRunRequest(
      * @return the value
      */
     public AgentRunRequest build() {
-      return new AgentRunRequest(agentName, approvedActions, artifactBarrier, autoVirtualize, blobTableHandle, cacheWriteCostPerMillionTokens, cachedPromptCostPerMillionTokens, catalogFormat, checkpointRunId, circuitBreakerThreshold, compactionTurnThreshold, completionCostPerMillionTokens, contextCompaction, contextDefaultKey, contextHandle, contextHostEntries, contextKeys, contextOffload, contextProjections, contextPrompt, contextStorageDir, contextTools, contextWindowTokens, costRateProvenance, dataPlanePolicy, dataPolicyHandle, delegation, enableCircuitBreaker, executionFingerprint, expectedArtifacts, guardrails, history, hostPersistence, hostSubagents, inheritedSourceData, initialSourceData, instructions, knownSecrets, lifecycleObservers, maxActiveSkills, maxArtifactRetries, maxCostUsd, maxDepth, maxSkillPromptItems, maxTotalTokens, maxTurns, maxUnfoldedCalls, model, objectTableHandle, onBudgetExceeded, passByReference, persistenceHandle, preset, promptCostPerMillionTokens, reasoningEffort, registeredTools, resolveSourceDataInRust, resumeCheckpoint, sanitizeLiteralArguments, secretMaskerHandle, sessionId, skillCatalogHandle, skillPrompt, skipRustDeref, sovereign, speculativeDraftModel, speculativeGate, streamHandle, structuredOutputRetries, structuredOutputSchema, subagents, systemPrompt, timeout, tombstoneObservations, tombstoneThreshold, toolErrors, tools, traceContext, traceId, userPrompt, virtualizeThreshold, workerId, workflows, extra);
+      return new AgentRunRequest(agentName, approvedActions, artifactBarrier, autoVirtualize, blobTableHandle, cacheWriteCostPerMillionTokens, cachedPromptCostPerMillionTokens, catalogFormat, checkpointRunId, circuitBreakerThreshold, compactionTurnThreshold, completionCostPerMillionTokens, contextCompaction, contextDefaultKey, contextHandle, contextHostEntries, contextKeys, contextOffload, contextProjections, contextPrompt, contextStorageDir, contextTools, contextWindowTokens, costRateProvenance, dataPlanePolicy, dataPolicyHandle, delegation, enableCircuitBreaker, executionFingerprint, expectedArtifacts, guardrails, history, hostPersistence, hostSubagents, hostWarnings, inheritedSourceData, initialSourceData, instructions, knownSecrets, lifecycleObservers, maxActiveSkills, maxArtifactRetries, maxCostUsd, maxDepth, maxSkillPromptItems, maxTotalTokens, maxTurns, maxUnfoldedCalls, model, objectTableHandle, onBudgetExceeded, passByReference, persistenceHandle, preset, promptCostPerMillionTokens, reasoningEffort, registeredTools, resolveSourceDataInRust, resumeCheckpoint, sanitizeLiteralArguments, secretMaskerHandle, sessionId, skillCatalogHandle, skillPrompt, skipRustDeref, sovereign, speculativeDraftModel, speculativeGate, streamHandle, structuredOutputRetries, structuredOutputSchema, subagents, systemPrompt, timeout, tombstoneObservations, tombstoneThreshold, toolErrors, tools, traceContext, traceId, userPrompt, virtualizeThreshold, workerId, workflows, extra);
     }
   }
 }

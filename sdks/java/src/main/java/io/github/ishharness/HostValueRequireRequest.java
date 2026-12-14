@@ -9,9 +9,9 @@ import java.util.*;
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
  * @param kind The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other.
- * @param matches The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table rules): whether the value is one the rule accepts.
- * @param name The argument or registered primitive the message names; required by the present, callable, string and runner_primitive rules.
- * @param rule What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table or blob_table; Rust rejects any other rule.
+ * @param matches The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts.
+ * @param name The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules.
+ * @param rule What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule.
  */
 public record HostValueRequireRequest(
     @JsonProperty("kind") @JsonInclude(JsonInclude.Include.ALWAYS) String kind,
@@ -65,7 +65,7 @@ public record HostValueRequireRequest(
     /**
      * Sets matches.
      *
-     * @param value The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table rules): whether the value is one the rule accepts.
+     * @param value The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts.
      * @return this builder
      */
     public Builder matches(Boolean value) {
@@ -76,7 +76,7 @@ public record HostValueRequireRequest(
     /**
      * Sets name.
      *
-     * @param value The argument or registered primitive the message names; required by the present, callable, string and runner_primitive rules.
+     * @param value The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules.
      * @return this builder
      */
     public Builder name(String value) {
@@ -87,7 +87,7 @@ public record HostValueRequireRequest(
     /**
      * Sets rule.
      *
-     * @param value What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table or blob_table; Rust rejects any other rule.
+     * @param value What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule.
      * @return this builder
      */
     public Builder rule(String value) {

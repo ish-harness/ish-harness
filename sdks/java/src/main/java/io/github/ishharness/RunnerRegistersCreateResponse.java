@@ -8,11 +8,11 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
  *
- * @param closed the closed member
+ * @param handle The runner registers handle (close with handle.close).
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record McpTransportCloseResponse(
-    @JsonProperty("closed") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean closed
+public record RunnerRegistersCreateResponse(
+    @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -30,34 +30,34 @@ public record McpTransportCloseResponse(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
-    $b.closed = closed;
+    $b.handle = handle;
     return $b;
   }
 
-  /** Builder of {@link McpTransportCloseResponse}. */
+  /** Builder of {@link RunnerRegistersCreateResponse}. */
   public static final class Builder {
-    private Boolean closed;
+    private String handle = "";
 
     private Builder() {}
 
     /**
-     * Sets closed.
+     * Sets handle.
      *
-     * @param value the closed member
+     * @param value The runner registers handle (close with handle.close).
      * @return this builder
      */
-    public Builder closed(Boolean value) {
-      this.closed = value;
+    public Builder handle(String value) {
+      this.handle = value;
       return this;
     }
 
     /**
-     * Builds the McpTransportCloseResponse.
+     * Builds the RunnerRegistersCreateResponse.
      *
      * @return the value
      */
-    public McpTransportCloseResponse build() {
-      return new McpTransportCloseResponse(closed);
+    public RunnerRegistersCreateResponse build() {
+      return new RunnerRegistersCreateResponse(handle);
     }
   }
 }

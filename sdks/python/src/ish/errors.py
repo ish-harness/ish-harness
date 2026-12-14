@@ -578,11 +578,51 @@ class HostCallbackFailedError(IshError):
 
 
 class HostCallbackNotRegisteredError(IshError):
-    """A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '<name>'", "no callback registered for workflow step '<handler>'")."""
+    """A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '<name>'", "no callback registered for workflow step '<handler>'"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method ("no host handler for <name>", "host subagent '<name>' is not registered", "host persistence does not implement <hook>", "the connector does not implement <method>")."""
 
     def __init__(self, message: str, details: dict[str, Any] | None = None,
                  cause: BaseException | None = None) -> None:
         super().__init__(message, 'host_callback_not_registered', details, cause)
+
+
+class ClientClosedError(IshError):
+    """A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None,
+                 cause: BaseException | None = None) -> None:
+        super().__init__(message, 'client_closed', details, cause)
+
+
+class RunnerClosedError(IshError):
+    """A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed)."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None,
+                 cause: BaseException | None = None) -> None:
+        super().__init__(message, 'runner_closed', details, cause)
+
+
+class StreamClosedError(IshError):
+    """A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed)."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None,
+                 cause: BaseException | None = None) -> None:
+        super().__init__(message, 'stream_closed', details, cause)
+
+
+class StreamNotOpenError(IshError):
+    """The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request <request_id>'. Raised through host.state.require (subject http_stream, state missing)."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None,
+                 cause: BaseException | None = None) -> None:
+        super().__init__(message, 'stream_not_open', details, cause)
+
+
+class HandleClosedError(IshError):
+    """A call was made on a facade object whose handle the host closed. The error text is '<name> is closed'. Raised through host.state.require (subject handle, state closed, name the object's name)."""
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None,
+                 cause: BaseException | None = None) -> None:
+        super().__init__(message, 'handle_closed', details, cause)
 
 
 class StatusLookupNotProvidedError(IshError):
@@ -745,6 +785,11 @@ _ERRORS.update({
     'stream_handler_failed': StreamHandlerFailedError,
     'host_callback_failed': HostCallbackFailedError,
     'host_callback_not_registered': HostCallbackNotRegisteredError,
+    'client_closed': ClientClosedError,
+    'runner_closed': RunnerClosedError,
+    'stream_closed': StreamClosedError,
+    'stream_not_open': StreamNotOpenError,
+    'handle_closed': HandleClosedError,
     'status_lookup_not_provided': StatusLookupNotProvidedError,
     'catalog_page_limit': McpCatalogError,
     'catalog_cursor_repeated': McpCatalogError,
@@ -770,6 +815,7 @@ __all__ = [
     'CancelledError',
     'CheckpointError',
     'CircularDelegationError',
+    'ClientClosedError',
     'ContextKeyNotFoundError',
     'CostConfigurationError',
     'DataPlanePolicyError',
@@ -778,6 +824,7 @@ __all__ = [
     'FileNotFoundError',
     'GuardrailConfigurationError',
     'GuardrailViolationError',
+    'HandleClosedError',
     'HandlerTimeoutError',
     'HostCallbackFailedError',
     'HostCallbackNotRegisteredError',
@@ -794,10 +841,13 @@ __all__ = [
     'PermissionDeniedError',
     'RecursionDepthExceededError',
     'RevisionConflictError',
+    'RunnerClosedError',
     'SecurityPolicyError',
     'SessionPersistenceError',
     'StatusLookupNotProvidedError',
+    'StreamClosedError',
     'StreamHandlerFailedError',
+    'StreamNotOpenError',
     'StructuredOutputConfigurationError',
     'ToolDispatchError',
     'ToolExecutionError',

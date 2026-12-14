@@ -8,11 +8,13 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
- * @param graph the graph member
+ * @param graph the graph member (optional)
+ * @param handle workflow_graph handle of workflow.graph.create, instead of graph.
  * @param registeredHandlers The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name.
  */
 public record WorkflowGraphValidateRequest(
-    @JsonProperty("graph") @JsonInclude(JsonInclude.Include.ALWAYS) WorkflowGraph graph,
+    @JsonProperty("graph") @JsonInclude(JsonInclude.Include.NON_NULL) WorkflowGraph graph,
+    @JsonProperty("handle") @JsonInclude(JsonInclude.Include.NON_NULL) String handle,
     @JsonProperty("registered_handlers") @JsonInclude(JsonInclude.Include.NON_NULL) List<String> registeredHandlers
 ) {
   /**
@@ -32,6 +34,7 @@ public record WorkflowGraphValidateRequest(
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.graph = graph;
+    $b.handle = handle;
     $b.registeredHandlers = registeredHandlers;
     return $b;
   }
@@ -39,6 +42,7 @@ public record WorkflowGraphValidateRequest(
   /** Builder of {@link WorkflowGraphValidateRequest}. */
   public static final class Builder {
     private WorkflowGraph graph;
+    private String handle;
     private List<String> registeredHandlers;
 
     private Builder() {}
@@ -46,11 +50,22 @@ public record WorkflowGraphValidateRequest(
     /**
      * Sets graph.
      *
-     * @param value the graph member
+     * @param value the graph member (optional)
      * @return this builder
      */
     public Builder graph(WorkflowGraph value) {
       this.graph = value;
+      return this;
+    }
+
+    /**
+     * Sets handle.
+     *
+     * @param value workflow_graph handle of workflow.graph.create, instead of graph.
+     * @return this builder
+     */
+    public Builder handle(String value) {
+      this.handle = value;
       return this;
     }
 
@@ -71,7 +86,7 @@ public record WorkflowGraphValidateRequest(
      * @return the value
      */
     public WorkflowGraphValidateRequest build() {
-      return new WorkflowGraphValidateRequest(graph, registeredHandlers);
+      return new WorkflowGraphValidateRequest(graph, handle, registeredHandlers);
     }
   }
 }

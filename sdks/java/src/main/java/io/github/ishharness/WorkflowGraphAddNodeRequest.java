@@ -8,10 +8,12 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
- * @param handle Handle returned by events.durable_mailbox.open.
+ * @param handle workflow_graph handle of workflow.graph.create.
+ * @param node the node member
  */
-public record EventsDurableMailboxCloseRequest(
-    @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
+public record WorkflowGraphAddNodeRequest(
+    @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle,
+    @JsonProperty("node") @JsonInclude(JsonInclude.Include.ALWAYS) WorkflowGraphAddNodeRequestNode node
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -30,19 +32,21 @@ public record EventsDurableMailboxCloseRequest(
   public Builder toBuilder() {
     Builder $b = new Builder();
     $b.handle = handle;
+    $b.node = node;
     return $b;
   }
 
-  /** Builder of {@link EventsDurableMailboxCloseRequest}. */
+  /** Builder of {@link WorkflowGraphAddNodeRequest}. */
   public static final class Builder {
     private String handle = "";
+    private WorkflowGraphAddNodeRequestNode node;
 
     private Builder() {}
 
     /**
      * Sets handle.
      *
-     * @param value Handle returned by events.durable_mailbox.open.
+     * @param value workflow_graph handle of workflow.graph.create.
      * @return this builder
      */
     public Builder handle(String value) {
@@ -51,12 +55,23 @@ public record EventsDurableMailboxCloseRequest(
     }
 
     /**
-     * Builds the EventsDurableMailboxCloseRequest.
+     * Sets node.
+     *
+     * @param value the node member
+     * @return this builder
+     */
+    public Builder node(WorkflowGraphAddNodeRequestNode value) {
+      this.node = value;
+      return this;
+    }
+
+    /**
+     * Builds the WorkflowGraphAddNodeRequest.
      *
      * @return the value
      */
-    public EventsDurableMailboxCloseRequest build() {
-      return new EventsDurableMailboxCloseRequest(handle);
+    public WorkflowGraphAddNodeRequest build() {
+      return new WorkflowGraphAddNodeRequest(handle, node);
     }
   }
 }

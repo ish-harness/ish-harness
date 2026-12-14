@@ -694,10 +694,10 @@ public sealed partial class ControlPlaneServer : IDisposable
     /// <summary>The 'admin_api_key' field of the creator's response; null when Rust returned none.</summary>
     public string? AdminApiKey { get; }
 
-    /// <summary>Releases the Rust handle (operation 'control_plane.stop'); later calls are no-ops.</summary>
+    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.ControlPlaneStop(new ControlPlaneStopRequest { Handle = Handle });
+        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
     }
 
     /// <summary>Calls Rust operation 'control_plane.status'.</summary>
@@ -970,10 +970,10 @@ public sealed partial class DurableMailbox : IDisposable
     // The client, for facades that borrow this facade's handle.
     internal IshClient Client => client;
 
-    /// <summary>Releases the Rust handle (operation 'events.durable_mailbox.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.EventsDurableMailboxClose(new EventsDurableMailboxCloseRequest { Handle = Handle });
+        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
     }
 
     /// <summary>Calls Rust operation 'events.durable_mailbox.send'. The handle member of req is set by the facade. Returns the response's 'sequence' field.</summary>
@@ -1472,10 +1472,10 @@ public sealed partial class McpClient : IDisposable
     /// <summary>The 'transport' field of the creator's response; null when Rust returned none.</summary>
     public McpTransportStartResponseTransport? Transport { get; }
 
-    /// <summary>Releases the Rust handle (operation 'mcp.transport.close'); later calls are no-ops.</summary>
+    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.McpTransportClose(new McpTransportCloseRequest { Handle = Handle });
+        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
     }
 
     /// <summary>Calls Rust operation 'mcp.transport.list_tools'. Returns the response's 'tools' field.</summary>
@@ -1537,10 +1537,10 @@ public sealed partial class McpToolSet : IDisposable
     /// <summary>The Rust handle id.</summary>
     public string Handle { get; }
 
-    /// <summary>Releases an owned handle (operation 'mcp.transport.close'); a borrowed handle stays open. Later calls are no-ops.</summary>
+    /// <summary>Releases an owned handle (operation 'handle.close'); a borrowed handle stays open. Later calls are no-ops.</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _owned) client.McpTransportClose(new McpTransportCloseRequest { Handle = Handle });
+        if (Interlocked.Exchange(ref _disposed, 1) == 0 && _owned) client.HandleClose(new HandleCloseRequest { Handle = Handle });
     }
 
     /// <summary>Calls Rust operation 'mcp.transport.agent_tools'. Returns the response's 'tools' field.</summary>
@@ -1852,10 +1852,10 @@ public sealed partial class PermissionsManager : IDisposable
     // The client, for facades that borrow this facade's handle.
     internal IshClient Client => client;
 
-    /// <summary>Releases the Rust handle (operation 'permissions.remove'); later calls are no-ops.</summary>
+    /// <summary>Releases the Rust handle (operation 'handle.close'); later calls are no-ops.</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.PermissionsRemove(new PermissionsRemoveRequest { Handle = Handle });
+        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.HandleClose(new HandleCloseRequest { Handle = Handle });
     }
 
     /// <summary>Calls Rust operation 'permissions.check'. The handle member of req is set by the facade.</summary>

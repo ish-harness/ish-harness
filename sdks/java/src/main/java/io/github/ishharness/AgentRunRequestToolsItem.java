@@ -26,7 +26,7 @@ import java.util.*;
  * @param returnDirect the return_direct member (optional)
  * @param secretInputs the secret_inputs member (optional)
  * @param skillCatalogHandle the skill_catalog_handle member (optional)
- * @param staged Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+ * @param staged Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-&lt;n&gt;`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
  * @param unfoldStrategy Array combination strategy when multiple argument fields are arrays.
  * @param unfoldable Allow the Rust runner to fan array-valued arguments into multiple tool calls.
  * @param extra members the schema does not name
@@ -334,7 +334,7 @@ public record AgentRunRequestToolsItem(
     /**
      * Sets staged.
      *
-     * @param value Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+     * @param value Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-&lt;n&gt;`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
      * @return this builder
      */
     public Builder staged(Boolean value) {

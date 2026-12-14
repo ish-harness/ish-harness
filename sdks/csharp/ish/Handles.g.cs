@@ -619,9 +619,6 @@ internal sealed class EventsDurableMailboxHandle(IshClient client, string id) : 
     /// <summary>Calls 'events.durable_mailbox.claim' with this handle.</summary>
     public EventsDurableMailboxClaimResponse Claim(EventsDurableMailboxClaimRequest? req = null) => client.EventsDurableMailboxClaim((req ?? new EventsDurableMailboxClaimRequest()) with { Handle = Id });
 
-    /// <summary>Calls 'events.durable_mailbox.close' with this handle.</summary>
-    public EventsDurableMailboxCloseResponse Close(EventsDurableMailboxCloseRequest? req = null) => client.EventsDurableMailboxClose((req ?? new EventsDurableMailboxCloseRequest()) with { Handle = Id });
-
     /// <summary>Calls 'events.durable_mailbox.pop' with this handle.</summary>
     public EventsDurableMailboxPopResponse Pop(EventsDurableMailboxPopRequest? req = null) => client.EventsDurableMailboxPop((req ?? new EventsDurableMailboxPopRequest()) with { Handle = Id });
 
@@ -677,6 +674,33 @@ internal sealed class GuardrailHandle(IshClient client, string id) : IDisposable
     public GuardrailCheckResponse Check(GuardrailCheckRequest req) => client.GuardrailCheck(req with { Handle = Id });
 }
 
+/// <summary>A Rust-owned mcp.server handle; Dispose releases it in Rust (operation 'handle.close').</summary>
+internal sealed class McpServerHandle(IshClient client, string id) : IDisposable
+{
+    private int _disposed;
+
+    /// <summary>The handle id Rust issued.</summary>
+    public string Id { get; } = id;
+
+    /// <summary>Releases the handle in Rust; later calls are no-ops.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.CloseHandle(Id);
+    }
+
+    /// <summary>Calls 'mcp.server.configure' with this handle.</summary>
+    public McpServerConfigureResponse Configure(McpServerConfigureRequest? req = null) => client.McpServerConfigure((req ?? new McpServerConfigureRequest()) with { Handle = Id });
+
+    /// <summary>Calls 'mcp.server.handle' with this handle; handlers serves the host handlers Rust dispatches to.</summary>
+    public McpServerHandleResponse Handle(McpServerHandleRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) => client.McpServerHandle(req with { Handle = Id }, handlers, cancellationToken);
+
+    /// <summary>Calls 'mcp.server.register' with this handle.</summary>
+    public McpServerRegisterResponse Register(McpServerRegisterRequest req) => client.McpServerRegister(req with { Handle = Id });
+
+    /// <summary>Calls 'mcp.server.serve_stdio' with this handle; handlers serves the host handlers Rust dispatches to.</summary>
+    public McpServerServeStdioResponse ServeStdio(McpServerServeStdioRequest req, HostHandlers handlers, CancellationToken cancellationToken = default) => client.McpServerServeStdio(req with { Handle = Id }, handlers, cancellationToken);
+}
+
 /// <summary>A Rust-owned mcp.transport handle; Dispose releases it in Rust (operation 'handle.close').</summary>
 internal sealed class McpTransportHandle(IshClient client, string id) : IDisposable
 {
@@ -699,9 +723,6 @@ internal sealed class McpTransportHandle(IshClient client, string id) : IDisposa
 
     /// <summary>Calls 'mcp.transport.call_tool' with this handle.</summary>
     public McpTransportCallToolResponse CallTool(McpTransportCallToolRequest req) => client.McpTransportCallTool(req with { Handle = Id });
-
-    /// <summary>Calls 'mcp.transport.close' with this handle.</summary>
-    public McpTransportCloseResponse Close(McpTransportCloseRequest? req = null) => client.McpTransportClose((req ?? new McpTransportCloseRequest()) with { Handle = Id });
 
     /// <summary>Calls 'mcp.transport.get_prompt' with this handle.</summary>
     public McpTransportGetPromptResponse GetPrompt(McpTransportGetPromptRequest req) => client.McpTransportGetPrompt(req with { Handle = Id });
@@ -846,9 +867,6 @@ internal sealed class PermissionsHandle(IshClient client, string id) : IDisposab
 
     /// <summary>Calls 'permissions.explain_file_tool' with this handle.</summary>
     public PermissionsExplainFileToolResponse ExplainFileTool(PermissionsExplainFileToolRequest req) => client.PermissionsExplainFileTool(req with { Handle = Id });
-
-    /// <summary>Calls 'permissions.remove' with this handle.</summary>
-    public PermissionsRemoveResponse Remove(PermissionsRemoveRequest? req = null) => client.PermissionsRemove((req ?? new PermissionsRemoveRequest()) with { Handle = Id });
 }
 
 /// <summary>A Rust-owned persistence handle; Dispose releases it in Rust (operation 'handle.close').</summary>
@@ -984,6 +1002,36 @@ internal sealed class PlanHandle(IshClient client, string id) : IDisposable
 
     /// <summary>Calls 'plan.update' with this handle.</summary>
     public PlanUpdateResponse Update(PlanUpdateRequest req) => client.PlanUpdate(req with { Handle = Id });
+}
+
+/// <summary>A Rust-owned runner.registers handle; Dispose releases it in Rust (operation 'handle.close').</summary>
+internal sealed class RunnerRegistersHandle(IshClient client, string id) : IDisposable
+{
+    private int _disposed;
+
+    /// <summary>The handle id Rust issued.</summary>
+    public string Id { get; } = id;
+
+    /// <summary>Releases the handle in Rust; later calls are no-ops.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.CloseHandle(Id);
+    }
+
+    /// <summary>Calls 'runner.registers.defer' with this handle.</summary>
+    public RunnerRegistersDeferResponse Defer(RunnerRegistersDeferRequest req) => client.RunnerRegistersDefer(req with { Handle = Id });
+
+    /// <summary>Calls 'runner.registers.finish' with this handle.</summary>
+    public RunnerRegistersFinishResponse Finish(RunnerRegistersFinishRequest req) => client.RunnerRegistersFinish(req with { Handle = Id });
+
+    /// <summary>Calls 'runner.registers.get' with this handle.</summary>
+    public RunnerRegistersGetResponse Get(RunnerRegistersGetRequest req) => client.RunnerRegistersGet(req with { Handle = Id });
+
+    /// <summary>Calls 'runner.registers.publish' with this handle.</summary>
+    public RunnerRegistersPublishResponse Publish(RunnerRegistersPublishRequest req) => client.RunnerRegistersPublish(req with { Handle = Id });
+
+    /// <summary>Calls 'runner.registers.set' with this handle.</summary>
+    public RunnerRegistersSetResponse Set(RunnerRegistersSetRequest req) => client.RunnerRegistersSet(req with { Handle = Id });
 }
 
 /// <summary>A Rust-owned sandbox handle; Dispose releases it in Rust (operation 'handle.close').</summary>
@@ -1163,6 +1211,45 @@ internal sealed class SkillsHandle(IshClient client, string id) : IDisposable
     public SkillsSearchResponse Search(SkillsSearchRequest? req = null) => client.SkillsSearch((req ?? new SkillsSearchRequest()) with { Handle = Id });
 }
 
+/// <summary>A Rust-owned workflow.graph handle; Dispose releases it in Rust (operation 'handle.close').</summary>
+internal sealed class WorkflowGraphHandle(IshClient client, string id) : IDisposable
+{
+    private int _disposed;
+
+    /// <summary>The handle id Rust issued.</summary>
+    public string Id { get; } = id;
+
+    /// <summary>Releases the handle in Rust; later calls are no-ops.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) == 0) client.CloseHandle(Id);
+    }
+
+    /// <summary>Calls 'workflow.graph.add_conditional' with this handle.</summary>
+    public WorkflowGraphAddConditionalResponse AddConditional(WorkflowGraphAddConditionalRequest req) => client.WorkflowGraphAddConditional(req with { Handle = Id });
+
+    /// <summary>Calls 'workflow.graph.add_edge' with this handle.</summary>
+    public WorkflowGraphAddEdgeResponse AddEdge(WorkflowGraphAddEdgeRequest req) => client.WorkflowGraphAddEdge(req with { Handle = Id });
+
+    /// <summary>Calls 'workflow.graph.add_node' with this handle.</summary>
+    public WorkflowGraphAddNodeResponse AddNode(WorkflowGraphAddNodeRequest req) => client.WorkflowGraphAddNode(req with { Handle = Id });
+
+    /// <summary>Calls 'workflow.graph.add_parallel' with this handle.</summary>
+    public WorkflowGraphAddParallelResponse AddParallel(WorkflowGraphAddParallelRequest req) => client.WorkflowGraphAddParallel(req with { Handle = Id });
+
+    /// <summary>Calls 'workflow.graph.build' with this handle.</summary>
+    public WorkflowGraphBuildResponse Build(WorkflowGraphBuildRequest? req = null) => client.WorkflowGraphBuild((req ?? new WorkflowGraphBuildRequest()) with { Handle = Id });
+
+    /// <summary>Calls 'workflow.graph.configure' with this handle.</summary>
+    public WorkflowGraphConfigureResponse Configure(WorkflowGraphConfigureRequest? req = null) => client.WorkflowGraphConfigure((req ?? new WorkflowGraphConfigureRequest()) with { Handle = Id });
+
+    /// <summary>Calls 'workflow.graph.set_reducer' with this handle.</summary>
+    public WorkflowGraphSetReducerResponse SetReducer(WorkflowGraphSetReducerRequest req) => client.WorkflowGraphSetReducer(req with { Handle = Id });
+
+    /// <summary>Calls 'workflow.graph.validate' with this handle.</summary>
+    public WorkflowGraphValidateResponse Validate(WorkflowGraphValidateRequest? req = null) => client.WorkflowGraphValidate((req ?? new WorkflowGraphValidateRequest()) with { Handle = Id });
+}
+
 /// <summary>A Rust-owned workflow.positions handle; Dispose releases it in Rust (operation 'handle.close').</summary>
 internal sealed class WorkflowPositionsHandle(IshClient client, string id) : IDisposable
 {
@@ -1240,6 +1327,9 @@ public sealed partial class IshClient
     /// <summary>Calls 'guardrail.create' and wraps the returned handle.</summary>
     internal GuardrailHandle GuardrailCreateHandle(GuardrailCreateRequest? req = null) => new(this, GuardrailCreate(req).Handle);
 
+    /// <summary>Calls 'mcp.server.create' and wraps the returned handle.</summary>
+    internal McpServerHandle McpServerCreateHandle(McpServerCreateRequest? req = null) => new(this, McpServerCreate(req).Handle);
+
     /// <summary>Calls 'mcp.transport.start_http' and wraps the returned handle.</summary>
     internal McpTransportHandle McpTransportStartHttpHandle(McpTransportStartHttpRequest req) => new(this, McpTransportStartHttp(req).Handle);
 
@@ -1270,6 +1360,12 @@ public sealed partial class IshClient
     /// <summary>Calls 'plan.create' and wraps the returned handle.</summary>
     internal PlanHandle PlanCreateHandle(PlanCreateRequest? req = null) => new(this, PlanCreate(req).Handle);
 
+    /// <summary>Calls 'runner.registers.create' and wraps the returned handle.</summary>
+    internal RunnerRegistersHandle RunnerRegistersCreateHandle(RunnerRegistersCreateRequest? req = null) => new(this, RunnerRegistersCreate(req).Handle);
+
+    /// <summary>Calls 'runner.registers.clone' and wraps the returned handle.</summary>
+    internal RunnerRegistersHandle RunnerRegistersCloneHandle(RunnerRegistersCloneRequest req) => new(this, RunnerRegistersClone(req).Handle);
+
     /// <summary>Calls 'sandbox.create' and wraps the returned handle.</summary>
     internal SandboxHandle SandboxCreateHandle(SandboxCreateRequest? req = null) => new(this, SandboxCreate(req).Handle);
 
@@ -1281,6 +1377,9 @@ public sealed partial class IshClient
 
     /// <summary>Calls 'skills.create' and wraps the returned handle.</summary>
     internal SkillsHandle SkillsCreateHandle(SkillsCreateRequest? req = null) => new(this, SkillsCreate(req).Handle);
+
+    /// <summary>Calls 'workflow.graph.create' and wraps the returned handle.</summary>
+    internal WorkflowGraphHandle WorkflowGraphCreateHandle(WorkflowGraphCreateRequest? req = null) => new(this, WorkflowGraphCreate(req).Handle);
 
     /// <summary>Calls 'workflow.positions.create' and wraps the returned handle.</summary>
     internal WorkflowPositionsHandle WorkflowPositionsCreateHandle(WorkflowPositionsCreateRequest? req = null) => new(this, WorkflowPositionsCreate(req).Handle ?? throw new IshException("workflow.positions.create returned no handle"));

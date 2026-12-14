@@ -59,10 +59,10 @@ public final class McpToolSet implements AutoCloseable, RustHandle {
     return ownsHandle;
   }
 
-  /** Releases an owned Rust handle (operation 'mcp.transport.close'); a borrowed handle stays open. Later calls are no-ops. */
+  /** Releases an owned Rust handle (operation 'handle.close'); a borrowed handle stays open. Later calls are no-ops. */
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true) && ownsHandle) client.mcpTransportClose(McpTransportCloseRequest.builder().handle(handle).build());
+    if (closed.compareAndSet(false, true) && ownsHandle) client.handleClose(HandleCloseRequest.builder().handle(handle).build());
   }
 
   /** Calls Rust operation 'mcp.transport.agent_tools'. Returns the response's 'tools' field. */

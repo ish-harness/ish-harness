@@ -1036,8 +1036,8 @@ class ControlPlaneServer:
         return facade
 
     def close(self):
-        """Releases the Rust handle (operation control_plane.stop) once."""
-        _close(self, Op.ControlPlaneStop, 'handle')
+        """Releases the Rust handle (operation handle.close) once."""
+        _close(self, Op.HandleClose, 'handle')
 
     def __enter__(self):
         return self
@@ -1364,8 +1364,8 @@ class DurableMailbox:
         return facade
 
     def close(self):
-        """Releases the Rust handle (operation events.durable_mailbox.close) once."""
-        _close(self, Op.EventsDurableMailboxClose, 'handle')
+        """Releases the Rust handle (operation handle.close) once."""
+        _close(self, Op.HandleClose, 'handle')
 
     def __enter__(self):
         return self
@@ -1930,8 +1930,8 @@ class McpClient:
         return facade
 
     def close(self):
-        """Releases the Rust handle (operation mcp.transport.close) once."""
-        _close(self, Op.McpTransportClose, 'handle')
+        """Releases the Rust handle (operation handle.close) once."""
+        _close(self, Op.HandleClose, 'handle')
 
     def __enter__(self):
         return self
@@ -2014,8 +2014,8 @@ class McpToolSet:
         return facade
 
     def close(self):
-        """Releases an owned handle (operation mcp.transport.close) once; a borrowed handle is left open."""
-        _close(self, Op.McpTransportClose, 'handle')
+        """Releases an owned handle (operation handle.close) once; a borrowed handle is left open."""
+        _close(self, Op.HandleClose, 'handle')
 
     def __enter__(self):
         return self
@@ -2436,8 +2436,8 @@ class PermissionsManager:
         return facade
 
     def close(self):
-        """Releases the Rust handle (operation permissions.remove) once."""
-        _close(self, Op.PermissionsRemove, 'handle')
+        """Releases the Rust handle (operation handle.close) once."""
+        _close(self, Op.HandleClose, 'handle')
 
     def __enter__(self):
         return self
@@ -3356,9 +3356,9 @@ class SubagentSupport:
         """Calls Rust operation subagent.guard.check; returns the response."""
         return _as(dto.SubagentGuardCheckResponse, _call(Op.SubagentGuardCheck, {'target_agent': target_agent, 'depth': depth, 'chain': chain, 'max_depth': max_depth, 'enforce': enforce}))
 
-    def prepare_task(self, prompt, source_data, *, pass_by_reference=None, subagent_instructions=None):
+    def prepare_task(self, prompt, source_data, *, pass_by_reference=None, subagent_instructions=None, executor=None, context=None):
         """Calls Rust operation subagent.task.prepare; returns the response."""
-        return _as(dto.SubagentTaskPrepareResponse, _call(Op.SubagentTaskPrepare, {'prompt': prompt, 'source_data': source_data, 'pass_by_reference': pass_by_reference, 'subagent_instructions': subagent_instructions}))
+        return _as(dto.SubagentTaskPrepareResponse, _call(Op.SubagentTaskPrepare, {'prompt': prompt, 'source_data': source_data, 'pass_by_reference': pass_by_reference, 'subagent_instructions': subagent_instructions, 'executor': executor, 'context': context}))
 
 
 

@@ -140,6 +140,6 @@ public static partial class Functions
     public const bool HasRustCore = true;
 
     /// <summary>Module constant 'version' (sdks/generator/surface/functions.json).</summary>
-    public const string Version = "0.1.5";
+    public const string Version = "0.1.6";
 
 }

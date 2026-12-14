@@ -25,11 +25,12 @@ const (
 	opAgentHostRunnerPrepare               = "agent.host_runner.prepare"
 	opAgentOptionsValidate                 = "agent.options.validate"
 	opAgentRequestCompose                  = "agent.request.compose"
-	opAgentRequestPlan                     = "agent.request.plan"
+	opAgentRequestLayer                    = "agent.request.layer"
 	opAgentResumePlan                      = "agent.resume.plan"
 	opAgentRun                             = "agent.run"
 	opAgentStreamAdvance                   = "agent.stream.advance"
 	opAgentStreamClose                     = "agent.stream.close"
+	opAgentStreamDemand                    = "agent.stream.demand"
 	opAgentStreamEvent                     = "agent.stream.event"
 	opAgentStreamOpen                      = "agent.stream.open"
 	opAgentStreamResult                    = "agent.stream.result"
@@ -210,7 +211,6 @@ const (
 	opEventsCreate                         = "events.create"
 	opEventsDurableMailboxAck              = "events.durable_mailbox.ack"
 	opEventsDurableMailboxClaim            = "events.durable_mailbox.claim"
-	opEventsDurableMailboxClose            = "events.durable_mailbox.close"
 	opEventsDurableMailboxOpen             = "events.durable_mailbox.open"
 	opEventsDurableMailboxPop              = "events.durable_mailbox.pop"
 	opEventsDurableMailboxSend             = "events.durable_mailbox.send"
@@ -238,6 +238,7 @@ const (
 	opHandleClose                          = "handle.close"
 	opHostHandlersAdd                      = "host.handlers.add"
 	opHostOptionsValidate                  = "host.options.validate"
+	opHostStateRequire                     = "host.state.require"
 	opHostValueRequire                     = "host.value.require"
 	opHttpServerAddress                    = "http_server.address"
 	opHttpServerStart                      = "http_server.start"
@@ -254,6 +255,8 @@ const (
 	opMcpClientTools                       = "mcp.client.tools"
 	opMcpServerCompleteResult              = "mcp.server.complete_result"
 	opMcpServerCompleteTool                = "mcp.server.complete_tool"
+	opMcpServerConfigure                   = "mcp.server.configure"
+	opMcpServerCreate                      = "mcp.server.create"
 	opMcpServerDispatch                    = "mcp.server.dispatch"
 	opMcpServerError                       = "mcp.server.error"
 	opMcpServerHandle                      = "mcp.server.handle"
@@ -262,7 +265,6 @@ const (
 	opMcpTransportAgentTools               = "mcp.transport.agent_tools"
 	opMcpTransportCall                     = "mcp.transport.call"
 	opMcpTransportCallTool                 = "mcp.transport.call_tool"
-	opMcpTransportClose                    = "mcp.transport.close"
 	opMcpTransportGetPrompt                = "mcp.transport.get_prompt"
 	opMcpTransportListPrompts              = "mcp.transport.list_prompts"
 	opMcpTransportListResources            = "mcp.transport.list_resources"
@@ -314,7 +316,6 @@ const (
 	opPermissionsCreate                    = "permissions.create"
 	opPermissionsDescribe                  = "permissions.describe"
 	opPermissionsExplainFileTool           = "permissions.explain_file_tool"
-	opPermissionsRemove                    = "permissions.remove"
 	opPersistenceArgumentCheck             = "persistence.argument.check"
 	opPersistenceAwaitDurableAck           = "persistence.await_durable_ack"
 	opPersistenceCreate                    = "persistence.create"
@@ -365,6 +366,13 @@ const (
 	opRunnerCheckpointReconcile            = "runner.checkpoint.reconcile"
 	opRunnerCheckpointValidateControls     = "runner.checkpoint.validate_controls"
 	opRunnerOptionsValidate                = "runner.options.validate"
+	opRunnerRegistersClone                 = "runner.registers.clone"
+	opRunnerRegistersCreate                = "runner.registers.create"
+	opRunnerRegistersDefer                 = "runner.registers.defer"
+	opRunnerRegistersFinish                = "runner.registers.finish"
+	opRunnerRegistersGet                   = "runner.registers.get"
+	opRunnerRegistersPublish               = "runner.registers.publish"
+	opRunnerRegistersSet                   = "runner.registers.set"
 	opRunnerTranscriptAfterPersistedPrefix = "runner.transcript.after_persisted_prefix"
 	opRunnerTranscriptNewRunMessages       = "runner.transcript.new_run_messages"
 	opSandboxAssess                        = "sandbox.assess"
@@ -440,6 +448,7 @@ const (
 	opSqliteDsnParse                       = "sqlite.dsn.parse"
 	opSqlitePathIsMemory                   = "sqlite.path_is_memory"
 	opStatisticsPercentiles                = "statistics.percentiles"
+	opStorageCallbackPlan                  = "storage.callback.plan"
 	opStreamDemandValidate                 = "stream.demand.validate"
 	opSubagentDefinitionNormalize          = "subagent.definition.normalize"
 	opSubagentGuardCheck                   = "subagent.guard.check"
@@ -466,6 +475,15 @@ const (
 	opWorkflowApprove                      = "workflow.approve"
 	opWorkflowCallbackStepFinish           = "workflow.callback_step.finish"
 	opWorkflowCallbackStepPrepare          = "workflow.callback_step.prepare"
+	opWorkflowConditionBuild               = "workflow.condition.build"
+	opWorkflowGraphAddConditional          = "workflow.graph.add_conditional"
+	opWorkflowGraphAddEdge                 = "workflow.graph.add_edge"
+	opWorkflowGraphAddNode                 = "workflow.graph.add_node"
+	opWorkflowGraphAddParallel             = "workflow.graph.add_parallel"
+	opWorkflowGraphBuild                   = "workflow.graph.build"
+	opWorkflowGraphConfigure               = "workflow.graph.configure"
+	opWorkflowGraphCreate                  = "workflow.graph.create"
+	opWorkflowGraphSetReducer              = "workflow.graph.set_reducer"
 	opWorkflowGraphValidate                = "workflow.graph.validate"
 	opWorkflowPositionsCreate              = "workflow.positions.create"
 	opWorkflowPositionsNext                = "workflow.positions.next"
@@ -502,11 +520,12 @@ var allOperations = []string{
 	opAgentHostRunnerPrepare,
 	opAgentOptionsValidate,
 	opAgentRequestCompose,
-	opAgentRequestPlan,
+	opAgentRequestLayer,
 	opAgentResumePlan,
 	opAgentRun,
 	opAgentStreamAdvance,
 	opAgentStreamClose,
+	opAgentStreamDemand,
 	opAgentStreamEvent,
 	opAgentStreamOpen,
 	opAgentStreamResult,
@@ -687,7 +706,6 @@ var allOperations = []string{
 	opEventsCreate,
 	opEventsDurableMailboxAck,
 	opEventsDurableMailboxClaim,
-	opEventsDurableMailboxClose,
 	opEventsDurableMailboxOpen,
 	opEventsDurableMailboxPop,
 	opEventsDurableMailboxSend,
@@ -715,6 +733,7 @@ var allOperations = []string{
 	opHandleClose,
 	opHostHandlersAdd,
 	opHostOptionsValidate,
+	opHostStateRequire,
 	opHostValueRequire,
 	opHttpServerAddress,
 	opHttpServerStart,
@@ -731,6 +750,8 @@ var allOperations = []string{
 	opMcpClientTools,
 	opMcpServerCompleteResult,
 	opMcpServerCompleteTool,
+	opMcpServerConfigure,
+	opMcpServerCreate,
 	opMcpServerDispatch,
 	opMcpServerError,
 	opMcpServerHandle,
@@ -739,7 +760,6 @@ var allOperations = []string{
 	opMcpTransportAgentTools,
 	opMcpTransportCall,
 	opMcpTransportCallTool,
-	opMcpTransportClose,
 	opMcpTransportGetPrompt,
 	opMcpTransportListPrompts,
 	opMcpTransportListResources,
@@ -791,7 +811,6 @@ var allOperations = []string{
 	opPermissionsCreate,
 	opPermissionsDescribe,
 	opPermissionsExplainFileTool,
-	opPermissionsRemove,
 	opPersistenceArgumentCheck,
 	opPersistenceAwaitDurableAck,
 	opPersistenceCreate,
@@ -842,6 +861,13 @@ var allOperations = []string{
 	opRunnerCheckpointReconcile,
 	opRunnerCheckpointValidateControls,
 	opRunnerOptionsValidate,
+	opRunnerRegistersClone,
+	opRunnerRegistersCreate,
+	opRunnerRegistersDefer,
+	opRunnerRegistersFinish,
+	opRunnerRegistersGet,
+	opRunnerRegistersPublish,
+	opRunnerRegistersSet,
 	opRunnerTranscriptAfterPersistedPrefix,
 	opRunnerTranscriptNewRunMessages,
 	opSandboxAssess,
@@ -917,6 +943,7 @@ var allOperations = []string{
 	opSqliteDsnParse,
 	opSqlitePathIsMemory,
 	opStatisticsPercentiles,
+	opStorageCallbackPlan,
 	opStreamDemandValidate,
 	opSubagentDefinitionNormalize,
 	opSubagentGuardCheck,
@@ -943,6 +970,15 @@ var allOperations = []string{
 	opWorkflowApprove,
 	opWorkflowCallbackStepFinish,
 	opWorkflowCallbackStepPrepare,
+	opWorkflowConditionBuild,
+	opWorkflowGraphAddConditional,
+	opWorkflowGraphAddEdge,
+	opWorkflowGraphAddNode,
+	opWorkflowGraphAddParallel,
+	opWorkflowGraphBuild,
+	opWorkflowGraphConfigure,
+	opWorkflowGraphCreate,
+	opWorkflowGraphSetReducer,
 	opWorkflowGraphValidate,
 	opWorkflowPositionsCreate,
 	opWorkflowPositionsNext,

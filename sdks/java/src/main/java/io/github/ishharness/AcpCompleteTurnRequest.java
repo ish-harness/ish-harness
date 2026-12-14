@@ -8,7 +8,7 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
- * @param error The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: &lt;message&gt;', data {sessionId, type, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
+ * @param error The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: &lt;message&gt;', data {sessionId, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
  * @param handle Ignored by Rust; accepted so the call can be made through an acp handle.
  * @param id the id member (optional)
  * @param idJson the id_json member (optional)
@@ -66,7 +66,7 @@ public record AcpCompleteTurnRequest(
     /**
      * Sets error.
      *
-     * @param value The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: &lt;message&gt;', data {sessionId, type, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
+     * @param value The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: &lt;message&gt;', data {sessionId, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
      * @return this builder
      */
     public Builder error(String value) {

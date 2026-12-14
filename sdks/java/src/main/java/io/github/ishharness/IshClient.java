@@ -1892,6 +1892,13 @@ public final class IshClient implements AutoCloseable {
       return this;
     }
 
+    /** Sets host_warnings. */
+    public AgentRequest hostWarnings(java.util.Collection<String> value) {
+      IshClient.AgentRules.required("value", value);
+      payload.set("host_warnings", JSON.valueToTree(value));
+      return this;
+    }
+
     // schema-derived:end
     // ------------------------------------------------------------------------------------------------ registration
 
@@ -2664,19 +2671,14 @@ public final class IshClient implements AutoCloseable {
     return IshClient.background(new IshClient.CancellationToken(), () -> agentRequestCompose(request));
   }
 
-  /** Calls Rust operation 'agent.request.plan'. */
-  public AgentRequestPlanResponse agentRequestPlan(AgentRequestPlanRequest request) {
-    return call(OpNames.AGENT_REQUEST_PLAN, request, AgentRequestPlanResponse.class);
+  /** Calls Rust operation 'agent.request.layer'. */
+  public AgentRequestLayerResponse agentRequestLayer(AgentRequestLayerRequest request) {
+    return call(OpNames.AGENT_REQUEST_LAYER, request, AgentRequestLayerResponse.class);
   }
 
-  /** agentRequestPlan on a worker thread. */
-  public java.util.concurrent.CompletableFuture<AgentRequestPlanResponse> agentRequestPlanAsync(AgentRequestPlanRequest request) {
-    return IshClient.background(new IshClient.CancellationToken(), () -> agentRequestPlan(request));
-  }
-
-  /** Calls Rust operation 'agent.request.plan' with an empty request. */
-  public AgentRequestPlanResponse agentRequestPlan() {
-    return agentRequestPlan(AgentRequestPlanRequest.builder().build());
+  /** agentRequestLayer on a worker thread. */
+  public java.util.concurrent.CompletableFuture<AgentRequestLayerResponse> agentRequestLayerAsync(AgentRequestLayerRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> agentRequestLayer(request));
   }
 
   /** Calls Rust operation 'agent.resume.plan'. */
@@ -2722,6 +2724,16 @@ public final class IshClient implements AutoCloseable {
   /** agentStreamClose on a worker thread. */
   public java.util.concurrent.CompletableFuture<AgentStreamCloseResponse> agentStreamCloseAsync(AgentStreamCloseRequest request) {
     return IshClient.background(new IshClient.CancellationToken(), () -> agentStreamClose(request));
+  }
+
+  /** Calls Rust operation 'agent.stream.demand'. */
+  public AgentStreamDemandResponse agentStreamDemand(AgentStreamDemandRequest request) {
+    return call(OpNames.AGENT_STREAM_DEMAND, request, AgentStreamDemandResponse.class);
+  }
+
+  /** agentStreamDemand on a worker thread. */
+  public java.util.concurrent.CompletableFuture<AgentStreamDemandResponse> agentStreamDemandAsync(AgentStreamDemandRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> agentStreamDemand(request));
   }
 
   /** Calls Rust operation 'agent.stream.event'. */
@@ -4642,16 +4654,6 @@ public final class IshClient implements AutoCloseable {
     return IshClient.background(new IshClient.CancellationToken(), () -> eventsDurableMailboxClaim(request));
   }
 
-  /** Calls Rust operation 'events.durable_mailbox.close'. */
-  public EventsDurableMailboxCloseResponse eventsDurableMailboxClose(EventsDurableMailboxCloseRequest request) {
-    return call(OpNames.EVENTS_DURABLE_MAILBOX_CLOSE, request, EventsDurableMailboxCloseResponse.class);
-  }
-
-  /** eventsDurableMailboxClose on a worker thread. */
-  public java.util.concurrent.CompletableFuture<EventsDurableMailboxCloseResponse> eventsDurableMailboxCloseAsync(EventsDurableMailboxCloseRequest request) {
-    return IshClient.background(new IshClient.CancellationToken(), () -> eventsDurableMailboxClose(request));
-  }
-
   /** Calls Rust operation 'events.durable_mailbox.open'. */
   public EventsDurableMailboxOpenResponse eventsDurableMailboxOpen(EventsDurableMailboxOpenRequest request) {
     return call(OpNames.EVENTS_DURABLE_MAILBOX_OPEN, request, EventsDurableMailboxOpenResponse.class);
@@ -4933,6 +4935,16 @@ public final class IshClient implements AutoCloseable {
     return IshClient.background(new IshClient.CancellationToken(), () -> hostOptionsValidate(request));
   }
 
+  /** Calls Rust operation 'host.state.require'. */
+  public HostStateRequireResponse hostStateRequire(HostStateRequireRequest request) {
+    return call(OpNames.HOST_STATE_REQUIRE, request, HostStateRequireResponse.class);
+  }
+
+  /** hostStateRequire on a worker thread. */
+  public java.util.concurrent.CompletableFuture<HostStateRequireResponse> hostStateRequireAsync(HostStateRequireRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> hostStateRequire(request));
+  }
+
   /** Calls Rust operation 'host.value.require'. */
   public HostValueRequireResponse hostValueRequire(HostValueRequireRequest request) {
     return call(OpNames.HOST_VALUE_REQUIRE, request, HostValueRequireResponse.class);
@@ -5098,6 +5110,31 @@ public final class IshClient implements AutoCloseable {
     return IshClient.background(new IshClient.CancellationToken(), () -> mcpServerCompleteTool(request));
   }
 
+  /** Calls Rust operation 'mcp.server.configure'. */
+  public McpServerConfigureResponse mcpServerConfigure(McpServerConfigureRequest request) {
+    return call(OpNames.MCP_SERVER_CONFIGURE, request, McpServerConfigureResponse.class);
+  }
+
+  /** mcpServerConfigure on a worker thread. */
+  public java.util.concurrent.CompletableFuture<McpServerConfigureResponse> mcpServerConfigureAsync(McpServerConfigureRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> mcpServerConfigure(request));
+  }
+
+  /** Calls Rust operation 'mcp.server.create'. */
+  public McpServerCreateResponse mcpServerCreate(McpServerCreateRequest request) {
+    return call(OpNames.MCP_SERVER_CREATE, request, McpServerCreateResponse.class);
+  }
+
+  /** mcpServerCreate on a worker thread. */
+  public java.util.concurrent.CompletableFuture<McpServerCreateResponse> mcpServerCreateAsync(McpServerCreateRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> mcpServerCreate(request));
+  }
+
+  /** Calls Rust operation 'mcp.server.create' with an empty request. */
+  public McpServerCreateResponse mcpServerCreate() {
+    return mcpServerCreate(McpServerCreateRequest.builder().build());
+  }
+
   /** Calls Rust operation 'mcp.server.dispatch'. */
   public McpServerDispatchResponse mcpServerDispatch(McpServerDispatchRequest request) {
     return call(OpNames.MCP_SERVER_DISPATCH, request, McpServerDispatchResponse.class);
@@ -5198,16 +5235,6 @@ public final class IshClient implements AutoCloseable {
   /** mcpTransportCallTool on a worker thread. */
   public java.util.concurrent.CompletableFuture<McpTransportCallToolResponse> mcpTransportCallToolAsync(McpTransportCallToolRequest request) {
     return IshClient.background(new IshClient.CancellationToken(), () -> mcpTransportCallTool(request));
-  }
-
-  /** Calls Rust operation 'mcp.transport.close'. */
-  public McpTransportCloseResponse mcpTransportClose(McpTransportCloseRequest request) {
-    return call(OpNames.MCP_TRANSPORT_CLOSE, request, McpTransportCloseResponse.class);
-  }
-
-  /** mcpTransportClose on a worker thread. */
-  public java.util.concurrent.CompletableFuture<McpTransportCloseResponse> mcpTransportCloseAsync(McpTransportCloseRequest request) {
-    return IshClient.background(new IshClient.CancellationToken(), () -> mcpTransportClose(request));
   }
 
   /** Calls Rust operation 'mcp.transport.get_prompt'. */
@@ -5735,16 +5762,6 @@ public final class IshClient implements AutoCloseable {
     return IshClient.background(new IshClient.CancellationToken(), () -> permissionsExplainFileTool(request));
   }
 
-  /** Calls Rust operation 'permissions.remove'. */
-  public PermissionsRemoveResponse permissionsRemove(PermissionsRemoveRequest request) {
-    return call(OpNames.PERMISSIONS_REMOVE, request, PermissionsRemoveResponse.class);
-  }
-
-  /** permissionsRemove on a worker thread. */
-  public java.util.concurrent.CompletableFuture<PermissionsRemoveResponse> permissionsRemoveAsync(PermissionsRemoveRequest request) {
-    return IshClient.background(new IshClient.CancellationToken(), () -> permissionsRemove(request));
-  }
-
   /** Calls Rust operation 'persistence.argument.check'. */
   public PersistenceArgumentCheckResponse persistenceArgumentCheck(PersistenceArgumentCheckRequest request) {
     return call(OpNames.PERSISTENCE_ARGUMENT_CHECK, request, PersistenceArgumentCheckResponse.class);
@@ -6253,6 +6270,81 @@ public final class IshClient implements AutoCloseable {
   /** Calls Rust operation 'runner.options.validate' with an empty request. */
   public RunnerOptionsValidateResponse runnerOptionsValidate() {
     return runnerOptionsValidate(RunnerOptionsValidateRequest.builder().build());
+  }
+
+  /** Calls Rust operation 'runner.registers.clone'. */
+  public RunnerRegistersCloneResponse runnerRegistersClone(RunnerRegistersCloneRequest request) {
+    return call(OpNames.RUNNER_REGISTERS_CLONE, request, RunnerRegistersCloneResponse.class);
+  }
+
+  /** runnerRegistersClone on a worker thread. */
+  public java.util.concurrent.CompletableFuture<RunnerRegistersCloneResponse> runnerRegistersCloneAsync(RunnerRegistersCloneRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> runnerRegistersClone(request));
+  }
+
+  /** Calls Rust operation 'runner.registers.create'. */
+  public RunnerRegistersCreateResponse runnerRegistersCreate(RunnerRegistersCreateRequest request) {
+    return call(OpNames.RUNNER_REGISTERS_CREATE, request, RunnerRegistersCreateResponse.class);
+  }
+
+  /** runnerRegistersCreate on a worker thread. */
+  public java.util.concurrent.CompletableFuture<RunnerRegistersCreateResponse> runnerRegistersCreateAsync(RunnerRegistersCreateRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> runnerRegistersCreate(request));
+  }
+
+  /** Calls Rust operation 'runner.registers.create' with an empty request. */
+  public RunnerRegistersCreateResponse runnerRegistersCreate() {
+    return runnerRegistersCreate(RunnerRegistersCreateRequest.builder().build());
+  }
+
+  /** Calls Rust operation 'runner.registers.defer'. */
+  public RunnerRegistersDeferResponse runnerRegistersDefer(RunnerRegistersDeferRequest request) {
+    return call(OpNames.RUNNER_REGISTERS_DEFER, request, RunnerRegistersDeferResponse.class);
+  }
+
+  /** runnerRegistersDefer on a worker thread. */
+  public java.util.concurrent.CompletableFuture<RunnerRegistersDeferResponse> runnerRegistersDeferAsync(RunnerRegistersDeferRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> runnerRegistersDefer(request));
+  }
+
+  /** Calls Rust operation 'runner.registers.finish'. */
+  public RunnerRegistersFinishResponse runnerRegistersFinish(RunnerRegistersFinishRequest request) {
+    return call(OpNames.RUNNER_REGISTERS_FINISH, request, RunnerRegistersFinishResponse.class);
+  }
+
+  /** runnerRegistersFinish on a worker thread. */
+  public java.util.concurrent.CompletableFuture<RunnerRegistersFinishResponse> runnerRegistersFinishAsync(RunnerRegistersFinishRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> runnerRegistersFinish(request));
+  }
+
+  /** Calls Rust operation 'runner.registers.get'. */
+  public RunnerRegistersGetResponse runnerRegistersGet(RunnerRegistersGetRequest request) {
+    return call(OpNames.RUNNER_REGISTERS_GET, request, RunnerRegistersGetResponse.class);
+  }
+
+  /** runnerRegistersGet on a worker thread. */
+  public java.util.concurrent.CompletableFuture<RunnerRegistersGetResponse> runnerRegistersGetAsync(RunnerRegistersGetRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> runnerRegistersGet(request));
+  }
+
+  /** Calls Rust operation 'runner.registers.publish'. */
+  public RunnerRegistersPublishResponse runnerRegistersPublish(RunnerRegistersPublishRequest request) {
+    return call(OpNames.RUNNER_REGISTERS_PUBLISH, request, RunnerRegistersPublishResponse.class);
+  }
+
+  /** runnerRegistersPublish on a worker thread. */
+  public java.util.concurrent.CompletableFuture<RunnerRegistersPublishResponse> runnerRegistersPublishAsync(RunnerRegistersPublishRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> runnerRegistersPublish(request));
+  }
+
+  /** Calls Rust operation 'runner.registers.set'. */
+  public RunnerRegistersSetResponse runnerRegistersSet(RunnerRegistersSetRequest request) {
+    return call(OpNames.RUNNER_REGISTERS_SET, request, RunnerRegistersSetResponse.class);
+  }
+
+  /** runnerRegistersSet on a worker thread. */
+  public java.util.concurrent.CompletableFuture<RunnerRegistersSetResponse> runnerRegistersSetAsync(RunnerRegistersSetRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> runnerRegistersSet(request));
   }
 
   /** Calls Rust operation 'runner.transcript.after_persisted_prefix'. */
@@ -7095,6 +7187,16 @@ public final class IshClient implements AutoCloseable {
     return sqlitePathIsMemory(SqlitePathIsMemoryRequest.builder().build());
   }
 
+  /** Calls Rust operation 'storage.callback.plan'. */
+  public StorageCallbackPlanResponse storageCallbackPlan(StorageCallbackPlanRequest request) {
+    return call(OpNames.STORAGE_CALLBACK_PLAN, request, StorageCallbackPlanResponse.class);
+  }
+
+  /** storageCallbackPlan on a worker thread. */
+  public java.util.concurrent.CompletableFuture<StorageCallbackPlanResponse> storageCallbackPlanAsync(StorageCallbackPlanRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> storageCallbackPlan(request));
+  }
+
   /** Calls Rust operation 'stream.demand.validate'. */
   public StreamDemandValidateResponse streamDemandValidate(StreamDemandValidateRequest request) {
     return call(OpNames.STREAM_DEMAND_VALIDATE, request, StreamDemandValidateResponse.class);
@@ -7350,6 +7452,101 @@ public final class IshClient implements AutoCloseable {
     return IshClient.background(new IshClient.CancellationToken(), () -> workflowCallbackStepPrepare(request));
   }
 
+  /** Calls Rust operation 'workflow.condition.build'. */
+  public WorkflowConditionBuildResponse workflowConditionBuild(WorkflowConditionBuildRequest request) {
+    return call(OpNames.WORKFLOW_CONDITION_BUILD, request, WorkflowConditionBuildResponse.class);
+  }
+
+  /** workflowConditionBuild on a worker thread. */
+  public java.util.concurrent.CompletableFuture<WorkflowConditionBuildResponse> workflowConditionBuildAsync(WorkflowConditionBuildRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> workflowConditionBuild(request));
+  }
+
+  /** Calls Rust operation 'workflow.graph.add_conditional'. */
+  public WorkflowGraphAddConditionalResponse workflowGraphAddConditional(WorkflowGraphAddConditionalRequest request) {
+    return call(OpNames.WORKFLOW_GRAPH_ADD_CONDITIONAL, request, WorkflowGraphAddConditionalResponse.class);
+  }
+
+  /** workflowGraphAddConditional on a worker thread. */
+  public java.util.concurrent.CompletableFuture<WorkflowGraphAddConditionalResponse> workflowGraphAddConditionalAsync(WorkflowGraphAddConditionalRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> workflowGraphAddConditional(request));
+  }
+
+  /** Calls Rust operation 'workflow.graph.add_edge'. */
+  public WorkflowGraphAddEdgeResponse workflowGraphAddEdge(WorkflowGraphAddEdgeRequest request) {
+    return call(OpNames.WORKFLOW_GRAPH_ADD_EDGE, request, WorkflowGraphAddEdgeResponse.class);
+  }
+
+  /** workflowGraphAddEdge on a worker thread. */
+  public java.util.concurrent.CompletableFuture<WorkflowGraphAddEdgeResponse> workflowGraphAddEdgeAsync(WorkflowGraphAddEdgeRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> workflowGraphAddEdge(request));
+  }
+
+  /** Calls Rust operation 'workflow.graph.add_node'. */
+  public WorkflowGraphAddNodeResponse workflowGraphAddNode(WorkflowGraphAddNodeRequest request) {
+    return call(OpNames.WORKFLOW_GRAPH_ADD_NODE, request, WorkflowGraphAddNodeResponse.class);
+  }
+
+  /** workflowGraphAddNode on a worker thread. */
+  public java.util.concurrent.CompletableFuture<WorkflowGraphAddNodeResponse> workflowGraphAddNodeAsync(WorkflowGraphAddNodeRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> workflowGraphAddNode(request));
+  }
+
+  /** Calls Rust operation 'workflow.graph.add_parallel'. */
+  public WorkflowGraphAddParallelResponse workflowGraphAddParallel(WorkflowGraphAddParallelRequest request) {
+    return call(OpNames.WORKFLOW_GRAPH_ADD_PARALLEL, request, WorkflowGraphAddParallelResponse.class);
+  }
+
+  /** workflowGraphAddParallel on a worker thread. */
+  public java.util.concurrent.CompletableFuture<WorkflowGraphAddParallelResponse> workflowGraphAddParallelAsync(WorkflowGraphAddParallelRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> workflowGraphAddParallel(request));
+  }
+
+  /** Calls Rust operation 'workflow.graph.build'. */
+  public WorkflowGraphBuildResponse workflowGraphBuild(WorkflowGraphBuildRequest request) {
+    return call(OpNames.WORKFLOW_GRAPH_BUILD, request, WorkflowGraphBuildResponse.class);
+  }
+
+  /** workflowGraphBuild on a worker thread. */
+  public java.util.concurrent.CompletableFuture<WorkflowGraphBuildResponse> workflowGraphBuildAsync(WorkflowGraphBuildRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> workflowGraphBuild(request));
+  }
+
+  /** Calls Rust operation 'workflow.graph.configure'. */
+  public WorkflowGraphConfigureResponse workflowGraphConfigure(WorkflowGraphConfigureRequest request) {
+    return call(OpNames.WORKFLOW_GRAPH_CONFIGURE, request, WorkflowGraphConfigureResponse.class);
+  }
+
+  /** workflowGraphConfigure on a worker thread. */
+  public java.util.concurrent.CompletableFuture<WorkflowGraphConfigureResponse> workflowGraphConfigureAsync(WorkflowGraphConfigureRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> workflowGraphConfigure(request));
+  }
+
+  /** Calls Rust operation 'workflow.graph.create'. */
+  public WorkflowGraphCreateResponse workflowGraphCreate(WorkflowGraphCreateRequest request) {
+    return call(OpNames.WORKFLOW_GRAPH_CREATE, request, WorkflowGraphCreateResponse.class);
+  }
+
+  /** workflowGraphCreate on a worker thread. */
+  public java.util.concurrent.CompletableFuture<WorkflowGraphCreateResponse> workflowGraphCreateAsync(WorkflowGraphCreateRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> workflowGraphCreate(request));
+  }
+
+  /** Calls Rust operation 'workflow.graph.create' with an empty request. */
+  public WorkflowGraphCreateResponse workflowGraphCreate() {
+    return workflowGraphCreate(WorkflowGraphCreateRequest.builder().build());
+  }
+
+  /** Calls Rust operation 'workflow.graph.set_reducer'. */
+  public WorkflowGraphSetReducerResponse workflowGraphSetReducer(WorkflowGraphSetReducerRequest request) {
+    return call(OpNames.WORKFLOW_GRAPH_SET_REDUCER, request, WorkflowGraphSetReducerResponse.class);
+  }
+
+  /** workflowGraphSetReducer on a worker thread. */
+  public java.util.concurrent.CompletableFuture<WorkflowGraphSetReducerResponse> workflowGraphSetReducerAsync(WorkflowGraphSetReducerRequest request) {
+    return IshClient.background(new IshClient.CancellationToken(), () -> workflowGraphSetReducer(request));
+  }
+
   /** Calls Rust operation 'workflow.graph.validate'. */
   public WorkflowGraphValidateResponse workflowGraphValidate(WorkflowGraphValidateRequest request) {
     return call(OpNames.WORKFLOW_GRAPH_VALIDATE, request, WorkflowGraphValidateResponse.class);
@@ -7358,6 +7555,11 @@ public final class IshClient implements AutoCloseable {
   /** workflowGraphValidate on a worker thread. */
   public java.util.concurrent.CompletableFuture<WorkflowGraphValidateResponse> workflowGraphValidateAsync(WorkflowGraphValidateRequest request) {
     return IshClient.background(new IshClient.CancellationToken(), () -> workflowGraphValidate(request));
+  }
+
+  /** Calls Rust operation 'workflow.graph.validate' with an empty request. */
+  public WorkflowGraphValidateResponse workflowGraphValidate() {
+    return workflowGraphValidate(WorkflowGraphValidateRequest.builder().build());
   }
 
   /** Calls Rust operation 'workflow.positions.create'. */
@@ -7662,6 +7864,15 @@ public final class IshClient implements AutoCloseable {
     return guardrailCreateHandle(GuardrailCreateRequest.builder().build());
   }
 
+  /** Calls 'mcp.server.create' and wraps the returned handle. */
+  McpServerHandle mcpServerCreateHandle(McpServerCreateRequest req) {
+    return new McpServerHandle(this, mcpServerCreate(req).handle());
+  }
+
+  McpServerHandle mcpServerCreateHandle() {
+    return mcpServerCreateHandle(McpServerCreateRequest.builder().build());
+  }
+
   /** Calls 'mcp.transport.start_http' and wraps the returned handle. */
   McpTransportHandle mcpTransportStartHttpHandle(McpTransportStartHttpRequest req) {
     return new McpTransportHandle(this, mcpTransportStartHttp(req).handle());
@@ -7744,6 +7955,20 @@ public final class IshClient implements AutoCloseable {
     return planCreateHandle(PlanCreateRequest.builder().build());
   }
 
+  /** Calls 'runner.registers.create' and wraps the returned handle. */
+  RunnerRegistersHandle runnerRegistersCreateHandle(RunnerRegistersCreateRequest req) {
+    return new RunnerRegistersHandle(this, runnerRegistersCreate(req).handle());
+  }
+
+  RunnerRegistersHandle runnerRegistersCreateHandle() {
+    return runnerRegistersCreateHandle(RunnerRegistersCreateRequest.builder().build());
+  }
+
+  /** Calls 'runner.registers.clone' and wraps the returned handle. */
+  RunnerRegistersHandle runnerRegistersCloneHandle(RunnerRegistersCloneRequest req) {
+    return new RunnerRegistersHandle(this, runnerRegistersClone(req).handle());
+  }
+
   /** Calls 'sandbox.create' and wraps the returned handle. */
   SandboxHandle sandboxCreateHandle(SandboxCreateRequest req) {
     return new SandboxHandle(this, sandboxCreate(req).handle());
@@ -7778,6 +8003,15 @@ public final class IshClient implements AutoCloseable {
 
   SkillsHandle skillsCreateHandle() {
     return skillsCreateHandle(SkillsCreateRequest.builder().build());
+  }
+
+  /** Calls 'workflow.graph.create' and wraps the returned handle. */
+  WorkflowGraphHandle workflowGraphCreateHandle(WorkflowGraphCreateRequest req) {
+    return new WorkflowGraphHandle(this, workflowGraphCreate(req).handle());
+  }
+
+  WorkflowGraphHandle workflowGraphCreateHandle() {
+    return workflowGraphCreateHandle(WorkflowGraphCreateRequest.builder().build());
   }
 
   /** Calls 'workflow.positions.create' and wraps the returned handle. */

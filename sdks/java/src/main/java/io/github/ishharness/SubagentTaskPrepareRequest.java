@@ -8,12 +8,16 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
+ * @param context The context string of the task (with executor).
+ * @param executor How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins.
  * @param passByReference the pass_by_reference member (optional)
  * @param prompt the prompt member
  * @param sourceData the source_data member
  * @param subagentInstructions the subagent_instructions member (optional)
  */
 public record SubagentTaskPrepareRequest(
+    @JsonProperty("context") @JsonInclude(JsonInclude.Include.NON_NULL) String context,
+    @JsonProperty("executor") @JsonInclude(JsonInclude.Include.NON_NULL) SubagentTaskPrepareRequestExecutor executor,
     @JsonProperty("pass_by_reference") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean passByReference,
     @JsonProperty("prompt") @JsonInclude(JsonInclude.Include.ALWAYS) String prompt,
     @JsonProperty("source_data") @JsonInclude(JsonInclude.Include.ALWAYS) List<SubagentTaskPrepareRequestSourceDataItem> sourceData,
@@ -35,6 +39,8 @@ public record SubagentTaskPrepareRequest(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
+    $b.context = context;
+    $b.executor = executor;
     $b.passByReference = passByReference;
     $b.prompt = prompt;
     $b.sourceData = sourceData;
@@ -44,12 +50,36 @@ public record SubagentTaskPrepareRequest(
 
   /** Builder of {@link SubagentTaskPrepareRequest}. */
   public static final class Builder {
+    private String context;
+    private SubagentTaskPrepareRequestExecutor executor;
     private Boolean passByReference;
     private String prompt = "";
     private List<SubagentTaskPrepareRequestSourceDataItem> sourceData = List.of();
     private String subagentInstructions;
 
     private Builder() {}
+
+    /**
+     * Sets context.
+     *
+     * @param value The context string of the task (with executor).
+     * @return this builder
+     */
+    public Builder context(String value) {
+      this.context = value;
+      return this;
+    }
+
+    /**
+     * Sets executor.
+     *
+     * @param value How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins.
+     * @return this builder
+     */
+    public Builder executor(SubagentTaskPrepareRequestExecutor value) {
+      this.executor = value;
+      return this;
+    }
 
     /**
      * Sets passByReference.
@@ -101,7 +131,7 @@ public record SubagentTaskPrepareRequest(
      * @return the value
      */
     public SubagentTaskPrepareRequest build() {
-      return new SubagentTaskPrepareRequest(passByReference, prompt, sourceData, subagentInstructions);
+      return new SubagentTaskPrepareRequest(context, executor, passByReference, prompt, sourceData, subagentInstructions);
     }
   }
 }

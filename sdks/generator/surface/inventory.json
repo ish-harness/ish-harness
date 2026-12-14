@@ -3432,7 +3432,7 @@
           "Functions.g/Functions: public const string Version"
         ],
         "go": [
-          "const ish.Version = \"0.1.5\""
+          "const ish.Version = \"0.1.6\""
         ],
         "java": [
           "Functions: public static final String VERSION"

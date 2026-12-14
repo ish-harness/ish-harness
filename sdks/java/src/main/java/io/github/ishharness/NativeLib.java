@@ -8,7 +8,7 @@ import java.lang.invoke.MethodHandles;
 /** The FFM layer: library loading, one wrapper per ish.h function the SDK calls and the completion callback stub. It contains no behaviour beyond marshalling C types. */
 final class NativeLib implements AutoCloseable {
   /** The ABI major version recorded in sdks/c/abi/operations.json. */
-  public static final int ABI_MAJOR = 3;
+  public static final int ABI_MAJOR = 4;
   /** The first ABI minor that has every operation and host-callback behaviour this SDK uses. */
   public static final int ABI_MINOR = 0;
 

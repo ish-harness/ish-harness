@@ -409,7 +409,7 @@ const ish.SubagentGuardCheckResponseReasonDepth SubagentGuardCheckResponseReason
 const ish.TransactionalSideEffectRunRequestCapabilityTierNeither TransactionalSideEffectRunRequestCapabilityTier = "Neither"
 const ish.TransactionalSideEffectRunRequestCapabilityTierStableIdempotency TransactionalSideEffectRunRequestCapabilityTier = "StableIdempotency"
 const ish.TransactionalSideEffectRunRequestCapabilityTierStatusLookup TransactionalSideEffectRunRequestCapabilityTier = "StatusLookup"
-const ish.Version = "0.1.5"
+const ish.Version = "0.1.6"
 const ish.WorkflowGraphRunResponseStatusCompleted WorkflowGraphRunResponseStatus = "completed"
 const ish.WorkflowGraphRunResponseStatusPendingApproval WorkflowGraphRunResponseStatus = "pending_approval"
 const ish.WorkflowReconcileClaimRequestResolutionCompleted WorkflowReconcileClaimRequestResolution = "completed"

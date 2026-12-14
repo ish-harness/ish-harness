@@ -4302,7 +4302,7 @@
           "handle"
         ],
         "additionalProperties": false,
-        "description": "Close the fleet: cancel every running job, wait until every job handler has returned (a handler that closes its own fleet is not waited for), then release the host callback (the host receives the __ish_fleet_closed notice once) and the job store; the job records survive in the store as cancelled. Idempotent: a fleet that is closed or unknown answers closed false (cancelled 0), never an error."
+        "description": "Close the fleet: cancel every running job, wait until every job handler has returned (a handler that closes its own fleet is not waited for), then release the host callback (the host receives the __ish_fleet_closed notice once) and the job store; the job records survive in the store as cancelled. A close that arrives while another close of the same fleet is still running waits for it and answers the same (closed true, the same cancelled). Idempotent: a fleet whose close has finished or that is unknown answers closed false (cancelled 0), never an error."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4311,11 +4311,11 @@
         "properties": {
           "closed": {
             "type": "boolean",
-            "description": "True when this call closed the fleet; false when it was closed already or the handle is unknown."
+            "description": "True when this call closed the fleet, or waited for the close that was already running; false when the fleet was closed before the call or the handle is unknown."
           },
           "cancelled": {
             "type": "integer",
-            "description": "The number of running jobs this call cancelled."
+            "description": "The number of running jobs the close cancelled."
           }
         },
         "required": [

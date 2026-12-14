@@ -248,7 +248,6 @@ def main() -> int:
             "applies_to": ["agent.run", "agent.stream", "agent.stream_sse", "agent.with_policy", "ish_client equivalents"],
             "rule": "All forms take the same canonical request fields; only callback/cancellation transport differs.",
             "rust_compose_operation": "agent.request.compose",
-            "rust_planner_operation": "agent.request.plan",
         },
         "error_catalog": {"source": "crates/ish-core/schemas/error-codes.json", "codes": error_codes},
         "object_count": len(objects),

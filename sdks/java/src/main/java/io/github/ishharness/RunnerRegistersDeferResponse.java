@@ -6,12 +6,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.util.*;
 
 /**
- * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
+ * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
  *
- * @param handle the handle member
+ * @param pending Outputs now held for the key, oldest first.
  */
-public record McpTransportCloseRequest(
-    @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
+@JsonIgnoreProperties(ignoreUnknown = true)
+public record RunnerRegistersDeferResponse(
+    @JsonProperty("pending") @JsonInclude(JsonInclude.Include.ALWAYS) Long pending
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -29,34 +30,34 @@ public record McpTransportCloseRequest(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
-    $b.handle = handle;
+    $b.pending = pending;
     return $b;
   }
 
-  /** Builder of {@link McpTransportCloseRequest}. */
+  /** Builder of {@link RunnerRegistersDeferResponse}. */
   public static final class Builder {
-    private String handle = "";
+    private Long pending;
 
     private Builder() {}
 
     /**
-     * Sets handle.
+     * Sets pending.
      *
-     * @param value the handle member
+     * @param value Outputs now held for the key, oldest first.
      * @return this builder
      */
-    public Builder handle(String value) {
-      this.handle = value;
+    public Builder pending(Long value) {
+      this.pending = value;
       return this;
     }
 
     /**
-     * Builds the McpTransportCloseRequest.
+     * Builds the RunnerRegistersDeferResponse.
      *
      * @return the value
      */
-    public McpTransportCloseRequest build() {
-      return new McpTransportCloseRequest(handle);
+    public RunnerRegistersDeferResponse build() {
+      return new RunnerRegistersDeferResponse(pending);
     }
   }
 }

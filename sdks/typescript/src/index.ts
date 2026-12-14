@@ -707,6 +707,61 @@ export class HostCallbackNotRegisteredError extends IshError {
 }
 
 
+/** The typed error of client_closed (error-codes.json). */
+export class ClientClosedError extends IshError {
+  declare readonly code: "client_closed";
+
+  /** An error of this type raised by host code (Rust reads its code, "client_closed", and details). */
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "client_closed", details, cause);
+  }
+}
+
+
+/** The typed error of runner_closed (error-codes.json). */
+export class RunnerClosedError extends IshError {
+  declare readonly code: "runner_closed";
+
+  /** An error of this type raised by host code (Rust reads its code, "runner_closed", and details). */
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "runner_closed", details, cause);
+  }
+}
+
+
+/** The typed error of stream_closed (error-codes.json). */
+export class StreamClosedError extends IshError {
+  declare readonly code: "stream_closed";
+
+  /** An error of this type raised by host code (Rust reads its code, "stream_closed", and details). */
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "stream_closed", details, cause);
+  }
+}
+
+
+/** The typed error of stream_not_open (error-codes.json). */
+export class StreamNotOpenError extends IshError {
+  declare readonly code: "stream_not_open";
+
+  /** An error of this type raised by host code (Rust reads its code, "stream_not_open", and details). */
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "stream_not_open", details, cause);
+  }
+}
+
+
+/** The typed error of handle_closed (error-codes.json). */
+export class HandleClosedError extends IshError {
+  declare readonly code: "handle_closed";
+
+  /** An error of this type raised by host code (Rust reads its code, "handle_closed", and details). */
+  constructor(message: string, details: JsonObject = {}, cause?: unknown) {
+    super(message, "handle_closed", details, cause);
+  }
+}
+
+
 /** The typed error of status_lookup_not_provided (error-codes.json). */
 export class StatusLookupNotProvidedError extends IshError {
   declare readonly code: "status_lookup_not_provided";
@@ -901,6 +956,11 @@ const ERROR_TYPES: Record<string, new (message: string, details: JsonObject, cau
   "stream_handler_failed": StreamHandlerFailedError,
   "host_callback_failed": HostCallbackFailedError,
   "host_callback_not_registered": HostCallbackNotRegisteredError,
+  "client_closed": ClientClosedError,
+  "runner_closed": RunnerClosedError,
+  "stream_closed": StreamClosedError,
+  "stream_not_open": StreamNotOpenError,
+  "handle_closed": HandleClosedError,
   "status_lookup_not_provided": StatusLookupNotProvidedError,
   "catalog_page_limit": McpCatalogError,
   "catalog_cursor_repeated": McpCatalogError,
@@ -2104,14 +2164,14 @@ export class IshClient {
     return invokeRustOperationAsync<ops.AgentRequestComposeResponse>(Op.AgentRequestCompose, { ...request });
   }
 
-  /** Calls Rust operation Op.AgentRequestPlan. */
-  agentRequestPlan(request?: ops.AgentRequestPlanRequest): ops.AgentRequestPlanResponse {
-    return this.invoke<ops.AgentRequestPlanResponse>(Op.AgentRequestPlan, { ...request } as unknown as StorageJsonObject);
+  /** Calls Rust operation Op.AgentRequestLayer. */
+  agentRequestLayer(request: ops.AgentRequestLayerRequest): ops.AgentRequestLayerResponse {
+    return this.invoke<ops.AgentRequestLayerResponse>(Op.AgentRequestLayer, { ...request } as unknown as StorageJsonObject);
   }
 
-  /** Calls Rust operation Op.AgentRequestPlan off the event loop. */
-  agentRequestPlanAsync(request?: ops.AgentRequestPlanRequest): Promise<ops.AgentRequestPlanResponse> {
-    return invokeRustOperationAsync<ops.AgentRequestPlanResponse>(Op.AgentRequestPlan, { ...request });
+  /** Calls Rust operation Op.AgentRequestLayer off the event loop. */
+  agentRequestLayerAsync(request: ops.AgentRequestLayerRequest): Promise<ops.AgentRequestLayerResponse> {
+    return invokeRustOperationAsync<ops.AgentRequestLayerResponse>(Op.AgentRequestLayer, { ...request });
   }
 
   /** Calls Rust operation Op.AgentResumePlan. */
@@ -2152,6 +2212,16 @@ export class IshClient {
   /** Calls Rust operation Op.AgentStreamClose off the event loop. */
   agentStreamCloseAsync(request: ops.AgentStreamCloseRequest): Promise<ops.AgentStreamCloseResponse> {
     return invokeRustOperationAsync<ops.AgentStreamCloseResponse>(Op.AgentStreamClose, { ...request });
+  }
+
+  /** Calls Rust operation Op.AgentStreamDemand. */
+  agentStreamDemand(request: ops.AgentStreamDemandRequest): ops.AgentStreamDemandResponse {
+    return this.invoke<ops.AgentStreamDemandResponse>(Op.AgentStreamDemand, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.AgentStreamDemand off the event loop. */
+  agentStreamDemandAsync(request: ops.AgentStreamDemandRequest): Promise<ops.AgentStreamDemandResponse> {
+    return invokeRustOperationAsync<ops.AgentStreamDemandResponse>(Op.AgentStreamDemand, { ...request });
   }
 
   /** Calls Rust operation Op.AgentStreamEvent. */
@@ -3897,16 +3967,6 @@ export class IshClient {
     return invokeRustOperationAsync<ops.EventsDurableMailboxClaimResponse>(Op.EventsDurableMailboxClaim, { ...request });
   }
 
-  /** Calls Rust operation Op.EventsDurableMailboxClose. */
-  eventsDurableMailboxClose(request: ops.EventsDurableMailboxCloseRequest): ops.EventsDurableMailboxCloseResponse {
-    return this.invoke<ops.EventsDurableMailboxCloseResponse>(Op.EventsDurableMailboxClose, { ...request } as unknown as StorageJsonObject);
-  }
-
-  /** Calls Rust operation Op.EventsDurableMailboxClose off the event loop. */
-  eventsDurableMailboxCloseAsync(request: ops.EventsDurableMailboxCloseRequest): Promise<ops.EventsDurableMailboxCloseResponse> {
-    return invokeRustOperationAsync<ops.EventsDurableMailboxCloseResponse>(Op.EventsDurableMailboxClose, { ...request });
-  }
-
   /** Calls Rust operation Op.EventsDurableMailboxOpen. */
   eventsDurableMailboxOpen(request: ops.EventsDurableMailboxOpenRequest): ops.EventsDurableMailboxOpenResponse {
     return this.invoke<ops.EventsDurableMailboxOpenResponse>(Op.EventsDurableMailboxOpen, { ...request } as unknown as StorageJsonObject);
@@ -4170,6 +4230,16 @@ export class IshClient {
     return invokeRustOperationAsync<ops.HostOptionsValidateResponse>(Op.HostOptionsValidate, { ...request });
   }
 
+  /** Calls Rust operation Op.HostStateRequire. */
+  hostStateRequire(request: ops.HostStateRequireRequest): ops.HostStateRequireResponse {
+    return this.invoke<ops.HostStateRequireResponse>(Op.HostStateRequire, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.HostStateRequire off the event loop. */
+  hostStateRequireAsync(request: ops.HostStateRequireRequest): Promise<ops.HostStateRequireResponse> {
+    return invokeRustOperationAsync<ops.HostStateRequireResponse>(Op.HostStateRequire, { ...request });
+  }
+
   /** Calls Rust operation Op.HostValueRequire. */
   hostValueRequire(request: ops.HostValueRequireRequest): ops.HostValueRequireResponse {
     return this.invoke<ops.HostValueRequireResponse>(Op.HostValueRequire, { ...request } as unknown as StorageJsonObject);
@@ -4330,6 +4400,26 @@ export class IshClient {
     return invokeRustOperationAsync<ops.McpServerCompleteToolResponse>(Op.McpServerCompleteTool, { ...request });
   }
 
+  /** Calls Rust operation Op.McpServerConfigure. */
+  mcpServerConfigure(request: ops.McpServerConfigureRequest): ops.McpServerConfigureResponse {
+    return this.invoke<ops.McpServerConfigureResponse>(Op.McpServerConfigure, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpServerConfigure off the event loop. */
+  mcpServerConfigureAsync(request: ops.McpServerConfigureRequest): Promise<ops.McpServerConfigureResponse> {
+    return invokeRustOperationAsync<ops.McpServerConfigureResponse>(Op.McpServerConfigure, { ...request });
+  }
+
+  /** Calls Rust operation Op.McpServerCreate. */
+  mcpServerCreate(request?: ops.McpServerCreateRequest): ops.McpServerCreateResponse {
+    return this.invoke<ops.McpServerCreateResponse>(Op.McpServerCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.McpServerCreate off the event loop. */
+  mcpServerCreateAsync(request?: ops.McpServerCreateRequest): Promise<ops.McpServerCreateResponse> {
+    return invokeRustOperationAsync<ops.McpServerCreateResponse>(Op.McpServerCreate, { ...request });
+  }
+
   /** Calls Rust operation Op.McpServerDispatch. */
   mcpServerDispatch(request: ops.McpServerDispatchRequest): ops.McpServerDispatchResponse {
     return this.invoke<ops.McpServerDispatchResponse>(Op.McpServerDispatch, { ...request } as unknown as StorageJsonObject);
@@ -4410,16 +4500,6 @@ export class IshClient {
   /** Calls Rust operation Op.McpTransportCallTool off the event loop. */
   mcpTransportCallToolAsync(request: ops.McpTransportCallToolRequest): Promise<ops.McpTransportCallToolResponse> {
     return invokeRustOperationAsync<ops.McpTransportCallToolResponse>(Op.McpTransportCallTool, { ...request });
-  }
-
-  /** Calls Rust operation Op.McpTransportClose. */
-  mcpTransportClose(request: ops.McpTransportCloseRequest): ops.McpTransportCloseResponse {
-    return this.invoke<ops.McpTransportCloseResponse>(Op.McpTransportClose, { ...request } as unknown as StorageJsonObject);
-  }
-
-  /** Calls Rust operation Op.McpTransportClose off the event loop. */
-  mcpTransportCloseAsync(request: ops.McpTransportCloseRequest): Promise<ops.McpTransportCloseResponse> {
-    return invokeRustOperationAsync<ops.McpTransportCloseResponse>(Op.McpTransportClose, { ...request });
   }
 
   /** Calls Rust operation Op.McpTransportGetPrompt. */
@@ -4902,16 +4982,6 @@ export class IshClient {
     return invokeRustOperationAsync<ops.PermissionsExplainFileToolResponse>(Op.PermissionsExplainFileTool, { ...request });
   }
 
-  /** Calls Rust operation Op.PermissionsRemove. */
-  permissionsRemove(request: ops.PermissionsRemoveRequest): ops.PermissionsRemoveResponse {
-    return this.invoke<ops.PermissionsRemoveResponse>(Op.PermissionsRemove, { ...request } as unknown as StorageJsonObject);
-  }
-
-  /** Calls Rust operation Op.PermissionsRemove off the event loop. */
-  permissionsRemoveAsync(request: ops.PermissionsRemoveRequest): Promise<ops.PermissionsRemoveResponse> {
-    return invokeRustOperationAsync<ops.PermissionsRemoveResponse>(Op.PermissionsRemove, { ...request });
-  }
-
   /** Calls Rust operation Op.PersistenceArgumentCheck. */
   persistenceArgumentCheck(request: ops.PersistenceArgumentCheckRequest): ops.PersistenceArgumentCheckResponse {
     return this.invoke<ops.PersistenceArgumentCheckResponse>(Op.PersistenceArgumentCheck, { ...request } as unknown as StorageJsonObject);
@@ -5380,6 +5450,76 @@ export class IshClient {
   /** Calls Rust operation Op.RunnerOptionsValidate off the event loop. */
   runnerOptionsValidateAsync(request?: ops.RunnerOptionsValidateRequest): Promise<ops.RunnerOptionsValidateResponse> {
     return invokeRustOperationAsync<ops.RunnerOptionsValidateResponse>(Op.RunnerOptionsValidate, { ...request });
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersClone. */
+  runnerRegistersClone(request: ops.RunnerRegistersCloneRequest): ops.RunnerRegistersCloneResponse {
+    return this.invoke<ops.RunnerRegistersCloneResponse>(Op.RunnerRegistersClone, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersClone off the event loop. */
+  runnerRegistersCloneAsync(request: ops.RunnerRegistersCloneRequest): Promise<ops.RunnerRegistersCloneResponse> {
+    return invokeRustOperationAsync<ops.RunnerRegistersCloneResponse>(Op.RunnerRegistersClone, { ...request });
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersCreate. */
+  runnerRegistersCreate(request?: ops.RunnerRegistersCreateRequest): ops.RunnerRegistersCreateResponse {
+    return this.invoke<ops.RunnerRegistersCreateResponse>(Op.RunnerRegistersCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersCreate off the event loop. */
+  runnerRegistersCreateAsync(request?: ops.RunnerRegistersCreateRequest): Promise<ops.RunnerRegistersCreateResponse> {
+    return invokeRustOperationAsync<ops.RunnerRegistersCreateResponse>(Op.RunnerRegistersCreate, { ...request });
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersDefer. */
+  runnerRegistersDefer(request: ops.RunnerRegistersDeferRequest): ops.RunnerRegistersDeferResponse {
+    return this.invoke<ops.RunnerRegistersDeferResponse>(Op.RunnerRegistersDefer, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersDefer off the event loop. */
+  runnerRegistersDeferAsync(request: ops.RunnerRegistersDeferRequest): Promise<ops.RunnerRegistersDeferResponse> {
+    return invokeRustOperationAsync<ops.RunnerRegistersDeferResponse>(Op.RunnerRegistersDefer, { ...request });
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersFinish. */
+  runnerRegistersFinish(request: ops.RunnerRegistersFinishRequest): ops.RunnerRegistersFinishResponse {
+    return this.invoke<ops.RunnerRegistersFinishResponse>(Op.RunnerRegistersFinish, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersFinish off the event loop. */
+  runnerRegistersFinishAsync(request: ops.RunnerRegistersFinishRequest): Promise<ops.RunnerRegistersFinishResponse> {
+    return invokeRustOperationAsync<ops.RunnerRegistersFinishResponse>(Op.RunnerRegistersFinish, { ...request });
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersGet. */
+  runnerRegistersGet(request: ops.RunnerRegistersGetRequest): ops.RunnerRegistersGetResponse {
+    return this.invoke<ops.RunnerRegistersGetResponse>(Op.RunnerRegistersGet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersGet off the event loop. */
+  runnerRegistersGetAsync(request: ops.RunnerRegistersGetRequest): Promise<ops.RunnerRegistersGetResponse> {
+    return invokeRustOperationAsync<ops.RunnerRegistersGetResponse>(Op.RunnerRegistersGet, { ...request });
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersPublish. */
+  runnerRegistersPublish(request: ops.RunnerRegistersPublishRequest): ops.RunnerRegistersPublishResponse {
+    return this.invoke<ops.RunnerRegistersPublishResponse>(Op.RunnerRegistersPublish, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersPublish off the event loop. */
+  runnerRegistersPublishAsync(request: ops.RunnerRegistersPublishRequest): Promise<ops.RunnerRegistersPublishResponse> {
+    return invokeRustOperationAsync<ops.RunnerRegistersPublishResponse>(Op.RunnerRegistersPublish, { ...request });
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersSet. */
+  runnerRegistersSet(request: ops.RunnerRegistersSetRequest): ops.RunnerRegistersSetResponse {
+    return this.invoke<ops.RunnerRegistersSetResponse>(Op.RunnerRegistersSet, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.RunnerRegistersSet off the event loop. */
+  runnerRegistersSetAsync(request: ops.RunnerRegistersSetRequest): Promise<ops.RunnerRegistersSetResponse> {
+    return invokeRustOperationAsync<ops.RunnerRegistersSetResponse>(Op.RunnerRegistersSet, { ...request });
   }
 
   /** Calls Rust operation Op.RunnerTranscriptAfterPersistedPrefix. */
@@ -6112,6 +6252,16 @@ export class IshClient {
     return invokeRustOperationAsync<ops.SqlitePathIsMemoryResponse>(Op.SqlitePathIsMemory, { ...request });
   }
 
+  /** Calls Rust operation Op.StorageCallbackPlan. */
+  storageCallbackPlan(request: ops.StorageCallbackPlanRequest): ops.StorageCallbackPlanResponse {
+    return this.invoke<ops.StorageCallbackPlanResponse>(Op.StorageCallbackPlan, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.StorageCallbackPlan off the event loop. */
+  storageCallbackPlanAsync(request: ops.StorageCallbackPlanRequest): Promise<ops.StorageCallbackPlanResponse> {
+    return invokeRustOperationAsync<ops.StorageCallbackPlanResponse>(Op.StorageCallbackPlan, { ...request });
+  }
+
   /** Calls Rust operation Op.StreamDemandValidate. */
   streamDemandValidate(request: ops.StreamDemandValidateRequest): ops.StreamDemandValidateResponse {
     return this.invoke<ops.StreamDemandValidateResponse>(Op.StreamDemandValidate, { ...request } as unknown as StorageJsonObject);
@@ -6342,13 +6492,103 @@ export class IshClient {
     return invokeRustOperationAsync<ops.WorkflowCallbackStepPrepareResponse>(Op.WorkflowCallbackStepPrepare, { ...request });
   }
 
+  /** Calls Rust operation Op.WorkflowConditionBuild. */
+  workflowConditionBuild(request: ops.WorkflowConditionBuildRequest): ops.WorkflowConditionBuildResponse {
+    return this.invoke<ops.WorkflowConditionBuildResponse>(Op.WorkflowConditionBuild, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowConditionBuild off the event loop. */
+  workflowConditionBuildAsync(request: ops.WorkflowConditionBuildRequest): Promise<ops.WorkflowConditionBuildResponse> {
+    return invokeRustOperationAsync<ops.WorkflowConditionBuildResponse>(Op.WorkflowConditionBuild, { ...request });
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphAddConditional. */
+  workflowGraphAddConditional(request: ops.WorkflowGraphAddConditionalRequest): ops.WorkflowGraphAddConditionalResponse {
+    return this.invoke<ops.WorkflowGraphAddConditionalResponse>(Op.WorkflowGraphAddConditional, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphAddConditional off the event loop. */
+  workflowGraphAddConditionalAsync(request: ops.WorkflowGraphAddConditionalRequest): Promise<ops.WorkflowGraphAddConditionalResponse> {
+    return invokeRustOperationAsync<ops.WorkflowGraphAddConditionalResponse>(Op.WorkflowGraphAddConditional, { ...request });
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphAddEdge. */
+  workflowGraphAddEdge(request: ops.WorkflowGraphAddEdgeRequest): ops.WorkflowGraphAddEdgeResponse {
+    return this.invoke<ops.WorkflowGraphAddEdgeResponse>(Op.WorkflowGraphAddEdge, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphAddEdge off the event loop. */
+  workflowGraphAddEdgeAsync(request: ops.WorkflowGraphAddEdgeRequest): Promise<ops.WorkflowGraphAddEdgeResponse> {
+    return invokeRustOperationAsync<ops.WorkflowGraphAddEdgeResponse>(Op.WorkflowGraphAddEdge, { ...request });
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphAddNode. */
+  workflowGraphAddNode(request: ops.WorkflowGraphAddNodeRequest): ops.WorkflowGraphAddNodeResponse {
+    return this.invoke<ops.WorkflowGraphAddNodeResponse>(Op.WorkflowGraphAddNode, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphAddNode off the event loop. */
+  workflowGraphAddNodeAsync(request: ops.WorkflowGraphAddNodeRequest): Promise<ops.WorkflowGraphAddNodeResponse> {
+    return invokeRustOperationAsync<ops.WorkflowGraphAddNodeResponse>(Op.WorkflowGraphAddNode, { ...request });
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphAddParallel. */
+  workflowGraphAddParallel(request: ops.WorkflowGraphAddParallelRequest): ops.WorkflowGraphAddParallelResponse {
+    return this.invoke<ops.WorkflowGraphAddParallelResponse>(Op.WorkflowGraphAddParallel, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphAddParallel off the event loop. */
+  workflowGraphAddParallelAsync(request: ops.WorkflowGraphAddParallelRequest): Promise<ops.WorkflowGraphAddParallelResponse> {
+    return invokeRustOperationAsync<ops.WorkflowGraphAddParallelResponse>(Op.WorkflowGraphAddParallel, { ...request });
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphBuild. */
+  workflowGraphBuild(request: ops.WorkflowGraphBuildRequest): ops.WorkflowGraphBuildResponse {
+    return this.invoke<ops.WorkflowGraphBuildResponse>(Op.WorkflowGraphBuild, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphBuild off the event loop. */
+  workflowGraphBuildAsync(request: ops.WorkflowGraphBuildRequest): Promise<ops.WorkflowGraphBuildResponse> {
+    return invokeRustOperationAsync<ops.WorkflowGraphBuildResponse>(Op.WorkflowGraphBuild, { ...request });
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphConfigure. */
+  workflowGraphConfigure(request: ops.WorkflowGraphConfigureRequest): ops.WorkflowGraphConfigureResponse {
+    return this.invoke<ops.WorkflowGraphConfigureResponse>(Op.WorkflowGraphConfigure, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphConfigure off the event loop. */
+  workflowGraphConfigureAsync(request: ops.WorkflowGraphConfigureRequest): Promise<ops.WorkflowGraphConfigureResponse> {
+    return invokeRustOperationAsync<ops.WorkflowGraphConfigureResponse>(Op.WorkflowGraphConfigure, { ...request });
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphCreate. */
+  workflowGraphCreate(request?: ops.WorkflowGraphCreateRequest): ops.WorkflowGraphCreateResponse {
+    return this.invoke<ops.WorkflowGraphCreateResponse>(Op.WorkflowGraphCreate, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphCreate off the event loop. */
+  workflowGraphCreateAsync(request?: ops.WorkflowGraphCreateRequest): Promise<ops.WorkflowGraphCreateResponse> {
+    return invokeRustOperationAsync<ops.WorkflowGraphCreateResponse>(Op.WorkflowGraphCreate, { ...request });
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphSetReducer. */
+  workflowGraphSetReducer(request: ops.WorkflowGraphSetReducerRequest): ops.WorkflowGraphSetReducerResponse {
+    return this.invoke<ops.WorkflowGraphSetReducerResponse>(Op.WorkflowGraphSetReducer, { ...request } as unknown as StorageJsonObject);
+  }
+
+  /** Calls Rust operation Op.WorkflowGraphSetReducer off the event loop. */
+  workflowGraphSetReducerAsync(request: ops.WorkflowGraphSetReducerRequest): Promise<ops.WorkflowGraphSetReducerResponse> {
+    return invokeRustOperationAsync<ops.WorkflowGraphSetReducerResponse>(Op.WorkflowGraphSetReducer, { ...request });
+  }
+
   /** Calls Rust operation Op.WorkflowGraphValidate. */
-  workflowGraphValidate(request: ops.WorkflowGraphValidateRequest): ops.WorkflowGraphValidateResponse {
+  workflowGraphValidate(request?: ops.WorkflowGraphValidateRequest): ops.WorkflowGraphValidateResponse {
     return this.invoke<ops.WorkflowGraphValidateResponse>(Op.WorkflowGraphValidate, { ...request } as unknown as StorageJsonObject);
   }
 
   /** Calls Rust operation Op.WorkflowGraphValidate off the event loop. */
-  workflowGraphValidateAsync(request: ops.WorkflowGraphValidateRequest): Promise<ops.WorkflowGraphValidateResponse> {
+  workflowGraphValidateAsync(request?: ops.WorkflowGraphValidateRequest): Promise<ops.WorkflowGraphValidateResponse> {
     return invokeRustOperationAsync<ops.WorkflowGraphValidateResponse>(Op.WorkflowGraphValidate, { ...request });
   }
 
@@ -7228,13 +7468,13 @@ export class McpServer {
    * returning a pending promise ends the call with AsyncHandlerInSyncCallError); `token` cancels it. Null when the
    * message needs no response. */
   handleRequest(request: JsonObject | string, token?: bigint): JsonObject | null {
-    const out = this.client.mcpServerHandle({ request, tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerHandleRequest, new HostHandlers(this.handlers), token);
+    const out = this.client.mcpServerHandle({ request, tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions) } as ops.McpServerHandleRequest, new HostHandlers(this.handlers), token);
     return (out.response ?? null) as JsonObject | null;
   }
 
   /** `handleRequest`, asynchronously: handlers may return promises; the signal cancels the call in Rust. */
   async handleRequestAsync(request: JsonObject | string, signal?: AbortSignal): Promise<JsonObject | null> {
-    const out = await this.client.mcpServerHandleAsync({ request, tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerHandleRequest, new HostHandlers(this.handlers), signal);
+    const out = await this.client.mcpServerHandleAsync({ request, tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions) } as ops.McpServerHandleRequest, new HostHandlers(this.handlers), signal);
     return (out.response ?? null) as JsonObject | null;
   }
 
@@ -7244,13 +7484,13 @@ export class McpServer {
    * as far as it holds data (see stdioReader). The number of messages handled. */
   serveStdio(input?: Readable | number, output?: Writable | number, token?: bigint): number {
     const table = new HostHandlers([...this.handlers, ...Object.entries(stdioReader("__ish_stdio_read", input)), ...Object.entries(stdioWriter("__ish_stdio_write", output, true))]);
-    return this.client.mcpServerServeStdio({ tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerServeStdioRequest, table, token).messages;
+    return this.client.mcpServerServeStdio({ tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions) } as ops.McpServerServeStdioRequest, table, token).messages;
   }
 
   /** `serveStdio` asynchronously, over the same `input` and `output`. Resolves to the number of messages handled. */
   async serveStdioAsync(input?: Readable | number, output?: Writable | number, signal?: AbortSignal): Promise<number> {
     const table = new HostHandlers([...this.handlers, ...Object.entries(stdioReader("__ish_stdio_read", input)), ...Object.entries(stdioWriter("__ish_stdio_write", output, false))]);
-    const out = await this.client.mcpServerServeStdioAsync({ tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions), ...given("catalog_page_size", this.catalogPageSize) } as ops.McpServerServeStdioRequest, table, signal);
+    const out = await this.client.mcpServerServeStdioAsync({ tools: this.tools, resources: this.resources, resource_templates: this.resourceTemplates, prompts: this.prompts, ...given("server_name", this.name), ...given("server_version", this.version), ...given("instructions", this.instructions) } as ops.McpServerServeStdioRequest, table, signal);
     return out.messages;
   }
 }
@@ -7610,7 +7850,7 @@ export function delegationFromContext(): JsonObject | undefined {
 export const hasRustCore: boolean = true;
 
 /** Module constant 'version' (sdks/generator/surface/functions.json). */
-export const version: string = "0.1.5";
+export const version: string = "0.1.6";
 /** Options of a workflow step node (Rust's WorkflowStepOptions); an option left undefined is not sent. */
 export interface WorkflowStepOptions {
   maxVisits?: number;
@@ -8367,11 +8607,11 @@ export class ControlPlaneServer {
   static fromHandle(client: IshClient, handle: string): ControlPlaneServer {
     return (Object.create(ControlPlaneServer.prototype) as ControlPlaneServer).setup(client, handle, true);
   }
-  /** Releases the Rust handle (operation control_plane.stop) once. */
+  /** Releases the Rust handle (operation handle.close) once. */
   close(): void {
     if (!this.owned || this.closed) return;
     this.closed = true;
-    this.client.invoke(Op.ControlPlaneStop, { handle: this.handle });
+    this.client.invoke(Op.HandleClose, { handle: this.handle });
   }
   /** Calls Rust operation control_plane.status; returns the response. */
   status(): JsonObject {
@@ -8629,11 +8869,11 @@ export class DurableMailbox {
   static fromHandle(client: IshClient, handle: string): DurableMailbox {
     return (Object.create(DurableMailbox.prototype) as DurableMailbox).setup(client, handle, true);
   }
-  /** Releases the Rust handle (operation events.durable_mailbox.close) once. */
+  /** Releases the Rust handle (operation handle.close) once. */
   close(): void {
     if (!this.owned || this.closed) return;
     this.closed = true;
-    this.client.invoke(Op.EventsDurableMailboxClose, { handle: this.handle });
+    this.client.invoke(Op.HandleClose, { handle: this.handle });
   }
   /** Calls Rust operation events.durable_mailbox.send; returns its 'sequence' field. */
   send(req: { topic: string; payload: JsonValue }): number {
@@ -9137,11 +9377,11 @@ export class McpClient {
   static fromHandle(client: IshClient, handle: string): McpClient {
     return (Object.create(McpClient.prototype) as McpClient).setup(client, handle, true);
   }
-  /** Releases the Rust handle (operation mcp.transport.close) once. */
+  /** Releases the Rust handle (operation handle.close) once. */
   close(): void {
     if (!this.owned || this.closed) return;
     this.closed = true;
-    this.client.invoke(Op.McpTransportClose, { handle: this.handle });
+    this.client.invoke(Op.HandleClose, { handle: this.handle });
   }
   /** Calls Rust operation mcp.transport.list_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
   listTools(): Tool[] {
@@ -9205,11 +9445,11 @@ export class McpToolSet {
   static fromHandle(client: IshClient, handle: string): McpToolSet {
     return (Object.create(McpToolSet.prototype) as McpToolSet).setup(client, handle, true);
   }
-  /** Releases an owned handle (operation mcp.transport.close) once; a borrowed handle is left open. */
+  /** Releases an owned handle (operation handle.close) once; a borrowed handle is left open. */
   close(): void {
     if (!this.owned || this.closed) return;
     this.closed = true;
-    this.client.invoke(Op.McpTransportClose, { handle: this.handle });
+    this.client.invoke(Op.HandleClose, { handle: this.handle });
   }
   /** Calls Rust operation mcp.transport.agent_tools; returns its 'tools' field, each operation tool bound to run through Rust. */
   tools(): Tool[] {
@@ -9541,11 +9781,11 @@ export class PermissionsManager {
   static fromHandle(client: IshClient, handle: string): PermissionsManager {
     return (Object.create(PermissionsManager.prototype) as PermissionsManager).setup(client, handle, true);
   }
-  /** Releases the Rust handle (operation permissions.remove) once. */
+  /** Releases the Rust handle (operation handle.close) once. */
   close(): void {
     if (!this.owned || this.closed) return;
     this.closed = true;
-    this.client.invoke(Op.PermissionsRemove, { handle: this.handle });
+    this.client.invoke(Op.HandleClose, { handle: this.handle });
   }
   /** Calls Rust operation permissions.check; returns the response. */
   explain(req: { operation?: string; path?: string } = {}): JsonObject {
@@ -10353,8 +10593,8 @@ export class SubagentSupport {
     return this.client.invoke<JsonObject>(Op.SubagentGuardCheck, { target_agent: req.targetAgent, depth: req.depth, chain: req.chain, max_depth: req.maxDepth, enforce: req.enforce });
   }
   /** Calls Rust operation subagent.task.prepare; returns the response. */
-  prepareTask(req: { prompt: string; sourceData: JsonObject[]; passByReference?: boolean; subagentInstructions?: string }): JsonObject {
-    return this.client.invoke<JsonObject>(Op.SubagentTaskPrepare, { prompt: req.prompt, source_data: req.sourceData, pass_by_reference: req.passByReference, subagent_instructions: req.subagentInstructions });
+  prepareTask(req: { prompt: string; sourceData: JsonObject[]; passByReference?: boolean; subagentInstructions?: string; executor?: JsonObject | null; context?: string | null }): JsonObject {
+    return this.client.invoke<JsonObject>(Op.SubagentTaskPrepare, { prompt: req.prompt, source_data: req.sourceData, pass_by_reference: req.passByReference, subagent_instructions: req.subagentInstructions, executor: req.executor, context: req.context });
   }
 }
 

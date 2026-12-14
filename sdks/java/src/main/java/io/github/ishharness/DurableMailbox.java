@@ -42,10 +42,10 @@ public final class DurableMailbox implements AutoCloseable, RustHandle {
     return client;
   }
 
-  /** Releases the Rust handle (operation 'events.durable_mailbox.close'); later calls are no-ops. */
+  /** Releases the Rust handle (operation 'handle.close'); later calls are no-ops. */
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true)) client.eventsDurableMailboxClose(EventsDurableMailboxCloseRequest.builder().handle(handle).build());
+    if (closed.compareAndSet(false, true)) client.handleClose(HandleCloseRequest.builder().handle(handle).build());
   }
 
   /** Calls Rust operation 'events.durable_mailbox.send'. The handle member is set by the facade. Returns the response's 'sequence' field. */

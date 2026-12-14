@@ -42,16 +42,6 @@ final class EventsDurableMailboxHandle implements AutoCloseable {
     return claim(EventsDurableMailboxClaimRequest.builder().build());
   }
 
-  /** Calls 'events.durable_mailbox.close' with this handle. */
-  public EventsDurableMailboxCloseResponse closeOp(EventsDurableMailboxCloseRequest req) {
-    return client.eventsDurableMailboxClose(req.toBuilder().handle(id).build());
-  }
-
-  /** Calls 'events.durable_mailbox.close' with this handle and no other member. */
-  public EventsDurableMailboxCloseResponse closeOp() {
-    return closeOp(EventsDurableMailboxCloseRequest.builder().build());
-  }
-
   /** Calls 'events.durable_mailbox.pop' with this handle. */
   public EventsDurableMailboxPopResponse pop(EventsDurableMailboxPopRequest req) {
     return client.eventsDurableMailboxPop(req.toBuilder().handle(id).build());

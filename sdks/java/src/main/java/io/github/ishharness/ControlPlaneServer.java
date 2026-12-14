@@ -108,10 +108,10 @@ public final class ControlPlaneServer implements AutoCloseable, RustHandle {
     return adminApiKey;
   }
 
-  /** Releases the Rust handle (operation 'control_plane.stop'); later calls are no-ops. */
+  /** Releases the Rust handle (operation 'handle.close'); later calls are no-ops. */
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true)) client.controlPlaneStop(ControlPlaneStopRequest.builder().handle(handle).build());
+    if (closed.compareAndSet(false, true)) client.handleClose(HandleCloseRequest.builder().handle(handle).build());
   }
 
   /** Calls Rust operation 'control_plane.status'. */

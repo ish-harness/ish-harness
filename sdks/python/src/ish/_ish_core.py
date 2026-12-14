@@ -1152,7 +1152,7 @@ class NativeMemoryStore(_Handle):
 
 
 class NativePermissionsManager(_Handle):
-    _CLOSE = Op.PermissionsRemove
+    _CLOSE = "permissions.remove"
     def __init__(self, rules, default_mode):
         r = _call(Op.PermissionsCreate, _drop({"rules": [{'paths': list(p), 'operations': list(o), 'mode': m} for p, o, m in rules], "default_mode": default_mode}, {}))
         self._handle = r['handle']

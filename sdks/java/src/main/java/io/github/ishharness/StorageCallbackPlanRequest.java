@@ -8,10 +8,10 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
- * @param handle the handle member
+ * @param request The request Rust sent the host storage callback (an object or its JSON text).
  */
-public record PermissionsRemoveRequest(
-    @JsonProperty("handle") @JsonInclude(JsonInclude.Include.ALWAYS) String handle
+public record StorageCallbackPlanRequest(
+    @JsonProperty("request") @JsonInclude(JsonInclude.Include.ALWAYS) Object request
 ) {
   /**
    * A mutable builder; every unset optional member stays unset (and is not sent).
@@ -29,34 +29,34 @@ public record PermissionsRemoveRequest(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
-    $b.handle = handle;
+    $b.request = request;
     return $b;
   }
 
-  /** Builder of {@link PermissionsRemoveRequest}. */
+  /** Builder of {@link StorageCallbackPlanRequest}. */
   public static final class Builder {
-    private String handle = "";
+    private Object request;
 
     private Builder() {}
 
     /**
-     * Sets handle.
+     * Sets request.
      *
-     * @param value the handle member
+     * @param value The request Rust sent the host storage callback (an object or its JSON text).
      * @return this builder
      */
-    public Builder handle(String value) {
-      this.handle = value;
+    public Builder request(Object value) {
+      this.request = value;
       return this;
     }
 
     /**
-     * Builds the PermissionsRemoveRequest.
+     * Builds the StorageCallbackPlanRequest.
      *
      * @return the value
      */
-    public PermissionsRemoveRequest build() {
-      return new PermissionsRemoveRequest(handle);
+    public StorageCallbackPlanRequest build() {
+      return new StorageCallbackPlanRequest(request);
     }
   }
 }

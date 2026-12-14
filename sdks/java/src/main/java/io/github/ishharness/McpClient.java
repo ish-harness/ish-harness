@@ -60,10 +60,10 @@ public final class McpClient implements AutoCloseable, RustHandle {
     return transport;
   }
 
-  /** Releases the Rust handle (operation 'mcp.transport.close'); later calls are no-ops. */
+  /** Releases the Rust handle (operation 'handle.close'); later calls are no-ops. */
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true)) client.mcpTransportClose(McpTransportCloseRequest.builder().handle(handle).build());
+    if (closed.compareAndSet(false, true)) client.handleClose(HandleCloseRequest.builder().handle(handle).build());
   }
 
   /** Calls Rust operation 'mcp.transport.list_tools'. Returns the response's 'tools' field. */

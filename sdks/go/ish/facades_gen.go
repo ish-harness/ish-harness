@@ -1304,9 +1304,9 @@ func NewControlPlaneServer(c *Client, req ControlPlaneStartRequest) (*ControlPla
 	return facade, nil
 }
 
-// Close releases the Rust handle (operation 'control_plane.stop').
+// Close releases the Rust handle (operation 'handle.close').
 func (s *ControlPlaneServer) Close() error {
-	_, err := s.c.ControlPlaneStop(ControlPlaneStopRequest{Handle: s.Handle})
+	_, err := s.c.HandleClose(HandleCloseRequest{Handle: s.Handle})
 	return err
 }
 
@@ -1671,9 +1671,9 @@ func NewDurableMailbox(c *Client, req EventsDurableMailboxOpenRequest) (*Durable
 	return &DurableMailbox{c: c, Handle: out.Handle}, nil
 }
 
-// Close releases the Rust handle (operation 'events.durable_mailbox.close').
+// Close releases the Rust handle (operation 'handle.close').
 func (s *DurableMailbox) Close() error {
-	_, err := s.c.EventsDurableMailboxClose(EventsDurableMailboxCloseRequest{Handle: s.Handle})
+	_, err := s.c.HandleClose(HandleCloseRequest{Handle: s.Handle})
 	return err
 }
 
@@ -2517,9 +2517,9 @@ func NewMcpClient(c *Client, req McpTransportStartRequest) (*McpClient, error) {
 	return facade, nil
 }
 
-// Close releases the Rust handle (operation 'mcp.transport.close').
+// Close releases the Rust handle (operation 'handle.close').
 func (s *McpClient) Close() error {
-	_, err := s.c.McpTransportClose(McpTransportCloseRequest{Handle: s.Handle})
+	_, err := s.c.HandleClose(HandleCloseRequest{Handle: s.Handle})
 	return err
 }
 
@@ -2659,13 +2659,13 @@ func McpToolSetFromHandle(c *Client, handle string) *McpToolSet {
 	return &McpToolSet{c: c, Handle: handle, owned: true}
 }
 
-// Close releases an owned handle (operation 'mcp.transport.close') once; a borrowed handle is left open.
+// Close releases an owned handle (operation 'handle.close') once; a borrowed handle is left open.
 func (s *McpToolSet) Close() error {
 	if !s.owned || s.closed {
 		return nil
 	}
 	s.closed = true
-	_, err := s.c.McpTransportClose(McpTransportCloseRequest{Handle: s.Handle})
+	_, err := s.c.HandleClose(HandleCloseRequest{Handle: s.Handle})
 	return err
 }
 
@@ -3191,9 +3191,9 @@ func NewPermissionsManager(c *Client, req PermissionsCreateRequest) (*Permission
 	return &PermissionsManager{c: c, Handle: out.Handle}, nil
 }
 
-// Close releases the Rust handle (operation 'permissions.remove').
+// Close releases the Rust handle (operation 'handle.close').
 func (s *PermissionsManager) Close() error {
-	_, err := s.c.PermissionsRemove(PermissionsRemoveRequest{Handle: s.Handle})
+	_, err := s.c.HandleClose(HandleCloseRequest{Handle: s.Handle})
 	return err
 }
 

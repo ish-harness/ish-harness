@@ -106,6 +106,23 @@ class A2aMessageSendResponseStatus(StrEnum):
     HISTORY_FULL = 'history_full'
 
 
+class AgentRequestComposeRequestHostPrimitivesItemKind(StrEnum):
+    """The values of AgentRequestComposeRequestHostPrimitivesItemKind (a string the Rust schema restricts to these)."""
+
+    TOOL = 'tool'
+    WORKFLOW = 'workflow'
+    SUBAGENT_DEFINITION = 'subagent_definition'
+    HOST_SUBAGENT = 'host_subagent'
+    OTHER = 'other'
+
+
+class AgentRequestComposeResponseSubagentRunsItemRun(StrEnum):
+    """The values of AgentRequestComposeResponseSubagentRunsItemRun (a string the Rust schema restricts to these)."""
+
+    EXECUTE = 'execute'
+    AGENT = 'agent'
+
+
 class AgentRunRequestOnBudgetExceeded(StrEnum):
     """The values of AgentRunRequestOnBudgetExceeded (a string the Rust schema restricts to these)."""
 
@@ -454,6 +471,33 @@ class HostPersistenceRequestHook(StrEnum):
     SAVE_SESSION_MESSAGE = 'save_session_message'
 
 
+class HostStateRequireRequestState(StrEnum):
+    """The values of HostStateRequireRequestState (a string the Rust schema restricts to these)."""
+
+    CLOSED = 'closed'
+    MISSING = 'missing'
+    NOT_REGISTERED = 'not_registered'
+    NOT_IMPLEMENTED = 'not_implemented'
+    UNKNOWN = 'unknown'
+
+
+class HostStateRequireRequestSubject(StrEnum):
+    """The values of HostStateRequireRequestSubject (a string the Rust schema restricts to these)."""
+
+    CLIENT = 'client'
+    RUNNER = 'runner'
+    STREAM = 'stream'
+    HTTP_STREAM = 'http_stream'
+    HANDLE = 'handle'
+    HANDLER = 'handler'
+    TOOL = 'tool'
+    WORKFLOW_STEP = 'workflow_step'
+    WORKFLOW_STEP_STORE = 'workflow_step_store'
+    SUBAGENT = 'subagent'
+    HOST_PERSISTENCE = 'host_persistence'
+    STORAGE_CONNECTOR = 'storage_connector'
+
+
 class HttpServerOpenRequestHandlersItem(StrEnum):
     """The values of HttpServerOpenRequestHandlersItem (a string the Rust schema restricts to these)."""
 
@@ -771,6 +815,20 @@ class PersistenceIntentUpdateRequestStatus(StrEnum):
     MANUAL_RECONCILIATION_REQUIRED = 'ManualReconciliationRequired'
 
 
+class PersistenceOpenConnectorRequestConnectorMethodsItem(StrEnum):
+    """The values of PersistenceOpenConnectorRequestConnectorMethodsItem (a string the Rust schema restricts to these)."""
+
+    GET = 'get'
+    PUT = 'put'
+    PUT_IF = 'put_if'
+    QUERY = 'query'
+    SCAN = 'scan'
+    DELETE = 'delete'
+    GET_STEP_RESULT = 'get_step_result'
+    CLAIM_WORKFLOW_STEP = 'claim_workflow_step'
+    SAVE_STEP_RESULT = 'save_step_result'
+
+
 class PersistenceOpenConnectorRequestMode(StrEnum):
     """The values of PersistenceOpenConnectorRequestMode (a string the Rust schema restricts to these)."""
 
@@ -870,6 +928,20 @@ class PlanStepsResponseStepsItemStatus(StrEnum):
     PENDING = 'pending'
     IN_PROGRESS = 'in_progress'
     COMPLETED = 'completed'
+
+
+class RunnerRegistersGetRequestRegister(StrEnum):
+    """The values of RunnerRegistersGetRequestRegister (a string the Rust schema restricts to these)."""
+
+    SOURCE = 'source'
+    INHERITED = 'inherited'
+
+
+class RunnerRegistersSetRequestRegister(StrEnum):
+    """The values of RunnerRegistersSetRequestRegister (a string the Rust schema restricts to these)."""
+
+    SOURCE = 'source'
+    INHERITED = 'inherited'
 
 
 class ServerResponsePlanRequestOutcome(StrEnum):
@@ -985,11 +1057,61 @@ class StateReducer(StrEnum):
     MAX = 'max'
 
 
+class StorageCallbackPlanResponseMethod(StrEnum):
+    """The values of StorageCallbackPlanResponseMethod (a string the Rust schema restricts to these)."""
+
+    GET = 'get'
+    PUT = 'put'
+    PUT_IF = 'put_if'
+    QUERY = 'query'
+    SCAN = 'scan'
+    DELETE = 'delete'
+    GET_STEP_RESULT = 'get_step_result'
+    CLAIM_WORKFLOW_STEP = 'claim_workflow_step'
+    SAVE_STEP_RESULT = 'save_step_result'
+
+
+class StorageCallbackPlanResponseOp(StrEnum):
+    """The values of StorageCallbackPlanResponseOp (a string the Rust schema restricts to these)."""
+
+    GET = 'get'
+    PUT = 'put'
+    PUT_IF = 'put_if'
+    QUERY = 'query'
+    SCAN = 'scan'
+    DELETE = 'delete'
+    WORKFLOW_ADAPTER = 'workflow_adapter'
+
+
+class StorageCallbackPlanResponseResult(StrEnum):
+    """The values of StorageCallbackPlanResponseResult (a string the Rust schema restricts to these)."""
+
+    RECORD_OR_NULL = 'record_or_null'
+    RECORDS = 'records'
+    BOOL = 'bool'
+    ACK = 'ack'
+
+
 class SubagentGuardCheckResponseReason(StrEnum):
     """The values of SubagentGuardCheckResponseReason (a string the Rust schema restricts to these)."""
 
     CYCLE = 'cycle'
     DEPTH = 'depth'
+
+
+class SubagentTaskPrepareResponseRun(StrEnum):
+    """The values of SubagentTaskPrepareResponseRun (a string the Rust schema restricts to these)."""
+
+    EXECUTE = 'execute'
+    AGENT = 'agent'
+
+
+class ToolSchemaFromSignatureRequestFunctionParametersItemKind(StrEnum):
+    """The values of ToolSchemaFromSignatureRequestFunctionParametersItemKind (a string the Rust schema restricts to these)."""
+
+    POSITIONAL = 'positional'
+    NAMED = 'named'
+    VARIADIC = 'variadic'
 
 
 class TransactionalSideEffectRunRequestCapabilityTier(StrEnum):
@@ -1000,11 +1122,49 @@ class TransactionalSideEffectRunRequestCapabilityTier(StrEnum):
     NEITHER = 'Neither'
 
 
+class WorkflowConditionBuildRequestOp(StrEnum):
+    """The values of WorkflowConditionBuildRequestOp (a string the Rust schema restricts to these)."""
+
+    EQ = 'eq'
+    NE = 'ne'
+    GT = 'gt'
+    GTE = 'gte'
+    LT = 'lt'
+    LTE = 'lte'
+    IN = 'in'
+    NOT_IN = 'not_in'
+    CONTAINS = 'contains'
+    STARTS_WITH = 'starts_with'
+    EXISTS = 'exists'
+    IS_EMPTY = 'is_empty'
+    ALL = 'all'
+    ANY = 'any'
+    NOT = 'not'
+
+
+class WorkflowGraphAddNodeRequestNodeKind(StrEnum):
+    """The values of WorkflowGraphAddNodeRequestNodeKind (a string the Rust schema restricts to these)."""
+
+    STEP = 'step'
+    MAP_FAN_OUT = 'map_fan_out'
+
+
 class WorkflowGraphRunResponseStatus(StrEnum):
     """The values of WorkflowGraphRunResponseStatus (a string the Rust schema restricts to these)."""
 
     COMPLETED = 'completed'
     PENDING_APPROVAL = 'pending_approval'
+
+
+class WorkflowGraphSetReducerRequestReducer(StrEnum):
+    """The values of WorkflowGraphSetReducerRequestReducer (a string the Rust schema restricts to these)."""
+
+    REPLACE = 'replace'
+    APPEND = 'append'
+    MERGE_OBJECT = 'merge_object'
+    SUM = 'sum'
+    MIN = 'min'
+    MAX = 'max'
 
 
 class WorkflowReconcileClaimRequestResolution(StrEnum):
@@ -1289,7 +1449,7 @@ class AcpCompleteTurnRequest(_Dto):
     """The request of Rust operation acp.complete_turn."""
 
     __slots__ = ()
-    #: The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: <message>', data {sessionId, type, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
+    #: The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: <message>', data {sessionId, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
     error: str | None
     #: Ignored by Rust; accepted so the call can be made through an acp handle.
     handle: str | None
@@ -1416,6 +1576,8 @@ class AgentHostRunnerPrepareRequest(_Dto):
     expected_artifacts: list[Any] | None
     #: Native handle fields of the request (null = not attached)
     handles: AgentHostRunnerPrepareRequestHandles | None
+    #: The run is given a policy engine: it answers the data policy, so a data_policy_handle in handles is not sent.
+    has_policy_engine: bool | None
     #: Options of a host model provider (used only when the host serves the model)
     host_model_options: dict[str, Any] | None
     #: The host model object is a host model provider whose options are sent as the model options
@@ -1430,7 +1592,7 @@ class AgentHostRunnerPrepareRequest(_Dto):
     model_timeout_override: Any | None
     #: The host serves a speculative draft model (the request gets {"host": true})
     speculative_draft_model: bool | None
-    #: Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged
+    #: Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged The host's tools are sorted by name (stable).
     tools: list[dict[str, Any]] | None
 
 
@@ -1456,7 +1618,7 @@ class AgentHostRunnerPrepareResponse(_Dto):
     request: dict[str, Any] | None
     #: Descriptor name of each host tool, in input order
     tool_names: list[Any] | None
-    #: Present when config_text was ignored: it parsed as a JSON object, but a field has a JSON type the agent.run request schema does not allow (0.1.2 dropped such a configuration silently)
+    #: Always present (empty when none): the host passes them in its run request as host_warnings and Rust returns them as warnings on the run result.
     warnings: list[str] | None
 
 
@@ -1485,72 +1647,99 @@ class AgentRequestComposeRequest(_Dto):
     """The request of Rust operation agent.request.compose."""
 
     __slots__ = ()
-    #: Host-adapter metadata accepted by agent.request.plan. These fields override request fields for planning only.
+    _nested = {'host': 'AgentRequestComposeRequestHost'}
+    #: The facts the host reports about what it was given; Rust decides from them. primitives: [{kind: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context, function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name, else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field, host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset context_handle and context_storage_dir. handles {<handle field>: handle} fill unset handle fields. system_prompt wins over its alias instructions.
+    host: AgentRequestComposeRequestHost | None
+    #: Host-adapter metadata (for example prompt previews) used for planning only. These fields override request fields for planning only.
     planner: dict[str, Any] | None
     #: The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object.
     request: dict[str, Any] | None
+
+
+class AgentRequestComposeRequestHost(_Dto):
+    """The facts the host reports about what it was given; Rust decides from them. primitives: [{kind: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context, function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name, else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field, host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset context_handle and context_storage_dir. handles {<handle field>: handle} fill unset handle fields. system_prompt wins over its alias instructions."""
+
+    __slots__ = ()
+    _nested = {'context': 'AgentRequestComposeRequestHostContext'}
+    _lists = {'model_arguments': 'AgentRequestComposeRequestHostModelArgumentsItem', 'primitives': 'AgentRequestComposeRequestHostPrimitivesItem'}
+    ambient_delegation: Any | None
+    context: AgentRequestComposeRequestHostContext | None
+    handles: dict[str, str] | None
+    model_arguments: list[AgentRequestComposeRequestHostModelArgumentsItem] | None
+    model_provider_options: dict[str, Any] | None
+    persistence_hooks: list[str] | None
+    primitives: list[AgentRequestComposeRequestHostPrimitivesItem] | None
+
+
+class AgentRequestComposeRequestHostContext(_Dto):
+    """The AgentRequestComposeRequestHostContext object of the Rust schemas."""
+
+    __slots__ = ()
+    handle: str | None
+    storage_dir: str | None
+
+
+class AgentRequestComposeRequestHostModelArgumentsItem(_Dto):
+    """The AgentRequestComposeRequestHostModelArgumentsItem object of the Rust schemas."""
+
+    __slots__ = ()
+    config: bool | None
+    field: str | None
+    host_provider: bool | None
+
+
+class AgentRequestComposeRequestHostPrimitivesItem(_Dto):
+    """The AgentRequestComposeRequestHostPrimitivesItem object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'kind': 'AgentRequestComposeRequestHostPrimitivesItemKind'}
+    accepts_context: bool | None
+    agent_name: str | None
+    descriptor: dict[str, Any] | None
+    function_name: str | None
+    has_agent: bool | None
+    has_executor: bool | None
+    kind: AgentRequestComposeRequestHostPrimitivesItemKind | None
+    name: str | None
 
 
 class AgentRequestComposeResponse(_Dto):
     """The response of Rust operation agent.request.compose."""
 
     __slots__ = ()
+    _lists = {'subagent_runs': 'AgentRequestComposeResponseSubagentRunsItem'}
     context_tool_names: list[str] | None
     host_subagent_names: list[str] | None
+    #: The names of every primitive the host sent (subagents included) in Rust's order: the order of the host's table of callables.
+    primitive_order: list[str] | None
     #: The ready-to-run canonical agent request after Rust planning. Workflows are folded into tools and registered_tools is Rust's host callback order.
     request: dict[str, Any] | None
+    #: How each host subagent runs: through its execute handler or its agent instance.
+    subagent_runs: list[AgentRequestComposeResponseSubagentRunsItem] | None
 
 
-class AgentRequestPlanRequest(_Dto):
-    """The request of Rust operation agent.request.plan."""
-
-    __slots__ = ()
-    _lists = {'context_projections': 'AgentRequestPlanRequestContextProjectionsItem'}
-    agent_name: str | None
-    catalog_format: str | None
-    context_default_key: str | None
-    context_handle: str | None
-    context_host_entries: list[dict[str, Any]] | None
-    context_keys: list[str] | None
-    context_projections: list[AgentRequestPlanRequestContextProjectionsItem] | None
-    context_prompt: str | None
-    context_storage_dir: str | None
-    context_tools: list[dict[str, Any]] | None
-    host_subagents: list[dict[str, Any]] | None
-    instructions: str | None
-    max_active_skills: int | None
-    max_skill_prompt_items: int | None
-    #: Return `host_tool_order`: the order a host keeps its tool callbacks in.
-    order_host_tools: bool | None
-    skill_catalog_handle: str | None
-    skill_prompt: str | None
-    subagents: list[dict[str, Any]] | None
-    system_prompt: str | None
-    #: Host tool descriptors. An entry may carry `entity_type`; entries of type `subagent` are host primitives that are not model tools (they only take part in `host_tool_order`).
-    tools: list[dict[str, Any]] | None
-    #: Agent-callable workflows (host tool descriptors): planned after `tools` as model tools that keep `entity_type: "workflow"`, so the run reports their lifecycle as workflow events.
-    workflows: list[dict[str, Any]] | None
-
-
-class AgentRequestPlanRequestContextProjectionsItem(_Dto):
-    """The AgentRequestPlanRequestContextProjectionsItem object of the Rust schemas."""
+class AgentRequestComposeResponseSubagentRunsItem(_Dto):
+    """The AgentRequestComposeResponseSubagentRunsItem object of the Rust schemas."""
 
     __slots__ = ()
-    key: str | None
-    value: str | None
+    _nested = {'run': 'AgentRequestComposeResponseSubagentRunsItemRun'}
+    accepts_context: bool | None
+    name: str | None
+    run: AgentRequestComposeResponseSubagentRunsItemRun | None
 
 
-class AgentRequestPlanResponse(_Dto):
-    """The response of Rust operation agent.request.plan."""
+class AgentRequestLayerRequest(_Dto):
+    """The request of Rust operation agent.request.layer."""
 
     __slots__ = ()
-    context_tool_names: list[str] | None
-    host_subagent_names: list[str] | None
-    #: With `order_host_tools: true`: the names of the sent tools (every entity type) in Rust's precedence order, followed by the other sent names in request order.
-    host_tool_order: list[str] | None
-    subagents: list[dict[str, Any]] | None
-    system_prompt: str | None
-    tools: list[dict[str, Any]] | None
+    layers: list[dict[str, Any]] | None
+
+
+class AgentRequestLayerResponse(_Dto):
+    """The response of Rust operation agent.request.layer."""
+
+    __slots__ = ()
+    request: dict[str, Any] | None
 
 
 class AgentResumePlanRequest(_Dto):
@@ -1625,6 +1814,8 @@ class AgentRunRequest(_Dto):
     host_persistence: Any | None
     #: Child agents executed by the host. When present, Rust exposes one model-facing `task` tool, normalises its arguments (including the legacy aliases), answers unknown names itself with "Error: Unknown subagent '<name>'. Available: <names>", refuses circular delegation, and calls the host tool callback under the reserved name `__ish_host_subagent` with the invocation object published as `callbacks.host_subagent` in host-callbacks.json. A tool named `task` cannot be declared alongside ("Host subagents reserve the model-facing tool name 'task'"), and combining host subagents with `subagents` fails the run. Hosts forward the descriptors exactly as the caller gave them: Rust treats a missing, null or blank description as 'Subagent <name>' in the prompt and a missing return_direct or requires_approval as false.
     host_subagents: list[AgentRunRequestHostSubagentsItem] | None
+    #: Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result.
+    host_warnings: list[str] | None
     inherited_source_data: dict[str, str] | None
     initial_source_data: dict[str, str] | None
     #: Alias of system_prompt used when system_prompt is absent.
@@ -1832,7 +2023,7 @@ class AgentRunRequestToolsItem(_Dto):
     return_direct: bool | None
     secret_inputs: list[str] | None
     skill_catalog_handle: str | None
-    #: Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+    #: Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
     staged: bool | None
     #: Array combination strategy when multiple argument fields are arrays.
     unfold_strategy: AgentRunRequestToolsItemUnfoldStrategy | None
@@ -1868,7 +2059,7 @@ class AgentRunRequestWorkflowsItem(_Dto):
     return_direct: bool | None
     secret_inputs: list[str] | None
     skill_catalog_handle: str | None
-    #: Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+    #: Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
     staged: bool | None
     #: Array combination strategy when multiple argument fields are arrays.
     unfold_strategy: AgentRunRequestWorkflowsItemUnfoldStrategy | None
@@ -1895,6 +2086,8 @@ class AgentRunResponse(_Dto):
     total_cost_usd: float | None
     total_tokens: int | None
     trace_id: str | None
+    #: The request's host_warnings (an empty array when none).
+    warnings: list[str] | None
     #: The members the Rust schema does not name (kept as received and sent as given).
     extra: dict[str, Any]
 
@@ -1913,6 +2106,8 @@ class AgentStreamAdvanceRequest(_Dto):
     """The request of Rust operation agent.stream.advance."""
 
     __slots__ = ()
+    #: Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.
+    demanded: bool | None
     stream: str | None
 
 
@@ -1922,6 +2117,8 @@ class AgentStreamAdvanceResponse(_Dto):
     __slots__ = ()
     #: A stream event, as Rust emits it.
     event: dict[str, Any] | None
+    #: The demand still outstanding after this pull; present only when the request set demanded.
+    pending: int | None
 
 
 class AgentStreamCloseRequest(_Dto):
@@ -1939,6 +2136,7 @@ class AgentStreamCloseRequestFailure(_Dto):
 
     __slots__ = ()
     message: str | None
+    #: The host's error class name; informational, never read or shown.
     type: str | None
     #: The members the Rust schema does not name (kept as received and sent as given).
     extra: dict[str, Any]
@@ -1949,6 +2147,25 @@ class AgentStreamCloseResponse(_Dto):
 
     __slots__ = ()
     closed: bool | None
+
+
+class AgentStreamDemandRequest(_Dto):
+    """The request of Rust operation agent.stream.demand."""
+
+    __slots__ = ()
+    #: The number of events the consumer asks for.
+    n: int | None
+    stream: str | None
+
+
+class AgentStreamDemandResponse(_Dto):
+    """The response of Rust operation agent.stream.demand."""
+
+    __slots__ = ()
+    #: The demand outstanding after this request, saturating at 9223372036854775807.
+    pending: int | None
+    #: n, as accepted.
+    requested: int | None
 
 
 class AgentStreamEventRequest(_Dto):
@@ -2602,6 +2819,9 @@ class AsyncFleetCloseResponse(_Dto):
     """The response of Rust operation async_fleet.close."""
 
     __slots__ = ()
+    #: The number of running jobs the close cancelled.
+    cancelled: int | None
+    #: True when this call closed the fleet, or waited for the close that was already running; false when the fleet was closed before the call or the handle is unknown.
     closed: bool | None
 
 
@@ -6113,23 +6333,6 @@ class EventsDurableMailboxClaimResponseClaimMessage(_Dto):
     topic: str | None
 
 
-class EventsDurableMailboxCloseRequest(_Dto):
-    """The request of Rust operation events.durable_mailbox.close."""
-
-    __slots__ = ()
-    #: Handle returned by events.durable_mailbox.open.
-    handle: str | None
-
-
-class EventsDurableMailboxCloseResponse(_Dto):
-    """The response of Rust operation events.durable_mailbox.close."""
-
-    __slots__ = ()
-    closed: bool | None
-    #: The members the Rust schema does not name (kept as received and sent as given).
-    extra: dict[str, Any]
-
-
 class EventsDurableMailboxOpenRequest(_Dto):
     """The request of Rust operation events.durable_mailbox.open."""
 
@@ -6875,17 +7078,36 @@ class HostPersistenceRequest(_Dto):
     trace_id: str | None
 
 
+class HostStateRequireRequest(_Dto):
+    """The request of Rust operation host.state.require."""
+
+    __slots__ = ()
+    _nested = {'state': 'HostStateRequireRequestState', 'subject': 'HostStateRequireRequestSubject'}
+    #: The name the error text mentions (a tool, step, handler, subagent, hook, connector method, request id or object); required where the text names one.
+    name: str | None
+    #: The state: closed, missing, not_registered, not_implemented or unknown.
+    state: HostStateRequireRequestState | None
+    #: What the host found in that state.
+    subject: HostStateRequireRequestSubject | None
+
+
+class HostStateRequireResponse(_Dto):
+    """The response of Rust operation host.state.require."""
+
+    __slots__ = ()
+
+
 class HostValueRequireRequest(_Dto):
     """The request of Rust operation host.value.require."""
 
     __slots__ = ()
     #: The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other.
     kind: str | None
-    #: The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table rules): whether the value is one the rule accepts.
+    #: The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts.
     matches: bool | None
-    #: The argument or registered primitive the message names; required by the present, callable, string and runner_primitive rules.
+    #: The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules.
     name: str | None
-    #: What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table or blob_table; Rust rejects any other rule.
+    #: What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule.
     rule: str | None
 
 
@@ -7341,6 +7563,48 @@ class McpServerCompleteToolResponse(_Dto):
     extra: dict[str, Any]
 
 
+class McpServerConfigureRequest(_Dto):
+    """The request of Rust operation mcp.server.configure."""
+
+    __slots__ = ()
+    #: Items per catalog list page; null keeps the Rust default (100).
+    catalog_page_size: int | None
+    #: mcp_server handle of mcp.server.create.
+    handle: str | None
+    instructions: str | None
+    #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+    server_name: str | None
+    #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
+    server_version: str | None
+
+
+class McpServerConfigureResponse(_Dto):
+    """The response of Rust operation mcp.server.configure."""
+
+    __slots__ = ()
+
+
+class McpServerCreateRequest(_Dto):
+    """The request of Rust operation mcp.server.create."""
+
+    __slots__ = ()
+    #: Items per catalog list page; null keeps the Rust default (100).
+    catalog_page_size: int | None
+    instructions: str | None
+    #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+    server_name: str | None
+    #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
+    server_version: str | None
+
+
+class McpServerCreateResponse(_Dto):
+    """The response of Rust operation mcp.server.create."""
+
+    __slots__ = ()
+    #: The MCP server handle: Rust keeps its catalog (mcp.server.register) and identity (close with handle.close).
+    handle: str | None
+
+
 class McpServerDispatchRequest(_Dto):
     """The request of Rust operation mcp.server.dispatch."""
 
@@ -7390,23 +7654,10 @@ class McpServerHandleRequest(_Dto):
     """The request of Rust operation mcp.server.handle."""
 
     __slots__ = ()
-    #: Items per catalog list page; omitted/null keeps the Rust default (100).
-    catalog_page_size: int | None
-    instructions: str | None
-    #: Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins.
-    prompts: list[dict[str, Any]] | None
+    #: mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it.
+    handle: str | None
     #: JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response.
     request: Any | None
-    #: Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins.
-    resource_templates: list[dict[str, Any]] | None
-    #: Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins.
-    resources: list[dict[str, Any]] | None
-    #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
-    server_name: str | None
-    #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
-    server_version: str | None
-    #: Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'.
-    tools: list[dict[str, Any]] | None
 
 
 class McpServerHandleResponse(_Dto):
@@ -7421,8 +7672,10 @@ class McpServerRegisterRequest(_Dto):
     """The request of Rust operation mcp.server.register."""
 
     __slots__ = ()
-    #: The entry's descriptor; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template).
+    #: The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins.
     descriptor: Any | None
+    #: mcp_server handle of mcp.server.create.
+    handle: str | None
     #: Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one.
     has_handler: bool | None
     #: tool, resource, template or prompt; Rust refuses any other value.
@@ -7433,33 +7686,20 @@ class McpServerRegisterResponse(_Dto):
     """The response of Rust operation mcp.server.register."""
 
     __slots__ = ()
+    #: False when the key was already registered: the descriptor is not added and the host keeps the first handler.
+    added: bool | None
     #: The host handler name (<kind>:<key>) that serves the entry in mcp.server.handle and mcp.server.serve_stdio.
     handler: str | None
-    #: The members the Rust schema does not name (kept as received and sent as given).
-    extra: dict[str, Any]
 
 
 class McpServerServeStdioRequest(_Dto):
     """The request of Rust operation mcp.server.serve_stdio."""
 
     __slots__ = ()
-    #: Items per catalog list page; omitted/null keeps the Rust default (100).
-    catalog_page_size: int | None
-    instructions: str | None
+    #: mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it.
+    handle: str | None
     #: Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB).
     max_line_bytes: int | None
-    #: Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins.
-    prompts: list[dict[str, Any]] | None
-    #: Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins.
-    resource_templates: list[dict[str, Any]] | None
-    #: Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins.
-    resources: list[dict[str, Any]] | None
-    #: Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
-    server_name: str | None
-    #: Server version in the initialize result; omitted, null or empty selects the ISH core version.
-    server_version: str | None
-    #: Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'.
-    tools: list[dict[str, Any]] | None
 
 
 class McpServerServeStdioResponse(_Dto):
@@ -7536,20 +7776,6 @@ class McpTransportCallToolResponse(_Dto):
 
     __slots__ = ()
     text: str | None
-
-
-class McpTransportCloseRequest(_Dto):
-    """The request of Rust operation mcp.transport.close."""
-
-    __slots__ = ()
-    handle: str | None
-
-
-class McpTransportCloseResponse(_Dto):
-    """The response of Rust operation mcp.transport.close."""
-
-    __slots__ = ()
-    closed: bool | None
 
 
 class McpTransportGetPromptRequest(_Dto):
@@ -8812,20 +9038,6 @@ class PermissionsExplainFileToolResponse(_Dto):
     decision: dict[str, Any] | None
 
 
-class PermissionsRemoveRequest(_Dto):
-    """The request of Rust operation permissions.remove."""
-
-    __slots__ = ()
-    handle: str | None
-
-
-class PermissionsRemoveResponse(_Dto):
-    """The response of Rust operation permissions.remove."""
-
-    __slots__ = ()
-    removed: bool | None
-
-
 class PersistenceArgumentCheckRequest(_Dto):
     """The request of Rust operation persistence.argument.check."""
 
@@ -9104,14 +9316,13 @@ class PersistenceOpenConnectorRequest(_Dto):
 
     __slots__ = ()
     _nested = {'mode': 'PersistenceOpenConnectorRequestMode', 'overflow_policy': 'PersistenceOpenConnectorRequestOverflowPolicy'}
+    _lists = {'connector_methods': 'PersistenceOpenConnectorRequestConnectorMethodsItem'}
     capacity: int | None
-    #: Host fact: the host connector implements query. Report it with connector_scan and Rust chooses pushdown or scan mode (scan_mode true when the connector has no query); a connector with neither is refused with invalid_argument 'StorageConnector must implement query(collection, filters, order_by, descending, limit) or scan(collection)'.
-    connector_query: bool | None
-    #: Host fact: the host connector implements scan. Required when the handle is opened in scan mode.
-    connector_scan: bool | None
+    #: Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked.
+    connector_methods: list[PersistenceOpenConnectorRequestConnectorMethodsItem] | None
     mode: PersistenceOpenConnectorRequestMode | None
     overflow_policy: PersistenceOpenConnectorRequestOverflowPolicy | None
-    #: When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_query/connector_scan reported, Rust decides: scan_mode is true when requested or when the connector does not implement query.
+    #: When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_methods declared, Rust decides: scan_mode is true when requested or when the connector does not implement query.
     scan_mode: bool | None
     #: When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored.
     workflow_adapter: bool | None
@@ -10116,6 +10327,146 @@ class RunnerOptionsValidateResponse(_Dto):
     __slots__ = ()
     valid: bool | None
     worker_id: int | None
+
+
+class RunnerRegistersCloneRequest(_Dto):
+    """The request of Rust operation runner.registers.clone."""
+
+    __slots__ = ()
+    #: runner_registers handle of runner.registers.create.
+    handle: str | None
+
+
+class RunnerRegistersCloneResponse(_Dto):
+    """The response of Rust operation runner.registers.clone."""
+
+    __slots__ = ()
+    #: A new runner registers handle holding a copy of both registers (every worker scope); deferred outputs are not copied.
+    handle: str | None
+
+
+class RunnerRegistersCreateRequest(_Dto):
+    """The request of Rust operation runner.registers.create."""
+
+    __slots__ = ()
+    #: The root inherited-source register to start from; absent or null is empty.
+    inherited: dict[str, Any] | None
+    #: The root source register to start from; absent or null is empty.
+    source: dict[str, Any] | None
+
+
+class RunnerRegistersCreateResponse(_Dto):
+    """The response of Rust operation runner.registers.create."""
+
+    __slots__ = ()
+    #: The runner registers handle (close with handle.close).
+    handle: str | None
+
+
+class RunnerRegistersDeferRequest(_Dto):
+    """The request of Rust operation runner.registers.defer."""
+
+    __slots__ = ()
+    #: runner_registers handle of runner.registers.create.
+    handle: str | None
+    #: The source register key (a tool name).
+    key: str | None
+    #: The output to hold back until finish; absent is null.
+    value: Any | None
+
+
+class RunnerRegistersDeferResponse(_Dto):
+    """The response of Rust operation runner.registers.defer."""
+
+    __slots__ = ()
+    #: Outputs now held for the key, oldest first.
+    pending: int | None
+
+
+class RunnerRegistersFinishRequest(_Dto):
+    """The request of Rust operation runner.registers.finish."""
+
+    __slots__ = ()
+    #: runner_registers handle of runner.registers.create.
+    handle: str | None
+    #: The source register key (a tool name).
+    key: str | None
+    #: The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false.
+    publish: bool | None
+    #: The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+    worker_id: int | None
+
+
+class RunnerRegistersFinishResponse(_Dto):
+    """The response of Rust operation runner.registers.finish."""
+
+    __slots__ = ()
+    #: True when the oldest deferred output of the key was published to the worker's source register.
+    published: bool | None
+
+
+class RunnerRegistersGetRequest(_Dto):
+    """The request of Rust operation runner.registers.get."""
+
+    __slots__ = ()
+    _nested = {'register': 'RunnerRegistersGetRequestRegister'}
+    #: runner_registers handle of runner.registers.create.
+    handle: str | None
+    #: Which register.
+    register: RunnerRegistersGetRequestRegister | None
+    #: The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+    worker_id: int | None
+
+
+class RunnerRegistersGetResponse(_Dto):
+    """The response of Rust operation runner.registers.get."""
+
+    __slots__ = ()
+    #: The register as the worker sees it: its own scope, else the root's.
+    value: dict[str, Any] | None
+
+
+class RunnerRegistersPublishRequest(_Dto):
+    """The request of Rust operation runner.registers.publish."""
+
+    __slots__ = ()
+    #: runner_registers handle of runner.registers.create.
+    handle: str | None
+    #: The source register key (a tool name).
+    key: str | None
+    #: The published value; absent is null.
+    value: Any | None
+    #: The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+    worker_id: int | None
+
+
+class RunnerRegistersPublishResponse(_Dto):
+    """The response of Rust operation runner.registers.publish."""
+
+    __slots__ = ()
+    #: Entries the worker's source register now holds.
+    count: int | None
+
+
+class RunnerRegistersSetRequest(_Dto):
+    """The request of Rust operation runner.registers.set."""
+
+    __slots__ = ()
+    _nested = {'register': 'RunnerRegistersSetRequestRegister'}
+    #: runner_registers handle of runner.registers.create.
+    handle: str | None
+    #: Which register.
+    register: RunnerRegistersSetRequestRegister | None
+    #: The scope's new contents; null empties it.
+    value: dict[str, Any] | None
+    #: The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+    worker_id: int | None
+
+
+class RunnerRegistersSetResponse(_Dto):
+    """The response of Rust operation runner.registers.set."""
+
+    __slots__ = ()
 
 
 class RunnerTranscriptAfterPersistedPrefixRequest(_Dto):
@@ -11677,6 +12028,28 @@ class StatisticsPercentilesResponse(_Dto):
     extra: dict[str, Any]
 
 
+class StorageCallbackPlanRequest(_Dto):
+    """The request of Rust operation storage.callback.plan."""
+
+    __slots__ = ()
+    #: The request Rust sent the host storage callback (an object or its JSON text).
+    request: Any | None
+
+
+class StorageCallbackPlanResponse(_Dto):
+    """The response of Rust operation storage.callback.plan."""
+
+    __slots__ = ()
+    _nested = {'method': 'StorageCallbackPlanResponseMethod', 'op': 'StorageCallbackPlanResponseOp', 'result': 'StorageCallbackPlanResponseResult'}
+    #: Its positional arguments.
+    args: list[Any] | None
+    #: The connector method to call.
+    method: StorageCallbackPlanResponseMethod | None
+    op: StorageCallbackPlanResponseOp | None
+    #: What the method returns; the host answers the callback with the JSON result untouched (a null records answer is an empty list).
+    result: StorageCallbackPlanResponseResult | None
+
+
 class StreamDemandValidateRequest(_Dto):
     """The request of Rust operation stream.demand.validate."""
 
@@ -11773,11 +12146,25 @@ class SubagentTaskPrepareRequest(_Dto):
     """The request of Rust operation subagent.task.prepare."""
 
     __slots__ = ()
+    _nested = {'executor': 'SubagentTaskPrepareRequestExecutor'}
     _lists = {'source_data': 'SubagentTaskPrepareRequestSourceDataItem'}
+    #: The context string of the task (with executor).
+    context: str | None
+    #: How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins.
+    executor: SubagentTaskPrepareRequestExecutor | None
     pass_by_reference: bool | None
     prompt: str | None
     source_data: list[SubagentTaskPrepareRequestSourceDataItem] | None
     subagent_instructions: str | None
+
+
+class SubagentTaskPrepareRequestExecutor(_Dto):
+    """How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins."""
+
+    __slots__ = ()
+    accepts_context: bool | None
+    agent: bool | None
+    execute: bool | None
 
 
 class SubagentTaskPrepareRequestSourceDataItem(_Dto):
@@ -11792,8 +12179,12 @@ class SubagentTaskPrepareResponse(_Dto):
     """The response of Rust operation subagent.task.prepare."""
 
     __slots__ = ()
+    _nested = {'run': 'SubagentTaskPrepareResponseRun'}
     context_keys: list[str] | None
+    inherited_source_data: dict[str, str] | None
+    pass_context: bool | None
     prompt: str | None
+    run: SubagentTaskPrepareResponseRun | None
     source_data: dict[str, str] | None
 
 
@@ -11992,7 +12383,7 @@ class ToolOpenaiToolRequest(_Dto):
     """The request of Rust operation tool.openai_tool."""
 
     __slots__ = ()
-    #: Omitted from the tool when absent.
+    #: Omitted from the tool when absent or empty.
     description: str | None
     #: Minify the schema first (schema.minify).
     minify: bool | None
@@ -12123,11 +12514,14 @@ class ToolSchemaFromSignatureRequestFunctionParametersItem(_Dto):
     """The ToolSchemaFromSignatureRequestFunctionParametersItem object of the Rust schemas."""
 
     __slots__ = ()
+    _nested = {'kind': 'ToolSchemaFromSignatureRequestFunctionParametersItemKind'}
     annotation: Any | None
     default: Any | None
+    #: The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given.
+    default_repr: str | None
     has_default: bool | None
-    #: POSITIONAL_ONLY, POSITIONAL_OR_KEYWORD, VAR_POSITIONAL, KEYWORD_ONLY or VAR_KEYWORD
-    kind: str | None
+    #: Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused.
+    kind: ToolSchemaFromSignatureRequestFunctionParametersItemKind | None
     name: str | None
     #: The members the Rust schema does not name (kept as received and sent as given).
     extra: dict[str, Any]
@@ -12383,6 +12777,30 @@ class WorkflowCallbackStepRunResponse(_Dto):
     status: str | None
 
 
+class WorkflowConditionBuildRequest(_Dto):
+    """The request of Rust operation workflow.condition.build."""
+
+    __slots__ = ()
+    _nested = {'op': 'WorkflowConditionBuildRequestOp'}
+    #: not: the condition.
+    condition: dict[str, Any] | None
+    #: all and any: the conditions.
+    conditions: list[dict[str, Any]] | None
+    #: A comparison, a unary test (no value) or a combinator.
+    op: WorkflowConditionBuildRequestOp | None
+    #: Dotted state path (comparisons and unary tests).
+    path: str | None
+    #: The literal of a comparison; a present value is kept, null included; absent means null.
+    value: Any | None
+
+
+class WorkflowConditionBuildResponse(_Dto):
+    """The response of Rust operation workflow.condition.build."""
+
+    __slots__ = ()
+    condition: dict[str, Any] | None
+
+
 class WorkflowGraph(_Dto):
     """Declarative workflow graph. Rust validates, routes, fans out, reduces and replays it."""
 
@@ -12396,6 +12814,162 @@ class WorkflowGraph(_Dto):
     nodes: list[GraphNode] | None
     parallel_edges: dict[str, list[str]] | None
     reducers: dict[str, StateReducer] | None
+
+
+class WorkflowGraphAddConditionalRequest(_Dto):
+    """The request of Rust operation workflow.graph.add_conditional."""
+
+    __slots__ = ()
+    _aliases = {'from_': 'from'}
+    _lists = {'branches': 'ConditionalBranch'}
+    #: First matching branch wins; replaces the source's earlier conditional edges.
+    branches: list[ConditionalBranch] | None
+    #: Target when no branch matches.
+    default: str | None
+    #: Source node id.
+    from_: str | None
+    #: workflow_graph handle of workflow.graph.create.
+    handle: str | None
+
+
+class WorkflowGraphAddConditionalResponse(_Dto):
+    """The response of Rust operation workflow.graph.add_conditional."""
+
+    __slots__ = ()
+    branches: int | None
+
+
+class WorkflowGraphAddEdgeRequest(_Dto):
+    """The request of Rust operation workflow.graph.add_edge."""
+
+    __slots__ = ()
+    _aliases = {'from_': 'from'}
+    #: Source node id.
+    from_: str | None
+    #: workflow_graph handle of workflow.graph.create.
+    handle: str | None
+    #: Target node id or END.
+    to: str | None
+
+
+class WorkflowGraphAddEdgeResponse(_Dto):
+    """The response of Rust operation workflow.graph.add_edge."""
+
+    __slots__ = ()
+    #: Targets the source node now has.
+    targets: int | None
+
+
+class WorkflowGraphAddNodeRequest(_Dto):
+    """The request of Rust operation workflow.graph.add_node."""
+
+    __slots__ = ()
+    _nested = {'node': 'WorkflowGraphAddNodeRequestNode'}
+    #: workflow_graph handle of workflow.graph.create.
+    handle: str | None
+    node: WorkflowGraphAddNodeRequestNode | None
+
+
+class WorkflowGraphAddNodeRequestNode(_Dto):
+    """The WorkflowGraphAddNodeRequestNode object of the Rust schemas."""
+
+    __slots__ = ()
+    _nested = {'kind': 'WorkflowGraphAddNodeRequestNodeKind'}
+    #: Handler name called to undo this node when compensate_on_failure is set.
+    compensate: str | None
+    #: Host handler name Rust calls for this node; omitted: the node id.
+    handler: str | None
+    id: str | None
+    #: Dotted state path of the items a map_fan_out node maps over.
+    items_path: str | None
+    #: Marks the join node of a parallel fan-out.
+    join: bool | None
+    kind: WorkflowGraphAddNodeRequestNodeKind | None
+    max_concurrency: int | None
+    max_visits: int | None
+    #: State key that receives a map_fan_out result.
+    output_key: str | None
+    requires_approval: bool | None
+
+
+class WorkflowGraphAddNodeResponse(_Dto):
+    """The response of Rust operation workflow.graph.add_node."""
+
+    __slots__ = ()
+    handler: str | None
+    id: str | None
+
+
+class WorkflowGraphAddParallelRequest(_Dto):
+    """The request of Rust operation workflow.graph.add_parallel."""
+
+    __slots__ = ()
+    _aliases = {'from_': 'from'}
+    #: Source node id.
+    from_: str | None
+    #: workflow_graph handle of workflow.graph.create.
+    handle: str | None
+    #: The fan-out targets; replaces the source's earlier parallel edges.
+    targets: list[str] | None
+
+
+class WorkflowGraphAddParallelResponse(_Dto):
+    """The response of Rust operation workflow.graph.add_parallel."""
+
+    __slots__ = ()
+
+
+class WorkflowGraphBuildRequest(_Dto):
+    """The request of Rust operation workflow.graph.build."""
+
+    __slots__ = ()
+    #: workflow_graph handle of workflow.graph.create.
+    handle: str | None
+
+
+class WorkflowGraphBuildResponse(_Dto):
+    """The response of Rust operation workflow.graph.build."""
+
+    __slots__ = ()
+    graph: dict[str, Any] | None
+    #: The distinct node handler names in node order (the registered_handlers of a run).
+    handlers: list[str] | None
+
+
+class WorkflowGraphConfigureRequest(_Dto):
+    """The request of Rust operation workflow.graph.configure."""
+
+    __slots__ = ()
+    compensate_on_failure: bool | None
+    #: The entry node id.
+    entry: str | None
+    #: workflow_graph handle of workflow.graph.create.
+    handle: str | None
+    max_steps: int | None
+
+
+class WorkflowGraphConfigureResponse(_Dto):
+    """The response of Rust operation workflow.graph.configure."""
+
+    __slots__ = ()
+
+
+class WorkflowGraphCreateRequest(_Dto):
+    """The request of Rust operation workflow.graph.create."""
+
+    __slots__ = ()
+    compensate_on_failure: bool | None
+    #: The entry node id.
+    entry: str | None
+    max_steps: int | None
+
+
+class WorkflowGraphCreateResponse(_Dto):
+    """The response of Rust operation workflow.graph.create."""
+
+    __slots__ = ()
+    #: The workflow graph handle (close with handle.close).
+    handle: str | None
 
 
 class WorkflowGraphRunRequest(_Dto):
@@ -12452,12 +13026,32 @@ class WorkflowGraphRunResponseApprovalAction(_Dto):
     name: str | None
 
 
+class WorkflowGraphSetReducerRequest(_Dto):
+    """The request of Rust operation workflow.graph.set_reducer."""
+
+    __slots__ = ()
+    _nested = {'reducer': 'WorkflowGraphSetReducerRequestReducer'}
+    #: The state field.
+    field: str | None
+    #: workflow_graph handle of workflow.graph.create.
+    handle: str | None
+    reducer: WorkflowGraphSetReducerRequestReducer | None
+
+
+class WorkflowGraphSetReducerResponse(_Dto):
+    """The response of Rust operation workflow.graph.set_reducer."""
+
+    __slots__ = ()
+
+
 class WorkflowGraphValidateRequest(_Dto):
     """The request of Rust operation workflow.graph.validate."""
 
     __slots__ = ()
     _nested = {'graph': 'WorkflowGraph'}
     graph: WorkflowGraph | None
+    #: workflow_graph handle of workflow.graph.create, instead of graph.
+    handle: str | None
     #: The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name.
     registered_handlers: list[str] | None
 
@@ -12712,11 +13306,12 @@ REQUEST_TYPES: dict[str, type] = {
     Op.AgentHostRunnerPrepare: AgentHostRunnerPrepareRequest,
     Op.AgentOptionsValidate: AgentOptionsValidateRequest,
     Op.AgentRequestCompose: AgentRequestComposeRequest,
-    Op.AgentRequestPlan: AgentRequestPlanRequest,
+    Op.AgentRequestLayer: AgentRequestLayerRequest,
     Op.AgentResumePlan: AgentResumePlanRequest,
     Op.AgentRun: AgentRunRequest,
     Op.AgentStreamAdvance: AgentStreamAdvanceRequest,
     Op.AgentStreamClose: AgentStreamCloseRequest,
+    Op.AgentStreamDemand: AgentStreamDemandRequest,
     Op.AgentStreamEvent: AgentStreamEventRequest,
     Op.AgentStreamOpen: AgentStreamOpenRequest,
     Op.AgentStreamResult: AgentStreamResultRequest,
@@ -12891,7 +13486,6 @@ REQUEST_TYPES: dict[str, type] = {
     Op.EventsCreate: EventsCreateRequest,
     Op.EventsDurableMailboxAck: EventsDurableMailboxAckRequest,
     Op.EventsDurableMailboxClaim: EventsDurableMailboxClaimRequest,
-    Op.EventsDurableMailboxClose: EventsDurableMailboxCloseRequest,
     Op.EventsDurableMailboxOpen: EventsDurableMailboxOpenRequest,
     Op.EventsDurableMailboxPop: EventsDurableMailboxPopRequest,
     Op.EventsDurableMailboxSend: EventsDurableMailboxSendRequest,
@@ -12918,6 +13512,7 @@ REQUEST_TYPES: dict[str, type] = {
     Op.HandleClose: HandleCloseRequest,
     Op.HostHandlersAdd: HostHandlersAddRequest,
     Op.HostOptionsValidate: HostOptionsValidateRequest,
+    Op.HostStateRequire: HostStateRequireRequest,
     Op.HostValueRequire: HostValueRequireRequest,
     Op.HttpServerAddress: HttpServerAddressRequest,
     Op.HttpServerStart: HttpServerStartRequest,
@@ -12934,6 +13529,8 @@ REQUEST_TYPES: dict[str, type] = {
     Op.McpClientTools: McpClientToolsRequest,
     Op.McpServerCompleteResult: McpServerCompleteResultRequest,
     Op.McpServerCompleteTool: McpServerCompleteToolRequest,
+    Op.McpServerConfigure: McpServerConfigureRequest,
+    Op.McpServerCreate: McpServerCreateRequest,
     Op.McpServerDispatch: McpServerDispatchRequest,
     Op.McpServerError: McpServerErrorRequest,
     Op.McpServerHandle: McpServerHandleRequest,
@@ -12942,7 +13539,6 @@ REQUEST_TYPES: dict[str, type] = {
     Op.McpTransportAgentTools: McpTransportAgentToolsRequest,
     Op.McpTransportCall: McpTransportCallRequest,
     Op.McpTransportCallTool: McpTransportCallToolRequest,
-    Op.McpTransportClose: McpTransportCloseRequest,
     Op.McpTransportGetPrompt: McpTransportGetPromptRequest,
     Op.McpTransportListPrompts: McpTransportListPromptsRequest,
     Op.McpTransportListResources: McpTransportListResourcesRequest,
@@ -12991,7 +13587,6 @@ REQUEST_TYPES: dict[str, type] = {
     Op.PermissionsCreate: PermissionsCreateRequest,
     Op.PermissionsDescribe: PermissionsDescribeRequest,
     Op.PermissionsExplainFileTool: PermissionsExplainFileToolRequest,
-    Op.PermissionsRemove: PermissionsRemoveRequest,
     Op.PersistenceArgumentCheck: PersistenceArgumentCheckRequest,
     Op.PersistenceAwaitDurableAck: PersistenceAwaitDurableAckRequest,
     Op.PersistenceCreate: PersistenceCreateRequest,
@@ -13039,6 +13634,13 @@ REQUEST_TYPES: dict[str, type] = {
     Op.RunnerCheckpointReconcile: RunnerCheckpointReconcileRequest,
     Op.RunnerCheckpointValidateControls: RunnerCheckpointValidateControlsRequest,
     Op.RunnerOptionsValidate: RunnerOptionsValidateRequest,
+    Op.RunnerRegistersClone: RunnerRegistersCloneRequest,
+    Op.RunnerRegistersCreate: RunnerRegistersCreateRequest,
+    Op.RunnerRegistersDefer: RunnerRegistersDeferRequest,
+    Op.RunnerRegistersFinish: RunnerRegistersFinishRequest,
+    Op.RunnerRegistersGet: RunnerRegistersGetRequest,
+    Op.RunnerRegistersPublish: RunnerRegistersPublishRequest,
+    Op.RunnerRegistersSet: RunnerRegistersSetRequest,
     Op.RunnerTranscriptAfterPersistedPrefix: RunnerTranscriptAfterPersistedPrefixRequest,
     Op.RunnerTranscriptNewRunMessages: RunnerTranscriptNewRunMessagesRequest,
     Op.SandboxAssess: SandboxAssessRequest,
@@ -13112,6 +13714,7 @@ REQUEST_TYPES: dict[str, type] = {
     Op.SkillsSearch: SkillsSearchRequest,
     Op.SqliteDsnParse: SqliteDsnParseRequest,
     Op.SqlitePathIsMemory: SqlitePathIsMemoryRequest,
+    Op.StorageCallbackPlan: StorageCallbackPlanRequest,
     Op.StreamDemandValidate: StreamDemandValidateRequest,
     Op.SubagentDefinitionNormalize: SubagentDefinitionNormalizeRequest,
     Op.SubagentGuardCheck: SubagentGuardCheckRequest,
@@ -13135,6 +13738,15 @@ REQUEST_TYPES: dict[str, type] = {
     Op.WorkflowApprove: WorkflowApproveRequest,
     Op.WorkflowCallbackStepFinish: WorkflowCallbackStepFinishRequest,
     Op.WorkflowCallbackStepPrepare: WorkflowCallbackStepPrepareRequest,
+    Op.WorkflowConditionBuild: WorkflowConditionBuildRequest,
+    Op.WorkflowGraphAddConditional: WorkflowGraphAddConditionalRequest,
+    Op.WorkflowGraphAddEdge: WorkflowGraphAddEdgeRequest,
+    Op.WorkflowGraphAddNode: WorkflowGraphAddNodeRequest,
+    Op.WorkflowGraphAddParallel: WorkflowGraphAddParallelRequest,
+    Op.WorkflowGraphBuild: WorkflowGraphBuildRequest,
+    Op.WorkflowGraphConfigure: WorkflowGraphConfigureRequest,
+    Op.WorkflowGraphCreate: WorkflowGraphCreateRequest,
+    Op.WorkflowGraphSetReducer: WorkflowGraphSetReducerRequest,
     Op.WorkflowGraphValidate: WorkflowGraphValidateRequest,
     Op.WorkflowPositionsCreate: WorkflowPositionsCreateRequest,
     Op.WorkflowPositionsNext: WorkflowPositionsNextRequest,
@@ -13171,11 +13783,12 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.AgentHostRunnerPrepare: AgentHostRunnerPrepareResponse,
     Op.AgentOptionsValidate: AgentOptionsValidateResponse,
     Op.AgentRequestCompose: AgentRequestComposeResponse,
-    Op.AgentRequestPlan: AgentRequestPlanResponse,
+    Op.AgentRequestLayer: AgentRequestLayerResponse,
     Op.AgentResumePlan: AgentResumePlanResponse,
     Op.AgentRun: AgentRunResponse,
     Op.AgentStreamAdvance: AgentStreamAdvanceResponse,
     Op.AgentStreamClose: AgentStreamCloseResponse,
+    Op.AgentStreamDemand: AgentStreamDemandResponse,
     Op.AgentStreamEvent: AgentStreamEventResponse,
     Op.AgentStreamOpen: AgentStreamOpenResponse,
     Op.AgentStreamResult: AgentStreamResultResponse,
@@ -13350,7 +13963,6 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.EventsCreate: EventsCreateResponse,
     Op.EventsDurableMailboxAck: EventsDurableMailboxAckResponse,
     Op.EventsDurableMailboxClaim: EventsDurableMailboxClaimResponse,
-    Op.EventsDurableMailboxClose: EventsDurableMailboxCloseResponse,
     Op.EventsDurableMailboxOpen: EventsDurableMailboxOpenResponse,
     Op.EventsDurableMailboxPop: EventsDurableMailboxPopResponse,
     Op.EventsDurableMailboxSend: EventsDurableMailboxSendResponse,
@@ -13377,6 +13989,7 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.HandleClose: HandleCloseResponse,
     Op.HostHandlersAdd: HostHandlersAddResponse,
     Op.HostOptionsValidate: HostOptionsValidateResponse,
+    Op.HostStateRequire: HostStateRequireResponse,
     Op.HostValueRequire: HostValueRequireResponse,
     Op.HttpServerAddress: HttpServerAddressResponse,
     Op.HttpServerStart: HttpServerStartResponse,
@@ -13393,6 +14006,8 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.McpClientTools: McpClientToolsResponse,
     Op.McpServerCompleteResult: McpServerCompleteResultResponse,
     Op.McpServerCompleteTool: McpServerCompleteToolResponse,
+    Op.McpServerConfigure: McpServerConfigureResponse,
+    Op.McpServerCreate: McpServerCreateResponse,
     Op.McpServerDispatch: McpServerDispatchResponse,
     Op.McpServerError: McpServerErrorResponse,
     Op.McpServerHandle: McpServerHandleResponse,
@@ -13401,7 +14016,6 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.McpTransportAgentTools: McpTransportAgentToolsResponse,
     Op.McpTransportCall: McpTransportCallResponse,
     Op.McpTransportCallTool: McpTransportCallToolResponse,
-    Op.McpTransportClose: McpTransportCloseResponse,
     Op.McpTransportGetPrompt: McpTransportGetPromptResponse,
     Op.McpTransportListPrompts: McpTransportListPromptsResponse,
     Op.McpTransportListResources: McpTransportListResourcesResponse,
@@ -13450,7 +14064,6 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.PermissionsCreate: PermissionsCreateResponse,
     Op.PermissionsDescribe: PermissionsDescribeResponse,
     Op.PermissionsExplainFileTool: PermissionsExplainFileToolResponse,
-    Op.PermissionsRemove: PermissionsRemoveResponse,
     Op.PersistenceArgumentCheck: PersistenceArgumentCheckResponse,
     Op.PersistenceAwaitDurableAck: PersistenceAwaitDurableAckResponse,
     Op.PersistenceCreate: PersistenceCreateResponse,
@@ -13498,6 +14111,13 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.RunnerCheckpointReconcile: RunnerCheckpointReconcileResponse,
     Op.RunnerCheckpointValidateControls: RunnerCheckpointValidateControlsResponse,
     Op.RunnerOptionsValidate: RunnerOptionsValidateResponse,
+    Op.RunnerRegistersClone: RunnerRegistersCloneResponse,
+    Op.RunnerRegistersCreate: RunnerRegistersCreateResponse,
+    Op.RunnerRegistersDefer: RunnerRegistersDeferResponse,
+    Op.RunnerRegistersFinish: RunnerRegistersFinishResponse,
+    Op.RunnerRegistersGet: RunnerRegistersGetResponse,
+    Op.RunnerRegistersPublish: RunnerRegistersPublishResponse,
+    Op.RunnerRegistersSet: RunnerRegistersSetResponse,
     Op.RunnerTranscriptAfterPersistedPrefix: RunnerTranscriptAfterPersistedPrefixResponse,
     Op.RunnerTranscriptNewRunMessages: RunnerTranscriptNewRunMessagesResponse,
     Op.SandboxAssess: SandboxAssessResponse,
@@ -13571,6 +14191,7 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.SkillsSearch: SkillsSearchResponse,
     Op.SqliteDsnParse: SqliteDsnParseResponse,
     Op.SqlitePathIsMemory: SqlitePathIsMemoryResponse,
+    Op.StorageCallbackPlan: StorageCallbackPlanResponse,
     Op.StreamDemandValidate: StreamDemandValidateResponse,
     Op.SubagentDefinitionNormalize: SubagentDefinitionNormalizeResponse,
     Op.SubagentGuardCheck: SubagentGuardCheckResponse,
@@ -13594,6 +14215,15 @@ RESPONSE_TYPES: dict[str, type] = {
     Op.WorkflowApprove: WorkflowApproveResponse,
     Op.WorkflowCallbackStepFinish: WorkflowCallbackStepFinishResponse,
     Op.WorkflowCallbackStepPrepare: WorkflowCallbackStepPrepareResponse,
+    Op.WorkflowConditionBuild: WorkflowConditionBuildResponse,
+    Op.WorkflowGraphAddConditional: WorkflowGraphAddConditionalResponse,
+    Op.WorkflowGraphAddEdge: WorkflowGraphAddEdgeResponse,
+    Op.WorkflowGraphAddNode: WorkflowGraphAddNodeResponse,
+    Op.WorkflowGraphAddParallel: WorkflowGraphAddParallelResponse,
+    Op.WorkflowGraphBuild: WorkflowGraphBuildResponse,
+    Op.WorkflowGraphConfigure: WorkflowGraphConfigureResponse,
+    Op.WorkflowGraphCreate: WorkflowGraphCreateResponse,
+    Op.WorkflowGraphSetReducer: WorkflowGraphSetReducerResponse,
     Op.WorkflowGraphValidate: WorkflowGraphValidateResponse,
     Op.WorkflowPositionsCreate: WorkflowPositionsCreateResponse,
     Op.WorkflowPositionsNext: WorkflowPositionsNextResponse,
@@ -13655,10 +14285,16 @@ __all__ = [
     'AgentOptionsValidateRequest',
     'AgentOptionsValidateResponse',
     'AgentRequestComposeRequest',
+    'AgentRequestComposeRequestHost',
+    'AgentRequestComposeRequestHostContext',
+    'AgentRequestComposeRequestHostModelArgumentsItem',
+    'AgentRequestComposeRequestHostPrimitivesItem',
+    'AgentRequestComposeRequestHostPrimitivesItemKind',
     'AgentRequestComposeResponse',
-    'AgentRequestPlanRequest',
-    'AgentRequestPlanRequestContextProjectionsItem',
-    'AgentRequestPlanResponse',
+    'AgentRequestComposeResponseSubagentRunsItem',
+    'AgentRequestComposeResponseSubagentRunsItemRun',
+    'AgentRequestLayerRequest',
+    'AgentRequestLayerResponse',
     'AgentResumePlanRequest',
     'AgentResumePlanResponse',
     'AgentRunRequest',
@@ -13687,6 +14323,8 @@ __all__ = [
     'AgentStreamCloseRequest',
     'AgentStreamCloseRequestFailure',
     'AgentStreamCloseResponse',
+    'AgentStreamDemandRequest',
+    'AgentStreamDemandResponse',
     'AgentStreamEventRequest',
     'AgentStreamEventResponse',
     'AgentStreamOpenRequest',
@@ -14126,8 +14764,6 @@ __all__ = [
     'EventsDurableMailboxClaimResponse',
     'EventsDurableMailboxClaimResponseClaim',
     'EventsDurableMailboxClaimResponseClaimMessage',
-    'EventsDurableMailboxCloseRequest',
-    'EventsDurableMailboxCloseResponse',
     'EventsDurableMailboxOpenRequest',
     'EventsDurableMailboxOpenResponse',
     'EventsDurableMailboxOpenResponseQuota',
@@ -14211,6 +14847,10 @@ __all__ = [
     'HostPersistenceRequest',
     'HostPersistenceRequestEntityType',
     'HostPersistenceRequestHook',
+    'HostStateRequireRequest',
+    'HostStateRequireRequestState',
+    'HostStateRequireRequestSubject',
+    'HostStateRequireResponse',
     'HostValueRequireRequest',
     'HostValueRequireResponse',
     'HttpRoutePlan',
@@ -14260,6 +14900,10 @@ __all__ = [
     'McpServerCompleteToolRequest',
     'McpServerCompleteToolRequestToolError',
     'McpServerCompleteToolResponse',
+    'McpServerConfigureRequest',
+    'McpServerConfigureResponse',
+    'McpServerCreateRequest',
+    'McpServerCreateResponse',
     'McpServerDispatchRequest',
     'McpServerDispatchResponse',
     'McpServerErrorRequest',
@@ -14279,8 +14923,6 @@ __all__ = [
     'McpTransportCallResponse',
     'McpTransportCallToolRequest',
     'McpTransportCallToolResponse',
-    'McpTransportCloseRequest',
-    'McpTransportCloseResponse',
     'McpTransportGetPromptRequest',
     'McpTransportGetPromptResponse',
     'McpTransportListPromptsRequest',
@@ -14409,8 +15051,6 @@ __all__ = [
     'PermissionsDescribeResponseRulesItem',
     'PermissionsExplainFileToolRequest',
     'PermissionsExplainFileToolResponse',
-    'PermissionsRemoveRequest',
-    'PermissionsRemoveResponse',
     'PersistenceArgumentCheckRequest',
     'PersistenceArgumentCheckRequestArgument',
     'PersistenceArgumentCheckRequestKind',
@@ -14449,6 +15089,7 @@ __all__ = [
     'PersistenceLatencySamplesRequest',
     'PersistenceLatencySamplesResponse',
     'PersistenceOpenConnectorRequest',
+    'PersistenceOpenConnectorRequestConnectorMethodsItem',
     'PersistenceOpenConnectorRequestMode',
     'PersistenceOpenConnectorRequestOverflowPolicy',
     'PersistenceOpenConnectorResponse',
@@ -14562,6 +15203,22 @@ __all__ = [
     'RunnerCheckpointValidateControlsResponse',
     'RunnerOptionsValidateRequest',
     'RunnerOptionsValidateResponse',
+    'RunnerRegistersCloneRequest',
+    'RunnerRegistersCloneResponse',
+    'RunnerRegistersCreateRequest',
+    'RunnerRegistersCreateResponse',
+    'RunnerRegistersDeferRequest',
+    'RunnerRegistersDeferResponse',
+    'RunnerRegistersFinishRequest',
+    'RunnerRegistersFinishResponse',
+    'RunnerRegistersGetRequest',
+    'RunnerRegistersGetRequestRegister',
+    'RunnerRegistersGetResponse',
+    'RunnerRegistersPublishRequest',
+    'RunnerRegistersPublishResponse',
+    'RunnerRegistersSetRequest',
+    'RunnerRegistersSetRequestRegister',
+    'RunnerRegistersSetResponse',
     'RunnerTranscriptAfterPersistedPrefixRequest',
     'RunnerTranscriptAfterPersistedPrefixResponse',
     'RunnerTranscriptNewRunMessagesRequest',
@@ -14727,6 +15384,11 @@ __all__ = [
     'StateReducer',
     'StatisticsPercentilesRequest',
     'StatisticsPercentilesResponse',
+    'StorageCallbackPlanRequest',
+    'StorageCallbackPlanResponse',
+    'StorageCallbackPlanResponseMethod',
+    'StorageCallbackPlanResponseOp',
+    'StorageCallbackPlanResponseResult',
     'StreamDemandValidateRequest',
     'StreamDemandValidateResponse',
     'SubagentDefinitionNormalizeRequest',
@@ -14739,8 +15401,10 @@ __all__ = [
     'SubagentTaskNormalizeRequest',
     'SubagentTaskNormalizeResponse',
     'SubagentTaskPrepareRequest',
+    'SubagentTaskPrepareRequestExecutor',
     'SubagentTaskPrepareRequestSourceDataItem',
     'SubagentTaskPrepareResponse',
+    'SubagentTaskPrepareResponseRun',
     'SubagentTaskSchemaRequest',
     'SubagentTaskSchemaRequestHostSubagentsItem',
     'SubagentTaskSchemaResponse',
@@ -14774,6 +15438,7 @@ __all__ = [
     'ToolSchemaFromSignatureRequest',
     'ToolSchemaFromSignatureRequestFunction',
     'ToolSchemaFromSignatureRequestFunctionParametersItem',
+    'ToolSchemaFromSignatureRequestFunctionParametersItemKind',
     'ToolSchemaFromSignatureResponse',
     'TraceContextChildRequest',
     'TraceContextChildResponse',
@@ -14799,12 +15464,34 @@ __all__ = [
     'WorkflowCallbackStepPrepareResponse',
     'WorkflowCallbackStepRunRequest',
     'WorkflowCallbackStepRunResponse',
+    'WorkflowConditionBuildRequest',
+    'WorkflowConditionBuildRequestOp',
+    'WorkflowConditionBuildResponse',
     'WorkflowGraph',
+    'WorkflowGraphAddConditionalRequest',
+    'WorkflowGraphAddConditionalResponse',
+    'WorkflowGraphAddEdgeRequest',
+    'WorkflowGraphAddEdgeResponse',
+    'WorkflowGraphAddNodeRequest',
+    'WorkflowGraphAddNodeRequestNode',
+    'WorkflowGraphAddNodeRequestNodeKind',
+    'WorkflowGraphAddNodeResponse',
+    'WorkflowGraphAddParallelRequest',
+    'WorkflowGraphAddParallelResponse',
+    'WorkflowGraphBuildRequest',
+    'WorkflowGraphBuildResponse',
+    'WorkflowGraphConfigureRequest',
+    'WorkflowGraphConfigureResponse',
+    'WorkflowGraphCreateRequest',
+    'WorkflowGraphCreateResponse',
     'WorkflowGraphRunRequest',
     'WorkflowGraphRunResponse',
     'WorkflowGraphRunResponseApproval',
     'WorkflowGraphRunResponseApprovalAction',
     'WorkflowGraphRunResponseStatus',
+    'WorkflowGraphSetReducerRequest',
+    'WorkflowGraphSetReducerRequestReducer',
+    'WorkflowGraphSetReducerResponse',
     'WorkflowGraphValidateRequest',
     'WorkflowGraphValidateResponse',
     'WorkflowPositionsCreateRequest',

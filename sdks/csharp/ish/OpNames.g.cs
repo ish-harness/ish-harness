@@ -27,11 +27,12 @@ internal static class Ops
     public const string AgentHostRunnerPrepare = "agent.host_runner.prepare";
     public const string AgentOptionsValidate = "agent.options.validate";
     public const string AgentRequestCompose = "agent.request.compose";
-    public const string AgentRequestPlan = "agent.request.plan";
+    public const string AgentRequestLayer = "agent.request.layer";
     public const string AgentResumePlan = "agent.resume.plan";
     public const string AgentRun = "agent.run";
     public const string AgentStreamAdvance = "agent.stream.advance";
     public const string AgentStreamClose = "agent.stream.close";
+    public const string AgentStreamDemand = "agent.stream.demand";
     public const string AgentStreamEvent = "agent.stream.event";
     public const string AgentStreamOpen = "agent.stream.open";
     public const string AgentStreamResult = "agent.stream.result";
@@ -212,7 +213,6 @@ internal static class Ops
     public const string EventsCreate = "events.create";
     public const string EventsDurableMailboxAck = "events.durable_mailbox.ack";
     public const string EventsDurableMailboxClaim = "events.durable_mailbox.claim";
-    public const string EventsDurableMailboxClose = "events.durable_mailbox.close";
     public const string EventsDurableMailboxOpen = "events.durable_mailbox.open";
     public const string EventsDurableMailboxPop = "events.durable_mailbox.pop";
     public const string EventsDurableMailboxSend = "events.durable_mailbox.send";
@@ -240,6 +240,7 @@ internal static class Ops
     public const string HandleClose = "handle.close";
     public const string HostHandlersAdd = "host.handlers.add";
     public const string HostOptionsValidate = "host.options.validate";
+    public const string HostStateRequire = "host.state.require";
     public const string HostValueRequire = "host.value.require";
     public const string HttpServerAddress = "http_server.address";
     public const string HttpServerStart = "http_server.start";
@@ -256,6 +257,8 @@ internal static class Ops
     public const string McpClientTools = "mcp.client.tools";
     public const string McpServerCompleteResult = "mcp.server.complete_result";
     public const string McpServerCompleteTool = "mcp.server.complete_tool";
+    public const string McpServerConfigure = "mcp.server.configure";
+    public const string McpServerCreate = "mcp.server.create";
     public const string McpServerDispatch = "mcp.server.dispatch";
     public const string McpServerError = "mcp.server.error";
     public const string McpServerHandle = "mcp.server.handle";
@@ -264,7 +267,6 @@ internal static class Ops
     public const string McpTransportAgentTools = "mcp.transport.agent_tools";
     public const string McpTransportCall = "mcp.transport.call";
     public const string McpTransportCallTool = "mcp.transport.call_tool";
-    public const string McpTransportClose = "mcp.transport.close";
     public const string McpTransportGetPrompt = "mcp.transport.get_prompt";
     public const string McpTransportListPrompts = "mcp.transport.list_prompts";
     public const string McpTransportListResources = "mcp.transport.list_resources";
@@ -316,7 +318,6 @@ internal static class Ops
     public const string PermissionsCreate = "permissions.create";
     public const string PermissionsDescribe = "permissions.describe";
     public const string PermissionsExplainFileTool = "permissions.explain_file_tool";
-    public const string PermissionsRemove = "permissions.remove";
     public const string PersistenceArgumentCheck = "persistence.argument.check";
     public const string PersistenceAwaitDurableAck = "persistence.await_durable_ack";
     public const string PersistenceCreate = "persistence.create";
@@ -367,6 +368,13 @@ internal static class Ops
     public const string RunnerCheckpointReconcile = "runner.checkpoint.reconcile";
     public const string RunnerCheckpointValidateControls = "runner.checkpoint.validate_controls";
     public const string RunnerOptionsValidate = "runner.options.validate";
+    public const string RunnerRegistersClone = "runner.registers.clone";
+    public const string RunnerRegistersCreate = "runner.registers.create";
+    public const string RunnerRegistersDefer = "runner.registers.defer";
+    public const string RunnerRegistersFinish = "runner.registers.finish";
+    public const string RunnerRegistersGet = "runner.registers.get";
+    public const string RunnerRegistersPublish = "runner.registers.publish";
+    public const string RunnerRegistersSet = "runner.registers.set";
     public const string RunnerTranscriptAfterPersistedPrefix = "runner.transcript.after_persisted_prefix";
     public const string RunnerTranscriptNewRunMessages = "runner.transcript.new_run_messages";
     public const string SandboxAssess = "sandbox.assess";
@@ -442,6 +450,7 @@ internal static class Ops
     public const string SqliteDsnParse = "sqlite.dsn.parse";
     public const string SqlitePathIsMemory = "sqlite.path_is_memory";
     public const string StatisticsPercentiles = "statistics.percentiles";
+    public const string StorageCallbackPlan = "storage.callback.plan";
     public const string StreamDemandValidate = "stream.demand.validate";
     public const string SubagentDefinitionNormalize = "subagent.definition.normalize";
     public const string SubagentGuardCheck = "subagent.guard.check";
@@ -468,6 +477,15 @@ internal static class Ops
     public const string WorkflowApprove = "workflow.approve";
     public const string WorkflowCallbackStepFinish = "workflow.callback_step.finish";
     public const string WorkflowCallbackStepPrepare = "workflow.callback_step.prepare";
+    public const string WorkflowConditionBuild = "workflow.condition.build";
+    public const string WorkflowGraphAddConditional = "workflow.graph.add_conditional";
+    public const string WorkflowGraphAddEdge = "workflow.graph.add_edge";
+    public const string WorkflowGraphAddNode = "workflow.graph.add_node";
+    public const string WorkflowGraphAddParallel = "workflow.graph.add_parallel";
+    public const string WorkflowGraphBuild = "workflow.graph.build";
+    public const string WorkflowGraphConfigure = "workflow.graph.configure";
+    public const string WorkflowGraphCreate = "workflow.graph.create";
+    public const string WorkflowGraphSetReducer = "workflow.graph.set_reducer";
     public const string WorkflowGraphValidate = "workflow.graph.validate";
     public const string WorkflowPositionsCreate = "workflow.positions.create";
     public const string WorkflowPositionsNext = "workflow.positions.next";
@@ -504,11 +522,12 @@ internal static class Ops
         AgentHostRunnerPrepare,
         AgentOptionsValidate,
         AgentRequestCompose,
-        AgentRequestPlan,
+        AgentRequestLayer,
         AgentResumePlan,
         AgentRun,
         AgentStreamAdvance,
         AgentStreamClose,
+        AgentStreamDemand,
         AgentStreamEvent,
         AgentStreamOpen,
         AgentStreamResult,
@@ -689,7 +708,6 @@ internal static class Ops
         EventsCreate,
         EventsDurableMailboxAck,
         EventsDurableMailboxClaim,
-        EventsDurableMailboxClose,
         EventsDurableMailboxOpen,
         EventsDurableMailboxPop,
         EventsDurableMailboxSend,
@@ -717,6 +735,7 @@ internal static class Ops
         HandleClose,
         HostHandlersAdd,
         HostOptionsValidate,
+        HostStateRequire,
         HostValueRequire,
         HttpServerAddress,
         HttpServerStart,
@@ -733,6 +752,8 @@ internal static class Ops
         McpClientTools,
         McpServerCompleteResult,
         McpServerCompleteTool,
+        McpServerConfigure,
+        McpServerCreate,
         McpServerDispatch,
         McpServerError,
         McpServerHandle,
@@ -741,7 +762,6 @@ internal static class Ops
         McpTransportAgentTools,
         McpTransportCall,
         McpTransportCallTool,
-        McpTransportClose,
         McpTransportGetPrompt,
         McpTransportListPrompts,
         McpTransportListResources,
@@ -793,7 +813,6 @@ internal static class Ops
         PermissionsCreate,
         PermissionsDescribe,
         PermissionsExplainFileTool,
-        PermissionsRemove,
         PersistenceArgumentCheck,
         PersistenceAwaitDurableAck,
         PersistenceCreate,
@@ -844,6 +863,13 @@ internal static class Ops
         RunnerCheckpointReconcile,
         RunnerCheckpointValidateControls,
         RunnerOptionsValidate,
+        RunnerRegistersClone,
+        RunnerRegistersCreate,
+        RunnerRegistersDefer,
+        RunnerRegistersFinish,
+        RunnerRegistersGet,
+        RunnerRegistersPublish,
+        RunnerRegistersSet,
         RunnerTranscriptAfterPersistedPrefix,
         RunnerTranscriptNewRunMessages,
         SandboxAssess,
@@ -919,6 +945,7 @@ internal static class Ops
         SqliteDsnParse,
         SqlitePathIsMemory,
         StatisticsPercentiles,
+        StorageCallbackPlan,
         StreamDemandValidate,
         SubagentDefinitionNormalize,
         SubagentGuardCheck,
@@ -945,6 +972,15 @@ internal static class Ops
         WorkflowApprove,
         WorkflowCallbackStepFinish,
         WorkflowCallbackStepPrepare,
+        WorkflowConditionBuild,
+        WorkflowGraphAddConditional,
+        WorkflowGraphAddEdge,
+        WorkflowGraphAddNode,
+        WorkflowGraphAddParallel,
+        WorkflowGraphBuild,
+        WorkflowGraphConfigure,
+        WorkflowGraphCreate,
+        WorkflowGraphSetReducer,
         WorkflowGraphValidate,
         WorkflowPositionsCreate,
         WorkflowPositionsNext,

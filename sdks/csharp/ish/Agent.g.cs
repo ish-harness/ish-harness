@@ -674,6 +674,9 @@ public sealed record AgentRequest
     [JsonPropertyName("host_subagents"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? HostSubagents { get; init; }
 
+    [JsonPropertyName("host_warnings"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? HostWarnings { get; init; }
+
     [JsonPropertyName("inherited_source_data"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? InheritedSourceData { get; init; }
 
@@ -927,6 +930,7 @@ public sealed record AgentRequest
         Guardrails = fields.Guardrails;
         History = fields.History;
         HostSubagents = fields.HostSubagents;
+        HostWarnings = fields.HostWarnings;
         InheritedSourceData = fields.InheritedSourceData;
         InitialSourceData = fields.InitialSourceData;
         Instructions = fields.Instructions;

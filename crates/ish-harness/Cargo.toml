@@ -14,5 +14,5 @@ keywords = ["agents", "llm", "harness", "async"]
 categories = ["api-bindings", "asynchronous", "development-tools"]
 
 [dependencies]
-ish-core = { version = "0.1.5", path = "../ish-core" }
+ish-core = { version = "0.1.6", path = "../ish-core" }
 tokio.workspace = true

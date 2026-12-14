@@ -8,10 +8,12 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed; members a newer Rust adds to this response are ignored.
  *
- * @param closed the closed member
+ * @param cancelled The number of running jobs the close cancelled.
+ * @param closed True when this call closed the fleet, or waited for the close that was already running; false when the fleet was closed before the call or the handle is unknown.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record AsyncFleetCloseResponse(
+    @JsonProperty("cancelled") @JsonInclude(JsonInclude.Include.ALWAYS) Long cancelled,
     @JsonProperty("closed") @JsonInclude(JsonInclude.Include.ALWAYS) Boolean closed
 ) {
   /**
@@ -30,20 +32,33 @@ public record AsyncFleetCloseResponse(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
+    $b.cancelled = cancelled;
     $b.closed = closed;
     return $b;
   }
 
   /** Builder of {@link AsyncFleetCloseResponse}. */
   public static final class Builder {
+    private Long cancelled;
     private Boolean closed;
 
     private Builder() {}
 
     /**
+     * Sets cancelled.
+     *
+     * @param value The number of running jobs the close cancelled.
+     * @return this builder
+     */
+    public Builder cancelled(Long value) {
+      this.cancelled = value;
+      return this;
+    }
+
+    /**
      * Sets closed.
      *
-     * @param value the closed member
+     * @param value True when this call closed the fleet, or waited for the close that was already running; false when the fleet was closed before the call or the handle is unknown.
      * @return this builder
      */
     public Builder closed(Boolean value) {
@@ -57,7 +72,7 @@ public record AsyncFleetCloseResponse(
      * @return the value
      */
     public AsyncFleetCloseResponse build() {
-      return new AsyncFleetCloseResponse(closed);
+      return new AsyncFleetCloseResponse(cancelled, closed);
     }
   }
 }

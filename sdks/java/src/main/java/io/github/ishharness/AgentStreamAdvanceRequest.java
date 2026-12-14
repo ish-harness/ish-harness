@@ -8,9 +8,11 @@ import java.util.*;
 /**
  * Generated from the Rust JSON Schema. The schema is closed: an unknown member is refused.
  *
+ * @param demanded Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.
  * @param stream the stream member
  */
 public record AgentStreamAdvanceRequest(
+    @JsonProperty("demanded") @JsonInclude(JsonInclude.Include.NON_NULL) Boolean demanded,
     @JsonProperty("stream") @JsonInclude(JsonInclude.Include.ALWAYS) String stream
 ) {
   /**
@@ -29,15 +31,28 @@ public record AgentStreamAdvanceRequest(
    */
   public Builder toBuilder() {
     Builder $b = new Builder();
+    $b.demanded = demanded;
     $b.stream = stream;
     return $b;
   }
 
   /** Builder of {@link AgentStreamAdvanceRequest}. */
   public static final class Builder {
+    private Boolean demanded;
     private String stream = "";
 
     private Builder() {}
+
+    /**
+     * Sets demanded.
+     *
+     * @param value Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.
+     * @return this builder
+     */
+    public Builder demanded(Boolean value) {
+      this.demanded = value;
+      return this;
+    }
 
     /**
      * Sets stream.
@@ -56,7 +71,7 @@ public record AgentStreamAdvanceRequest(
      * @return the value
      */
     public AgentStreamAdvanceRequest build() {
-      return new AgentStreamAdvanceRequest(stream);
+      return new AgentStreamAdvanceRequest(demanded, stream);
     }
   }
 }
