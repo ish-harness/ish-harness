@@ -127,8 +127,8 @@ class Emitter(ClassesMixin):
 
     def tag(self, struct: dict, f: dict) -> str:
         omit = self.field_optional(struct, f) or self.nilable(f["type"])
-        if f["required"] and f["nullable"] and not struct.get("all_optional"):
-            omit = False  # Rust always answers this member, null included: the null is part of the value
+        if f["required"] and not struct.get("all_optional") and (f["nullable"] or self.kind_of(f["type"]) == "json"):
+            omit = False  # a required member is always sent: its null (a nullable or any-typed value) is part of the request
         return f'`json:"{f["key"]}{",omitzero" if omit else ""}"`'
 
     def enum_consts(self, t: dict) -> dict[str, str]:

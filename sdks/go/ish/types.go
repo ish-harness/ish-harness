@@ -182,7 +182,7 @@ type A2aMessageCreateResponseMessage struct {
 	Sender        string  `json:"sender"`
 	Recipient     string  `json:"recipient"`
 	Action        string  `json:"action"`
-	Payload       any     `json:"payload,omitzero"`
+	Payload       any     `json:"payload"`
 	MessageId     string  `json:"message_id"`
 	CorrelationId *string `json:"correlation_id"`
 	Timestamp     float64 `json:"timestamp"`
@@ -363,7 +363,7 @@ type AcpCompleteTurnRequest struct {
 
 type AcpCompleteTurnResponse struct {
 	Jsonrpc string `json:"jsonrpc"`
-	Id      any    `json:"id,omitzero"`
+	Id      any    `json:"id"`
 	// The completed turn; absent when the turn failed.
 	Result *AcpCompleteTurnResponseResult `json:"result,omitzero"`
 	// JSON-RPC error for a failed agent turn (code -32603; data carries sessionId).
@@ -397,7 +397,7 @@ func (v *AcpCompleteTurnResponseError) UnmarshalJSON(raw []byte) error {
 
 // The completed turn; absent when the turn failed.
 type AcpCompleteTurnResponseResult struct {
-	Response  any     `json:"response,omitzero"`
+	Response  any     `json:"response"`
 	SessionId *string `json:"sessionId"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
@@ -435,9 +435,9 @@ type AcpHandleRpcRequest struct {
 type AcpHandleRpcResponse struct {
 	NeedsAgentPrompt bool `json:"needs_agent_prompt"`
 	// JSON-RPC response object, or the request id when needs_agent_prompt
-	Response any `json:"response,omitzero"`
+	Response any `json:"response"`
 	// Request id when needs_agent_prompt, else null
-	Id        any     `json:"id,omitzero"`
+	Id        any     `json:"id"`
 	SessionId *string `json:"session_id"`
 	Prompt    string  `json:"prompt"`
 }
@@ -453,7 +453,7 @@ type AcpServeRpcRequest struct {
 
 type AcpServeRpcResponse struct {
 	// The JSON-RPC response to write: Rust's own answer, the completed agent turn, or a JSON-RPC error (code -32603) when the agent_prompt handler failed.
-	Response any `json:"response,omitzero"`
+	Response any `json:"response"`
 }
 
 type AcpSessionStatusRequest struct {
@@ -1264,7 +1264,7 @@ type AguiStreamReceiveResponse struct {
 
 type AguiStreamReceiveResponseEvent struct {
 	EventType AguiStreamReceiveResponseEventEventType `json:"event_type"`
-	Data      any                                     `json:"data,omitzero"`
+	Data      any                                     `json:"data"`
 	Timestamp float64                                 `json:"timestamp"`
 }
 
@@ -1466,7 +1466,7 @@ func (v *ApprovalResumePersistReapprovalRequestAction) UnmarshalJSON(raw []byte)
 }
 
 type ApprovalResumePersistReapprovalResponse struct {
-	Saved      any    `json:"saved,omitzero"`
+	Saved      any    `json:"saved"`
 	SnapshotId string `json:"snapshot_id"`
 }
 
@@ -2888,7 +2888,7 @@ type Bm25SearchResponse struct {
 type Bm25SearchResponseResultsItem struct {
 	DocId    int64   `json:"doc_id"`
 	Score    float64 `json:"score"`
-	Metadata any     `json:"metadata,omitzero"`
+	Metadata any     `json:"metadata"`
 }
 
 type Bm25TokenizeRequest struct {
@@ -3237,7 +3237,7 @@ type ContextClearRequest struct {
 }
 
 type ContextClearResponse struct {
-	Cleared any `json:"cleared,omitzero"`
+	Cleared any `json:"cleared"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -3426,7 +3426,7 @@ func (v *ContextDocumentStatsResponse) UnmarshalJSON(raw []byte) error {
 
 type ContextEntry struct {
 	Key         string  `json:"key"`
-	Value       any     `json:"value,omitzero"`
+	Value       any     `json:"value"`
 	Author      string  `json:"author"`
 	Description string  `json:"description"`
 	Timestamp   float64 `json:"timestamp"`
@@ -3536,7 +3536,7 @@ type ContextListResponse struct {
 
 type ContextListResponseEntriesItem struct {
 	Key         string  `json:"key"`
-	Value       any     `json:"value,omitzero"`
+	Value       any     `json:"value"`
 	Author      string  `json:"author"`
 	Description string  `json:"description"`
 	Timestamp   float64 `json:"timestamp"`
@@ -3735,7 +3735,7 @@ type ContextSetRequest struct {
 }
 
 type ContextSetResponse struct {
-	Stored   any   `json:"stored,omitzero"`
+	Stored   any   `json:"stored"`
 	Revision int64 `json:"revision"`
 }
 
@@ -4049,7 +4049,7 @@ func (v *CycleDetectorHistoryResponse) UnmarshalJSON(raw []byte) error {
 type CycleDetectorHistoryResponseCyclesItem struct {
 	ToolName  string  `json:"tool_name"`
 	Count     int64   `json:"count"`
-	Payload   any     `json:"payload,omitzero"`
+	Payload   any     `json:"payload"`
 	Timestamp float64 `json:"timestamp"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
@@ -4107,7 +4107,7 @@ func (v *CycleDetectorRecordEventResponse) UnmarshalJSON(raw []byte) error {
 type CycleDetectorRecordEventResponseRecord struct {
 	ToolName  string  `json:"tool_name"`
 	Count     int64   `json:"count"`
-	Payload   any     `json:"payload,omitzero"`
+	Payload   any     `json:"payload"`
 	Timestamp float64 `json:"timestamp"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
@@ -4836,7 +4836,7 @@ type DataPolicyEngineUnmaskRequest struct {
 
 type DataPolicyEngineUnmaskResponse struct {
 	// The value with secrets unmasked and sanitized; same JSON shape as the input.
-	Value any `json:"value,omitzero"`
+	Value any `json:"value"`
 }
 
 type DataPolicyNormalizeCallbackResultRequest struct {
@@ -4870,7 +4870,7 @@ type DataPolicySanitizeNestedRequest struct {
 
 type DataPolicySanitizeNestedResponse struct {
 	// The input value with every string sanitized; same JSON shape as the input
-	Sanitized any `json:"sanitized,omitzero"`
+	Sanitized any `json:"sanitized"`
 }
 
 type DataPolicySanitizeRequest struct {
@@ -7096,7 +7096,7 @@ type McpClientNotificationRequest struct {
 type McpClientNotificationResponse struct {
 	Jsonrpc string  `json:"jsonrpc"`
 	Method  *string `json:"method"`
-	Params  any     `json:"params,omitzero"`
+	Params  any     `json:"params"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -7129,7 +7129,7 @@ type McpClientRequestRequest struct {
 
 type McpClientRequestResponse struct {
 	Jsonrpc string         `json:"jsonrpc"`
-	Id      any            `json:"id,omitzero"`
+	Id      any            `json:"id"`
 	Method  *string        `json:"method"`
 	Params  map[string]any `json:"params,omitzero"`
 }
@@ -7145,7 +7145,7 @@ type McpClientRouteResponseRequest struct {
 }
 
 type McpClientRouteResponseResponse struct {
-	Id     any `json:"id,omitzero"`
+	Id     any `json:"id"`
 	Result any `json:"result,omitzero"`
 	// error message (also when the id is missing)
 	Error *string `json:"error,omitzero"`
@@ -7573,7 +7573,7 @@ type McpTransportGetPromptRequest struct {
 }
 
 type McpTransportGetPromptResponse struct {
-	Prompt any `json:"prompt,omitzero"`
+	Prompt any `json:"prompt"`
 }
 
 // The server's prompts (prompts/list, every page).
@@ -7624,7 +7624,7 @@ type McpTransportReadResourceRequest struct {
 }
 
 type McpTransportReadResourceResponse struct {
-	Resource any `json:"resource,omitzero"`
+	Resource any `json:"resource"`
 }
 
 // Send any MCP request method; returns its result.
@@ -7636,7 +7636,7 @@ type McpTransportRequestRequest struct {
 }
 
 type McpTransportRequestResponse struct {
-	Result any `json:"result,omitzero"`
+	Result any `json:"result"`
 }
 
 type McpTransportStartHttpRequest struct {
@@ -7732,7 +7732,7 @@ type MemoryClearRequest struct {
 }
 
 type MemoryClearResponse struct {
-	Cleared any `json:"cleared,omitzero"`
+	Cleared any `json:"cleared"`
 }
 
 type MemoryCreateRequest struct {
@@ -8276,7 +8276,7 @@ func (v *ModelDecideResponse) UnmarshalJSON(raw []byte) error {
 
 type ModelDecideResponseAnswersItem struct {
 	Name       string   `json:"name"`
-	Answer     any      `json:"answer,omitzero"`
+	Answer     any      `json:"answer"`
 	Confidence *float64 `json:"confidence"`
 	// Map of option to probability.
 	Probabilities map[string]any `json:"probabilities"`
@@ -8788,7 +8788,7 @@ func (v *OtelProjectRequest) UnmarshalJSON(raw []byte) error {
 }
 
 type OtelProjectResponse struct {
-	Projected any `json:"projected,omitzero"`
+	Projected any `json:"projected"`
 }
 
 type OtelResolveExporterRequest struct {
@@ -9118,7 +9118,7 @@ const (
 
 type PersistenceIntentClaimIrreversibleResponse struct {
 	Claimed             bool `json:"claimed"`
-	CompletedResultJson any  `json:"completed_result_json,omitzero"`
+	CompletedResultJson any  `json:"completed_result_json"`
 }
 
 type PersistenceIntentGetByKeyRequest struct {
@@ -9526,7 +9526,7 @@ type PersistenceSessionGetMessagesResponse struct {
 type PersistenceSessionGetMessagesResponseMessagesItem struct {
 	Role       string  `json:"role"`
 	Content    *string `json:"content"`
-	ToolCalls  any     `json:"tool_calls,omitzero"`
+	ToolCalls  any     `json:"tool_calls"`
 	ToolCallId *string `json:"tool_call_id"`
 	Name       *string `json:"name"`
 	// The stored tool_calls text verbatim
@@ -9561,7 +9561,7 @@ type PersistenceSideEffectFinishRequest struct {
 }
 
 type PersistenceSideEffectFinishResponse struct {
-	Finished any `json:"finished,omitzero"`
+	Finished any `json:"finished"`
 }
 
 type PersistenceSideEffectPrepareRequest struct {
@@ -9808,8 +9808,8 @@ type PersistenceStepGetResponseStep struct {
 	StepName   string  `json:"step_name"`
 	StepKey    *string `json:"step_key"`
 	Status     string  `json:"status"`
-	Input      any     `json:"input,omitzero"`
-	Output     any     `json:"output,omitzero"`
+	Input      any     `json:"input"`
+	Output     any     `json:"output"`
 	Error      *string `json:"error"`
 	DurationMs float64 `json:"duration_ms"`
 }
@@ -9999,8 +9999,8 @@ type PersistenceWorkflowStepsResponseExecutionClaimsItem struct {
 	StepName   string  `json:"step_name"`
 	StepKey    string  `json:"step_key"`
 	Status     string  `json:"status"`
-	Input      any     `json:"input,omitzero"`
-	Output     any     `json:"output,omitzero"`
+	Input      any     `json:"input"`
+	Output     any     `json:"output"`
 	Error      *string `json:"error"`
 	UpdatedAt  float64 `json:"updated_at"`
 }
@@ -10011,8 +10011,8 @@ type PersistenceWorkflowStepsResponseStepsItem struct {
 	StepName   string  `json:"step_name"`
 	StepKey    *string `json:"step_key"`
 	Status     string  `json:"status"`
-	Input      any     `json:"input,omitzero"`
-	Output     any     `json:"output,omitzero"`
+	Input      any     `json:"input"`
+	Output     any     `json:"output"`
 	Error      *string `json:"error"`
 	DurationMs float64 `json:"duration_ms"`
 }
@@ -10751,7 +10751,7 @@ type SchemaMinifyRequest struct {
 }
 
 type SchemaMinifyResponse struct {
-	Schema any `json:"schema,omitzero"`
+	Schema any `json:"schema"`
 }
 
 type SchemaProviderNormalizeRequest struct {
@@ -10913,7 +10913,7 @@ func (v *ScratchpadGetRequest) UnmarshalJSON(raw []byte) error {
 
 type ScratchpadGetResponse struct {
 	Exists bool `json:"exists"`
-	Value  any  `json:"value,omitzero"`
+	Value  any  `json:"value"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -11053,7 +11053,7 @@ func (v *ScratchpadSetRequest) UnmarshalJSON(raw []byte) error {
 }
 
 type ScratchpadSetResponse struct {
-	Stored any `json:"stored,omitzero"`
+	Stored any `json:"stored"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -11264,7 +11264,7 @@ type SecurityMaskerUnmaskNestedHostRequest struct {
 
 type SecurityMaskerUnmaskNestedHostResponse struct {
 	// The input value with every string unmasked; same JSON shape as the input
-	Value any `json:"value,omitzero"`
+	Value any `json:"value"`
 	// Paths of the strings of value the host sanitizer must process (empty unless host_sanitize)
 	HostSanitizePaths [][]any `json:"host_sanitize_paths,omitzero"`
 }
@@ -11442,7 +11442,7 @@ const (
 
 type ServerResponsePlanResponse struct {
 	Status       int64  `json:"status"`
-	Data         any    `json:"data,omitzero"`
+	Data         any    `json:"data"`
 	Body         string `json:"body"`
 	ContentType  string `json:"content_type"`
 	ReasonPhrase string `json:"reason_phrase"`
@@ -11626,7 +11626,7 @@ func (v *ServerValidateBindRequest) UnmarshalJSON(raw []byte) error {
 }
 
 type ServerValidateBindResponse struct {
-	Allowed any `json:"allowed,omitzero"`
+	Allowed any `json:"allowed"`
 	// Canonical timeout in seconds selected by Rust.
 	RequestTimeoutSeconds float64 `json:"request_timeout_seconds"`
 	// The effective request body limit in bytes (the requested value, or the default).
@@ -13049,8 +13049,8 @@ type WorkflowCallbackStepFinishRequest struct {
 }
 
 type WorkflowCallbackStepFinishResponse struct {
-	Status     any     `json:"status,omitzero"`
-	Output     any     `json:"output,omitzero"`
+	Status     any     `json:"status"`
+	Output     any     `json:"output"`
 	SnapshotId *string `json:"snapshot_id"`
 	Error      *string `json:"error,omitzero"`
 }
@@ -13065,7 +13065,7 @@ type WorkflowCallbackStepPrepareRequest struct {
 }
 
 type WorkflowCallbackStepPrepareResponse struct {
-	Status     any     `json:"status,omitzero"`
+	Status     any     `json:"status"`
 	Input      any     `json:"input,omitzero"`
 	Output     any     `json:"output,omitzero"`
 	SnapshotId *string `json:"snapshot_id,omitzero"`
@@ -13278,7 +13278,7 @@ type WorkflowGraphRunRequest struct {
 type WorkflowGraphRunResponse struct {
 	Status WorkflowGraphRunResponseStatus `json:"status"`
 	// Final (or paused) workflow state.
-	State         any   `json:"state,omitzero"`
+	State         any   `json:"state"`
 	ExecutedSteps int64 `json:"executed_steps"`
 	// Present when status is pending_approval; pass it to workflow.approve or workflow.reject.
 	SnapshotId *string `json:"snapshot_id,omitzero"`
@@ -13552,7 +13552,7 @@ type WorkflowRunStepRequest struct {
 type WorkflowRunStepResponse struct {
 	Status string `json:"status"`
 	// Step output or null
-	Output     any     `json:"output,omitzero"`
+	Output     any     `json:"output"`
 	SnapshotId *string `json:"snapshot_id"`
 	Error      *string `json:"error,omitzero"`
 	// Extra holds the members this SDK version does not know, as given.
