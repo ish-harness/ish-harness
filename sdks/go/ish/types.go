@@ -184,7 +184,7 @@ type A2aMessageCreateResponseMessage struct {
 	Action        string  `json:"action"`
 	Payload       any     `json:"payload,omitzero"`
 	MessageId     string  `json:"message_id"`
-	CorrelationId *string `json:"correlation_id,omitzero"`
+	CorrelationId *string `json:"correlation_id"`
 	Timestamp     float64 `json:"timestamp"`
 }
 
@@ -398,7 +398,7 @@ func (v *AcpCompleteTurnResponseError) UnmarshalJSON(raw []byte) error {
 // The completed turn; absent when the turn failed.
 type AcpCompleteTurnResponseResult struct {
 	Response  any     `json:"response,omitzero"`
-	SessionId *string `json:"sessionId,omitzero"`
+	SessionId *string `json:"sessionId"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -438,7 +438,7 @@ type AcpHandleRpcResponse struct {
 	Response any `json:"response,omitzero"`
 	// Request id when needs_agent_prompt, else null
 	Id        any     `json:"id,omitzero"`
-	SessionId *string `json:"session_id,omitzero"`
+	SessionId *string `json:"session_id"`
 	Prompt    string  `json:"prompt"`
 }
 
@@ -462,7 +462,7 @@ type AcpSessionStatusRequest struct {
 }
 
 type AcpSessionStatusResponse struct {
-	Status *string `json:"status,omitzero"`
+	Status *string `json:"status"`
 }
 
 // Normalises what a host-object runner read off its model, tools and handles into the agent.run request
@@ -1012,7 +1012,7 @@ type AgentStreamAdvanceRequest struct {
 
 type AgentStreamAdvanceResponse struct {
 	// A stream event, as Rust emits it.
-	Event map[string]any `json:"event,omitzero"`
+	Event map[string]any `json:"event"`
 	// The demand still outstanding after this pull; present only when the request set demanded.
 	Pending *int64 `json:"pending,omitzero"`
 }
@@ -1093,7 +1093,7 @@ type AgentStreamResultRequest struct {
 
 type AgentStreamResultResponse struct {
 	// The run's result (the agent.run response), or null.
-	Result map[string]any `json:"result,omitzero"`
+	Result map[string]any `json:"result"`
 }
 
 // The host reports whether a host subagent has an execute handler and whether it has an agent instance; Rust decides: one with neither fails with code invalid_argument and the message 'a subagent needs an execute handler or an agent instance', the same in every SDK.
@@ -1176,8 +1176,8 @@ const (
 )
 
 type AguiEventSseResponse struct {
-	Sse       *string  `json:"sse,omitzero"`
-	Timestamp *float64 `json:"timestamp,omitzero"`
+	Sse       *string  `json:"sse"`
+	Timestamp *float64 `json:"timestamp"`
 }
 
 type AguiEventValidateRequest struct {
@@ -1205,7 +1205,7 @@ const (
 
 type AguiEventValidateResponse struct {
 	Valid     bool     `json:"valid"`
-	Timestamp *float64 `json:"timestamp,omitzero"`
+	Timestamp *float64 `json:"timestamp"`
 }
 
 type AguiStreamCloseRequest struct {
@@ -1301,7 +1301,7 @@ type ApprovalActionsIndexRequest struct {
 
 type ApprovalActionsIndexResponse struct {
 	// Position of the matching approved action, or null.
-	Index *int64 `json:"index,omitzero"`
+	Index *int64 `json:"index"`
 }
 
 type ApprovalActionsValidateRequest struct {
@@ -1425,7 +1425,7 @@ type ApprovalResumeInspectResponse struct {
 	Snapshot map[string]any      `json:"snapshot,omitzero"`
 	Revision int64               `json:"revision"`
 	Drift    map[string][]string `json:"drift,omitzero"`
-	Warning  *string             `json:"warning,omitzero"`
+	Warning  *string             `json:"warning"`
 	Blocked  bool                `json:"blocked"`
 }
 
@@ -1481,9 +1481,9 @@ type ApprovalResumeSaveProgressRequest struct {
 
 type ApprovalResumeSaveProgressResponse struct {
 	Saved    bool   `json:"saved"`
-	Revision *int64 `json:"revision,omitzero"`
+	Revision *int64 `json:"revision"`
 	// The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
-	Snapshot map[string]any `json:"snapshot,omitzero"`
+	Snapshot map[string]any `json:"snapshot"`
 }
 
 type ApprovalResumeSessionBeginRequest struct {
@@ -1547,7 +1547,7 @@ type ApprovalResumeSessionInspectResponse struct {
 	Snapshot map[string]any      `json:"snapshot,omitzero"`
 	Revision int64               `json:"revision"`
 	Drift    map[string][]string `json:"drift,omitzero"`
-	Warning  *string             `json:"warning,omitzero"`
+	Warning  *string             `json:"warning"`
 	Blocked  bool                `json:"blocked"`
 }
 
@@ -1558,9 +1558,9 @@ type ApprovalResumeSessionSaveProgressRequest struct {
 
 type ApprovalResumeSessionSaveProgressResponse struct {
 	Saved    bool   `json:"saved"`
-	Revision *int64 `json:"revision,omitzero"`
+	Revision *int64 `json:"revision"`
 	// The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
-	Snapshot map[string]any `json:"snapshot,omitzero"`
+	Snapshot map[string]any `json:"snapshot"`
 }
 
 // approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished.
@@ -1812,7 +1812,7 @@ type AsyncFleetGetRequest struct {
 }
 
 type AsyncFleetGetResponse struct {
-	Job *AsyncJob `json:"job,omitzero"`
+	Job *AsyncJob `json:"job"`
 }
 
 type AsyncFleetLaunchRequest struct {
@@ -1834,9 +1834,9 @@ type AsyncFleetLaunchResponseJob struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -1872,9 +1872,9 @@ type AsyncFleetListResponseJobsItem struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2000,9 +2000,9 @@ type AsyncJob struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2095,7 +2095,7 @@ type AsyncJobsCallbackResultRequest struct {
 type AsyncJobsCallbackResultResponse struct {
 	Updated bool                                  `json:"updated"`
 	Status  AsyncJobsCallbackResultResponseStatus `json:"status"`
-	Job     map[string]any                        `json:"job,omitzero"`
+	Job     map[string]any                        `json:"job"`
 }
 
 // AsyncJobsCallbackResultResponseStatus is an open string-backed value: any string is carried to Rust, which validates it.
@@ -2173,9 +2173,9 @@ type AsyncJobsCancelResponseJob struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2203,7 +2203,7 @@ type AsyncJobsClaimRequest struct {
 }
 
 type AsyncJobsClaimResponse struct {
-	Job map[string]any `json:"job,omitzero"`
+	Job map[string]any `json:"job"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2288,9 +2288,9 @@ type AsyncJobsCompleteResponseJob struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2388,9 +2388,9 @@ type AsyncJobsFailResponseJob struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2417,7 +2417,7 @@ type AsyncJobsGetRequest struct {
 }
 
 type AsyncJobsGetResponse struct {
-	Job *AsyncJobsGetResponseJob `json:"job,omitzero"`
+	Job *AsyncJobsGetResponseJob `json:"job"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2444,9 +2444,9 @@ type AsyncJobsGetResponseJob struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2501,9 +2501,9 @@ type AsyncJobsLaunchResponseJob struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2556,9 +2556,9 @@ type AsyncJobsListResponseJobsItem struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2643,9 +2643,9 @@ type AsyncJobsReconcileResponseJob struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -2824,9 +2824,9 @@ type AsyncJobsUpdateResponseJob struct {
 	Prompt       string   `json:"prompt"`
 	StartedAt    float64  `json:"started_at"`
 	Status       string   `json:"status"`
-	Result       *string  `json:"result,omitzero"`
-	Error        *string  `json:"error,omitzero"`
-	CompletedAt  *float64 `json:"completed_at,omitzero"`
+	Result       *string  `json:"result"`
+	Error        *string  `json:"error"`
+	CompletedAt  *float64 `json:"completed_at"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -3317,7 +3317,7 @@ type ContextDeleteRequest struct {
 
 type ContextDeleteResponse struct {
 	Deleted  bool   `json:"deleted"`
-	Revision *int64 `json:"revision,omitzero"`
+	Revision *int64 `json:"revision"`
 }
 
 type ContextDocumentCompareRequest struct {
@@ -3486,7 +3486,7 @@ type ContextGetRequest struct {
 }
 
 type ContextGetResponse struct {
-	Entry *ContextEntry `json:"entry,omitzero"`
+	Entry *ContextEntry `json:"entry"`
 }
 
 type ContextGrepRequest struct {
@@ -3553,7 +3553,7 @@ type ContextOffloadOutputRequest struct {
 }
 
 type ContextOffloadOutputResponse struct {
-	Offloaded *string `json:"offloaded,omitzero"`
+	Offloaded *string `json:"offloaded"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -3626,7 +3626,7 @@ type ContextReadBytesRequest struct {
 
 type ContextReadBytesResponse struct {
 	// null when key is missing or offset is out of range
-	Slice *ContextReadBytesResponseSlice `json:"slice,omitzero"`
+	Slice *ContextReadBytesResponseSlice `json:"slice"`
 }
 
 // null when key is missing or offset is out of range
@@ -3661,7 +3661,7 @@ type ContextReadLinesRequest struct {
 
 type ContextReadLinesResponse struct {
 	// null when key is missing or start_line is out of range; entries under 300 lines are returned whole
-	Slice *ContextReadLinesResponseSlice `json:"slice,omitzero"`
+	Slice *ContextReadLinesResponseSlice `json:"slice"`
 }
 
 // null when key is missing or start_line is out of range; entries under 300 lines are returned whole
@@ -4082,7 +4082,7 @@ type CycleDetectorRecordEventResponse struct {
 	Cycle         bool  `json:"cycle"`
 	RepeatedCalls int64 `json:"repeated_calls"`
 	// Present only when a cycle was detected.
-	Record *CycleDetectorRecordEventResponseRecord `json:"record,omitzero"`
+	Record *CycleDetectorRecordEventResponseRecord `json:"record"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -4380,7 +4380,7 @@ type DataBlobGetRequest struct {
 type DataBlobGetResponse struct {
 	Bytes []int64 `json:"bytes,omitzero"`
 	// UTF-8 decoding of bytes, null if not valid UTF-8.
-	Text *string `json:"text,omitzero"`
+	Text *string `json:"text"`
 }
 
 type DataBlobLenRequest struct {
@@ -4399,7 +4399,7 @@ type DataBlobMetadataRequest struct {
 
 type DataBlobMetadataResponse struct {
 	// null when the reference is unknown.
-	Metadata *DataBlobMetadataResponseMetadata `json:"metadata,omitzero"`
+	Metadata *DataBlobMetadataResponseMetadata `json:"metadata"`
 }
 
 // null when the reference is unknown.
@@ -4407,7 +4407,7 @@ type DataBlobMetadataResponseMetadata struct {
 	Sha256    string  `json:"sha256"`
 	SizeBytes int64   `json:"size_bytes"`
 	MimeType  string  `json:"mime_type"`
-	Filename  *string `json:"filename,omitzero"`
+	Filename  *string `json:"filename"`
 	// On-disk path of the blob; present when resolvable.
 	Path *string `json:"path,omitzero"`
 }
@@ -4484,7 +4484,7 @@ type DataBlobStoreResponseMetadata struct {
 	Sha256    string  `json:"sha256"`
 	SizeBytes int64   `json:"size_bytes"`
 	MimeType  string  `json:"mime_type"`
-	Filename  *string `json:"filename,omitzero"`
+	Filename  *string `json:"filename"`
 }
 
 type DataObjectClearRequest struct {
@@ -4620,8 +4620,8 @@ func (v *DataObjectGetRequest) UnmarshalJSON(raw []byte) error {
 }
 
 type DataObjectGetResponse struct {
-	Bytes []int64 `json:"bytes,omitzero"`
-	Text  *string `json:"text,omitzero"`
+	Bytes []int64 `json:"bytes"`
+	Text  *string `json:"text"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -4666,7 +4666,7 @@ func (v *DataObjectGetStrRequest) UnmarshalJSON(raw []byte) error {
 }
 
 type DataObjectGetStrResponse struct {
-	Text *string `json:"text,omitzero"`
+	Text *string `json:"text"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -4801,7 +4801,7 @@ type DataPolicyEngineCheckRequest struct {
 
 type DataPolicyEngineCheckResponse struct {
 	Allowed bool    `json:"allowed"`
-	Reason  *string `json:"reason,omitzero"`
+	Reason  *string `json:"reason"`
 }
 
 // data_policy.sanitize with the host policy engine first when it is registered (request {action:'sanitize', calling_agent, source_tool, target_tool, payload}): a denial fails with permission_denied (its reason), a sanitized_payload is returned as it is, otherwise the data policy sanitizes.
@@ -5555,7 +5555,7 @@ type EvalRunGetRequest struct {
 }
 
 type EvalRunGetResponse struct {
-	ArtifactJson *string `json:"artifact_json,omitzero"`
+	ArtifactJson *string `json:"artifact_json"`
 }
 
 type EvalRunListRequest struct {
@@ -5954,7 +5954,7 @@ type EventsDurableMailboxClaimRequest struct {
 }
 
 type EventsDurableMailboxClaimResponse struct {
-	Claim *EventsDurableMailboxClaimResponseClaim `json:"claim,omitzero"`
+	Claim *EventsDurableMailboxClaimResponseClaim `json:"claim"`
 }
 
 type EventsDurableMailboxClaimResponseClaim struct {
@@ -6025,7 +6025,7 @@ type EventsDurableMailboxPopRequest struct {
 }
 
 type EventsDurableMailboxPopResponse struct {
-	Message map[string]any `json:"message,omitzero"`
+	Message map[string]any `json:"message"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -6131,12 +6131,12 @@ type EventsHistoryResponse struct {
 }
 
 type EventsHistoryResponseEventsItem struct {
-	EventId *string `json:"event_id,omitzero"`
-	Topic   *string `json:"topic,omitzero"`
-	Source  *string `json:"source,omitzero"`
+	EventId *string `json:"event_id"`
+	Topic   *string `json:"topic"`
+	Source  *string `json:"source"`
 	// JSON-encoded payload text
 	Payload   string   `json:"payload"`
-	Timestamp *float64 `json:"timestamp,omitzero"`
+	Timestamp *float64 `json:"timestamp"`
 }
 
 type EventsInboxRequest struct {
@@ -6152,12 +6152,12 @@ type EventsInboxResponse struct {
 }
 
 type EventsInboxResponseEventsItem struct {
-	EventId *string `json:"event_id,omitzero"`
-	Topic   *string `json:"topic,omitzero"`
-	Source  *string `json:"source,omitzero"`
+	EventId *string `json:"event_id"`
+	Topic   *string `json:"topic"`
+	Source  *string `json:"source"`
 	// JSON-encoded payload text
 	Payload   string   `json:"payload"`
-	Timestamp *float64 `json:"timestamp,omitzero"`
+	Timestamp *float64 `json:"timestamp"`
 }
 
 type EventsMailboxCreateRequest struct {
@@ -6203,11 +6203,11 @@ type EventsMailboxDeliveryGapsResponse struct {
 }
 
 type EventsMailboxDeliveryGapsResponseDeliveryGapsItem struct {
-	Topic                *string  `json:"topic,omitzero"`
+	Topic                *string  `json:"topic"`
 	FirstMissingSequence int64    `json:"first_missing_sequence"`
 	LastMissingSequence  int64    `json:"last_missing_sequence"`
 	GapCount             int64    `json:"gap_count"`
-	Timestamp            *float64 `json:"timestamp,omitzero"`
+	Timestamp            *float64 `json:"timestamp"`
 }
 
 type EventsMailboxPopRequest struct {
@@ -6215,16 +6215,16 @@ type EventsMailboxPopRequest struct {
 }
 
 type EventsMailboxPopResponse struct {
-	Message *EventsMailboxPopResponseMessage `json:"message,omitzero"`
+	Message *EventsMailboxPopResponseMessage `json:"message"`
 }
 
 type EventsMailboxPopResponseMessage struct {
 	Seq       int64                                `json:"seq"`
 	Class     EventsMailboxPopResponseMessageClass `json:"class"`
-	Topic     *string                              `json:"topic,omitzero"`
-	Payload   *string                              `json:"payload,omitzero"`
+	Topic     *string                              `json:"topic"`
+	Payload   *string                              `json:"payload"`
 	SizeBytes int64                                `json:"size_bytes"`
-	Timestamp *float64                             `json:"timestamp,omitzero"`
+	Timestamp *float64                             `json:"timestamp"`
 }
 
 // EventsMailboxPopResponseMessageClass is an open string-backed value: any string is carried to Rust, which validates it.
@@ -6361,12 +6361,12 @@ type EventsPublishBatchResponse struct {
 }
 
 type EventsPublishBatchResponseEventsItem struct {
-	EventId *string `json:"event_id,omitzero"`
-	Topic   *string `json:"topic,omitzero"`
-	Source  *string `json:"source,omitzero"`
+	EventId *string `json:"event_id"`
+	Topic   *string `json:"topic"`
+	Source  *string `json:"source"`
 	// JSON-encoded payload text
 	Payload   string   `json:"payload"`
-	Timestamp *float64 `json:"timestamp,omitzero"`
+	Timestamp *float64 `json:"timestamp"`
 }
 
 type EventsPublishRequest struct {
@@ -6384,12 +6384,12 @@ type EventsPublishResponse struct {
 }
 
 type EventsPublishResponseEvent struct {
-	EventId *string `json:"event_id,omitzero"`
-	Topic   *string `json:"topic,omitzero"`
-	Source  *string `json:"source,omitzero"`
+	EventId *string `json:"event_id"`
+	Topic   *string `json:"topic"`
+	Source  *string `json:"source"`
 	// JSON-encoded payload text
 	Payload   string   `json:"payload"`
-	Timestamp *float64 `json:"timestamp,omitzero"`
+	Timestamp *float64 `json:"timestamp"`
 }
 
 type EventsRecordFailureRequest struct {
@@ -6408,7 +6408,7 @@ type EventsSubscribeRequest struct {
 }
 
 type EventsSubscribeResponse struct {
-	Subscription *string `json:"subscription,omitzero"`
+	Subscription *string `json:"subscription"`
 }
 
 type EventsToolActionRequest struct {
@@ -6480,7 +6480,7 @@ const (
 )
 
 type GuardrailCheckAllResponse struct {
-	Violation *GuardrailCheckAllResponseViolation `json:"violation,omitzero"`
+	Violation *GuardrailCheckAllResponseViolation `json:"violation"`
 }
 
 type GuardrailCheckAllResponseViolation struct {
@@ -6496,7 +6496,7 @@ type GuardrailCheckRequest struct {
 
 type GuardrailCheckResponse struct {
 	// null when no policy is violated.
-	Violation *GuardrailCheckResponseViolation `json:"violation,omitzero"`
+	Violation *GuardrailCheckResponseViolation `json:"violation"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -6812,11 +6812,11 @@ type HttpServerAddressResponse struct {
 	// True once http_server.start bound the socket.
 	Listening bool `json:"listening"`
 	// The bound IP address.
-	Host *string `json:"host,omitzero"`
+	Host *string `json:"host"`
 	// The bound port (the actual one when 0 was asked for).
-	Port *int64 `json:"port,omitzero"`
+	Port *int64 `json:"port"`
 	// http://host:port of the bound socket.
-	Url *string `json:"url,omitzero"`
+	Url *string `json:"url"`
 }
 
 type HttpServerOpenRequest struct {
@@ -6847,8 +6847,8 @@ type HttpServerOpenResponse struct {
 	Port int64 `json:"port"`
 	// The effective request body limit.
 	MaxBodyBytes  int64   `json:"max_body_bytes"`
-	PublicBaseUrl *string `json:"public_base_url,omitzero"`
-	WebhookUrl    *string `json:"webhook_url,omitzero"`
+	PublicBaseUrl *string `json:"public_base_url"`
+	WebhookUrl    *string `json:"webhook_url"`
 	// Resolved hard handler timeout; 0 means none.
 	HandlerTimeoutMs int64 `json:"handler_timeout_ms"`
 	// The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none).
@@ -6897,11 +6897,11 @@ type HttpServerStartResponse struct {
 	// True once http_server.start bound the socket.
 	Listening bool `json:"listening"`
 	// The bound IP address.
-	Host *string `json:"host,omitzero"`
+	Host *string `json:"host"`
 	// The bound port (the actual one when 0 was asked for).
-	Port *int64 `json:"port,omitzero"`
+	Port *int64 `json:"port"`
 	// http://host:port of the bound socket.
-	Url *string `json:"url,omitzero"`
+	Url *string `json:"url"`
 }
 
 // Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections and release the handle. Stopping a stopped server again returns the same answer.
@@ -7050,7 +7050,7 @@ const (
 
 type McpClientCatalogPageResponse struct {
 	Items      []any   `json:"items,omitzero"`
-	NextCursor *string `json:"next_cursor,omitzero"`
+	NextCursor *string `json:"next_cursor"`
 }
 
 type McpClientCatalogRequest struct {
@@ -7095,7 +7095,7 @@ type McpClientNotificationRequest struct {
 
 type McpClientNotificationResponse struct {
 	Jsonrpc string  `json:"jsonrpc"`
-	Method  *string `json:"method,omitzero"`
+	Method  *string `json:"method"`
 	Params  any     `json:"params,omitzero"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
@@ -7130,7 +7130,7 @@ type McpClientRequestRequest struct {
 type McpClientRequestResponse struct {
 	Jsonrpc string         `json:"jsonrpc"`
 	Id      any            `json:"id,omitzero"`
-	Method  *string        `json:"method,omitzero"`
+	Method  *string        `json:"method"`
 	Params  map[string]any `json:"params,omitzero"`
 }
 
@@ -7174,7 +7174,7 @@ type McpClientToolTextRequest struct {
 }
 
 type McpClientToolTextResponse struct {
-	Text *string `json:"text,omitzero"`
+	Text *string `json:"text"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -7453,7 +7453,7 @@ type McpServerHandleRequest struct {
 
 type McpServerHandleResponse struct {
 	// The JSON-RPC response to write, or null when the message needs none (a notification).
-	Response map[string]any `json:"response,omitzero"`
+	Response map[string]any `json:"response"`
 }
 
 type McpServerRegisterRequest struct {
@@ -7761,7 +7761,7 @@ type MemoryGetRequest struct {
 }
 
 type MemoryGetResponse struct {
-	Value *string `json:"value,omitzero"`
+	Value *string `json:"value"`
 }
 
 type MemoryPromptRequest struct {
@@ -8277,9 +8277,9 @@ func (v *ModelDecideResponse) UnmarshalJSON(raw []byte) error {
 type ModelDecideResponseAnswersItem struct {
 	Name       string   `json:"name"`
 	Answer     any      `json:"answer,omitzero"`
-	Confidence *float64 `json:"confidence,omitzero"`
+	Confidence *float64 `json:"confidence"`
 	// Map of option to probability.
-	Probabilities map[string]any `json:"probabilities,omitzero"`
+	Probabilities map[string]any `json:"probabilities"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -8374,7 +8374,7 @@ type ModelProviderNormalizeResponse struct {
 	Model   string `json:"model"`
 	BaseUrl string `json:"base_url"`
 	// The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.
-	ApiKey *string `json:"api_key,omitzero"`
+	ApiKey *string `json:"api_key"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -8586,7 +8586,7 @@ type OtelExporterCreateResponse struct {
 	ExportToMemory bool    `json:"export_to_memory"`
 	Disabled       bool    `json:"disabled"`
 	Genai          bool    `json:"genai"`
-	Preset         *string `json:"preset,omitzero"`
+	Preset         *string `json:"preset"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -8622,7 +8622,7 @@ type OtelExporterDescribeResponse struct {
 	ExportToMemory bool    `json:"export_to_memory"`
 	Disabled       bool    `json:"disabled"`
 	Genai          bool    `json:"genai"`
-	Preset         *string `json:"preset,omitzero"`
+	Preset         *string `json:"preset"`
 }
 
 // The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type).
@@ -8848,7 +8848,7 @@ type PermissionsCheckFileToolRequest struct {
 
 type PermissionsCheckFileToolResponse struct {
 	// Null means the tool name has no built-in file-operation mapping.
-	Allowed *bool `json:"allowed,omitzero"`
+	Allowed *bool `json:"allowed"`
 }
 
 type PermissionsCheckRequest struct {
@@ -8862,8 +8862,8 @@ type PermissionsCheckResponse struct {
 	Operation        string  `json:"operation"`
 	TargetPath       string  `json:"target_path"`
 	Source           string  `json:"source"`
-	MatchedRuleIndex *int64  `json:"matched_rule_index,omitzero"`
-	MatchedPattern   *string `json:"matched_pattern,omitzero"`
+	MatchedRuleIndex *int64  `json:"matched_rule_index"`
+	MatchedPattern   *string `json:"matched_pattern"`
 	Reason           string  `json:"reason"`
 }
 
@@ -8946,7 +8946,7 @@ type PermissionsExplainFileToolRequest struct {
 
 type PermissionsExplainFileToolResponse struct {
 	// The shared permission decision, or null when the tool has no built-in file-operation mapping.
-	Decision map[string]any `json:"decision,omitzero"`
+	Decision map[string]any `json:"decision"`
 }
 
 // The host reports the kind of a persistence argument it was given; Rust decides whether that argument accepts it and words the error (code invalid_argument), the same in every SDK. resolve: null, a path string or a Rust store; store: a Rust store is required; persistence_handle: null, a handle string or a Rust store; host_persistence: anything but a Rust store.
@@ -9033,7 +9033,7 @@ type PersistenceCreateResponse struct {
 	Handle              string                           `json:"handle"`
 	WalMode             PersistenceCreateResponseWalMode `json:"wal_mode"`
 	// The SQLite file path with ~ expanded; null for an in-memory store.
-	DbPath *string `json:"db_path,omitzero"`
+	DbPath *string `json:"db_path"`
 }
 
 // PersistenceCreateResponseWalMode is an open string-backed value: any string is carried to Rust, which validates it.
@@ -9128,7 +9128,7 @@ type PersistenceIntentGetByKeyRequest struct {
 }
 
 type PersistenceIntentGetByKeyResponse struct {
-	Intent *PersistenceIntentGetByKeyResponseIntent `json:"intent,omitzero"`
+	Intent *PersistenceIntentGetByKeyResponseIntent `json:"intent"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -9160,8 +9160,8 @@ type PersistenceIntentGetByKeyResponseIntent struct {
 	Status         PersistenceIntentGetByKeyResponseIntentStatus         `json:"status"`
 	CreatedAt      float64                                               `json:"created_at"`
 	UpdatedAt      float64                                               `json:"updated_at"`
-	ResultJson     *string                                               `json:"result_json,omitzero"`
-	ErrorMessage   *string                                               `json:"error_message,omitzero"`
+	ResultJson     *string                                               `json:"result_json"`
+	ErrorMessage   *string                                               `json:"error_message"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -9210,7 +9210,7 @@ type PersistenceIntentGetRequest struct {
 }
 
 type PersistenceIntentGetResponse struct {
-	Intent *PersistenceIntentGetResponseIntent `json:"intent,omitzero"`
+	Intent *PersistenceIntentGetResponseIntent `json:"intent"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -9242,8 +9242,8 @@ type PersistenceIntentGetResponseIntent struct {
 	Status         PersistenceIntentGetResponseIntentStatus         `json:"status"`
 	CreatedAt      float64                                          `json:"created_at"`
 	UpdatedAt      float64                                          `json:"updated_at"`
-	ResultJson     *string                                          `json:"result_json,omitzero"`
-	ErrorMessage   *string                                          `json:"error_message,omitzero"`
+	ResultJson     *string                                          `json:"result_json"`
+	ErrorMessage   *string                                          `json:"error_message"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -9486,7 +9486,7 @@ type PersistenceResolveResponse struct {
 	Handle              string                            `json:"handle"`
 	WalMode             PersistenceResolveResponseWalMode `json:"wal_mode"`
 	// The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle.
-	DbPath *string `json:"db_path,omitzero"`
+	DbPath *string `json:"db_path"`
 	// false when handle named an existing store
 	Created bool `json:"created"`
 	// Whether the store is in memory (wal_mode Memory)
@@ -9525,10 +9525,10 @@ type PersistenceSessionGetMessagesResponse struct {
 
 type PersistenceSessionGetMessagesResponseMessagesItem struct {
 	Role       string  `json:"role"`
-	Content    *string `json:"content,omitzero"`
+	Content    *string `json:"content"`
 	ToolCalls  any     `json:"tool_calls,omitzero"`
-	ToolCallId *string `json:"tool_call_id,omitzero"`
-	Name       *string `json:"name,omitzero"`
+	ToolCallId *string `json:"tool_call_id"`
+	Name       *string `json:"name"`
 	// The stored tool_calls text verbatim
 	ToolCallsText *string `json:"tool_calls_text,omitzero"`
 }
@@ -9642,8 +9642,8 @@ type PersistenceSnapshotGetRequest struct {
 }
 
 type PersistenceSnapshotGetResponse struct {
-	Payload  map[string]any `json:"payload,omitzero"`
-	Revision *int64         `json:"revision,omitzero"`
+	Payload  map[string]any `json:"payload"`
+	Revision *int64         `json:"revision"`
 	// The stored payload text verbatim (null when the snapshot is absent)
 	PayloadText *string `json:"payload_text,omitzero"`
 }
@@ -9654,7 +9654,7 @@ type PersistenceSnapshotGetResumeClaimRequest struct {
 }
 
 type PersistenceSnapshotGetResumeClaimResponse struct {
-	Claim *PersistenceSnapshotGetResumeClaimResponseClaim `json:"claim,omitzero"`
+	Claim *PersistenceSnapshotGetResumeClaimResponseClaim `json:"claim"`
 }
 
 type PersistenceSnapshotGetResumeClaimResponseClaim struct {
@@ -9696,7 +9696,7 @@ type PersistenceSnapshotSaveClaimedRequest struct {
 
 type PersistenceSnapshotSaveClaimedResponse struct {
 	Saved    bool   `json:"saved"`
-	Revision *int64 `json:"revision,omitzero"`
+	Revision *int64 `json:"revision"`
 }
 
 type PersistenceSnapshotSaveRequest struct {
@@ -9731,10 +9731,10 @@ type PersistenceSpanListAllResponseTracesItem struct {
 type PersistenceSpanListAllResponseTracesItemSpansItem struct {
 	SpanId       string  `json:"span_id"`
 	TraceId      string  `json:"trace_id"`
-	ParentSpanId *string `json:"parent_span_id,omitzero"`
+	ParentSpanId *string `json:"parent_span_id"`
 	Name         string  `json:"name"`
 	EntityType   string  `json:"entity_type"`
-	OutputJson   *string `json:"output_json,omitzero"`
+	OutputJson   *string `json:"output_json"`
 	DurationMs   float64 `json:"duration_ms"`
 	// A logged span is a completed span (the status 0.1.2 reported)
 	Status *PersistenceSpanListAllResponseTracesItemSpansItemStatus `json:"status,omitzero"`
@@ -9759,10 +9759,10 @@ type PersistenceSpanListResponse struct {
 type PersistenceSpanListResponseSpansItem struct {
 	SpanId       string  `json:"span_id"`
 	TraceId      string  `json:"trace_id"`
-	ParentSpanId *string `json:"parent_span_id,omitzero"`
+	ParentSpanId *string `json:"parent_span_id"`
 	Name         string  `json:"name"`
 	EntityType   string  `json:"entity_type"`
-	OutputJson   *string `json:"output_json,omitzero"`
+	OutputJson   *string `json:"output_json"`
 	DurationMs   float64 `json:"duration_ms"`
 	// A logged span is a completed span (the status 0.1.2 reported)
 	Status *PersistenceSpanListResponseSpansItemStatus `json:"status,omitzero"`
@@ -9799,18 +9799,18 @@ type PersistenceStepGetRequest struct {
 }
 
 type PersistenceStepGetResponse struct {
-	Step *PersistenceStepGetResponseStep `json:"step,omitzero"`
+	Step *PersistenceStepGetResponseStep `json:"step"`
 }
 
 type PersistenceStepGetResponseStep struct {
 	SnapshotId string  `json:"snapshot_id"`
 	WorkflowId string  `json:"workflow_id"`
 	StepName   string  `json:"step_name"`
-	StepKey    *string `json:"step_key,omitzero"`
+	StepKey    *string `json:"step_key"`
 	Status     string  `json:"status"`
 	Input      any     `json:"input,omitzero"`
 	Output     any     `json:"output,omitzero"`
-	Error      *string `json:"error,omitzero"`
+	Error      *string `json:"error"`
 	DurationMs float64 `json:"duration_ms"`
 }
 
@@ -9822,7 +9822,7 @@ type PersistenceStepResultRequest struct {
 }
 
 type PersistenceStepResultResponse struct {
-	Step *PersistenceStepResultResponseStep `json:"step,omitzero"`
+	Step *PersistenceStepResultResponseStep `json:"step"`
 }
 
 type PersistenceStepResultResponseStep struct {
@@ -9950,7 +9950,7 @@ type PersistenceTraceListResponseTracesItem struct {
 	Status      string   `json:"status"`
 	InputPrompt string   `json:"input_prompt"`
 	StartTime   float64  `json:"start_time"`
-	EndTime     *float64 `json:"end_time,omitzero"`
+	EndTime     *float64 `json:"end_time"`
 }
 
 type PersistenceTraceStartRequest struct {
@@ -10001,7 +10001,7 @@ type PersistenceWorkflowStepsResponseExecutionClaimsItem struct {
 	Status     string  `json:"status"`
 	Input      any     `json:"input,omitzero"`
 	Output     any     `json:"output,omitzero"`
-	Error      *string `json:"error,omitzero"`
+	Error      *string `json:"error"`
 	UpdatedAt  float64 `json:"updated_at"`
 }
 
@@ -10009,11 +10009,11 @@ type PersistenceWorkflowStepsResponseStepsItem struct {
 	SnapshotId string  `json:"snapshot_id"`
 	WorkflowId string  `json:"workflow_id"`
 	StepName   string  `json:"step_name"`
-	StepKey    *string `json:"step_key,omitzero"`
+	StepKey    *string `json:"step_key"`
 	Status     string  `json:"status"`
 	Input      any     `json:"input,omitzero"`
 	Output     any     `json:"output,omitzero"`
-	Error      *string `json:"error,omitzero"`
+	Error      *string `json:"error"`
 	DurationMs float64 `json:"duration_ms"`
 }
 
@@ -10120,7 +10120,7 @@ type PlanStepsResponseStepsItem struct {
 	Id     string                           `json:"id"`
 	Title  string                           `json:"title"`
 	Status PlanStepsResponseStepsItemStatus `json:"status"`
-	Notes  *string                          `json:"notes,omitzero"`
+	Notes  *string                          `json:"notes"`
 }
 
 // PlanStepsResponseStepsItemStatus is an open string-backed value: any string is carried to Rust, which validates it.
@@ -10183,7 +10183,7 @@ type PolicyDecision struct {
 type ProcessExecution struct {
 	Stdout   string `json:"stdout"`
 	Stderr   string `json:"stderr"`
-	ExitCode *int64 `json:"exit_code,omitzero"`
+	ExitCode *int64 `json:"exit_code"`
 	TimedOut bool   `json:"timed_out"`
 	// Present only for kernel-isolated runs
 	IsolationBackend *string `json:"isolation_backend,omitzero"`
@@ -10246,7 +10246,7 @@ type RunnerCheckpointGetRequest struct {
 }
 
 type RunnerCheckpointGetResponse struct {
-	Checkpoint map[string]any `json:"checkpoint,omitzero"`
+	Checkpoint map[string]any `json:"checkpoint"`
 }
 
 type RunnerCheckpointReconcileRequest struct {
@@ -10258,7 +10258,7 @@ type RunnerCheckpointReconcileRequest struct {
 }
 
 type RunnerCheckpointReconcileResponse struct {
-	Checkpoint map[string]any `json:"checkpoint,omitzero"`
+	Checkpoint map[string]any `json:"checkpoint"`
 }
 
 type RunnerCheckpointValidateControlsRequest struct {
@@ -10279,7 +10279,7 @@ type RunnerOptionsValidateRequest struct {
 
 type RunnerOptionsValidateResponse struct {
 	Valid    bool   `json:"valid"`
-	WorkerId *int64 `json:"worker_id,omitzero"`
+	WorkerId *int64 `json:"worker_id"`
 }
 
 type RunnerRegistersCloneRequest struct {
@@ -10422,7 +10422,7 @@ type SandboxAssessRequest struct {
 
 type SandboxAssessResponse struct {
 	Profile        map[string]any `json:"profile,omitzero"`
-	Backend        *string        `json:"backend,omitzero"`
+	Backend        *string        `json:"backend"`
 	Accepted       bool           `json:"accepted"`
 	Unsupported    []string       `json:"unsupported,omitzero"`
 	IsolationLevel string         `json:"isolation_level"`
@@ -10471,12 +10471,12 @@ type SandboxCreateResponse struct {
 	// Effective command timeout in seconds.
 	DefaultTimeout float64 `json:"default_timeout"`
 	// Effective CPU-seconds limit; null means none.
-	MaxCpuSeconds *int64 `json:"max_cpu_seconds,omitzero"`
+	MaxCpuSeconds *int64 `json:"max_cpu_seconds"`
 	// Effective memory limit; null means none.
-	MaxMemoryBytes *int64 `json:"max_memory_bytes,omitzero"`
+	MaxMemoryBytes *int64 `json:"max_memory_bytes"`
 	Handle         string `json:"handle"`
 	// Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable
-	KernelIsolationBackend *string `json:"kernel_isolation_backend,omitzero"`
+	KernelIsolationBackend *string `json:"kernel_isolation_backend"`
 	// Canonical sandbox root directory.
 	RootDir string `json:"root_dir"`
 }
@@ -10728,7 +10728,7 @@ type SandboxWasmExecuteRequest struct {
 }
 
 type SandboxWasmExecuteResponse struct {
-	ExitCode        *int64 `json:"exit_code,omitzero"`
+	ExitCode        *int64 `json:"exit_code"`
 	TimedOut        bool   `json:"timed_out"`
 	OutputTruncated bool   `json:"output_truncated"`
 	StdoutB64       string `json:"stdout_b64"`
@@ -11093,7 +11093,7 @@ type SecurityFindForgedSecretRequest struct {
 
 type SecurityFindForgedSecretResponse struct {
 	// Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none
-	Path *string `json:"path,omitzero"`
+	Path *string `json:"path"`
 }
 
 type SecurityMaskerCreateRequest struct {
@@ -11636,9 +11636,9 @@ type ServerValidateBindResponse struct {
 	// The port to bind (default 8000).
 	Port int64 `json:"port"`
 	// Null when absent or empty.
-	PublicBaseUrl *string `json:"public_base_url,omitzero"`
+	PublicBaseUrl *string `json:"public_base_url"`
 	// Null when absent or empty.
-	WebhookUrl *string `json:"webhook_url,omitzero"`
+	WebhookUrl *string `json:"webhook_url"`
 	// Resolved hard per-request handler timeout in milliseconds; 0 means none.
 	HandlerTimeoutMs int64 `json:"handler_timeout_ms"`
 	// The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a handler that fails on its own after it.
@@ -11918,7 +11918,7 @@ type SkillsGetRequest struct {
 }
 
 type SkillsGetResponse struct {
-	Content    *string  `json:"content,omitzero"`
+	Content    *string  `json:"content"`
 	References []string `json:"references,omitzero"`
 	Directory  *string  `json:"directory,omitzero"`
 	// With `record: true`: the named skill's record, or null.
@@ -11930,7 +11930,7 @@ type SkillsGetResponseRecord struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	Content     string  `json:"content"`
-	Directory   *string `json:"directory,omitzero"`
+	Directory   *string `json:"directory"`
 }
 
 type SkillsListFilesRequest struct {
@@ -11962,7 +11962,7 @@ type SkillsListResponseRecordsItem struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	Content     string  `json:"content"`
-	Directory   *string `json:"directory,omitzero"`
+	Directory   *string `json:"directory"`
 }
 
 type SkillsParseMarkdownRequest struct {
@@ -12047,7 +12047,7 @@ type SkillsSearchResponseRecordsItem struct {
 	Name        string  `json:"name"`
 	Description string  `json:"description"`
 	Content     string  `json:"content"`
-	Directory   *string `json:"directory,omitzero"`
+	Directory   *string `json:"directory"`
 }
 
 type SqliteDsnParseRequest struct {
@@ -12056,7 +12056,7 @@ type SqliteDsnParseRequest struct {
 
 type SqliteDsnParseResponse struct {
 	Scheme string  `json:"scheme"`
-	Path   *string `json:"path,omitzero"`
+	Path   *string `json:"path"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -12314,7 +12314,7 @@ type SubagentGuardCheckRequest struct {
 
 type SubagentGuardCheckResponse struct {
 	Allowed  bool                              `json:"allowed"`
-	Reason   *SubagentGuardCheckResponseReason `json:"reason,omitzero"`
+	Reason   *SubagentGuardCheckResponseReason `json:"reason"`
 	Depth    int64                             `json:"depth"`
 	MaxDepth int64                             `json:"max_depth"`
 	Chain    []string                          `json:"chain,omitzero"`
@@ -12382,7 +12382,7 @@ type SubagentTaskNormalizeRequest struct {
 type SubagentTaskNormalizeResponse struct {
 	SubagentName string  `json:"subagent_name"`
 	Prompt       string  `json:"prompt"`
-	Context      *string `json:"context,omitzero"`
+	Context      *string `json:"context"`
 }
 
 type SubagentTaskPrepareRequest struct {
@@ -12647,7 +12647,7 @@ type ToolExecutionMetadataNormalizeResponse struct {
 	ReadOnly bool `json:"read_only"`
 	Mutates  bool `json:"mutates"`
 	// The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only).
-	ParallelSafe *bool `json:"parallel_safe,omitzero"`
+	ParallelSafe *bool `json:"parallel_safe"`
 }
 
 // Reads tool descriptors as the tools a host builds.
@@ -12816,7 +12816,7 @@ func (v *ToolOperationResultRequestTool) UnmarshalJSON(raw []byte) error {
 }
 
 type ToolOperationResultResponse struct {
-	Text *string `json:"text,omitzero"`
+	Text *string `json:"text"`
 }
 
 // Name, description and parameters JSON Schema of a host function tool from the facts a host reads off its function; explicit values always win. Defaults: the function name (else 'primitive'), the docstring (else '<entity_type>: <name>'). self/cls and variadic parameters are skipped; a parameter whose name contains token, secret, key, password, auth or credential is marked x-ish-secret-input; one without a default is required; a non-null default becomes the property default.
@@ -12898,9 +12898,9 @@ const (
 )
 
 type ToolSchemaFromSignatureResponse struct {
-	Name             *string        `json:"name,omitzero"`
-	Description      *string        `json:"description,omitzero"`
-	ParametersSchema map[string]any `json:"parameters_schema,omitzero"`
+	Name             *string        `json:"name"`
+	Description      *string        `json:"description"`
+	ParametersSchema map[string]any `json:"parameters_schema"`
 }
 
 type TraceContextChildRequest struct {
@@ -12911,7 +12911,7 @@ type TraceContextChildRequest struct {
 
 type TraceContextChildResponse struct {
 	Traceparent TraceContextChildResponseTraceparent `json:"traceparent"`
-	Tracestate  *string                              `json:"tracestate,omitzero"`
+	Tracestate  *string                              `json:"tracestate"`
 }
 
 type TraceContextChildResponseTraceparent struct {
@@ -12969,7 +12969,7 @@ type TraceContextParseRequest struct {
 
 type TraceContextParseResponse struct {
 	Traceparent TraceContextParseResponseTraceparent `json:"traceparent"`
-	Tracestate  *string                              `json:"tracestate,omitzero"`
+	Tracestate  *string                              `json:"tracestate"`
 }
 
 type TraceContextParseResponseTraceparent struct {
@@ -13051,7 +13051,7 @@ type WorkflowCallbackStepFinishRequest struct {
 type WorkflowCallbackStepFinishResponse struct {
 	Status     any     `json:"status,omitzero"`
 	Output     any     `json:"output,omitzero"`
-	SnapshotId *string `json:"snapshot_id,omitzero"`
+	SnapshotId *string `json:"snapshot_id"`
 	Error      *string `json:"error,omitzero"`
 }
 
@@ -13456,7 +13456,7 @@ const (
 type WorkflowReconcileClaimResponse struct {
 	Resolved   bool                                     `json:"resolved"`
 	Resolution WorkflowReconcileClaimResponseResolution `json:"resolution"`
-	SnapshotId *string                                  `json:"snapshot_id,omitzero"`
+	SnapshotId *string                                  `json:"snapshot_id"`
 }
 
 // WorkflowReconcileClaimResponseResolution is an open string-backed value: any string is carried to Rust, which validates it.
@@ -13507,7 +13507,7 @@ type WorkflowRetryPolicyRequest struct {
 type WorkflowRetryPolicyResponse struct {
 	MaxAttempts int64 `json:"max_attempts"`
 	// Seconds (clamped to 0..60); null when no further retry or failed_attempt absent
-	DelayAfterFailure *float64 `json:"delay_after_failure,omitzero"`
+	DelayAfterFailure *float64 `json:"delay_after_failure"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -13553,7 +13553,7 @@ type WorkflowRunStepResponse struct {
 	Status string `json:"status"`
 	// Step output or null
 	Output     any     `json:"output,omitzero"`
-	SnapshotId *string `json:"snapshot_id,omitzero"`
+	SnapshotId *string `json:"snapshot_id"`
 	Error      *string `json:"error,omitzero"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
