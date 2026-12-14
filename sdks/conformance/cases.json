@@ -1855,7 +1855,8 @@
                 "tool_names": [
                   "lookup",
                   "unnamed_tool"
-                ]
+                ],
+                "warnings": []
               },
               "agent.host_runner.prepare.host_model": {
                 "host_model": true,
@@ -1869,7 +1870,8 @@
                   },
                   "tools": []
                 },
-                "tool_names": []
+                "tool_names": [],
+                "warnings": []
               }
             }
           }
@@ -7369,7 +7371,8 @@
               },
               "tools": []
             },
-            "tool_names": []
+            "tool_names": [],
+            "warnings": []
           },
           "host_runner_rust_model": {
             "host_model": false,
@@ -7383,7 +7386,8 @@
               },
               "tools": []
             },
-            "tool_names": []
+            "tool_names": [],
+            "warnings": []
           },
           "operation_tool_request": {
             "operation": "sandbox.read_file",
@@ -10282,7 +10286,6 @@
               "message": "Agent turn failed: boom",
               "data": {
                 "sessionId": "sess_1",
-                "type": "ValueError",
                 "code": "invalid_argument"
               }
             }
@@ -10295,7 +10298,6 @@
               "message": "Agent turn failed: plain failure",
               "data": {
                 "sessionId": "sess_1",
-                "type": "Error",
                 "code": "host_callback_failed"
               }
             }

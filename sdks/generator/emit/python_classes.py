@@ -377,9 +377,7 @@ class AgentStream:
     """One Rust pull stream of an agent run: synchronous iteration, asynchronous iteration (`next_async`), `result` and `close`."""
 
     def next(self) -> __EVENT__ | None:
-        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end (and after `close`)."""
-        if self._stream.closed:
-            return None
+        """Takes the next event (`agent.stream.advance`); the first call starts the run. None at the end."""
         response = self._client._call(_ops.AGENT_STREAM_ADVANCE, AgentStreamAdvanceRequest(stream=self._stream.id()), AgentStreamAdvanceResponse)
         self._ended = response.event is None
         return response.event
@@ -397,9 +395,7 @@ class AgentStream:
         return await asyncio.to_thread(self.request, n)
 
     def result(self) -> AgentRunResponse | None:
-        """Waits for the run and returns its response; None after an early stop (`agent.stream.result`) and after `close`."""
-        if self._stream.closed:
-            return None
+        """Waits for the run and returns its response; None after an early stop (`agent.stream.result`)."""
         value = self._client._call_value(_ops.AGENT_STREAM_RESULT, AgentStreamResultRequest(stream=self._stream.id())).get("result")
         return None if value is None else decode(AgentRunResponse, value)
 

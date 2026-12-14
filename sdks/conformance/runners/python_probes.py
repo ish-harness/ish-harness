@@ -959,9 +959,10 @@ def http_server_socket_results(case: dict) -> dict:
 def _http_server_socket_results(case: dict) -> dict:
     spec = case.get("socket") or {}
     defaults_server = open_socket_server(["run"], None)
-    defaults = host.to_json(defaults_server.address(typed(HttpServerAddressRequest, {})))
+    # The settings a server opened without options resolves to are Rust's (server.validate_bind), not the host's.
+    defaults = invoke("server.validate_bind", {})
     defaults_server.stop(typed(HttpServerStopRequest, {}))
-    server = open_socket_server(["run", "stream"], spec.get("options"))
+    server = open_socket_server(["run", "stream", "stream_next", "stream_close"], spec.get("options"))
     handle = server.handle_id()
     before = invoke("http_server.address", {"handle": handle})
     started = invoke("http_server.start", {"handle": handle})

@@ -526,8 +526,7 @@
         "title": "ISH abi.validate request payload",
         "type": "object",
         "required": [
-          "operation",
-          "payload"
+          "operation"
         ],
         "properties": {
           "operation": {
