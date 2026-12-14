@@ -25,6 +25,15 @@ public record OtelBuildSpanResponseAttributesItem(String key, OtelBuildSpanRespo
     this(key, value, Map.of());
   }
 
+  /**
+   * A copy of this OtelBuildSpanResponseAttributesItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public OtelBuildSpanResponseAttributesItem withExtra(Map<String, JsonNode> value) {
+    return new OtelBuildSpanResponseAttributesItem(this.key, this.value, value);
+  }
+
   static JsonNode encode(OtelBuildSpanResponseAttributesItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "key", value.key(), Json::str);

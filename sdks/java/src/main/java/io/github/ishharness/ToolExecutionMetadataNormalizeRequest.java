@@ -21,6 +21,15 @@ public record ToolExecutionMetadataNormalizeRequest(Optional<Map<String, JsonNod
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ToolExecutionMetadataNormalizeRequest with descriptor set. A tool descriptor carrying optional read_only, mutates and parallel_safe flags.
+   * @param value the new descriptor
+   * @return the copy
+   */
+  public ToolExecutionMetadataNormalizeRequest withDescriptor(Map<String, JsonNode> value) {
+    return new ToolExecutionMetadataNormalizeRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolExecutionMetadataNormalizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "descriptor", value.descriptor(), Json.mapOf(Json::same));

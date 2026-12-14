@@ -25,6 +25,33 @@ public record OtelProjectRequest(Optional<JsonNode> value, Optional<String> mode
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this OtelProjectRequest with value set.
+   * @param value the new value
+   * @return the copy
+   */
+  public OtelProjectRequest withValue(JsonNode value) {
+    return new OtelProjectRequest(Optional.ofNullable(value), this.mode, this.extra);
+  }
+
+  /**
+   * A copy of this OtelProjectRequest with mode set.
+   * @param value the new mode
+   * @return the copy
+   */
+  public OtelProjectRequest withMode(String value) {
+    return new OtelProjectRequest(this.value, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this OtelProjectRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public OtelProjectRequest withExtra(Map<String, JsonNode> value) {
+    return new OtelProjectRequest(this.value, this.mode, value);
+  }
+
   static JsonNode encode(OtelProjectRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "value", value.value(), Json::same);

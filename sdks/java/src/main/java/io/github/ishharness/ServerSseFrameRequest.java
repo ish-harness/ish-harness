@@ -28,6 +28,42 @@ public record ServerSseFrameRequest(Optional<String> eventType, Optional<JsonNod
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ServerSseFrameRequest with eventType set.
+   * @param value the new eventType
+   * @return the copy
+   */
+  public ServerSseFrameRequest withEventType(String value) {
+    return new ServerSseFrameRequest(Optional.ofNullable(value), this.data, this.comment, this.extra);
+  }
+
+  /**
+   * A copy of this ServerSseFrameRequest with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public ServerSseFrameRequest withData(JsonNode value) {
+    return new ServerSseFrameRequest(this.eventType, Optional.ofNullable(value), this.comment, this.extra);
+  }
+
+  /**
+   * A copy of this ServerSseFrameRequest with comment set. SSE comment payload for a keepalive frame; mutually exclusive with data and event_type.
+   * @param value the new comment
+   * @return the copy
+   */
+  public ServerSseFrameRequest withComment(String value) {
+    return new ServerSseFrameRequest(this.eventType, this.data, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ServerSseFrameRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ServerSseFrameRequest withExtra(Map<String, JsonNode> value) {
+    return new ServerSseFrameRequest(this.eventType, this.data, this.comment, value);
+  }
+
   static JsonNode encode(ServerSseFrameRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "event_type", value.eventType(), Json::str);

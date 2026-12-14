@@ -26,6 +26,42 @@ public record SubagentTaskFormatReportRequest(Optional<String> agent, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this SubagentTaskFormatReportRequest with agent set.
+   * @param value the new agent
+   * @return the copy
+   */
+  public SubagentTaskFormatReportRequest withAgent(String value) {
+    return new SubagentTaskFormatReportRequest(Optional.ofNullable(value), this.key, this.report, this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskFormatReportRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public SubagentTaskFormatReportRequest withKey(String value) {
+    return new SubagentTaskFormatReportRequest(this.agent, Optional.ofNullable(value), this.report, this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskFormatReportRequest with report set.
+   * @param value the new report
+   * @return the copy
+   */
+  public SubagentTaskFormatReportRequest withReport(String value) {
+    return new SubagentTaskFormatReportRequest(this.agent, this.key, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskFormatReportRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SubagentTaskFormatReportRequest withExtra(Map<String, JsonNode> value) {
+    return new SubagentTaskFormatReportRequest(this.agent, this.key, this.report, value);
+  }
+
   static JsonNode encode(SubagentTaskFormatReportRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "agent", value.agent(), Json::str);

@@ -21,6 +21,24 @@ public record PersistenceSpanListRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSpanListRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSpanListRequest withHandle(String value) {
+    return new PersistenceSpanListRequest(Optional.ofNullable(value), this.traceId);
+  }
+
+  /**
+   * A copy of this PersistenceSpanListRequest with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public PersistenceSpanListRequest withTraceId(String value) {
+    return new PersistenceSpanListRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSpanListRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

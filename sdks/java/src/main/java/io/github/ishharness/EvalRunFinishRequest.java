@@ -31,6 +31,87 @@ public record EvalRunFinishRequest(Optional<EvalRunFinishRequestStatus> status, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalRunFinishRequest with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public EvalRunFinishRequest withStatus(EvalRunFinishRequestStatus value) {
+    return new EvalRunFinishRequest(Optional.ofNullable(value), this.cases, this.captures, this.captureArtifact, this.captureInputs, this.handle, this.runId, this.runHandle, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishRequest with cases set.
+   * @param value the new cases
+   * @return the copy
+   */
+  public EvalRunFinishRequest withCases(List<Map<String, JsonNode>> value) {
+    return new EvalRunFinishRequest(this.status, Optional.ofNullable(value), this.captures, this.captureArtifact, this.captureInputs, this.handle, this.runId, this.runHandle, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishRequest with captures set.
+   * @param value the new captures
+   * @return the copy
+   */
+  public EvalRunFinishRequest withCaptures(List<Map<String, JsonNode>> value) {
+    return new EvalRunFinishRequest(this.status, this.cases, Optional.ofNullable(value), this.captureArtifact, this.captureInputs, this.handle, this.runId, this.runHandle, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishRequest with captureArtifact set.
+   * @param value the new captureArtifact
+   * @return the copy
+   */
+  public EvalRunFinishRequest withCaptureArtifact(Boolean value) {
+    return new EvalRunFinishRequest(this.status, this.cases, this.captures, Optional.ofNullable(value), this.captureInputs, this.handle, this.runId, this.runHandle, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishRequest with captureInputs set.
+   * @param value the new captureInputs
+   * @return the copy
+   */
+  public EvalRunFinishRequest withCaptureInputs(Boolean value) {
+    return new EvalRunFinishRequest(this.status, this.cases, this.captures, this.captureArtifact, Optional.ofNullable(value), this.handle, this.runId, this.runHandle, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EvalRunFinishRequest withHandle(String value) {
+    return new EvalRunFinishRequest(this.status, this.cases, this.captures, this.captureArtifact, this.captureInputs, Optional.ofNullable(value), this.runId, this.runHandle, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishRequest with runId set.
+   * @param value the new runId
+   * @return the copy
+   */
+  public EvalRunFinishRequest withRunId(String value) {
+    return new EvalRunFinishRequest(this.status, this.cases, this.captures, this.captureArtifact, this.captureInputs, this.handle, Optional.ofNullable(value), this.runHandle, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishRequest with runHandle set.
+   * @param value the new runHandle
+   * @return the copy
+   */
+  public EvalRunFinishRequest withRunHandle(String value) {
+    return new EvalRunFinishRequest(this.status, this.cases, this.captures, this.captureArtifact, this.captureInputs, this.handle, this.runId, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalRunFinishRequest withExtra(Map<String, JsonNode> value) {
+    return new EvalRunFinishRequest(this.status, this.cases, this.captures, this.captureArtifact, this.captureInputs, this.handle, this.runId, this.runHandle, value);
+  }
+
   static JsonNode encode(EvalRunFinishRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "status", value.status(), EvalRunFinishRequestStatus::encode);

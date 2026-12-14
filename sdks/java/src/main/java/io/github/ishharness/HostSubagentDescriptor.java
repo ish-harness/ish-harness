@@ -25,6 +25,42 @@ public record HostSubagentDescriptor(Optional<String> name, Optional<String> des
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostSubagentDescriptor with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public HostSubagentDescriptor withName(String value) {
+    return new HostSubagentDescriptor(Optional.ofNullable(value), this.description, this.returnDirect, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this HostSubagentDescriptor with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public HostSubagentDescriptor withDescription(String value) {
+    return new HostSubagentDescriptor(this.name, Optional.ofNullable(value), this.returnDirect, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this HostSubagentDescriptor with returnDirect set. Return the child's result as the final answer. Applies when exactly one host subagent is declared.
+   * @param value the new returnDirect
+   * @return the copy
+   */
+  public HostSubagentDescriptor withReturnDirect(Boolean value) {
+    return new HostSubagentDescriptor(this.name, this.description, Optional.ofNullable(value), this.requiresApproval);
+  }
+
+  /**
+   * A copy of this HostSubagentDescriptor with requiresApproval set. Any child that requires approval makes the whole `task` tool require approval.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public HostSubagentDescriptor withRequiresApproval(Boolean value) {
+    return new HostSubagentDescriptor(this.name, this.description, this.returnDirect, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostSubagentDescriptor value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

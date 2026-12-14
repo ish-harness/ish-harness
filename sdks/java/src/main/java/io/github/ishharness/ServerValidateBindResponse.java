@@ -45,6 +45,24 @@ public record ServerValidateBindResponse(JsonNode allowed, Double requestTimeout
     this(allowed, requestTimeoutSeconds, maxBodyBytes, host, port, Optional.empty(), Optional.empty(), handlerTimeoutMs, handlerDeadlineMs, keepaliveSeconds);
   }
 
+  /**
+   * A copy of this ServerValidateBindResponse with publicBaseUrl set. Null when absent or empty.
+   * @param value the new publicBaseUrl
+   * @return the copy
+   */
+  public ServerValidateBindResponse withPublicBaseUrl(String value) {
+    return new ServerValidateBindResponse(this.allowed, this.requestTimeoutSeconds, this.maxBodyBytes, this.host, this.port, Optional.ofNullable(value), this.webhookUrl, this.handlerTimeoutMs, this.handlerDeadlineMs, this.keepaliveSeconds);
+  }
+
+  /**
+   * A copy of this ServerValidateBindResponse with webhookUrl set. Null when absent or empty.
+   * @param value the new webhookUrl
+   * @return the copy
+   */
+  public ServerValidateBindResponse withWebhookUrl(String value) {
+    return new ServerValidateBindResponse(this.allowed, this.requestTimeoutSeconds, this.maxBodyBytes, this.host, this.port, this.publicBaseUrl, Optional.ofNullable(value), this.handlerTimeoutMs, this.handlerDeadlineMs, this.keepaliveSeconds);
+  }
+
   static JsonNode encode(ServerValidateBindResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "allowed", value.allowed(), Json::same);

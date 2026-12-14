@@ -21,6 +21,24 @@ public record ConditionalBranch(Optional<Condition> when, Optional<String> to) {
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ConditionalBranch with when set.
+   * @param value the new when
+   * @return the copy
+   */
+  public ConditionalBranch withWhen(Condition value) {
+    return new ConditionalBranch(Optional.ofNullable(value), this.to);
+  }
+
+  /**
+   * A copy of this ConditionalBranch with to set.
+   * @param value the new to
+   * @return the copy
+   */
+  public ConditionalBranch withTo(String value) {
+    return new ConditionalBranch(this.when, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ConditionalBranch value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "when", value.when(), Unions::encodeCondition);

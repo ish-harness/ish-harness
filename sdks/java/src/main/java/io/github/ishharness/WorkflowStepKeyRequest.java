@@ -23,6 +23,33 @@ public record WorkflowStepKeyRequest(Optional<String> stepName, Optional<Long> p
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowStepKeyRequest with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public WorkflowStepKeyRequest withStepName(String value) {
+    return new WorkflowStepKeyRequest(Optional.ofNullable(value), this.position, this.input);
+  }
+
+  /**
+   * A copy of this WorkflowStepKeyRequest with position set.
+   * @param value the new position
+   * @return the copy
+   */
+  public WorkflowStepKeyRequest withPosition(Long value) {
+    return new WorkflowStepKeyRequest(this.stepName, Optional.ofNullable(value), this.input);
+  }
+
+  /**
+   * A copy of this WorkflowStepKeyRequest with input set. Step input (any JSON; null when absent)
+   * @param value the new input
+   * @return the copy
+   */
+  public WorkflowStepKeyRequest withInput(JsonNode value) {
+    return new WorkflowStepKeyRequest(this.stepName, this.position, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowStepKeyRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "step_name", value.stepName(), Json::str);

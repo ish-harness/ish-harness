@@ -28,6 +28,60 @@ public record SkillsGetRequest(Optional<String> handle, Optional<String> name, O
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsGetRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsGetRequest withHandle(String value) {
+    return new SkillsGetRequest(Optional.ofNullable(value), this.name, this.filePath, this.includeDirectory, this.skillDir, this.record);
+  }
+
+  /**
+   * A copy of this SkillsGetRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public SkillsGetRequest withName(String value) {
+    return new SkillsGetRequest(this.handle, Optional.ofNullable(value), this.filePath, this.includeDirectory, this.skillDir, this.record);
+  }
+
+  /**
+   * A copy of this SkillsGetRequest with filePath set. Optional relative path to a reference file in the named skill
+   * @param value the new filePath
+   * @return the copy
+   */
+  public SkillsGetRequest withFilePath(String value) {
+    return new SkillsGetRequest(this.handle, this.name, Optional.ofNullable(value), this.includeDirectory, this.skillDir, this.record);
+  }
+
+  /**
+   * A copy of this SkillsGetRequest with includeDirectory set. Include the discovered skill directory for host-only adapters.
+   * @param value the new includeDirectory
+   * @return the copy
+   */
+  public SkillsGetRequest withIncludeDirectory(Boolean value) {
+    return new SkillsGetRequest(this.handle, this.name, this.filePath, Optional.ofNullable(value), this.skillDir, this.record);
+  }
+
+  /**
+   * A copy of this SkillsGetRequest with skillDir set.
+   * @param value the new skillDir
+   * @return the copy
+   */
+  public SkillsGetRequest withSkillDir(String value) {
+    return new SkillsGetRequest(this.handle, this.name, this.filePath, this.includeDirectory, Optional.ofNullable(value), this.record);
+  }
+
+  /**
+   * A copy of this SkillsGetRequest with record set. Also return `record`: the named skill as a {name, description, content, directory} record, null when the catalog does not hold it.
+   * @param value the new record
+   * @return the copy
+   */
+  public SkillsGetRequest withRecord(Boolean value) {
+    return new SkillsGetRequest(this.handle, this.name, this.filePath, this.includeDirectory, this.skillDir, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsGetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

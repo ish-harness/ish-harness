@@ -16,7 +16,10 @@ ALLOWED below, kept small and explicit:
   java-default Java has no default parameters: a method declared with a trailing-parameter prefix overload
                (`f()` and `f(request)`) is one method whose trailing parameters are optional.
   construction a type is built by `__init__` / `constructor` / `NewX` / constructors / Rust `X::new`; a value type by the language's
-               literal syntax.
+               literal syntax; a Java record sets a member by name with `with<Field>`: a method of the record whose `<Field>` is one of
+               the record's own components, that takes exactly that component's type (an Optional<T> component takes a T) and returns
+               the record, is construction by name (Python keyword arguments, C# object initializers). A `withX` of any other shape
+               (another name, another type, another result) is not construction and stays a finding.
   protocol     the language's own object protocol is not a feature: Python dunders other than the mapped ones, Java
                `equals`/`hashCode`/`toString`, Go `Error/Unwrap/Is/As/MarshalJSON/UnmarshalJSON`, C# operators and
                `Equals/GetHashCode/ToString/Deconstruct/PrintMembers`. Iteration, async iteration and release are mapped to
@@ -48,7 +51,8 @@ ALLOWED = {
     "numbers": "TypeScript number stands for int and float",
     "go-errors": "Go (T, error) is T; a bare error result is void",
     "java-default": "Java trailing-parameter prefix overloads are one method with optional trailing parameters",
-    "construction": "__init__/constructor/NewX/constructors/Rust X::new are construction, not API",
+    "construction": "__init__/constructor/NewX/constructors/Rust X::new are construction, not API; so is a Java record's with<Field>(T) -> the record, "
+                    "for a component <Field> of that record (construction by name, as Python keyword arguments and C# object initializers)",
     "protocol": "language object protocol members (PROTOCOL_MAP, INTRINSIC) are not features",
 }
 
@@ -374,6 +378,16 @@ class Model:
         k = self.canon.type_key(name)
         return self.types.setdefault(k, TypeInfo(k, name))
 
+    def is_with(self, d, components: dict[str, dict[str, str]]) -> bool:
+        """Java construction by name: `with<Field>` on a record whose component `<Field>` it sets (see ALLOWED["construction"])."""
+        m = re.match(r"^with([A-Z]\w*)$", d.name) if d.kind == "method" and d.owner and not d.static else None
+        if not m or len(d.params) != 1:
+            return False
+        owner = self.canon.type_key(d.owner)
+        field_type = components.get(owner, {}).get(key(m.group(1)))
+        return field_type is not None and self.canon.cat(d.params[0].type)[0] == field_type \
+            and self.canon.type_key(d.ret.strip()) == owner
+
     def build(self) -> None:
         sdk = self.sdk
         canon = self.canon
@@ -387,7 +401,14 @@ class Model:
                 t = self.type_for(d.name)  # a Python handler type is a Callable alias
                 t.kind, t.decl = "func", d
                 t.raw.append(d.raw)
+        components: dict[str, dict[str, str]] = {}  # Java: record -> {component key: its canonical type}
+        if sdk == "java":
+            for d in self.decls:
+                if d.kind == "field" and d.owner and self.type_for(d.owner).kind == "record" and not d.static:
+                    components.setdefault(canon.type_key(d.owner), {})[key(d.name)] = canon.cat(d.ret)[0]
         for d in self.decls:
+            if sdk == "java" and self.is_with(d, components):
+                continue
             if d.kind in ("type", "skip", "?", "embedded") or (sdk == "python" and d.kind == "const" and re.match(r"^(typing\.)?Callable\b", d.ret)):
                 if d.kind == "embedded" and d.owner:
                     self.type_for(d.owner).bases.append(canon.type_key(d.name))

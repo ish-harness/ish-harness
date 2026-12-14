@@ -42,6 +42,204 @@ public record HostPersistenceRequest(Optional<HostPersistenceRequestHook> hook, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostPersistenceRequest with hook set.
+   * @param value the new hook
+   * @return the copy
+   */
+  public HostPersistenceRequest withHook(HostPersistenceRequestHook value) {
+    return new HostPersistenceRequest(Optional.ofNullable(value), this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public HostPersistenceRequest withTraceId(String value) {
+    return new HostPersistenceRequest(this.hook, Optional.ofNullable(value), this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public HostPersistenceRequest withAgentName(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, Optional.ofNullable(value), this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with inputPrompt set.
+   * @param value the new inputPrompt
+   * @return the copy
+   */
+  public HostPersistenceRequest withInputPrompt(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, Optional.ofNullable(value), this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with startTime set.
+   * @param value the new startTime
+   * @return the copy
+   */
+  public HostPersistenceRequest withStartTime(Double value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, Optional.ofNullable(value), this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with sessionId set.
+   * @param value the new sessionId
+   * @return the copy
+   */
+  public HostPersistenceRequest withSessionId(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, Optional.ofNullable(value), this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with spanId set.
+   * @param value the new spanId
+   * @return the copy
+   */
+  public HostPersistenceRequest withSpanId(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, Optional.ofNullable(value), this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with parentSpanId set.
+   * @param value the new parentSpanId
+   * @return the copy
+   */
+  public HostPersistenceRequest withParentSpanId(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, Optional.ofNullable(value), this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with entityType set.
+   * @param value the new entityType
+   * @return the copy
+   */
+  public HostPersistenceRequest withEntityType(HostPersistenceRequestEntityType value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, Optional.ofNullable(value), this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with entityName set.
+   * @param value the new entityName
+   * @return the copy
+   */
+  public HostPersistenceRequest withEntityName(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, Optional.ofNullable(value), this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with inputPayload set.
+   * @param value the new inputPayload
+   * @return the copy
+   */
+  public HostPersistenceRequest withInputPayload(Map<String, JsonNode> value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, Optional.ofNullable(value), this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with outputPayload set.
+   * @param value the new outputPayload
+   * @return the copy
+   */
+  public HostPersistenceRequest withOutputPayload(Map<String, JsonNode> value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, Optional.ofNullable(value), this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with outputResponse set.
+   * @param value the new outputResponse
+   * @return the copy
+   */
+  public HostPersistenceRequest withOutputResponse(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, Optional.ofNullable(value), this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public HostPersistenceRequest withError(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, Optional.ofNullable(value), this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public HostPersistenceRequest withStatus(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, Optional.ofNullable(value), this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with endTime set.
+   * @param value the new endTime
+   * @return the copy
+   */
+  public HostPersistenceRequest withEndTime(Double value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, Optional.ofNullable(value), this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with durationMs set.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public HostPersistenceRequest withDurationMs(Double value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, Optional.ofNullable(value), this.role, this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with role set.
+   * @param value the new role
+   * @return the copy
+   */
+  public HostPersistenceRequest withRole(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, Optional.ofNullable(value), this.content, this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public HostPersistenceRequest withContent(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, Optional.ofNullable(value), this.toolCalls, this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with toolCalls set.
+   * @param value the new toolCalls
+   * @return the copy
+   */
+  public HostPersistenceRequest withToolCalls(List<Map<String, JsonNode>> value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, Optional.ofNullable(value), this.toolCallId, this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with toolCallId set.
+   * @param value the new toolCallId
+   * @return the copy
+   */
+  public HostPersistenceRequest withToolCallId(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, Optional.ofNullable(value), this.name);
+  }
+
+  /**
+   * A copy of this HostPersistenceRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public HostPersistenceRequest withName(String value) {
+    return new HostPersistenceRequest(this.hook, this.traceId, this.agentName, this.inputPrompt, this.startTime, this.sessionId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.inputPayload, this.outputPayload, this.outputResponse, this.error, this.status, this.endTime, this.durationMs, this.role, this.content, this.toolCalls, this.toolCallId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostPersistenceRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "hook", value.hook(), HostPersistenceRequestHook::encode);

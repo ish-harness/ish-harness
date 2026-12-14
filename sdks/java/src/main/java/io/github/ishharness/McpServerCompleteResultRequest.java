@@ -34,6 +34,114 @@ public record McpServerCompleteResultRequest(Optional<JsonNode> id, Optional<Jso
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerCompleteResultRequest with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withId(JsonNode value) {
+    return new McpServerCompleteResultRequest(Optional.ofNullable(value), this.result, this.modern, this.serverName, this.serverVersion, this.cacheable, this.kind, this.resourceUri, this.promptDescription, this.action, this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withResult(JsonNode value) {
+    return new McpServerCompleteResultRequest(this.id, Optional.ofNullable(value), this.modern, this.serverName, this.serverVersion, this.cacheable, this.kind, this.resourceUri, this.promptDescription, this.action, this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with modern set.
+   * @param value the new modern
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withModern(Boolean value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, Optional.ofNullable(value), this.serverName, this.serverVersion, this.cacheable, this.kind, this.resourceUri, this.promptDescription, this.action, this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with serverName set. Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+   * @param value the new serverName
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withServerName(String value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, this.modern, Optional.ofNullable(value), this.serverVersion, this.cacheable, this.kind, this.resourceUri, this.promptDescription, this.action, this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with serverVersion set. Server version in the initialize result; omitted, null or empty selects the ISH core version.
+   * @param value the new serverVersion
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withServerVersion(String value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, this.modern, this.serverName, Optional.ofNullable(value), this.cacheable, this.kind, this.resourceUri, this.promptDescription, this.action, this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with cacheable set.
+   * @param value the new cacheable
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withCacheable(Boolean value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, this.modern, this.serverName, this.serverVersion, Optional.ofNullable(value), this.kind, this.resourceUri, this.promptDescription, this.action, this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with kind set.
+   * @param value the new kind
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withKind(McpServerCompleteResultRequestKind value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, this.modern, this.serverName, this.serverVersion, this.cacheable, Optional.ofNullable(value), this.resourceUri, this.promptDescription, this.action, this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with resourceUri set.
+   * @param value the new resourceUri
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withResourceUri(String value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, this.modern, this.serverName, this.serverVersion, this.cacheable, this.kind, Optional.ofNullable(value), this.promptDescription, this.action, this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with promptDescription set.
+   * @param value the new promptDescription
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withPromptDescription(String value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, this.modern, this.serverName, this.serverVersion, this.cacheable, this.kind, this.resourceUri, Optional.ofNullable(value), this.action, this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with action set. Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response contract.
+   * @param value the new action
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withAction(McpServerCompleteResultRequestAction value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, this.modern, this.serverName, this.serverVersion, this.cacheable, this.kind, this.resourceUri, this.promptDescription, Optional.ofNullable(value), this.callbackError, this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with callbackError set.
+   * @param value the new callbackError
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withCallbackError(Boolean value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, this.modern, this.serverName, this.serverVersion, this.cacheable, this.kind, this.resourceUri, this.promptDescription, this.action, Optional.ofNullable(value), this.callbackErrorMessage);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequest with callbackErrorMessage set.
+   * @param value the new callbackErrorMessage
+   * @return the copy
+   */
+  public McpServerCompleteResultRequest withCallbackErrorMessage(String value) {
+    return new McpServerCompleteResultRequest(this.id, this.result, this.modern, this.serverName, this.serverVersion, this.cacheable, this.kind, this.resourceUri, this.promptDescription, this.action, this.callbackError, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerCompleteResultRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::same);

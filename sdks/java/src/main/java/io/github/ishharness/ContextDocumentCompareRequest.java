@@ -23,6 +23,42 @@ public record ContextDocumentCompareRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextDocumentCompareRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextDocumentCompareRequest withHandle(String value) {
+    return new ContextDocumentCompareRequest(Optional.ofNullable(value), this.key, this.queries, this.limitEach);
+  }
+
+  /**
+   * A copy of this ContextDocumentCompareRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextDocumentCompareRequest withKey(String value) {
+    return new ContextDocumentCompareRequest(this.handle, Optional.ofNullable(value), this.queries, this.limitEach);
+  }
+
+  /**
+   * A copy of this ContextDocumentCompareRequest with queries set.
+   * @param value the new queries
+   * @return the copy
+   */
+  public ContextDocumentCompareRequest withQueries(List<ContextDocumentCompareRequestQueriesItem> value) {
+    return new ContextDocumentCompareRequest(this.handle, this.key, Optional.ofNullable(value), this.limitEach);
+  }
+
+  /**
+   * A copy of this ContextDocumentCompareRequest with limitEach set.
+   * @param value the new limitEach
+   * @return the copy
+   */
+  public ContextDocumentCompareRequest withLimitEach(Long value) {
+    return new ContextDocumentCompareRequest(this.handle, this.key, this.queries, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextDocumentCompareRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

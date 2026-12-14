@@ -21,6 +21,24 @@ public record ContextFormatHostEntriesRequest(Optional<String> prompt, Optional<
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextFormatHostEntriesRequest with prompt set.
+   * @param value the new prompt
+   * @return the copy
+   */
+  public ContextFormatHostEntriesRequest withPrompt(String value) {
+    return new ContextFormatHostEntriesRequest(Optional.ofNullable(value), this.entries);
+  }
+
+  /**
+   * A copy of this ContextFormatHostEntriesRequest with entries set.
+   * @param value the new entries
+   * @return the copy
+   */
+  public ContextFormatHostEntriesRequest withEntries(List<ContextFormatHostEntriesRequestEntriesItem> value) {
+    return new ContextFormatHostEntriesRequest(this.prompt, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextFormatHostEntriesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "prompt", value.prompt(), Json::str);

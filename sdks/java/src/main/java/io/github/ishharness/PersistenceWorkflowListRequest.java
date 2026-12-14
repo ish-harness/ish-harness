@@ -23,6 +23,24 @@ public record PersistenceWorkflowListRequest(Optional<String> handle, Optional<L
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceWorkflowListRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceWorkflowListRequest withHandle(String value) {
+    return new PersistenceWorkflowListRequest(Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this PersistenceWorkflowListRequest with limit set. Maximum rows to return
+   * @param value the new limit
+   * @return the copy
+   */
+  public PersistenceWorkflowListRequest withLimit(Long value) {
+    return new PersistenceWorkflowListRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceWorkflowListRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

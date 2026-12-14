@@ -24,6 +24,15 @@ public record ToolFromDescriptorsResponseToolsItem(String name, Map<String, Json
     this(name, Map.of());
   }
 
+  /**
+   * A copy of this ToolFromDescriptorsResponseToolsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ToolFromDescriptorsResponseToolsItem withExtra(Map<String, JsonNode> value) {
+    return new ToolFromDescriptorsResponseToolsItem(this.name, value);
+  }
+
   static JsonNode encode(ToolFromDescriptorsResponseToolsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

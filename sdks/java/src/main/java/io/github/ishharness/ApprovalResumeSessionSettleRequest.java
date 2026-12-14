@@ -29,6 +29,87 @@ public record ApprovalResumeSessionSettleRequest(Optional<String> handle, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeSessionSettleRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleRequest withHandle(String value) {
+    return new ApprovalResumeSessionSettleRequest(Optional.ofNullable(value), this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleRequest with outcome set.
+   * @param value the new outcome
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleRequest withOutcome(ApprovalResumeSessionSettleRequestOutcome value) {
+    return new ApprovalResumeSessionSettleRequest(this.handle, Optional.ofNullable(value), this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleRequest withHistory(List<JsonNode> value) {
+    return new ApprovalResumeSessionSettleRequest(this.handle, this.outcome, Optional.ofNullable(value), this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleRequest withAction(Map<String, JsonNode> value) {
+    return new ApprovalResumeSessionSettleRequest(this.handle, this.outcome, this.history, Optional.ofNullable(value), this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleRequest with previousSnapshotId set.
+   * @param value the new previousSnapshotId
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleRequest withPreviousSnapshotId(String value) {
+    return new ApprovalResumeSessionSettleRequest(this.handle, this.outcome, this.history, this.action, Optional.ofNullable(value), this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleRequest with nextSnapshotId set.
+   * @param value the new nextSnapshotId
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleRequest withNextSnapshotId(String value) {
+    return new ApprovalResumeSessionSettleRequest(this.handle, this.outcome, this.history, this.action, this.previousSnapshotId, Optional.ofNullable(value), this.traceId, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleRequest with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleRequest withTraceId(String value) {
+    return new ApprovalResumeSessionSettleRequest(this.handle, this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, Optional.ofNullable(value), this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleRequest with sourceData set.
+   * @param value the new sourceData
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleRequest withSourceData(Map<String, JsonNode> value) {
+    return new ApprovalResumeSessionSettleRequest(this.handle, this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, Optional.ofNullable(value), this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleRequest with inheritedSourceData set.
+   * @param value the new inheritedSourceData
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleRequest withInheritedSourceData(Map<String, JsonNode> value) {
+    return new ApprovalResumeSessionSettleRequest(this.handle, this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeSessionSettleRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

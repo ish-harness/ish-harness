@@ -21,6 +21,24 @@ public record GuardrailCreateRequest(Optional<List<String>> deniedCommands, Opti
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this GuardrailCreateRequest with deniedCommands set.
+   * @param value the new deniedCommands
+   * @return the copy
+   */
+  public GuardrailCreateRequest withDeniedCommands(List<String> value) {
+    return new GuardrailCreateRequest(Optional.ofNullable(value), this.blockedKeywords);
+  }
+
+  /**
+   * A copy of this GuardrailCreateRequest with blockedKeywords set.
+   * @param value the new blockedKeywords
+   * @return the copy
+   */
+  public GuardrailCreateRequest withBlockedKeywords(List<String> value) {
+    return new GuardrailCreateRequest(this.deniedCommands, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(GuardrailCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "denied_commands", value.deniedCommands(), Json.listOf(Json::str));

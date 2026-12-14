@@ -33,6 +33,123 @@ public record ModelResponse(Optional<String> content, Optional<List<ToolCall>> t
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ModelResponse with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public ModelResponse withContent(String value) {
+    return new ModelResponse(Optional.ofNullable(value), this.toolCalls, this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, this.totalTokens, this.latencyMs, this.provider, this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with toolCalls set.
+   * @param value the new toolCalls
+   * @return the copy
+   */
+  public ModelResponse withToolCalls(List<ToolCall> value) {
+    return new ModelResponse(this.content, Optional.ofNullable(value), this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, this.totalTokens, this.latencyMs, this.provider, this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with promptTokens set.
+   * @param value the new promptTokens
+   * @return the copy
+   */
+  public ModelResponse withPromptTokens(Long value) {
+    return new ModelResponse(this.content, this.toolCalls, Optional.ofNullable(value), this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, this.totalTokens, this.latencyMs, this.provider, this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with cachedPromptTokens set.
+   * @param value the new cachedPromptTokens
+   * @return the copy
+   */
+  public ModelResponse withCachedPromptTokens(Long value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, Optional.ofNullable(value), this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, this.totalTokens, this.latencyMs, this.provider, this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with cacheWriteTokens set.
+   * @param value the new cacheWriteTokens
+   * @return the copy
+   */
+  public ModelResponse withCacheWriteTokens(Long value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, this.cachedPromptTokens, Optional.ofNullable(value), this.completionTokens, this.reasoningTokens, this.totalTokens, this.latencyMs, this.provider, this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with completionTokens set.
+   * @param value the new completionTokens
+   * @return the copy
+   */
+  public ModelResponse withCompletionTokens(Long value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, Optional.ofNullable(value), this.reasoningTokens, this.totalTokens, this.latencyMs, this.provider, this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with reasoningTokens set.
+   * @param value the new reasoningTokens
+   * @return the copy
+   */
+  public ModelResponse withReasoningTokens(Long value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, Optional.ofNullable(value), this.totalTokens, this.latencyMs, this.provider, this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with totalTokens set.
+   * @param value the new totalTokens
+   * @return the copy
+   */
+  public ModelResponse withTotalTokens(Long value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, Optional.ofNullable(value), this.latencyMs, this.provider, this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with latencyMs set.
+   * @param value the new latencyMs
+   * @return the copy
+   */
+  public ModelResponse withLatencyMs(Double value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, this.totalTokens, Optional.ofNullable(value), this.provider, this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with provider set.
+   * @param value the new provider
+   * @return the copy
+   */
+  public ModelResponse withProvider(String value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, this.totalTokens, this.latencyMs, Optional.ofNullable(value), this.model, this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with model set.
+   * @param value the new model
+   * @return the copy
+   */
+  public ModelResponse withModel(String value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, this.totalTokens, this.latencyMs, this.provider, Optional.ofNullable(value), this.estimatedCostUsd, this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with estimatedCostUsd set.
+   * @param value the new estimatedCostUsd
+   * @return the copy
+   */
+  public ModelResponse withEstimatedCostUsd(Double value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, this.totalTokens, this.latencyMs, this.provider, this.model, Optional.ofNullable(value), this.costRateProvenance);
+  }
+
+  /**
+   * A copy of this ModelResponse with costRateProvenance set.
+   * @param value the new costRateProvenance
+   * @return the copy
+   */
+  public ModelResponse withCostRateProvenance(Map<String, JsonNode> value) {
+    return new ModelResponse(this.content, this.toolCalls, this.promptTokens, this.cachedPromptTokens, this.cacheWriteTokens, this.completionTokens, this.reasoningTokens, this.totalTokens, this.latencyMs, this.provider, this.model, this.estimatedCostUsd, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "content", value.content(), Json::str);

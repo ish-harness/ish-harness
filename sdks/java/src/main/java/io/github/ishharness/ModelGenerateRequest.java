@@ -27,6 +27,42 @@ public record ModelGenerateRequest(Optional<Map<String, JsonNode>> model, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ModelGenerateRequest with model set. Model configuration exactly as agent.run reads it (provider, model, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...).
+   * @param value the new model
+   * @return the copy
+   */
+  public ModelGenerateRequest withModel(Map<String, JsonNode> value) {
+    return new ModelGenerateRequest(Optional.ofNullable(value), this.messages, this.tools, this.timeout);
+  }
+
+  /**
+   * A copy of this ModelGenerateRequest with messages set. Chat messages to send.
+   * @param value the new messages
+   * @return the copy
+   */
+  public ModelGenerateRequest withMessages(List<Map<String, JsonNode>> value) {
+    return new ModelGenerateRequest(this.model, Optional.ofNullable(value), this.tools, this.timeout);
+  }
+
+  /**
+   * A copy of this ModelGenerateRequest with tools set. Tool schemas offered to the model.
+   * @param value the new tools
+   * @return the copy
+   */
+  public ModelGenerateRequest withTools(List<Map<String, JsonNode>> value) {
+    return new ModelGenerateRequest(this.model, this.messages, Optional.ofNullable(value), this.timeout);
+  }
+
+  /**
+   * A copy of this ModelGenerateRequest with timeout set. Request timeout in seconds; overrides a single provider's timeout.
+   * @param value the new timeout
+   * @return the copy
+   */
+  public ModelGenerateRequest withTimeout(Double value) {
+    return new ModelGenerateRequest(this.model, this.messages, this.tools, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelGenerateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "model", value.model(), Json.mapOf(Json::same));

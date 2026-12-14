@@ -24,6 +24,24 @@ public record AsyncJobsGetResponse(Optional<AsyncJobsGetResponseJob> job, Map<St
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobsGetResponse with job set.
+   * @param value the new job
+   * @return the copy
+   */
+  public AsyncJobsGetResponse withJob(AsyncJobsGetResponseJob value) {
+    return new AsyncJobsGetResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobsGetResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobsGetResponse withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobsGetResponse(this.job, value);
+  }
+
   static JsonNode encode(AsyncJobsGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "job", value.job(), AsyncJobsGetResponseJob::encode);

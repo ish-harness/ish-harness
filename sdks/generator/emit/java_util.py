@@ -54,7 +54,9 @@ def _esc(text: str) -> str:
 def constructors(name: str, comps: list[tuple[str, str, str, str | None]], indent: str = "  ") -> str:
     """The plain constructors of a generated record: the canonical one (every component, in declared order) and, when some
     component is optional, one that takes only the required components and sets each optional one to its empty value.
-    `comps` holds (type, name, doc, empty): `empty` is None for a required component, else the Java expression of its empty value."""
+    `comps` holds (type, name, doc, empty): `empty` is None for a required component, else the Java expression of its empty value.
+    Each optional component also gets `withX(value)`, a copy of the record with that one component set: construction by name, as
+    Python keyword arguments and C# object initializers do. An Optional<T> component takes a T; a list or map component takes itself."""
     def block(summary: str, shown: list[tuple[str, str, str, str | None]]) -> str:
         lines = [f"{indent}/**", f"{indent} * {_esc(summary)}"]
         lines += [f"{indent} * @param {n} {_esc(d)}" for _, n, d, _ in shown if _esc(d)]
@@ -70,4 +72,15 @@ def constructors(name: str, comps: list[tuple[str, str, str, str | None]], inden
         what = "only its required members; every optional member is absent" if required else "no member set: every member is absent"
         out += (f"\n{block(f'A {name} with {what}.', required)}{indent}public {name}({', '.join(f'{t} {n}' for t, n, _, _ in required)}) {{\n"
                 f"{indent}  this({args});\n{indent}}}\n")
+    for t, n, d, e in comps:
+        if e is None:
+            continue
+        inner = t[len("Optional<"):-1] if t.startswith("Optional<") else None
+        param, value = (inner, "Optional.ofNullable(value)") if inner is not None else (t, "value")
+        args = ", ".join(value if m == n else f"this.{m}" for _, m, _, _ in comps)
+        method = "with" + n.rstrip("_")[:1].upper() + n.rstrip("_")[1:]
+        doc = _esc(d)
+        out += (f"\n{indent}/**\n{indent} * A copy of this {name} with {n} set." + (f" {doc}" if doc else "") + f"\n{indent} * @param value the new {n}\n"
+                f"{indent} * @return the copy\n{indent} */\n{indent}public {name} {method}({param} value) {{\n"
+                f"{indent}  return new {name}({args});\n{indent}}}\n")
     return out

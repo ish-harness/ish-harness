@@ -29,6 +29,60 @@ public record PersistenceIntentUpdateRequest(Optional<String> handle, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceIntentUpdateRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceIntentUpdateRequest withHandle(String value) {
+    return new PersistenceIntentUpdateRequest(Optional.ofNullable(value), this.intentId, this.status, this.resultJson, this.result, this.error);
+  }
+
+  /**
+   * A copy of this PersistenceIntentUpdateRequest with intentId set.
+   * @param value the new intentId
+   * @return the copy
+   */
+  public PersistenceIntentUpdateRequest withIntentId(String value) {
+    return new PersistenceIntentUpdateRequest(this.handle, Optional.ofNullable(value), this.status, this.resultJson, this.result, this.error);
+  }
+
+  /**
+   * A copy of this PersistenceIntentUpdateRequest with status set. Unknown strings map to ManualReconciliationRequired
+   * @param value the new status
+   * @return the copy
+   */
+  public PersistenceIntentUpdateRequest withStatus(PersistenceIntentUpdateRequestStatus value) {
+    return new PersistenceIntentUpdateRequest(this.handle, this.intentId, Optional.ofNullable(value), this.resultJson, this.result, this.error);
+  }
+
+  /**
+   * A copy of this PersistenceIntentUpdateRequest with resultJson set. Preferred over `result`
+   * @param value the new resultJson
+   * @return the copy
+   */
+  public PersistenceIntentUpdateRequest withResultJson(String value) {
+    return new PersistenceIntentUpdateRequest(this.handle, this.intentId, this.status, Optional.ofNullable(value), this.result, this.error);
+  }
+
+  /**
+   * A copy of this PersistenceIntentUpdateRequest with result set. Any JSON value, stored JSON-encoded when result_json is absent
+   * @param value the new result
+   * @return the copy
+   */
+  public PersistenceIntentUpdateRequest withResult(JsonNode value) {
+    return new PersistenceIntentUpdateRequest(this.handle, this.intentId, this.status, this.resultJson, Optional.ofNullable(value), this.error);
+  }
+
+  /**
+   * A copy of this PersistenceIntentUpdateRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public PersistenceIntentUpdateRequest withError(String value) {
+    return new PersistenceIntentUpdateRequest(this.handle, this.intentId, this.status, this.resultJson, this.result, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceIntentUpdateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

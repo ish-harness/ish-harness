@@ -26,6 +26,33 @@ public record RecursionDepthExceededDetails(Optional<Long> depth, Optional<Long>
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RecursionDepthExceededDetails with depth set. The `depth` detail.
+   * @param value the new depth
+   * @return the copy
+   */
+  public RecursionDepthExceededDetails withDepth(Long value) {
+    return new RecursionDepthExceededDetails(Optional.ofNullable(value), this.maxDepth, this.chain);
+  }
+
+  /**
+   * A copy of this RecursionDepthExceededDetails with maxDepth set. The `max_depth` detail.
+   * @param value the new maxDepth
+   * @return the copy
+   */
+  public RecursionDepthExceededDetails withMaxDepth(Long value) {
+    return new RecursionDepthExceededDetails(this.depth, Optional.ofNullable(value), this.chain);
+  }
+
+  /**
+   * A copy of this RecursionDepthExceededDetails with chain set. The `chain` detail.
+   * @param value the new chain
+   * @return the copy
+   */
+  public RecursionDepthExceededDetails withChain(List<JsonNode> value) {
+    return new RecursionDepthExceededDetails(this.depth, this.maxDepth, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RecursionDepthExceededDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "depth", value.depth(), Json::integer);

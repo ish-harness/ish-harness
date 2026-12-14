@@ -24,6 +24,51 @@ public record AsyncJobsCompleteClaimedRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsCompleteClaimedRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsCompleteClaimedRequest withHandle(String value) {
+    return new AsyncJobsCompleteClaimedRequest(Optional.ofNullable(value), this.jobId, this.workerId, this.claimToken, this.result);
+  }
+
+  /**
+   * A copy of this AsyncJobsCompleteClaimedRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsCompleteClaimedRequest withJobId(String value) {
+    return new AsyncJobsCompleteClaimedRequest(this.handle, Optional.ofNullable(value), this.workerId, this.claimToken, this.result);
+  }
+
+  /**
+   * A copy of this AsyncJobsCompleteClaimedRequest with workerId set.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public AsyncJobsCompleteClaimedRequest withWorkerId(String value) {
+    return new AsyncJobsCompleteClaimedRequest(this.handle, this.jobId, Optional.ofNullable(value), this.claimToken, this.result);
+  }
+
+  /**
+   * A copy of this AsyncJobsCompleteClaimedRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public AsyncJobsCompleteClaimedRequest withClaimToken(String value) {
+    return new AsyncJobsCompleteClaimedRequest(this.handle, this.jobId, this.workerId, Optional.ofNullable(value), this.result);
+  }
+
+  /**
+   * A copy of this AsyncJobsCompleteClaimedRequest with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public AsyncJobsCompleteClaimedRequest withResult(String value) {
+    return new AsyncJobsCompleteClaimedRequest(this.handle, this.jobId, this.workerId, this.claimToken, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsCompleteClaimedRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

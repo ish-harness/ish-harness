@@ -21,6 +21,15 @@ public record EventsDurableMailboxStatsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EventsDurableMailboxStatsRequest with handle set. Handle returned by events.durable_mailbox.open.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsDurableMailboxStatsRequest withHandle(String value) {
+    return new EventsDurableMailboxStatsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsDurableMailboxStatsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

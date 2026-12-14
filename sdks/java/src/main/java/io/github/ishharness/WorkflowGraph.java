@@ -28,6 +28,78 @@ public record WorkflowGraph(Optional<String> entry, Optional<Long> maxSteps, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraph with entry set.
+   * @param value the new entry
+   * @return the copy
+   */
+  public WorkflowGraph withEntry(String value) {
+    return new WorkflowGraph(Optional.ofNullable(value), this.maxSteps, this.nodes, this.edges, this.conditionalEdges, this.parallelEdges, this.reducers, this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraph with maxSteps set.
+   * @param value the new maxSteps
+   * @return the copy
+   */
+  public WorkflowGraph withMaxSteps(Long value) {
+    return new WorkflowGraph(this.entry, Optional.ofNullable(value), this.nodes, this.edges, this.conditionalEdges, this.parallelEdges, this.reducers, this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraph with nodes set.
+   * @param value the new nodes
+   * @return the copy
+   */
+  public WorkflowGraph withNodes(List<GraphNode> value) {
+    return new WorkflowGraph(this.entry, this.maxSteps, Optional.ofNullable(value), this.edges, this.conditionalEdges, this.parallelEdges, this.reducers, this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraph with edges set.
+   * @param value the new edges
+   * @return the copy
+   */
+  public WorkflowGraph withEdges(Map<String, List<String>> value) {
+    return new WorkflowGraph(this.entry, this.maxSteps, this.nodes, Optional.ofNullable(value), this.conditionalEdges, this.parallelEdges, this.reducers, this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraph with conditionalEdges set.
+   * @param value the new conditionalEdges
+   * @return the copy
+   */
+  public WorkflowGraph withConditionalEdges(Map<String, ConditionalEdges> value) {
+    return new WorkflowGraph(this.entry, this.maxSteps, this.nodes, this.edges, Optional.ofNullable(value), this.parallelEdges, this.reducers, this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraph with parallelEdges set.
+   * @param value the new parallelEdges
+   * @return the copy
+   */
+  public WorkflowGraph withParallelEdges(Map<String, List<String>> value) {
+    return new WorkflowGraph(this.entry, this.maxSteps, this.nodes, this.edges, this.conditionalEdges, Optional.ofNullable(value), this.reducers, this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraph with reducers set.
+   * @param value the new reducers
+   * @return the copy
+   */
+  public WorkflowGraph withReducers(Map<String, StateReducer> value) {
+    return new WorkflowGraph(this.entry, this.maxSteps, this.nodes, this.edges, this.conditionalEdges, this.parallelEdges, Optional.ofNullable(value), this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraph with compensateOnFailure set.
+   * @param value the new compensateOnFailure
+   * @return the copy
+   */
+  public WorkflowGraph withCompensateOnFailure(Boolean value) {
+    return new WorkflowGraph(this.entry, this.maxSteps, this.nodes, this.edges, this.conditionalEdges, this.parallelEdges, this.reducers, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraph value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "entry", value.entry(), Json::str);

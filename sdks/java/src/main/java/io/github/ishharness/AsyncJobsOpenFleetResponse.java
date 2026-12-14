@@ -27,6 +27,15 @@ public record AsyncJobsOpenFleetResponse(String handle, String storeHandle, Opti
     this(handle, storeHandle, Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsOpenFleetResponse with maxConcurrency set. Effective handler concurrency bound; null means unbounded.
+   * @param value the new maxConcurrency
+   * @return the copy
+   */
+  public AsyncJobsOpenFleetResponse withMaxConcurrency(Long value) {
+    return new AsyncJobsOpenFleetResponse(this.handle, this.storeHandle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsOpenFleetResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "handle", value.handle(), Json::str);

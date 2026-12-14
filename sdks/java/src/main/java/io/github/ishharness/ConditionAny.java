@@ -22,6 +22,15 @@ public record ConditionAny(Optional<List<Condition>> any) implements Condition {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ConditionAny with any set.
+   * @param value the new any
+   * @return the copy
+   */
+  public ConditionAny withAny(List<Condition> value) {
+    return new ConditionAny(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ConditionAny value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "any", value.any(), Json.listOf(Unions::encodeCondition));

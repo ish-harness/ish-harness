@@ -27,6 +27,24 @@ public record ModelProviderNormalizeResponse(String model, String baseUrl, Optio
     this(model, baseUrl, Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ModelProviderNormalizeResponse with apiKey set. The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public ModelProviderNormalizeResponse withApiKey(String value) {
+    return new ModelProviderNormalizeResponse(this.model, this.baseUrl, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ModelProviderNormalizeResponse withExtra(Map<String, JsonNode> value) {
+    return new ModelProviderNormalizeResponse(this.model, this.baseUrl, this.apiKey, value);
+  }
+
   static JsonNode encode(ModelProviderNormalizeResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "model", value.model(), Json::str);

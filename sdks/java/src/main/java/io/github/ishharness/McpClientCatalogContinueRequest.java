@@ -24,6 +24,42 @@ public record McpClientCatalogContinueRequest(Optional<Long> maxCatalogPages, Op
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpClientCatalogContinueRequest with maxCatalogPages set. Most catalog pages to follow; omitted/null keeps the Rust default (64).
+   * @param value the new maxCatalogPages
+   * @return the copy
+   */
+  public McpClientCatalogContinueRequest withMaxCatalogPages(Long value) {
+    return new McpClientCatalogContinueRequest(Optional.ofNullable(value), this.nextCursor, this.seenCursors, this.pagesReturned);
+  }
+
+  /**
+   * A copy of this McpClientCatalogContinueRequest with nextCursor set.
+   * @param value the new nextCursor
+   * @return the copy
+   */
+  public McpClientCatalogContinueRequest withNextCursor(String value) {
+    return new McpClientCatalogContinueRequest(this.maxCatalogPages, Optional.ofNullable(value), this.seenCursors, this.pagesReturned);
+  }
+
+  /**
+   * A copy of this McpClientCatalogContinueRequest with seenCursors set.
+   * @param value the new seenCursors
+   * @return the copy
+   */
+  public McpClientCatalogContinueRequest withSeenCursors(List<String> value) {
+    return new McpClientCatalogContinueRequest(this.maxCatalogPages, this.nextCursor, Optional.ofNullable(value), this.pagesReturned);
+  }
+
+  /**
+   * A copy of this McpClientCatalogContinueRequest with pagesReturned set.
+   * @param value the new pagesReturned
+   * @return the copy
+   */
+  public McpClientCatalogContinueRequest withPagesReturned(Long value) {
+    return new McpClientCatalogContinueRequest(this.maxCatalogPages, this.nextCursor, this.seenCursors, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpClientCatalogContinueRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_catalog_pages", value.maxCatalogPages(), Json::integer);

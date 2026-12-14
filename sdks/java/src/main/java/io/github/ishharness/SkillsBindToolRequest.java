@@ -24,6 +24,33 @@ public record SkillsBindToolRequest(Optional<String> handle, Optional<Map<String
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsBindToolRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsBindToolRequest withHandle(String value) {
+    return new SkillsBindToolRequest(Optional.ofNullable(value), this.tool, this.skillName);
+  }
+
+  /**
+   * A copy of this SkillsBindToolRequest with tool set. A tool definition (any object).
+   * @param value the new tool
+   * @return the copy
+   */
+  public SkillsBindToolRequest withTool(Map<String, JsonNode> value) {
+    return new SkillsBindToolRequest(this.handle, Optional.ofNullable(value), this.skillName);
+  }
+
+  /**
+   * A copy of this SkillsBindToolRequest with skillName set.
+   * @param value the new skillName
+   * @return the copy
+   */
+  public SkillsBindToolRequest withSkillName(String value) {
+    return new SkillsBindToolRequest(this.handle, this.tool, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsBindToolRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

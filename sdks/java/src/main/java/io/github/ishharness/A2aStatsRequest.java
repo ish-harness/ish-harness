@@ -20,6 +20,15 @@ public record A2aStatsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this A2aStatsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public A2aStatsRequest withHandle(String value) {
+    return new A2aStatsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(A2aStatsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -26,6 +26,42 @@ public record EventsPublishBatchResponseEventsItem(Optional<String> eventId, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), payload, Optional.empty());
   }
 
+  /**
+   * A copy of this EventsPublishBatchResponseEventsItem with eventId set.
+   * @param value the new eventId
+   * @return the copy
+   */
+  public EventsPublishBatchResponseEventsItem withEventId(String value) {
+    return new EventsPublishBatchResponseEventsItem(Optional.ofNullable(value), this.topic, this.source, this.payload, this.timestamp);
+  }
+
+  /**
+   * A copy of this EventsPublishBatchResponseEventsItem with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsPublishBatchResponseEventsItem withTopic(String value) {
+    return new EventsPublishBatchResponseEventsItem(this.eventId, Optional.ofNullable(value), this.source, this.payload, this.timestamp);
+  }
+
+  /**
+   * A copy of this EventsPublishBatchResponseEventsItem with source set.
+   * @param value the new source
+   * @return the copy
+   */
+  public EventsPublishBatchResponseEventsItem withSource(String value) {
+    return new EventsPublishBatchResponseEventsItem(this.eventId, this.topic, Optional.ofNullable(value), this.payload, this.timestamp);
+  }
+
+  /**
+   * A copy of this EventsPublishBatchResponseEventsItem with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public EventsPublishBatchResponseEventsItem withTimestamp(Double value) {
+    return new EventsPublishBatchResponseEventsItem(this.eventId, this.topic, this.source, this.payload, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsPublishBatchResponseEventsItem value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "event_id", value.eventId(), Json::str);

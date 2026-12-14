@@ -22,6 +22,33 @@ public record ContextCompactMessagesRequestMessagesItemToolCallsItem(Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextCompactMessagesRequestMessagesItemToolCallsItem with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public ContextCompactMessagesRequestMessagesItemToolCallsItem withId(String value) {
+    return new ContextCompactMessagesRequestMessagesItemToolCallsItem(Optional.ofNullable(value), this.name, this.arguments);
+  }
+
+  /**
+   * A copy of this ContextCompactMessagesRequestMessagesItemToolCallsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ContextCompactMessagesRequestMessagesItemToolCallsItem withName(String value) {
+    return new ContextCompactMessagesRequestMessagesItemToolCallsItem(this.id, Optional.ofNullable(value), this.arguments);
+  }
+
+  /**
+   * A copy of this ContextCompactMessagesRequestMessagesItemToolCallsItem with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public ContextCompactMessagesRequestMessagesItemToolCallsItem withArguments(JsonNode value) {
+    return new ContextCompactMessagesRequestMessagesItemToolCallsItem(this.id, this.name, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextCompactMessagesRequestMessagesItemToolCallsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

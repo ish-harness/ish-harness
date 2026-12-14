@@ -25,6 +25,51 @@ public record ContextGrepRequest(Optional<String> handle, Optional<String> key, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextGrepRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextGrepRequest withHandle(String value) {
+    return new ContextGrepRequest(Optional.ofNullable(value), this.key, this.pattern, this.contextLines, this.maxMatches);
+  }
+
+  /**
+   * A copy of this ContextGrepRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextGrepRequest withKey(String value) {
+    return new ContextGrepRequest(this.handle, Optional.ofNullable(value), this.pattern, this.contextLines, this.maxMatches);
+  }
+
+  /**
+   * A copy of this ContextGrepRequest with pattern set. Rust regex; invalid regex or missing key is an error
+   * @param value the new pattern
+   * @return the copy
+   */
+  public ContextGrepRequest withPattern(String value) {
+    return new ContextGrepRequest(this.handle, this.key, Optional.ofNullable(value), this.contextLines, this.maxMatches);
+  }
+
+  /**
+   * A copy of this ContextGrepRequest with contextLines set.
+   * @param value the new contextLines
+   * @return the copy
+   */
+  public ContextGrepRequest withContextLines(Long value) {
+    return new ContextGrepRequest(this.handle, this.key, this.pattern, Optional.ofNullable(value), this.maxMatches);
+  }
+
+  /**
+   * A copy of this ContextGrepRequest with maxMatches set.
+   * @param value the new maxMatches
+   * @return the copy
+   */
+  public ContextGrepRequest withMaxMatches(Long value) {
+    return new ContextGrepRequest(this.handle, this.key, this.pattern, this.contextLines, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextGrepRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

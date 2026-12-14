@@ -27,6 +27,33 @@ public record McpClientRouteResponseResponse(JsonNode id, Optional<JsonNode> res
     this(id, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this McpClientRouteResponseResponse with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public McpClientRouteResponseResponse withResult(JsonNode value) {
+    return new McpClientRouteResponseResponse(this.id, Optional.ofNullable(value), this.error, this.extra);
+  }
+
+  /**
+   * A copy of this McpClientRouteResponseResponse with error set. error message (also when the id is missing)
+   * @param value the new error
+   * @return the copy
+   */
+  public McpClientRouteResponseResponse withError(String value) {
+    return new McpClientRouteResponseResponse(this.id, this.result, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this McpClientRouteResponseResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public McpClientRouteResponseResponse withExtra(Map<String, JsonNode> value) {
+    return new McpClientRouteResponseResponse(this.id, this.result, this.error, value);
+  }
+
   static JsonNode encode(McpClientRouteResponseResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "id", value.id(), Json::same);

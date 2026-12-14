@@ -32,6 +32,114 @@ public record LifecycleContext(Optional<String> traceId, Optional<EntityType> en
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this LifecycleContext with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public LifecycleContext withTraceId(String value) {
+    return new LifecycleContext(Optional.ofNullable(value), this.entityType, this.entityName, this.spanId, this.parentSpanId, this.inputPayload, this.outputPayload, this.error, this.startedAtUnixMs, this.endedAtUnixMs, this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with entityType set.
+   * @param value the new entityType
+   * @return the copy
+   */
+  public LifecycleContext withEntityType(EntityType value) {
+    return new LifecycleContext(this.traceId, Optional.ofNullable(value), this.entityName, this.spanId, this.parentSpanId, this.inputPayload, this.outputPayload, this.error, this.startedAtUnixMs, this.endedAtUnixMs, this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with entityName set.
+   * @param value the new entityName
+   * @return the copy
+   */
+  public LifecycleContext withEntityName(String value) {
+    return new LifecycleContext(this.traceId, this.entityType, Optional.ofNullable(value), this.spanId, this.parentSpanId, this.inputPayload, this.outputPayload, this.error, this.startedAtUnixMs, this.endedAtUnixMs, this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with spanId set.
+   * @param value the new spanId
+   * @return the copy
+   */
+  public LifecycleContext withSpanId(String value) {
+    return new LifecycleContext(this.traceId, this.entityType, this.entityName, Optional.ofNullable(value), this.parentSpanId, this.inputPayload, this.outputPayload, this.error, this.startedAtUnixMs, this.endedAtUnixMs, this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with parentSpanId set.
+   * @param value the new parentSpanId
+   * @return the copy
+   */
+  public LifecycleContext withParentSpanId(String value) {
+    return new LifecycleContext(this.traceId, this.entityType, this.entityName, this.spanId, Optional.ofNullable(value), this.inputPayload, this.outputPayload, this.error, this.startedAtUnixMs, this.endedAtUnixMs, this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with inputPayload set.
+   * @param value the new inputPayload
+   * @return the copy
+   */
+  public LifecycleContext withInputPayload(JsonNode value) {
+    return new LifecycleContext(this.traceId, this.entityType, this.entityName, this.spanId, this.parentSpanId, Optional.ofNullable(value), this.outputPayload, this.error, this.startedAtUnixMs, this.endedAtUnixMs, this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with outputPayload set.
+   * @param value the new outputPayload
+   * @return the copy
+   */
+  public LifecycleContext withOutputPayload(JsonNode value) {
+    return new LifecycleContext(this.traceId, this.entityType, this.entityName, this.spanId, this.parentSpanId, this.inputPayload, Optional.ofNullable(value), this.error, this.startedAtUnixMs, this.endedAtUnixMs, this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public LifecycleContext withError(String value) {
+    return new LifecycleContext(this.traceId, this.entityType, this.entityName, this.spanId, this.parentSpanId, this.inputPayload, this.outputPayload, Optional.ofNullable(value), this.startedAtUnixMs, this.endedAtUnixMs, this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with startedAtUnixMs set.
+   * @param value the new startedAtUnixMs
+   * @return the copy
+   */
+  public LifecycleContext withStartedAtUnixMs(Long value) {
+    return new LifecycleContext(this.traceId, this.entityType, this.entityName, this.spanId, this.parentSpanId, this.inputPayload, this.outputPayload, this.error, Optional.ofNullable(value), this.endedAtUnixMs, this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with endedAtUnixMs set.
+   * @param value the new endedAtUnixMs
+   * @return the copy
+   */
+  public LifecycleContext withEndedAtUnixMs(Long value) {
+    return new LifecycleContext(this.traceId, this.entityType, this.entityName, this.spanId, this.parentSpanId, this.inputPayload, this.outputPayload, this.error, this.startedAtUnixMs, Optional.ofNullable(value), this.durationMs, this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with durationMs set.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public LifecycleContext withDurationMs(Double value) {
+    return new LifecycleContext(this.traceId, this.entityType, this.entityName, this.spanId, this.parentSpanId, this.inputPayload, this.outputPayload, this.error, this.startedAtUnixMs, this.endedAtUnixMs, Optional.ofNullable(value), this.metadata);
+  }
+
+  /**
+   * A copy of this LifecycleContext with metadata set.
+   * @param value the new metadata
+   * @return the copy
+   */
+  public LifecycleContext withMetadata(JsonNode value) {
+    return new LifecycleContext(this.traceId, this.entityType, this.entityName, this.spanId, this.parentSpanId, this.inputPayload, this.outputPayload, this.error, this.startedAtUnixMs, this.endedAtUnixMs, this.durationMs, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(LifecycleContext value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "trace_id", value.traceId(), Json::str);

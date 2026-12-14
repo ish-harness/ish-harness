@@ -40,6 +40,141 @@ public record ModelDecideRequest(Optional<Double> connectTimeout, Optional<Doubl
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ModelDecideRequest with connectTimeout set. TCP connect timeout in seconds; omitted/null keeps the Rust default (15).
+   * @param value the new connectTimeout
+   * @return the copy
+   */
+  public ModelDecideRequest withConnectTimeout(Double value) {
+    return new ModelDecideRequest(Optional.ofNullable(value), this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with retryBackoffBase set. First retry delay in seconds; omitted/null keeps the Rust default (0.5).
+   * @param value the new retryBackoffBase
+   * @return the copy
+   */
+  public ModelDecideRequest withRetryBackoffBase(Double value) {
+    return new ModelDecideRequest(this.connectTimeout, Optional.ofNullable(value), this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with retryBackoffMax set. Longest retry delay in seconds; omitted/null keeps the Rust default (60).
+   * @param value the new retryBackoffMax
+   * @return the copy
+   */
+  public ModelDecideRequest withRetryBackoffMax(Double value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, Optional.ofNullable(value), this.provider, this.model, this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with provider set.
+   * @param value the new provider
+   * @return the copy
+   */
+  public ModelDecideRequest withProvider(String value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, Optional.ofNullable(value), this.model, this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with model set.
+   * @param value the new model
+   * @return the copy
+   */
+  public ModelDecideRequest withModel(String value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, Optional.ofNullable(value), this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with baseUrl set.
+   * @param value the new baseUrl
+   * @return the copy
+   */
+  public ModelDecideRequest withBaseUrl(String value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, Optional.ofNullable(value), this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with apiKey set.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public ModelDecideRequest withApiKey(String value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, Optional.ofNullable(value), this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public ModelDecideRequest withInput(String value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, Optional.ofNullable(value), this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with questions set.
+   * @param value the new questions
+   * @return the copy
+   */
+  public ModelDecideRequest withQuestions(List<ModelDecideRequestQuestionsItem> value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, this.input, Optional.ofNullable(value), this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with timeout set. Seconds; clamped to 0.1..86400.
+   * @param value the new timeout
+   * @return the copy
+   */
+  public ModelDecideRequest withTimeout(Double value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, this.input, this.questions, Optional.ofNullable(value), this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with retryAttempts set. Clamped to 10.
+   * @param value the new retryAttempts
+   * @return the copy
+   */
+  public ModelDecideRequest withRetryAttempts(Long value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, Optional.ofNullable(value), this.maxTokens, this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with maxTokens set.
+   * @param value the new maxTokens
+   * @return the copy
+   */
+  public ModelDecideRequest withMaxTokens(Long value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, Optional.ofNullable(value), this.temperature, this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with temperature set.
+   * @param value the new temperature
+   * @return the copy
+   */
+  public ModelDecideRequest withTemperature(Double value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, Optional.ofNullable(value), this.anthropicVersion, this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with anthropicVersion set.
+   * @param value the new anthropicVersion
+   * @return the copy
+   */
+  public ModelDecideRequest withAnthropicVersion(String value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, Optional.ofNullable(value), this.extraHeaders);
+  }
+
+  /**
+   * A copy of this ModelDecideRequest with extraHeaders set. Header name to string value.
+   * @param value the new extraHeaders
+   * @return the copy
+   */
+  public ModelDecideRequest withExtraHeaders(Map<String, JsonNode> value) {
+    return new ModelDecideRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.provider, this.model, this.baseUrl, this.apiKey, this.input, this.questions, this.timeout, this.retryAttempts, this.maxTokens, this.temperature, this.anthropicVersion, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelDecideRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "connect_timeout", value.connectTimeout(), Json::real);

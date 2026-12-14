@@ -23,6 +23,42 @@ public record AsyncJobsCancelClaimedRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsCancelClaimedRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsCancelClaimedRequest withHandle(String value) {
+    return new AsyncJobsCancelClaimedRequest(Optional.ofNullable(value), this.jobId, this.workerId, this.claimToken);
+  }
+
+  /**
+   * A copy of this AsyncJobsCancelClaimedRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsCancelClaimedRequest withJobId(String value) {
+    return new AsyncJobsCancelClaimedRequest(this.handle, Optional.ofNullable(value), this.workerId, this.claimToken);
+  }
+
+  /**
+   * A copy of this AsyncJobsCancelClaimedRequest with workerId set.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public AsyncJobsCancelClaimedRequest withWorkerId(String value) {
+    return new AsyncJobsCancelClaimedRequest(this.handle, this.jobId, Optional.ofNullable(value), this.claimToken);
+  }
+
+  /**
+   * A copy of this AsyncJobsCancelClaimedRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public AsyncJobsCancelClaimedRequest withClaimToken(String value) {
+    return new AsyncJobsCancelClaimedRequest(this.handle, this.jobId, this.workerId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsCancelClaimedRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

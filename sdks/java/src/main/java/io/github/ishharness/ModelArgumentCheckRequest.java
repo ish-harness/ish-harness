@@ -26,6 +26,33 @@ public record ModelArgumentCheckRequest(Optional<ModelArgumentCheckRequestField>
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ModelArgumentCheckRequest with field set. The model argument the value was given for.
+   * @param value the new field
+   * @return the copy
+   */
+  public ModelArgumentCheckRequest withField(ModelArgumentCheckRequestField value) {
+    return new ModelArgumentCheckRequest(Optional.ofNullable(value), this.hostProvider, this.config);
+  }
+
+  /**
+   * A copy of this ModelArgumentCheckRequest with hostProvider set. The host fact: the value is a HostModelProvider.
+   * @param value the new hostProvider
+   * @return the copy
+   */
+  public ModelArgumentCheckRequest withHostProvider(Boolean value) {
+    return new ModelArgumentCheckRequest(this.field, Optional.ofNullable(value), this.config);
+  }
+
+  /**
+   * A copy of this ModelArgumentCheckRequest with config set. The host fact: the value is a model configuration or name.
+   * @param value the new config
+   * @return the copy
+   */
+  public ModelArgumentCheckRequest withConfig(Boolean value) {
+    return new ModelArgumentCheckRequest(this.field, this.hostProvider, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelArgumentCheckRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "field", value.field(), ModelArgumentCheckRequestField::encode);

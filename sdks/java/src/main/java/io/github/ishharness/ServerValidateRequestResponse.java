@@ -22,6 +22,15 @@ public record ServerValidateRequestResponse(Boolean allowed, Long status, Option
     this(allowed, status, Optional.empty());
   }
 
+  /**
+   * A copy of this ServerValidateRequestResponse with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public ServerValidateRequestResponse withError(String value) {
+    return new ServerValidateRequestResponse(this.allowed, this.status, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ServerValidateRequestResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "allowed", value.allowed(), Json::bool);

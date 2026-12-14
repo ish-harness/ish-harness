@@ -34,6 +34,96 @@ public record WorkflowGraphAddNodeRequestNode(Optional<String> id, Optional<Work
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withId(String value) {
+    return new WorkflowGraphAddNodeRequestNode(Optional.ofNullable(value), this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with kind set.
+   * @param value the new kind
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withKind(WorkflowGraphAddNodeRequestNodeKind value) {
+    return new WorkflowGraphAddNodeRequestNode(this.id, Optional.ofNullable(value), this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with handler set. Host handler name Rust calls for this node; omitted: the node id.
+   * @param value the new handler
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withHandler(String value) {
+    return new WorkflowGraphAddNodeRequestNode(this.id, this.kind, Optional.ofNullable(value), this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with outputKey set. State key that receives a map_fan_out result.
+   * @param value the new outputKey
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withOutputKey(String value) {
+    return new WorkflowGraphAddNodeRequestNode(this.id, this.kind, this.handler, Optional.ofNullable(value), this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with itemsPath set. Dotted state path of the items a map_fan_out node maps over.
+   * @param value the new itemsPath
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withItemsPath(String value) {
+    return new WorkflowGraphAddNodeRequestNode(this.id, this.kind, this.handler, this.outputKey, Optional.ofNullable(value), this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with maxConcurrency set.
+   * @param value the new maxConcurrency
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withMaxConcurrency(Long value) {
+    return new WorkflowGraphAddNodeRequestNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, Optional.ofNullable(value), this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with maxVisits set.
+   * @param value the new maxVisits
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withMaxVisits(Long value) {
+    return new WorkflowGraphAddNodeRequestNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, Optional.ofNullable(value), this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withRequiresApproval(Boolean value) {
+    return new WorkflowGraphAddNodeRequestNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, Optional.ofNullable(value), this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with compensate set. Handler name called to undo this node when compensate_on_failure is set.
+   * @param value the new compensate
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withCompensate(String value) {
+    return new WorkflowGraphAddNodeRequestNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, Optional.ofNullable(value), this.join);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequestNode with join set. Marks the join node of a parallel fan-out.
+   * @param value the new join
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequestNode withJoin(Boolean value) {
+    return new WorkflowGraphAddNodeRequestNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphAddNodeRequestNode value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

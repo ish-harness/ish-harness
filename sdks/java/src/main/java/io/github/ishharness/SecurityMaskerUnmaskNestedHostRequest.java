@@ -39,6 +39,114 @@ public record SecurityMaskerUnmaskNestedHostRequest(Optional<String> handle, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withHandle(String value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(Optional.ofNullable(value), this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, this.policyHandle, this.skipPlainPolicySanitization, this.secretInputPaths, this.toolSchema, this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with value set. Any JSON value; strings are unmasked recursively (absent = null)
+   * @param value the new value
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withValue(JsonNode value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, Optional.ofNullable(value), this.principal, this.targetTool, this.argumentPath, this.failClosed, this.policyHandle, this.skipPlainPolicySanitization, this.secretInputPaths, this.toolSchema, this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with principal set.
+   * @param value the new principal
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withPrincipal(String value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, Optional.ofNullable(value), this.targetTool, this.argumentPath, this.failClosed, this.policyHandle, this.skipPlainPolicySanitization, this.secretInputPaths, this.toolSchema, this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with targetTool set.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withTargetTool(String value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, this.principal, Optional.ofNullable(value), this.argumentPath, this.failClosed, this.policyHandle, this.skipPlainPolicySanitization, this.secretInputPaths, this.toolSchema, this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with argumentPath set.
+   * @param value the new argumentPath
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withArgumentPath(String value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, this.principal, this.targetTool, Optional.ofNullable(value), this.failClosed, this.policyHandle, this.skipPlainPolicySanitization, this.secretInputPaths, this.toolSchema, this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with failClosed set.
+   * @param value the new failClosed
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withFailClosed(Boolean value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, this.principal, this.targetTool, this.argumentPath, Optional.ofNullable(value), this.policyHandle, this.skipPlainPolicySanitization, this.secretInputPaths, this.toolSchema, this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with policyHandle set. Optional data_policy handle; unknown handles are ignored
+   * @param value the new policyHandle
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withPolicyHandle(String value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, Optional.ofNullable(value), this.skipPlainPolicySanitization, this.secretInputPaths, this.toolSchema, this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with skipPlainPolicySanitization set. Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
+   * @param value the new skipPlainPolicySanitization
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withSkipPlainPolicySanitization(Boolean value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, this.policyHandle, Optional.ofNullable(value), this.secretInputPaths, this.toolSchema, this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with secretInputPaths set. Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)
+   * @param value the new secretInputPaths
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withSecretInputPaths(List<String> value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, this.policyHandle, this.skipPlainPolicySanitization, Optional.ofNullable(value), this.toolSchema, this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with toolSchema set. Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
+   * @param value the new toolSchema
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withToolSchema(JsonNode value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, this.policyHandle, this.skipPlainPolicySanitization, this.secretInputPaths, Optional.ofNullable(value), this.opaquePaths, this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with opaquePaths set. Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+   * @param value the new opaquePaths
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withOpaquePaths(List<List<JsonNode>> value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, this.policyHandle, this.skipPlainPolicySanitization, this.secretInputPaths, this.toolSchema, Optional.ofNullable(value), this.hostSanitize);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskNestedHostRequest with hostSanitize set. A host policy sanitizes: policy_handle is ignored and the response lists the strings to sanitize
+   * @param value the new hostSanitize
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskNestedHostRequest withHostSanitize(Boolean value) {
+    return new SecurityMaskerUnmaskNestedHostRequest(this.handle, this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, this.policyHandle, this.skipPlainPolicySanitization, this.secretInputPaths, this.toolSchema, this.opaquePaths, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityMaskerUnmaskNestedHostRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

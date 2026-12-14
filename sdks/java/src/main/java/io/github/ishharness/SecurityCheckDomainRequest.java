@@ -22,6 +22,33 @@ public record SecurityCheckDomainRequest(Optional<String> url, Optional<List<Str
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityCheckDomainRequest with url set.
+   * @param value the new url
+   * @return the copy
+   */
+  public SecurityCheckDomainRequest withUrl(String value) {
+    return new SecurityCheckDomainRequest(Optional.ofNullable(value), this.allowedDomains, this.defaultAllow);
+  }
+
+  /**
+   * A copy of this SecurityCheckDomainRequest with allowedDomains set.
+   * @param value the new allowedDomains
+   * @return the copy
+   */
+  public SecurityCheckDomainRequest withAllowedDomains(List<String> value) {
+    return new SecurityCheckDomainRequest(this.url, Optional.ofNullable(value), this.defaultAllow);
+  }
+
+  /**
+   * A copy of this SecurityCheckDomainRequest with defaultAllow set.
+   * @param value the new defaultAllow
+   * @return the copy
+   */
+  public SecurityCheckDomainRequest withDefaultAllow(Boolean value) {
+    return new SecurityCheckDomainRequest(this.url, this.allowedDomains, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityCheckDomainRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "url", value.url(), Json::str);

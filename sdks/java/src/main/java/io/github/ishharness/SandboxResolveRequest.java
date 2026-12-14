@@ -21,6 +21,24 @@ public record SandboxResolveRequest(Optional<String> handle, Optional<String> pa
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxResolveRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxResolveRequest withHandle(String value) {
+    return new SandboxResolveRequest(Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this SandboxResolveRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SandboxResolveRequest withPath(String value) {
+    return new SandboxResolveRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxResolveRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

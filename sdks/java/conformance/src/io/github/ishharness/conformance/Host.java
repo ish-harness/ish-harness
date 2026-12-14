@@ -222,7 +222,7 @@ public final class Host {
 
   /** Handlers holding only the stream, lifecycle, model and policy handlers given (each may be null). */
   public static AgentHandlers handlers(StreamHandler stream, LifecycleHandler lifecycle, ModelHandler model, PolicyDecisionHandler policy) {
-    return new AgentHandlers(List.of(), List.of(), List.of(), Map.of(), Optional.ofNullable(stream), Optional.ofNullable(lifecycle), Optional.ofNullable(model), Optional.empty(), Optional.ofNullable(policy), Optional.empty());
+    return new AgentHandlers().withStream(stream).withLifecycle(lifecycle).withModel(model).withPolicyDecision(policy);
   }
 
   /** Moves the host tools (descriptors without an `operation`) and the host subagents out of the request into the

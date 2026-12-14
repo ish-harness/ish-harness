@@ -26,6 +26,15 @@ public record ContextCheckStoragePathResponse(String path, Map<String, JsonNode>
     this(path, Map.of());
   }
 
+  /**
+   * A copy of this ContextCheckStoragePathResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ContextCheckStoragePathResponse withExtra(Map<String, JsonNode> value) {
+    return new ContextCheckStoragePathResponse(this.path, value);
+  }
+
   static JsonNode encode(ContextCheckStoragePathResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "path", value.path(), Json::str);

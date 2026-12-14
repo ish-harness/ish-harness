@@ -21,6 +21,24 @@ public record AgentRunRequestContextProjectionsItem(Optional<String> key, Option
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRunRequestContextProjectionsItem with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public AgentRunRequestContextProjectionsItem withKey(String value) {
+    return new AgentRunRequestContextProjectionsItem(Optional.ofNullable(value), this.value);
+  }
+
+  /**
+   * A copy of this AgentRunRequestContextProjectionsItem with value set.
+   * @param value the new value
+   * @return the copy
+   */
+  public AgentRunRequestContextProjectionsItem withValue(String value) {
+    return new AgentRunRequestContextProjectionsItem(this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRunRequestContextProjectionsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "key", value.key(), Json::str);

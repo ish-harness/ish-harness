@@ -25,6 +25,60 @@ public record ContextOffloadOutputRequest(Optional<String> output, Optional<Long
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextOffloadOutputRequest with output set.
+   * @param value the new output
+   * @return the copy
+   */
+  public ContextOffloadOutputRequest withOutput(String value) {
+    return new ContextOffloadOutputRequest(Optional.ofNullable(value), this.maxBytes, this.directory, this.entityName, this.spanId, this.previewChars);
+  }
+
+  /**
+   * A copy of this ContextOffloadOutputRequest with maxBytes set.
+   * @param value the new maxBytes
+   * @return the copy
+   */
+  public ContextOffloadOutputRequest withMaxBytes(Long value) {
+    return new ContextOffloadOutputRequest(this.output, Optional.ofNullable(value), this.directory, this.entityName, this.spanId, this.previewChars);
+  }
+
+  /**
+   * A copy of this ContextOffloadOutputRequest with directory set.
+   * @param value the new directory
+   * @return the copy
+   */
+  public ContextOffloadOutputRequest withDirectory(String value) {
+    return new ContextOffloadOutputRequest(this.output, this.maxBytes, Optional.ofNullable(value), this.entityName, this.spanId, this.previewChars);
+  }
+
+  /**
+   * A copy of this ContextOffloadOutputRequest with entityName set.
+   * @param value the new entityName
+   * @return the copy
+   */
+  public ContextOffloadOutputRequest withEntityName(String value) {
+    return new ContextOffloadOutputRequest(this.output, this.maxBytes, this.directory, Optional.ofNullable(value), this.spanId, this.previewChars);
+  }
+
+  /**
+   * A copy of this ContextOffloadOutputRequest with spanId set.
+   * @param value the new spanId
+   * @return the copy
+   */
+  public ContextOffloadOutputRequest withSpanId(String value) {
+    return new ContextOffloadOutputRequest(this.output, this.maxBytes, this.directory, this.entityName, Optional.ofNullable(value), this.previewChars);
+  }
+
+  /**
+   * A copy of this ContextOffloadOutputRequest with previewChars set.
+   * @param value the new previewChars
+   * @return the copy
+   */
+  public ContextOffloadOutputRequest withPreviewChars(Long value) {
+    return new ContextOffloadOutputRequest(this.output, this.maxBytes, this.directory, this.entityName, this.spanId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextOffloadOutputRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "output", value.output(), Json::str);

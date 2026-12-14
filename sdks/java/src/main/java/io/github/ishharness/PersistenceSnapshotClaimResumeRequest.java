@@ -23,6 +23,42 @@ public record PersistenceSnapshotClaimResumeRequest(Optional<String> handle, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSnapshotClaimResumeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSnapshotClaimResumeRequest withHandle(String value) {
+    return new PersistenceSnapshotClaimResumeRequest(Optional.ofNullable(value), this.snapshotId, this.claimToken, this.expectedRevision);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotClaimResumeRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public PersistenceSnapshotClaimResumeRequest withSnapshotId(String value) {
+    return new PersistenceSnapshotClaimResumeRequest(this.handle, Optional.ofNullable(value), this.claimToken, this.expectedRevision);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotClaimResumeRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public PersistenceSnapshotClaimResumeRequest withClaimToken(String value) {
+    return new PersistenceSnapshotClaimResumeRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.expectedRevision);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotClaimResumeRequest with expectedRevision set.
+   * @param value the new expectedRevision
+   * @return the copy
+   */
+  public PersistenceSnapshotClaimResumeRequest withExpectedRevision(Long value) {
+    return new PersistenceSnapshotClaimResumeRequest(this.handle, this.snapshotId, this.claimToken, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSnapshotClaimResumeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

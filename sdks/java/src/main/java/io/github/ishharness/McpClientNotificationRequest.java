@@ -21,6 +21,24 @@ public record McpClientNotificationRequest(Optional<String> method, Optional<Jso
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpClientNotificationRequest with method set.
+   * @param value the new method
+   * @return the copy
+   */
+  public McpClientNotificationRequest withMethod(String value) {
+    return new McpClientNotificationRequest(Optional.ofNullable(value), this.params);
+  }
+
+  /**
+   * A copy of this McpClientNotificationRequest with params set.
+   * @param value the new params
+   * @return the copy
+   */
+  public McpClientNotificationRequest withParams(JsonNode value) {
+    return new McpClientNotificationRequest(this.method, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpClientNotificationRequest value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "method", value.method(), Json::str);

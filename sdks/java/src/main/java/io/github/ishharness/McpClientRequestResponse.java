@@ -23,6 +23,15 @@ public record McpClientRequestResponse(String jsonrpc, JsonNode id, Optional<Str
     this(jsonrpc, id, Optional.empty(), params);
   }
 
+  /**
+   * A copy of this McpClientRequestResponse with method set.
+   * @param value the new method
+   * @return the copy
+   */
+  public McpClientRequestResponse withMethod(String value) {
+    return new McpClientRequestResponse(this.jsonrpc, this.id, Optional.ofNullable(value), this.params);
+  }
+
   static JsonNode encode(McpClientRequestResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "jsonrpc", value.jsonrpc(), Json::str);

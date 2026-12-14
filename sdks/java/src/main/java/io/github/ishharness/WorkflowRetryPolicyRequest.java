@@ -24,6 +24,42 @@ public record WorkflowRetryPolicyRequest(Optional<Long> retries, Optional<Double
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowRetryPolicyRequest with retries set. Clamped to 20
+   * @param value the new retries
+   * @return the copy
+   */
+  public WorkflowRetryPolicyRequest withRetries(Long value) {
+    return new WorkflowRetryPolicyRequest(Optional.ofNullable(value), this.backoffSeconds, this.backoffFactor, this.failedAttempt);
+  }
+
+  /**
+   * A copy of this WorkflowRetryPolicyRequest with backoffSeconds set.
+   * @param value the new backoffSeconds
+   * @return the copy
+   */
+  public WorkflowRetryPolicyRequest withBackoffSeconds(Double value) {
+    return new WorkflowRetryPolicyRequest(this.retries, Optional.ofNullable(value), this.backoffFactor, this.failedAttempt);
+  }
+
+  /**
+   * A copy of this WorkflowRetryPolicyRequest with backoffFactor set.
+   * @param value the new backoffFactor
+   * @return the copy
+   */
+  public WorkflowRetryPolicyRequest withBackoffFactor(Double value) {
+    return new WorkflowRetryPolicyRequest(this.retries, this.backoffSeconds, Optional.ofNullable(value), this.failedAttempt);
+  }
+
+  /**
+   * A copy of this WorkflowRetryPolicyRequest with failedAttempt set.
+   * @param value the new failedAttempt
+   * @return the copy
+   */
+  public WorkflowRetryPolicyRequest withFailedAttempt(Long value) {
+    return new WorkflowRetryPolicyRequest(this.retries, this.backoffSeconds, this.backoffFactor, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowRetryPolicyRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "retries", value.retries(), Json::integer);

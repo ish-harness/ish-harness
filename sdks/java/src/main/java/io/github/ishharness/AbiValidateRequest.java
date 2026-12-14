@@ -21,6 +21,24 @@ public record AbiValidateRequest(Optional<String> operation, Optional<JsonNode> 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AbiValidateRequest with operation set.
+   * @param value the new operation
+   * @return the copy
+   */
+  public AbiValidateRequest withOperation(String value) {
+    return new AbiValidateRequest(Optional.ofNullable(value), this.payload);
+  }
+
+  /**
+   * A copy of this AbiValidateRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public AbiValidateRequest withPayload(JsonNode value) {
+    return new AbiValidateRequest(this.operation, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AbiValidateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "operation", value.operation(), Json::str);

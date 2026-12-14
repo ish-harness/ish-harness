@@ -30,6 +30,51 @@ public record SecurityPolicyDetails(Optional<String> kind, Optional<String> targ
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityPolicyDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public SecurityPolicyDetails withKind(String value) {
+    return new SecurityPolicyDetails(Optional.ofNullable(value), this.targetTool, this.argumentPath, this.marker, this.message);
+  }
+
+  /**
+   * A copy of this SecurityPolicyDetails with targetTool set. The `target_tool` detail.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public SecurityPolicyDetails withTargetTool(String value) {
+    return new SecurityPolicyDetails(this.kind, Optional.ofNullable(value), this.argumentPath, this.marker, this.message);
+  }
+
+  /**
+   * A copy of this SecurityPolicyDetails with argumentPath set. The `argument_path` detail.
+   * @param value the new argumentPath
+   * @return the copy
+   */
+  public SecurityPolicyDetails withArgumentPath(String value) {
+    return new SecurityPolicyDetails(this.kind, this.targetTool, Optional.ofNullable(value), this.marker, this.message);
+  }
+
+  /**
+   * A copy of this SecurityPolicyDetails with marker set. The `marker` detail.
+   * @param value the new marker
+   * @return the copy
+   */
+  public SecurityPolicyDetails withMarker(String value) {
+    return new SecurityPolicyDetails(this.kind, this.targetTool, this.argumentPath, Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this SecurityPolicyDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public SecurityPolicyDetails withMessage(String value) {
+    return new SecurityPolicyDetails(this.kind, this.targetTool, this.argumentPath, this.marker, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityPolicyDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

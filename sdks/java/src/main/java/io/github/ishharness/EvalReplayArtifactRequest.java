@@ -22,6 +22,24 @@ public record EvalReplayArtifactRequest(Optional<Map<String, JsonNode>> artifact
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalReplayArtifactRequest with artifact set.
+   * @param value the new artifact
+   * @return the copy
+   */
+  public EvalReplayArtifactRequest withArtifact(Map<String, JsonNode> value) {
+    return new EvalReplayArtifactRequest(Optional.ofNullable(value), this.requireReplayable);
+  }
+
+  /**
+   * A copy of this EvalReplayArtifactRequest with requireReplayable set. Reject artifacts that are not marked replayable.
+   * @param value the new requireReplayable
+   * @return the copy
+   */
+  public EvalReplayArtifactRequest withRequireReplayable(Boolean value) {
+    return new EvalReplayArtifactRequest(this.artifact, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalReplayArtifactRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "artifact", value.artifact(), Json.mapOf(Json::same));

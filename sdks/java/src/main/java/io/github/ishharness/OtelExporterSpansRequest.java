@@ -20,6 +20,15 @@ public record OtelExporterSpansRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this OtelExporterSpansRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public OtelExporterSpansRequest withHandle(String value) {
+    return new OtelExporterSpansRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OtelExporterSpansRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

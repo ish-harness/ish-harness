@@ -23,6 +23,33 @@ public record MetricsRecordCallRequest(Optional<String> handle, Optional<String>
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this MetricsRecordCallRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MetricsRecordCallRequest withHandle(String value) {
+    return new MetricsRecordCallRequest(Optional.ofNullable(value), this.entityType, this.durationMs);
+  }
+
+  /**
+   * A copy of this MetricsRecordCallRequest with entityType set.
+   * @param value the new entityType
+   * @return the copy
+   */
+  public MetricsRecordCallRequest withEntityType(String value) {
+    return new MetricsRecordCallRequest(this.handle, Optional.ofNullable(value), this.durationMs);
+  }
+
+  /**
+   * A copy of this MetricsRecordCallRequest with durationMs set. Optional; added to total_duration_ms when numeric.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public MetricsRecordCallRequest withDurationMs(Double value) {
+    return new MetricsRecordCallRequest(this.handle, this.entityType, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MetricsRecordCallRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

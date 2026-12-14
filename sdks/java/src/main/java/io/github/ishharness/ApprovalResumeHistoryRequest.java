@@ -27,6 +27,51 @@ public record ApprovalResumeHistoryRequest(Optional<List<JsonNode>> history, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ApprovalResumeHistoryRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequest withHistory(List<JsonNode> value) {
+    return new ApprovalResumeHistoryRequest(Optional.ofNullable(value), this.warning, this.actions, this.actionResults, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeHistoryRequest with warning set.
+   * @param value the new warning
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequest withWarning(String value) {
+    return new ApprovalResumeHistoryRequest(this.history, Optional.ofNullable(value), this.actions, this.actionResults, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeHistoryRequest with actions set.
+   * @param value the new actions
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequest withActions(List<ApprovalResumeHistoryRequestActionsItem> value) {
+    return new ApprovalResumeHistoryRequest(this.history, this.warning, Optional.ofNullable(value), this.actionResults, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeHistoryRequest with actionResults set.
+   * @param value the new actionResults
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequest withActionResults(List<ApprovalResumeHistoryRequestActionResultsItem> value) {
+    return new ApprovalResumeHistoryRequest(this.history, this.warning, this.actions, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeHistoryRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequest withExtra(Map<String, JsonNode> value) {
+    return new ApprovalResumeHistoryRequest(this.history, this.warning, this.actions, this.actionResults, value);
+  }
+
   static JsonNode encode(ApprovalResumeHistoryRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "history", value.history(), Json.listOf(Json::same));

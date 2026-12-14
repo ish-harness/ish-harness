@@ -26,6 +26,15 @@ public record MetricsSnapshotResponse(Map<String, JsonNode> calls, Long errors, 
     this(calls, errors, totalDurationMs, Map.of());
   }
 
+  /**
+   * A copy of this MetricsSnapshotResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public MetricsSnapshotResponse withExtra(Map<String, JsonNode> value) {
+    return new MetricsSnapshotResponse(this.calls, this.errors, this.totalDurationMs, value);
+  }
+
   static JsonNode encode(MetricsSnapshotResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "calls", value.calls(), Json.mapOf(Json::same));

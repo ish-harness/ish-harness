@@ -24,6 +24,24 @@ public record A2aMessageSendResponse(A2aMessageSendResponseStatus status, Option
     this(status, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this A2aMessageSendResponse with error set. Rust's routing error when status is not dispatched.
+   * @param value the new error
+   * @return the copy
+   */
+  public A2aMessageSendResponse withError(String value) {
+    return new A2aMessageSendResponse(this.status, Optional.ofNullable(value), this.result);
+  }
+
+  /**
+   * A copy of this A2aMessageSendResponse with result set. The recipient handler's JSON result when status is dispatched.
+   * @param value the new result
+   * @return the copy
+   */
+  public A2aMessageSendResponse withResult(JsonNode value) {
+    return new A2aMessageSendResponse(this.status, this.error, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(A2aMessageSendResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "status", value.status(), A2aMessageSendResponseStatus::encode);

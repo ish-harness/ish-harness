@@ -31,6 +31,69 @@ public record WorkflowGraphRunRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphRunRequest with handle set. Persistence handle that stores step snapshots.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowGraphRunRequest withHandle(String value) {
+    return new WorkflowGraphRunRequest(Optional.ofNullable(value), this.workflowId, this.graph, this.initialState, this.stateOverrides, this.registeredHandlers, this.raiseOnPendingApproval);
+  }
+
+  /**
+   * A copy of this WorkflowGraphRunRequest with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public WorkflowGraphRunRequest withWorkflowId(String value) {
+    return new WorkflowGraphRunRequest(this.handle, Optional.ofNullable(value), this.graph, this.initialState, this.stateOverrides, this.registeredHandlers, this.raiseOnPendingApproval);
+  }
+
+  /**
+   * A copy of this WorkflowGraphRunRequest with graph set.
+   * @param value the new graph
+   * @return the copy
+   */
+  public WorkflowGraphRunRequest withGraph(WorkflowGraph value) {
+    return new WorkflowGraphRunRequest(this.handle, this.workflowId, Optional.ofNullable(value), this.initialState, this.stateOverrides, this.registeredHandlers, this.raiseOnPendingApproval);
+  }
+
+  /**
+   * A copy of this WorkflowGraphRunRequest with initialState set. Initial workflow state (any JSON value, normally an object).
+   * @param value the new initialState
+   * @return the copy
+   */
+  public WorkflowGraphRunRequest withInitialState(JsonNode value) {
+    return new WorkflowGraphRunRequest(this.handle, this.workflowId, this.graph, Optional.ofNullable(value), this.stateOverrides, this.registeredHandlers, this.raiseOnPendingApproval);
+  }
+
+  /**
+   * A copy of this WorkflowGraphRunRequest with stateOverrides set. Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty.
+   * @param value the new stateOverrides
+   * @return the copy
+   */
+  public WorkflowGraphRunRequest withStateOverrides(Map<String, JsonNode> value) {
+    return new WorkflowGraphRunRequest(this.handle, this.workflowId, this.graph, this.initialState, Optional.ofNullable(value), this.registeredHandlers, this.raiseOnPendingApproval);
+  }
+
+  /**
+   * A copy of this WorkflowGraphRunRequest with registeredHandlers set. Handler names the host can service. When present, Rust fails with "no callback registered for workflow step '&lt;name&gt;'" before any step runs if a node's handler is not listed. Omit it when the host answers every name.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public WorkflowGraphRunRequest withRegisteredHandlers(List<String> value) {
+    return new WorkflowGraphRunRequest(this.handle, this.workflowId, this.graph, this.initialState, this.stateOverrides, Optional.ofNullable(value), this.raiseOnPendingApproval);
+  }
+
+  /**
+   * A copy of this WorkflowGraphRunRequest with raiseOnPendingApproval set. When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: &lt;reason&gt;' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning the pending_approval outcome. Default false.
+   * @param value the new raiseOnPendingApproval
+   * @return the copy
+   */
+  public WorkflowGraphRunRequest withRaiseOnPendingApproval(Boolean value) {
+    return new WorkflowGraphRunRequest(this.handle, this.workflowId, this.graph, this.initialState, this.stateOverrides, this.registeredHandlers, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphRunRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

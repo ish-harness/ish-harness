@@ -20,6 +20,15 @@ public record ApprovalActionsValidateRequest(Optional<List<Map<String, JsonNode>
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalActionsValidateRequest with approvedActions set.
+   * @param value the new approvedActions
+   * @return the copy
+   */
+  public ApprovalActionsValidateRequest withApprovedActions(List<Map<String, JsonNode>> value) {
+    return new ApprovalActionsValidateRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalActionsValidateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "approved_actions", value.approvedActions(), Json.listOf(Json.mapOf(Json::same)));

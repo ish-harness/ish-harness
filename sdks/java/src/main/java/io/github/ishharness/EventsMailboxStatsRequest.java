@@ -20,6 +20,15 @@ public record EventsMailboxStatsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMailboxStatsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsMailboxStatsRequest withHandle(String value) {
+    return new EventsMailboxStatsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMailboxStatsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

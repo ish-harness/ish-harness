@@ -24,6 +24,15 @@ public record SecurityMaskerUnmaskResponse(String text, Map<String, JsonNode> ex
     this(text, Map.of());
   }
 
+  /**
+   * A copy of this SecurityMaskerUnmaskResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskResponse withExtra(Map<String, JsonNode> value) {
+    return new SecurityMaskerUnmaskResponse(this.text, value);
+  }
+
   static JsonNode encode(SecurityMaskerUnmaskResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "text", value.text(), Json::str);

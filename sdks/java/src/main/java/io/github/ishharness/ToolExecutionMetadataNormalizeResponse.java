@@ -23,6 +23,15 @@ public record ToolExecutionMetadataNormalizeResponse(Boolean readOnly, Boolean m
     this(readOnly, mutates, Optional.empty());
   }
 
+  /**
+   * A copy of this ToolExecutionMetadataNormalizeResponse with parallelSafe set. The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only).
+   * @param value the new parallelSafe
+   * @return the copy
+   */
+  public ToolExecutionMetadataNormalizeResponse withParallelSafe(Boolean value) {
+    return new ToolExecutionMetadataNormalizeResponse(this.readOnly, this.mutates, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolExecutionMetadataNormalizeResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "read_only", value.readOnly(), Json::bool);

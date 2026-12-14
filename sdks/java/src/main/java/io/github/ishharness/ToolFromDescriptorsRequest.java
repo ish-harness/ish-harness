@@ -22,6 +22,15 @@ public record ToolFromDescriptorsRequest(Optional<List<ToolFromDescriptorsReques
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ToolFromDescriptorsRequest with descriptors set. Tool descriptors, as an agent_tools response returns them.
+   * @param value the new descriptors
+   * @return the copy
+   */
+  public ToolFromDescriptorsRequest withDescriptors(List<ToolFromDescriptorsRequestDescriptorsItem> value) {
+    return new ToolFromDescriptorsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolFromDescriptorsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "descriptors", value.descriptors(), Json.listOf(ToolFromDescriptorsRequestDescriptorsItem::encode));

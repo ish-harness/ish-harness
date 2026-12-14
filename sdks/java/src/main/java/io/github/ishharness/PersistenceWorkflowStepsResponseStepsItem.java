@@ -28,6 +28,24 @@ public record PersistenceWorkflowStepsResponseStepsItem(String snapshotId, Strin
     this(snapshotId, workflowId, stepName, Optional.empty(), status, input, output, Optional.empty(), durationMs);
   }
 
+  /**
+   * A copy of this PersistenceWorkflowStepsResponseStepsItem with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public PersistenceWorkflowStepsResponseStepsItem withStepKey(String value) {
+    return new PersistenceWorkflowStepsResponseStepsItem(this.snapshotId, this.workflowId, this.stepName, Optional.ofNullable(value), this.status, this.input, this.output, this.error, this.durationMs);
+  }
+
+  /**
+   * A copy of this PersistenceWorkflowStepsResponseStepsItem with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public PersistenceWorkflowStepsResponseStepsItem withError(String value) {
+    return new PersistenceWorkflowStepsResponseStepsItem(this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.input, this.output, Optional.ofNullable(value), this.durationMs);
+  }
+
   static JsonNode encode(PersistenceWorkflowStepsResponseStepsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "snapshot_id", value.snapshotId(), Json::str);

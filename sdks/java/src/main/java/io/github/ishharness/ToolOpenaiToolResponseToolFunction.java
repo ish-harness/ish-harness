@@ -22,6 +22,24 @@ public record ToolOpenaiToolResponseToolFunction(String name, Optional<String> d
     this(name, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ToolOpenaiToolResponseToolFunction with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public ToolOpenaiToolResponseToolFunction withDescription(String value) {
+    return new ToolOpenaiToolResponseToolFunction(this.name, Optional.ofNullable(value), this.parameters);
+  }
+
+  /**
+   * A copy of this ToolOpenaiToolResponseToolFunction with parameters set.
+   * @param value the new parameters
+   * @return the copy
+   */
+  public ToolOpenaiToolResponseToolFunction withParameters(Map<String, JsonNode> value) {
+    return new ToolOpenaiToolResponseToolFunction(this.name, this.description, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolOpenaiToolResponseToolFunction value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

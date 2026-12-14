@@ -20,6 +20,15 @@ public record ContextListRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ContextListRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextListRequest withHandle(String value) {
+    return new ContextListRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextListRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -24,6 +24,24 @@ public record ScratchpadCreateRequest(Optional<String> nodeId, Map<String, JsonN
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ScratchpadCreateRequest with nodeId set.
+   * @param value the new nodeId
+   * @return the copy
+   */
+  public ScratchpadCreateRequest withNodeId(String value) {
+    return new ScratchpadCreateRequest(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadCreateRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ScratchpadCreateRequest withExtra(Map<String, JsonNode> value) {
+    return new ScratchpadCreateRequest(this.nodeId, value);
+  }
+
   static JsonNode encode(ScratchpadCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "node_id", value.nodeId(), Json::str);

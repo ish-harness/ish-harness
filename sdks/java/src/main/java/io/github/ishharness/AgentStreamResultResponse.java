@@ -21,6 +21,15 @@ public record AgentStreamResultResponse(Optional<Map<String, JsonNode>> result) 
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AgentStreamResultResponse with result set. The run's result (the agent.run response), or null.
+   * @param value the new result
+   * @return the copy
+   */
+  public AgentStreamResultResponse withResult(Map<String, JsonNode> value) {
+    return new AgentStreamResultResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentStreamResultResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "result", value.result(), Json.mapOf(Json::same));

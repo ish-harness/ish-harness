@@ -21,6 +21,15 @@ public record OtelExporterDescribeRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this OtelExporterDescribeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public OtelExporterDescribeRequest withHandle(String value) {
+    return new OtelExporterDescribeRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OtelExporterDescribeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

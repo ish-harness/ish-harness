@@ -23,6 +23,33 @@ public record SandboxDeleteRequest(Optional<String> handle, Optional<String> pat
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxDeleteRequest with handle set. Sandbox handle from sandbox.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxDeleteRequest withHandle(String value) {
+    return new SandboxDeleteRequest(Optional.ofNullable(value), this.path, this.recursive);
+  }
+
+  /**
+   * A copy of this SandboxDeleteRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SandboxDeleteRequest withPath(String value) {
+    return new SandboxDeleteRequest(this.handle, Optional.ofNullable(value), this.recursive);
+  }
+
+  /**
+   * A copy of this SandboxDeleteRequest with recursive set.
+   * @param value the new recursive
+   * @return the copy
+   */
+  public SandboxDeleteRequest withRecursive(Boolean value) {
+    return new SandboxDeleteRequest(this.handle, this.path, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxDeleteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

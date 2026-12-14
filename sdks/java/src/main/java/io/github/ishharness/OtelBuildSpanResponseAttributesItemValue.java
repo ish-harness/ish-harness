@@ -28,6 +28,51 @@ public record OtelBuildSpanResponseAttributesItemValue(Optional<Boolean> boolVal
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this OtelBuildSpanResponseAttributesItemValue with boolValue set.
+   * @param value the new boolValue
+   * @return the copy
+   */
+  public OtelBuildSpanResponseAttributesItemValue withBoolValue(Boolean value) {
+    return new OtelBuildSpanResponseAttributesItemValue(Optional.ofNullable(value), this.intValue, this.doubleValue, this.stringValue, this.extra);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanResponseAttributesItemValue with intValue set. Decimal integer string.
+   * @param value the new intValue
+   * @return the copy
+   */
+  public OtelBuildSpanResponseAttributesItemValue withIntValue(String value) {
+    return new OtelBuildSpanResponseAttributesItemValue(this.boolValue, Optional.ofNullable(value), this.doubleValue, this.stringValue, this.extra);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanResponseAttributesItemValue with doubleValue set.
+   * @param value the new doubleValue
+   * @return the copy
+   */
+  public OtelBuildSpanResponseAttributesItemValue withDoubleValue(Double value) {
+    return new OtelBuildSpanResponseAttributesItemValue(this.boolValue, this.intValue, Optional.ofNullable(value), this.stringValue, this.extra);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanResponseAttributesItemValue with stringValue set.
+   * @param value the new stringValue
+   * @return the copy
+   */
+  public OtelBuildSpanResponseAttributesItemValue withStringValue(String value) {
+    return new OtelBuildSpanResponseAttributesItemValue(this.boolValue, this.intValue, this.doubleValue, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanResponseAttributesItemValue with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public OtelBuildSpanResponseAttributesItemValue withExtra(Map<String, JsonNode> value) {
+    return new OtelBuildSpanResponseAttributesItemValue(this.boolValue, this.intValue, this.doubleValue, this.stringValue, value);
+  }
+
   static JsonNode encode(OtelBuildSpanResponseAttributesItemValue value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "boolValue", value.boolValue(), Json::bool);

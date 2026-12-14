@@ -27,6 +27,42 @@ public record RunnerRegistersPublishRequest(Optional<String> handle, Optional<Lo
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerRegistersPublishRequest with handle set. runner_registers handle of runner.registers.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public RunnerRegistersPublishRequest withHandle(String value) {
+    return new RunnerRegistersPublishRequest(Optional.ofNullable(value), this.workerId, this.key, this.value);
+  }
+
+  /**
+   * A copy of this RunnerRegistersPublishRequest with workerId set. The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public RunnerRegistersPublishRequest withWorkerId(Long value) {
+    return new RunnerRegistersPublishRequest(this.handle, Optional.ofNullable(value), this.key, this.value);
+  }
+
+  /**
+   * A copy of this RunnerRegistersPublishRequest with key set. The source register key (a tool name).
+   * @param value the new key
+   * @return the copy
+   */
+  public RunnerRegistersPublishRequest withKey(String value) {
+    return new RunnerRegistersPublishRequest(this.handle, this.workerId, Optional.ofNullable(value), this.value);
+  }
+
+  /**
+   * A copy of this RunnerRegistersPublishRequest with value set. The published value; absent is null.
+   * @param value the new value
+   * @return the copy
+   */
+  public RunnerRegistersPublishRequest withValue(JsonNode value) {
+    return new RunnerRegistersPublishRequest(this.handle, this.workerId, this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerRegistersPublishRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

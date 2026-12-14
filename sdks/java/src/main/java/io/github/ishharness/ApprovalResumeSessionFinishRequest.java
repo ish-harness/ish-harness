@@ -21,6 +21,24 @@ public record ApprovalResumeSessionFinishRequest(Optional<String> handle, Option
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeSessionFinishRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeSessionFinishRequest withHandle(String value) {
+    return new ApprovalResumeSessionFinishRequest(Optional.ofNullable(value), this.status);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionFinishRequest with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public ApprovalResumeSessionFinishRequest withStatus(ApprovalResumeSessionFinishRequestStatus value) {
+    return new ApprovalResumeSessionFinishRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeSessionFinishRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

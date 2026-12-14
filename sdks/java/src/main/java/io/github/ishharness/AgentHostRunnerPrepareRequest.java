@@ -47,6 +47,132 @@ public record AgentHostRunnerPrepareRequest(Optional<Map<String, JsonNode>> conf
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with config set. Base agent.run request (the runner's configuration); absent = {}
+   * @param value the new config
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withConfig(Map<String, JsonNode> value) {
+    return new AgentHostRunnerPrepareRequest(Optional.ofNullable(value), this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with modelConfig set. The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model
+   * @param value the new modelConfig
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withModelConfig(JsonNode value) {
+    return new AgentHostRunnerPrepareRequest(this.config, Optional.ofNullable(value), this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with hostModelProvider set. The host model object is a host model provider whose options are sent as the model options
+   * @param value the new hostModelProvider
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withHostModelProvider(Boolean value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, Optional.ofNullable(value), this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with hostModelOptions set. Options of a host model provider (used only when the host serves the model)
+   * @param value the new hostModelOptions
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withHostModelOptions(Map<String, JsonNode> value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, Optional.ofNullable(value), this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with modelTimeoutOverride set. Positive finite seconds applied to a single-provider or default model configuration; validated as runner.options.validate timeout_seconds
+   * @param value the new modelTimeoutOverride
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withModelTimeoutOverride(JsonNode value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, Optional.ofNullable(value), this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with maxTurns set. Copied into the request when not null
+   * @param value the new maxTurns
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withMaxTurns(JsonNode value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, Optional.ofNullable(value), this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with artifactBarrier set.
+   * @param value the new artifactBarrier
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withArtifactBarrier(Boolean value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, Optional.ofNullable(value), this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with expectedArtifacts set. Used with artifact_barrier (absent = [])
+   * @param value the new expectedArtifacts
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withExpectedArtifacts(List<JsonNode> value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, Optional.ofNullable(value), this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with maxArtifactRetries set. Used with artifact_barrier when not null
+   * @param value the new maxArtifactRetries
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withMaxArtifactRetries(JsonNode value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, Optional.ofNullable(value), this.handles, this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with handles set. Native handle fields of the request (null = not attached)
+   * @param value the new handles
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withHandles(AgentHostRunnerPrepareRequestHandles value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, Optional.ofNullable(value), this.speculativeDraftModel, this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with speculativeDraftModel set. The host serves a speculative draft model (the request gets {"host": true})
+   * @param value the new speculativeDraftModel
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withSpeculativeDraftModel(Boolean value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, Optional.ofNullable(value), this.tools, this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with tools set. Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged The host's tools are sorted by name (stable).
+   * @param value the new tools
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withTools(List<Map<String, JsonNode>> value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, Optional.ofNullable(value), this.configText, this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with configText set. Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)
+   * @param value the new configText
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withConfigText(String value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, Optional.ofNullable(value), this.hasPolicyEngine);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequest with hasPolicyEngine set. The run is given a policy engine: it answers the data policy, so a data_policy_handle in handles is not sent.
+   * @param value the new hasPolicyEngine
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequest withHasPolicyEngine(Boolean value) {
+    return new AgentHostRunnerPrepareRequest(this.config, this.modelConfig, this.hostModelProvider, this.hostModelOptions, this.modelTimeoutOverride, this.maxTurns, this.artifactBarrier, this.expectedArtifacts, this.maxArtifactRetries, this.handles, this.speculativeDraftModel, this.tools, this.configText, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentHostRunnerPrepareRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "config", value.config(), Json.mapOf(Json::same));

@@ -21,6 +21,24 @@ public record AsyncJobsGetRequest(Optional<String> handle, Optional<String> jobI
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsGetRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsGetRequest withHandle(String value) {
+    return new AsyncJobsGetRequest(Optional.ofNullable(value), this.jobId);
+  }
+
+  /**
+   * A copy of this AsyncJobsGetRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsGetRequest withJobId(String value) {
+    return new AsyncJobsGetRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsGetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

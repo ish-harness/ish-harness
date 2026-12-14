@@ -27,6 +27,24 @@ public record AcpCompleteTurnResponseError(Long code, String message, Optional<J
     this(code, message, Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AcpCompleteTurnResponseError with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public AcpCompleteTurnResponseError withData(JsonNode value) {
+    return new AcpCompleteTurnResponseError(this.code, this.message, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AcpCompleteTurnResponseError with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AcpCompleteTurnResponseError withExtra(Map<String, JsonNode> value) {
+    return new AcpCompleteTurnResponseError(this.code, this.message, this.data, value);
+  }
+
   static JsonNode encode(AcpCompleteTurnResponseError value) {
     ObjectNode object = Json.object();
     Json.put(object, "code", value.code(), Json::integer);

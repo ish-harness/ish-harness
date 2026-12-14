@@ -25,6 +25,51 @@ public record SecurityMaskerUnmaskRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityMaskerUnmaskRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskRequest withHandle(String value) {
+    return new SecurityMaskerUnmaskRequest(Optional.ofNullable(value), this.text, this.principal, this.targetTool, this.policyHandle);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskRequest with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskRequest withText(String value) {
+    return new SecurityMaskerUnmaskRequest(this.handle, Optional.ofNullable(value), this.principal, this.targetTool, this.policyHandle);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskRequest with principal set.
+   * @param value the new principal
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskRequest withPrincipal(String value) {
+    return new SecurityMaskerUnmaskRequest(this.handle, this.text, Optional.ofNullable(value), this.targetTool, this.policyHandle);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskRequest with targetTool set.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskRequest withTargetTool(String value) {
+    return new SecurityMaskerUnmaskRequest(this.handle, this.text, this.principal, Optional.ofNullable(value), this.policyHandle);
+  }
+
+  /**
+   * A copy of this SecurityMaskerUnmaskRequest with policyHandle set. Optional data_policy handle; unknown handles are ignored
+   * @param value the new policyHandle
+   * @return the copy
+   */
+  public SecurityMaskerUnmaskRequest withPolicyHandle(String value) {
+    return new SecurityMaskerUnmaskRequest(this.handle, this.text, this.principal, this.targetTool, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityMaskerUnmaskRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

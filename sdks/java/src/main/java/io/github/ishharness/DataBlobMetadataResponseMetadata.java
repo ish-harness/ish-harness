@@ -26,6 +26,24 @@ public record DataBlobMetadataResponseMetadata(String sha256, Long sizeBytes, St
     this(sha256, sizeBytes, mimeType, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobMetadataResponseMetadata with filename set.
+   * @param value the new filename
+   * @return the copy
+   */
+  public DataBlobMetadataResponseMetadata withFilename(String value) {
+    return new DataBlobMetadataResponseMetadata(this.sha256, this.sizeBytes, this.mimeType, Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this DataBlobMetadataResponseMetadata with path set. On-disk path of the blob; present when resolvable.
+   * @param value the new path
+   * @return the copy
+   */
+  public DataBlobMetadataResponseMetadata withPath(String value) {
+    return new DataBlobMetadataResponseMetadata(this.sha256, this.sizeBytes, this.mimeType, this.filename, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobMetadataResponseMetadata value) {
     ObjectNode object = Json.object();
     Json.put(object, "sha256", value.sha256(), Json::str);

@@ -26,6 +26,42 @@ public record PermissionsCheckToolCallRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PermissionsCheckToolCallRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PermissionsCheckToolCallRequest withHandle(String value) {
+    return new PermissionsCheckToolCallRequest(Optional.ofNullable(value), this.inputPayload, this.toolName, this.extra);
+  }
+
+  /**
+   * A copy of this PermissionsCheckToolCallRequest with inputPayload set.
+   * @param value the new inputPayload
+   * @return the copy
+   */
+  public PermissionsCheckToolCallRequest withInputPayload(Map<String, JsonNode> value) {
+    return new PermissionsCheckToolCallRequest(this.handle, Optional.ofNullable(value), this.toolName, this.extra);
+  }
+
+  /**
+   * A copy of this PermissionsCheckToolCallRequest with toolName set.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public PermissionsCheckToolCallRequest withToolName(String value) {
+    return new PermissionsCheckToolCallRequest(this.handle, this.inputPayload, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PermissionsCheckToolCallRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PermissionsCheckToolCallRequest withExtra(Map<String, JsonNode> value) {
+    return new PermissionsCheckToolCallRequest(this.handle, this.inputPayload, this.toolName, value);
+  }
+
   static JsonNode encode(PermissionsCheckToolCallRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

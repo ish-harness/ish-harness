@@ -28,6 +28,42 @@ public record CryptoSha256Request(Optional<String> text, Optional<String> dataB6
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this CryptoSha256Request with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public CryptoSha256Request withText(String value) {
+    return new CryptoSha256Request(Optional.ofNullable(value), this.dataB64, this.forcedBackend, this.extra);
+  }
+
+  /**
+   * A copy of this CryptoSha256Request with dataB64 set. Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned.
+   * @param value the new dataB64
+   * @return the copy
+   */
+  public CryptoSha256Request withDataB64(String value) {
+    return new CryptoSha256Request(this.text, Optional.ofNullable(value), this.forcedBackend, this.extra);
+  }
+
+  /**
+   * A copy of this CryptoSha256Request with forcedBackend set. Force a hashing backend; backend details are returned.
+   * @param value the new forcedBackend
+   * @return the copy
+   */
+  public CryptoSha256Request withForcedBackend(CryptoSha256RequestForcedBackend value) {
+    return new CryptoSha256Request(this.text, this.dataB64, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this CryptoSha256Request with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public CryptoSha256Request withExtra(Map<String, JsonNode> value) {
+    return new CryptoSha256Request(this.text, this.dataB64, this.forcedBackend, value);
+  }
+
   static JsonNode encode(CryptoSha256Request value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "text", value.text(), Json::str);

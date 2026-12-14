@@ -29,6 +29,15 @@ public record EventsDurableMailboxStatsResponse(Long len, Long currentBytes, Boo
     this(len, currentBytes, isEmpty, quota, Map.of());
   }
 
+  /**
+   * A copy of this EventsDurableMailboxStatsResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EventsDurableMailboxStatsResponse withExtra(Map<String, JsonNode> value) {
+    return new EventsDurableMailboxStatsResponse(this.len, this.currentBytes, this.isEmpty, this.quota, value);
+  }
+
   static JsonNode encode(EventsDurableMailboxStatsResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "len", value.len(), Json::integer);

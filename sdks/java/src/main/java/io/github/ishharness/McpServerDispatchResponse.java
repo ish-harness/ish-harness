@@ -23,6 +23,15 @@ public record McpServerDispatchResponse(Map<String, JsonNode> extra) {
     this(Map.of());
   }
 
+  /**
+   * A copy of this McpServerDispatchResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public McpServerDispatchResponse withExtra(Map<String, JsonNode> value) {
+    return new McpServerDispatchResponse(value);
+  }
+
   static JsonNode encode(McpServerDispatchResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

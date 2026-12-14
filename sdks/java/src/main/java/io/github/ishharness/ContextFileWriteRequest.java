@@ -25,6 +25,42 @@ public record ContextFileWriteRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextFileWriteRequest with handle set. Context handle; supplies storage_dir when the request omits it.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextFileWriteRequest withHandle(String value) {
+    return new ContextFileWriteRequest(Optional.ofNullable(value), this.storageDir, this.filename, this.content);
+  }
+
+  /**
+   * A copy of this ContextFileWriteRequest with storageDir set. Overrides the handle's storage directory.
+   * @param value the new storageDir
+   * @return the copy
+   */
+  public ContextFileWriteRequest withStorageDir(String value) {
+    return new ContextFileWriteRequest(this.handle, Optional.ofNullable(value), this.filename, this.content);
+  }
+
+  /**
+   * A copy of this ContextFileWriteRequest with filename set.
+   * @param value the new filename
+   * @return the copy
+   */
+  public ContextFileWriteRequest withFilename(String value) {
+    return new ContextFileWriteRequest(this.handle, this.storageDir, Optional.ofNullable(value), this.content);
+  }
+
+  /**
+   * A copy of this ContextFileWriteRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public ContextFileWriteRequest withContent(String value) {
+    return new ContextFileWriteRequest(this.handle, this.storageDir, this.filename, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextFileWriteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

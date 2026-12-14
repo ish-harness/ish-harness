@@ -28,6 +28,33 @@ public record ModelDecideResponseAnswersItem(String name, JsonNode answer, Optio
     this(name, answer, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ModelDecideResponseAnswersItem with confidence set.
+   * @param value the new confidence
+   * @return the copy
+   */
+  public ModelDecideResponseAnswersItem withConfidence(Double value) {
+    return new ModelDecideResponseAnswersItem(this.name, this.answer, Optional.ofNullable(value), this.probabilities, this.extra);
+  }
+
+  /**
+   * A copy of this ModelDecideResponseAnswersItem with probabilities set. Map of option to probability.
+   * @param value the new probabilities
+   * @return the copy
+   */
+  public ModelDecideResponseAnswersItem withProbabilities(Map<String, JsonNode> value) {
+    return new ModelDecideResponseAnswersItem(this.name, this.answer, this.confidence, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ModelDecideResponseAnswersItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ModelDecideResponseAnswersItem withExtra(Map<String, JsonNode> value) {
+    return new ModelDecideResponseAnswersItem(this.name, this.answer, this.confidence, this.probabilities, value);
+  }
+
   static JsonNode encode(ModelDecideResponseAnswersItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

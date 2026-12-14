@@ -27,6 +27,42 @@ public record RunnerRegistersSetRequest(Optional<String> handle, Optional<Runner
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerRegistersSetRequest with handle set. runner_registers handle of runner.registers.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public RunnerRegistersSetRequest withHandle(String value) {
+    return new RunnerRegistersSetRequest(Optional.ofNullable(value), this.register, this.workerId, this.value);
+  }
+
+  /**
+   * A copy of this RunnerRegistersSetRequest with register set. Which register.
+   * @param value the new register
+   * @return the copy
+   */
+  public RunnerRegistersSetRequest withRegister(RunnerRegistersSetRequestRegister value) {
+    return new RunnerRegistersSetRequest(this.handle, Optional.ofNullable(value), this.workerId, this.value);
+  }
+
+  /**
+   * A copy of this RunnerRegistersSetRequest with workerId set. The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public RunnerRegistersSetRequest withWorkerId(Long value) {
+    return new RunnerRegistersSetRequest(this.handle, this.register, Optional.ofNullable(value), this.value);
+  }
+
+  /**
+   * A copy of this RunnerRegistersSetRequest with value set. The scope's new contents; null empties it.
+   * @param value the new value
+   * @return the copy
+   */
+  public RunnerRegistersSetRequest withValue(Map<String, JsonNode> value) {
+    return new RunnerRegistersSetRequest(this.handle, this.register, this.workerId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerRegistersSetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

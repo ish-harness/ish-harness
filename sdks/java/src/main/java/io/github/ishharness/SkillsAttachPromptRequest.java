@@ -21,6 +21,24 @@ public record SkillsAttachPromptRequest(Optional<String> prompt, Optional<String
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsAttachPromptRequest with prompt set.
+   * @param value the new prompt
+   * @return the copy
+   */
+  public SkillsAttachPromptRequest withPrompt(String value) {
+    return new SkillsAttachPromptRequest(Optional.ofNullable(value), this.catalogPrompt);
+  }
+
+  /**
+   * A copy of this SkillsAttachPromptRequest with catalogPrompt set.
+   * @param value the new catalogPrompt
+   * @return the copy
+   */
+  public SkillsAttachPromptRequest withCatalogPrompt(String value) {
+    return new SkillsAttachPromptRequest(this.prompt, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsAttachPromptRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "prompt", value.prompt(), Json::str);

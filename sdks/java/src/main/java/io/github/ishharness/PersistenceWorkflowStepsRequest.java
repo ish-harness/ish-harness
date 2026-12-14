@@ -22,6 +22,24 @@ public record PersistenceWorkflowStepsRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceWorkflowStepsRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceWorkflowStepsRequest withHandle(String value) {
+    return new PersistenceWorkflowStepsRequest(Optional.ofNullable(value), this.workflowId);
+  }
+
+  /**
+   * A copy of this PersistenceWorkflowStepsRequest with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public PersistenceWorkflowStepsRequest withWorkflowId(String value) {
+    return new PersistenceWorkflowStepsRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceWorkflowStepsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

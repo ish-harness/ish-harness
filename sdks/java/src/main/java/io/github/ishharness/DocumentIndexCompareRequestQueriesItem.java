@@ -21,6 +21,24 @@ public record DocumentIndexCompareRequestQueriesItem(Optional<String> label, Opt
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DocumentIndexCompareRequestQueriesItem with label set.
+   * @param value the new label
+   * @return the copy
+   */
+  public DocumentIndexCompareRequestQueriesItem withLabel(String value) {
+    return new DocumentIndexCompareRequestQueriesItem(Optional.ofNullable(value), this.query);
+  }
+
+  /**
+   * A copy of this DocumentIndexCompareRequestQueriesItem with query set.
+   * @param value the new query
+   * @return the copy
+   */
+  public DocumentIndexCompareRequestQueriesItem withQuery(String value) {
+    return new DocumentIndexCompareRequestQueriesItem(this.label, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DocumentIndexCompareRequestQueriesItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "label", value.label(), Json::str);

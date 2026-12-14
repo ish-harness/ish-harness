@@ -24,6 +24,24 @@ public record DataObjectClearRequest(Optional<String> handle, Map<String, JsonNo
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataObjectClearRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataObjectClearRequest withHandle(String value) {
+    return new DataObjectClearRequest(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataObjectClearRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataObjectClearRequest withExtra(Map<String, JsonNode> value) {
+    return new DataObjectClearRequest(this.handle, value);
+  }
+
   static JsonNode encode(DataObjectClearRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

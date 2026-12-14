@@ -24,6 +24,24 @@ public record ControlPlaneStopRequest(Optional<String> handle, Optional<Long> ti
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ControlPlaneStopRequest with handle set. Handle returned by control_plane.start.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ControlPlaneStopRequest withHandle(String value) {
+    return new ControlPlaneStopRequest(Optional.ofNullable(value), this.timeoutMs);
+  }
+
+  /**
+   * A copy of this ControlPlaneStopRequest with timeoutMs set. How long open connections may finish before they are dropped.
+   * @param value the new timeoutMs
+   * @return the copy
+   */
+  public ControlPlaneStopRequest withTimeoutMs(Long value) {
+    return new ControlPlaneStopRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ControlPlaneStopRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

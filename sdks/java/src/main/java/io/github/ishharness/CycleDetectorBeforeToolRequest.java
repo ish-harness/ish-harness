@@ -27,6 +27,51 @@ public record CycleDetectorBeforeToolRequest(Optional<String> action, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this CycleDetectorBeforeToolRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public CycleDetectorBeforeToolRequest withAction(String value) {
+    return new CycleDetectorBeforeToolRequest(Optional.ofNullable(value), this.handle, this.payload, this.toolName, this.extra);
+  }
+
+  /**
+   * A copy of this CycleDetectorBeforeToolRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public CycleDetectorBeforeToolRequest withHandle(String value) {
+    return new CycleDetectorBeforeToolRequest(this.action, Optional.ofNullable(value), this.payload, this.toolName, this.extra);
+  }
+
+  /**
+   * A copy of this CycleDetectorBeforeToolRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public CycleDetectorBeforeToolRequest withPayload(Map<String, JsonNode> value) {
+    return new CycleDetectorBeforeToolRequest(this.action, this.handle, Optional.ofNullable(value), this.toolName, this.extra);
+  }
+
+  /**
+   * A copy of this CycleDetectorBeforeToolRequest with toolName set.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public CycleDetectorBeforeToolRequest withToolName(String value) {
+    return new CycleDetectorBeforeToolRequest(this.action, this.handle, this.payload, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this CycleDetectorBeforeToolRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public CycleDetectorBeforeToolRequest withExtra(Map<String, JsonNode> value) {
+    return new CycleDetectorBeforeToolRequest(this.action, this.handle, this.payload, this.toolName, value);
+  }
+
   static JsonNode encode(CycleDetectorBeforeToolRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "action", value.action(), Json::str);

@@ -26,6 +26,42 @@ public record ApprovalResumePersistReapprovalRequestAction(Optional<String> id, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequestAction with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequestAction withId(String value) {
+    return new ApprovalResumePersistReapprovalRequestAction(Optional.ofNullable(value), this.name, this.arguments, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequestAction with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequestAction withName(String value) {
+    return new ApprovalResumePersistReapprovalRequestAction(this.id, Optional.ofNullable(value), this.arguments, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequestAction with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequestAction withArguments(Map<String, JsonNode> value) {
+    return new ApprovalResumePersistReapprovalRequestAction(this.id, this.name, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequestAction with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequestAction withExtra(Map<String, JsonNode> value) {
+    return new ApprovalResumePersistReapprovalRequestAction(this.id, this.name, this.arguments, value);
+  }
+
   static JsonNode encode(ApprovalResumePersistReapprovalRequestAction value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

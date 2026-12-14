@@ -24,6 +24,24 @@ public record ToolExecutionDetails(Optional<String> kind, Optional<String> messa
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ToolExecutionDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public ToolExecutionDetails withKind(String value) {
+    return new ToolExecutionDetails(Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this ToolExecutionDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public ToolExecutionDetails withMessage(String value) {
+    return new ToolExecutionDetails(this.kind, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolExecutionDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

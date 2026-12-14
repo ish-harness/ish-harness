@@ -20,6 +20,15 @@ public record AguiStreamCloseRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AguiStreamCloseRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AguiStreamCloseRequest withHandle(String value) {
+    return new AguiStreamCloseRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AguiStreamCloseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

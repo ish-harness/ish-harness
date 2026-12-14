@@ -24,6 +24,24 @@ public record EventsMailboxDeliveryGapsResponseDeliveryGapsItem(Optional<String>
     this(Optional.empty(), firstMissingSequence, lastMissingSequence, gapCount, Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMailboxDeliveryGapsResponseDeliveryGapsItem with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsMailboxDeliveryGapsResponseDeliveryGapsItem withTopic(String value) {
+    return new EventsMailboxDeliveryGapsResponseDeliveryGapsItem(Optional.ofNullable(value), this.firstMissingSequence, this.lastMissingSequence, this.gapCount, this.timestamp);
+  }
+
+  /**
+   * A copy of this EventsMailboxDeliveryGapsResponseDeliveryGapsItem with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public EventsMailboxDeliveryGapsResponseDeliveryGapsItem withTimestamp(Double value) {
+    return new EventsMailboxDeliveryGapsResponseDeliveryGapsItem(this.topic, this.firstMissingSequence, this.lastMissingSequence, this.gapCount, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMailboxDeliveryGapsResponseDeliveryGapsItem value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "topic", value.topic(), Json::str);

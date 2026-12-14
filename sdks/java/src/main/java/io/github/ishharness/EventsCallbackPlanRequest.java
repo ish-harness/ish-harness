@@ -21,6 +21,24 @@ public record EventsCallbackPlanRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsCallbackPlanRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsCallbackPlanRequest withHandle(String value) {
+    return new EventsCallbackPlanRequest(Optional.ofNullable(value), this.topic);
+  }
+
+  /**
+   * A copy of this EventsCallbackPlanRequest with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsCallbackPlanRequest withTopic(String value) {
+    return new EventsCallbackPlanRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsCallbackPlanRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

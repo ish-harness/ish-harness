@@ -25,6 +25,51 @@ public record ApprovalResumeSessionBeginRequest(Optional<String> persistenceHand
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeSessionBeginRequest with persistenceHandle set. Persistence handle from persistence.create.
+   * @param value the new persistenceHandle
+   * @return the copy
+   */
+  public ApprovalResumeSessionBeginRequest withPersistenceHandle(String value) {
+    return new ApprovalResumeSessionBeginRequest(Optional.ofNullable(value), this.snapshotId, this.expectedRevision, this.approved, this.feedback);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionBeginRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalResumeSessionBeginRequest withSnapshotId(String value) {
+    return new ApprovalResumeSessionBeginRequest(this.persistenceHandle, Optional.ofNullable(value), this.expectedRevision, this.approved, this.feedback);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionBeginRequest with expectedRevision set.
+   * @param value the new expectedRevision
+   * @return the copy
+   */
+  public ApprovalResumeSessionBeginRequest withExpectedRevision(Long value) {
+    return new ApprovalResumeSessionBeginRequest(this.persistenceHandle, this.snapshotId, Optional.ofNullable(value), this.approved, this.feedback);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionBeginRequest with approved set.
+   * @param value the new approved
+   * @return the copy
+   */
+  public ApprovalResumeSessionBeginRequest withApproved(Boolean value) {
+    return new ApprovalResumeSessionBeginRequest(this.persistenceHandle, this.snapshotId, this.expectedRevision, Optional.ofNullable(value), this.feedback);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionBeginRequest with feedback set.
+   * @param value the new feedback
+   * @return the copy
+   */
+  public ApprovalResumeSessionBeginRequest withFeedback(String value) {
+    return new ApprovalResumeSessionBeginRequest(this.persistenceHandle, this.snapshotId, this.expectedRevision, this.approved, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeSessionBeginRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "persistence_handle", value.persistenceHandle(), Json::str);

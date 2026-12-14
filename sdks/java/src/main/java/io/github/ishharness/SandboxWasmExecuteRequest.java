@@ -25,6 +25,60 @@ public record SandboxWasmExecuteRequest(Optional<Map<String, JsonNode>> profile,
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxWasmExecuteRequest with profile set.
+   * @param value the new profile
+   * @return the copy
+   */
+  public SandboxWasmExecuteRequest withProfile(Map<String, JsonNode> value) {
+    return new SandboxWasmExecuteRequest(Optional.ofNullable(value), this.moduleB64, this.args, this.env, this.stdinB64, this.fuelLimit);
+  }
+
+  /**
+   * A copy of this SandboxWasmExecuteRequest with moduleB64 set.
+   * @param value the new moduleB64
+   * @return the copy
+   */
+  public SandboxWasmExecuteRequest withModuleB64(String value) {
+    return new SandboxWasmExecuteRequest(this.profile, Optional.ofNullable(value), this.args, this.env, this.stdinB64, this.fuelLimit);
+  }
+
+  /**
+   * A copy of this SandboxWasmExecuteRequest with args set.
+   * @param value the new args
+   * @return the copy
+   */
+  public SandboxWasmExecuteRequest withArgs(List<String> value) {
+    return new SandboxWasmExecuteRequest(this.profile, this.moduleB64, Optional.ofNullable(value), this.env, this.stdinB64, this.fuelLimit);
+  }
+
+  /**
+   * A copy of this SandboxWasmExecuteRequest with env set.
+   * @param value the new env
+   * @return the copy
+   */
+  public SandboxWasmExecuteRequest withEnv(Map<String, String> value) {
+    return new SandboxWasmExecuteRequest(this.profile, this.moduleB64, this.args, Optional.ofNullable(value), this.stdinB64, this.fuelLimit);
+  }
+
+  /**
+   * A copy of this SandboxWasmExecuteRequest with stdinB64 set.
+   * @param value the new stdinB64
+   * @return the copy
+   */
+  public SandboxWasmExecuteRequest withStdinB64(String value) {
+    return new SandboxWasmExecuteRequest(this.profile, this.moduleB64, this.args, this.env, Optional.ofNullable(value), this.fuelLimit);
+  }
+
+  /**
+   * A copy of this SandboxWasmExecuteRequest with fuelLimit set.
+   * @param value the new fuelLimit
+   * @return the copy
+   */
+  public SandboxWasmExecuteRequest withFuelLimit(Long value) {
+    return new SandboxWasmExecuteRequest(this.profile, this.moduleB64, this.args, this.env, this.stdinB64, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxWasmExecuteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "profile", value.profile(), Json.mapOf(Json::same));

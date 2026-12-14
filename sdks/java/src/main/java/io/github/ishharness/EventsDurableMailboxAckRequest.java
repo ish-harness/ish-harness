@@ -22,6 +22,33 @@ public record EventsDurableMailboxAckRequest(Optional<String> handle, Optional<L
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsDurableMailboxAckRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsDurableMailboxAckRequest withHandle(String value) {
+    return new EventsDurableMailboxAckRequest(Optional.ofNullable(value), this.seq, this.leaseToken);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxAckRequest with seq set.
+   * @param value the new seq
+   * @return the copy
+   */
+  public EventsDurableMailboxAckRequest withSeq(Long value) {
+    return new EventsDurableMailboxAckRequest(this.handle, Optional.ofNullable(value), this.leaseToken);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxAckRequest with leaseToken set.
+   * @param value the new leaseToken
+   * @return the copy
+   */
+  public EventsDurableMailboxAckRequest withLeaseToken(String value) {
+    return new EventsDurableMailboxAckRequest(this.handle, this.seq, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsDurableMailboxAckRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

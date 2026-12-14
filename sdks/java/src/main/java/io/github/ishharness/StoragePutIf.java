@@ -29,6 +29,51 @@ public record StoragePutIf(Optional<String> op, Optional<String> collection, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this StoragePutIf with op set.
+   * @param value the new op
+   * @return the copy
+   */
+  public StoragePutIf withOp(String value) {
+    return new StoragePutIf(Optional.ofNullable(value), this.collection, this.key, this.record, this.expectedRevision);
+  }
+
+  /**
+   * A copy of this StoragePutIf with collection set.
+   * @param value the new collection
+   * @return the copy
+   */
+  public StoragePutIf withCollection(String value) {
+    return new StoragePutIf(this.op, Optional.ofNullable(value), this.key, this.record, this.expectedRevision);
+  }
+
+  /**
+   * A copy of this StoragePutIf with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public StoragePutIf withKey(String value) {
+    return new StoragePutIf(this.op, this.collection, Optional.ofNullable(value), this.record, this.expectedRevision);
+  }
+
+  /**
+   * A copy of this StoragePutIf with record set. Flat JSON record. Rust-owned records carry an integer revision used by put_if.
+   * @param value the new record
+   * @return the copy
+   */
+  public StoragePutIf withRecord(Map<String, JsonNode> value) {
+    return new StoragePutIf(this.op, this.collection, this.key, Optional.ofNullable(value), this.expectedRevision);
+  }
+
+  /**
+   * A copy of this StoragePutIf with expectedRevision set. null means the record must not exist; otherwise the stored record's revision must equal it.
+   * @param value the new expectedRevision
+   * @return the copy
+   */
+  public StoragePutIf withExpectedRevision(Long value) {
+    return new StoragePutIf(this.op, this.collection, this.key, this.record, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StoragePutIf value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), Json::str);

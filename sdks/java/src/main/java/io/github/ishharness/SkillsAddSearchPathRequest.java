@@ -23,6 +23,24 @@ public record SkillsAddSearchPathRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsAddSearchPathRequest with handle set. Handle returned by the matching create operation.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsAddSearchPathRequest withHandle(String value) {
+    return new SkillsAddSearchPathRequest(Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this SkillsAddSearchPathRequest with path set. Directory of skill folders, or a single skill dir containing SKILL.md.
+   * @param value the new path
+   * @return the copy
+   */
+  public SkillsAddSearchPathRequest withPath(String value) {
+    return new SkillsAddSearchPathRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsAddSearchPathRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

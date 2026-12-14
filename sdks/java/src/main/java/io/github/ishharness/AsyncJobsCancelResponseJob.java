@@ -31,6 +31,42 @@ public record AsyncJobsCancelResponseJob(String jobId, String subagentName, Stri
     this(jobId, subagentName, prompt, startedAt, status, Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobsCancelResponseJob with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public AsyncJobsCancelResponseJob withResult(String value) {
+    return new AsyncJobsCancelResponseJob(this.jobId, this.subagentName, this.prompt, this.startedAt, this.status, Optional.ofNullable(value), this.error, this.completedAt, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobsCancelResponseJob with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public AsyncJobsCancelResponseJob withError(String value) {
+    return new AsyncJobsCancelResponseJob(this.jobId, this.subagentName, this.prompt, this.startedAt, this.status, this.result, Optional.ofNullable(value), this.completedAt, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobsCancelResponseJob with completedAt set.
+   * @param value the new completedAt
+   * @return the copy
+   */
+  public AsyncJobsCancelResponseJob withCompletedAt(Double value) {
+    return new AsyncJobsCancelResponseJob(this.jobId, this.subagentName, this.prompt, this.startedAt, this.status, this.result, this.error, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobsCancelResponseJob with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobsCancelResponseJob withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobsCancelResponseJob(this.jobId, this.subagentName, this.prompt, this.startedAt, this.status, this.result, this.error, this.completedAt, value);
+  }
+
   static JsonNode encode(AsyncJobsCancelResponseJob value) {
     ObjectNode object = Json.object();
     Json.put(object, "job_id", value.jobId(), Json::str);

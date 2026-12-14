@@ -22,6 +22,24 @@ public record PersistenceIntentGetRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceIntentGetRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceIntentGetRequest withHandle(String value) {
+    return new PersistenceIntentGetRequest(Optional.ofNullable(value), this.intentId);
+  }
+
+  /**
+   * A copy of this PersistenceIntentGetRequest with intentId set.
+   * @param value the new intentId
+   * @return the copy
+   */
+  public PersistenceIntentGetRequest withIntentId(String value) {
+    return new PersistenceIntentGetRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceIntentGetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

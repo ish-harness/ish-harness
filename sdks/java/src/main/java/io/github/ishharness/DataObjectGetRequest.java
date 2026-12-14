@@ -25,6 +25,33 @@ public record DataObjectGetRequest(Optional<String> handle, Optional<String> ref
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataObjectGetRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataObjectGetRequest withHandle(String value) {
+    return new DataObjectGetRequest(Optional.ofNullable(value), this.reference, this.extra);
+  }
+
+  /**
+   * A copy of this DataObjectGetRequest with reference set.
+   * @param value the new reference
+   * @return the copy
+   */
+  public DataObjectGetRequest withReference(String value) {
+    return new DataObjectGetRequest(this.handle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataObjectGetRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataObjectGetRequest withExtra(Map<String, JsonNode> value) {
+    return new DataObjectGetRequest(this.handle, this.reference, value);
+  }
+
   static JsonNode encode(DataObjectGetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

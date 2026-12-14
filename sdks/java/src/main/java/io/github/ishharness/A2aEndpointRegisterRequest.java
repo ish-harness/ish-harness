@@ -26,6 +26,42 @@ public record A2aEndpointRegisterRequest(Optional<String> handle, Optional<Boole
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this A2aEndpointRegisterRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public A2aEndpointRegisterRequest withHandle(String value) {
+    return new A2aEndpointRegisterRequest(Optional.ofNullable(value), this.hasHandler, this.name, this.extra);
+  }
+
+  /**
+   * A copy of this A2aEndpointRegisterRequest with hasHandler set.
+   * @param value the new hasHandler
+   * @return the copy
+   */
+  public A2aEndpointRegisterRequest withHasHandler(Boolean value) {
+    return new A2aEndpointRegisterRequest(this.handle, Optional.ofNullable(value), this.name, this.extra);
+  }
+
+  /**
+   * A copy of this A2aEndpointRegisterRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public A2aEndpointRegisterRequest withName(String value) {
+    return new A2aEndpointRegisterRequest(this.handle, this.hasHandler, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this A2aEndpointRegisterRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public A2aEndpointRegisterRequest withExtra(Map<String, JsonNode> value) {
+    return new A2aEndpointRegisterRequest(this.handle, this.hasHandler, this.name, value);
+  }
+
   static JsonNode encode(A2aEndpointRegisterRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

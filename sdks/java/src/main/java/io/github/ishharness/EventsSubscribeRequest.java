@@ -21,6 +21,24 @@ public record EventsSubscribeRequest(Optional<String> handle, Optional<String> p
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsSubscribeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsSubscribeRequest withHandle(String value) {
+    return new EventsSubscribeRequest(Optional.ofNullable(value), this.pattern);
+  }
+
+  /**
+   * A copy of this EventsSubscribeRequest with pattern set.
+   * @param value the new pattern
+   * @return the copy
+   */
+  public EventsSubscribeRequest withPattern(String value) {
+    return new EventsSubscribeRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsSubscribeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -29,6 +29,87 @@ public record PersistenceSpanLogRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSpanLogRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSpanLogRequest withHandle(String value) {
+    return new PersistenceSpanLogRequest(Optional.ofNullable(value), this.spanId, this.traceId, this.name, this.entityType, this.parentSpanId, this.output, this.durationMs, this.outputText);
+  }
+
+  /**
+   * A copy of this PersistenceSpanLogRequest with spanId set.
+   * @param value the new spanId
+   * @return the copy
+   */
+  public PersistenceSpanLogRequest withSpanId(String value) {
+    return new PersistenceSpanLogRequest(this.handle, Optional.ofNullable(value), this.traceId, this.name, this.entityType, this.parentSpanId, this.output, this.durationMs, this.outputText);
+  }
+
+  /**
+   * A copy of this PersistenceSpanLogRequest with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public PersistenceSpanLogRequest withTraceId(String value) {
+    return new PersistenceSpanLogRequest(this.handle, this.spanId, Optional.ofNullable(value), this.name, this.entityType, this.parentSpanId, this.output, this.durationMs, this.outputText);
+  }
+
+  /**
+   * A copy of this PersistenceSpanLogRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public PersistenceSpanLogRequest withName(String value) {
+    return new PersistenceSpanLogRequest(this.handle, this.spanId, this.traceId, Optional.ofNullable(value), this.entityType, this.parentSpanId, this.output, this.durationMs, this.outputText);
+  }
+
+  /**
+   * A copy of this PersistenceSpanLogRequest with entityType set.
+   * @param value the new entityType
+   * @return the copy
+   */
+  public PersistenceSpanLogRequest withEntityType(String value) {
+    return new PersistenceSpanLogRequest(this.handle, this.spanId, this.traceId, this.name, Optional.ofNullable(value), this.parentSpanId, this.output, this.durationMs, this.outputText);
+  }
+
+  /**
+   * A copy of this PersistenceSpanLogRequest with parentSpanId set.
+   * @param value the new parentSpanId
+   * @return the copy
+   */
+  public PersistenceSpanLogRequest withParentSpanId(String value) {
+    return new PersistenceSpanLogRequest(this.handle, this.spanId, this.traceId, this.name, this.entityType, Optional.ofNullable(value), this.output, this.durationMs, this.outputText);
+  }
+
+  /**
+   * A copy of this PersistenceSpanLogRequest with output set.
+   * @param value the new output
+   * @return the copy
+   */
+  public PersistenceSpanLogRequest withOutput(JsonNode value) {
+    return new PersistenceSpanLogRequest(this.handle, this.spanId, this.traceId, this.name, this.entityType, this.parentSpanId, Optional.ofNullable(value), this.durationMs, this.outputText);
+  }
+
+  /**
+   * A copy of this PersistenceSpanLogRequest with durationMs set.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public PersistenceSpanLogRequest withDurationMs(Double value) {
+    return new PersistenceSpanLogRequest(this.handle, this.spanId, this.traceId, this.name, this.entityType, this.parentSpanId, this.output, Optional.ofNullable(value), this.outputText);
+  }
+
+  /**
+   * A copy of this PersistenceSpanLogRequest with outputText set. Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive); mutually exclusive with output
+   * @param value the new outputText
+   * @return the copy
+   */
+  public PersistenceSpanLogRequest withOutputText(String value) {
+    return new PersistenceSpanLogRequest(this.handle, this.spanId, this.traceId, this.name, this.entityType, this.parentSpanId, this.output, this.durationMs, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSpanLogRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

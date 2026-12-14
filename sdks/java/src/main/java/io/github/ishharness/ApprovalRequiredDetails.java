@@ -38,6 +38,87 @@ public record ApprovalRequiredDetails(Optional<String> kind, Optional<String> re
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalRequiredDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public ApprovalRequiredDetails withKind(String value) {
+    return new ApprovalRequiredDetails(Optional.ofNullable(value), this.reason, this.snapshotId, this.action, this.history, this.sourceData, this.inheritedSourceData, this.stepName, this.state);
+  }
+
+  /**
+   * A copy of this ApprovalRequiredDetails with reason set. The `reason` detail.
+   * @param value the new reason
+   * @return the copy
+   */
+  public ApprovalRequiredDetails withReason(String value) {
+    return new ApprovalRequiredDetails(this.kind, Optional.ofNullable(value), this.snapshotId, this.action, this.history, this.sourceData, this.inheritedSourceData, this.stepName, this.state);
+  }
+
+  /**
+   * A copy of this ApprovalRequiredDetails with snapshotId set. The `snapshot_id` detail.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalRequiredDetails withSnapshotId(String value) {
+    return new ApprovalRequiredDetails(this.kind, this.reason, Optional.ofNullable(value), this.action, this.history, this.sourceData, this.inheritedSourceData, this.stepName, this.state);
+  }
+
+  /**
+   * A copy of this ApprovalRequiredDetails with action set. The `action` detail.
+   * @param value the new action
+   * @return the copy
+   */
+  public ApprovalRequiredDetails withAction(Map<String, JsonNode> value) {
+    return new ApprovalRequiredDetails(this.kind, this.reason, this.snapshotId, Optional.ofNullable(value), this.history, this.sourceData, this.inheritedSourceData, this.stepName, this.state);
+  }
+
+  /**
+   * A copy of this ApprovalRequiredDetails with history set. The `history` detail.
+   * @param value the new history
+   * @return the copy
+   */
+  public ApprovalRequiredDetails withHistory(List<JsonNode> value) {
+    return new ApprovalRequiredDetails(this.kind, this.reason, this.snapshotId, this.action, Optional.ofNullable(value), this.sourceData, this.inheritedSourceData, this.stepName, this.state);
+  }
+
+  /**
+   * A copy of this ApprovalRequiredDetails with sourceData set. The `source_data` detail.
+   * @param value the new sourceData
+   * @return the copy
+   */
+  public ApprovalRequiredDetails withSourceData(Map<String, JsonNode> value) {
+    return new ApprovalRequiredDetails(this.kind, this.reason, this.snapshotId, this.action, this.history, Optional.ofNullable(value), this.inheritedSourceData, this.stepName, this.state);
+  }
+
+  /**
+   * A copy of this ApprovalRequiredDetails with inheritedSourceData set. The `inherited_source_data` detail.
+   * @param value the new inheritedSourceData
+   * @return the copy
+   */
+  public ApprovalRequiredDetails withInheritedSourceData(Map<String, JsonNode> value) {
+    return new ApprovalRequiredDetails(this.kind, this.reason, this.snapshotId, this.action, this.history, this.sourceData, Optional.ofNullable(value), this.stepName, this.state);
+  }
+
+  /**
+   * A copy of this ApprovalRequiredDetails with stepName set. The `step_name` detail.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public ApprovalRequiredDetails withStepName(String value) {
+    return new ApprovalRequiredDetails(this.kind, this.reason, this.snapshotId, this.action, this.history, this.sourceData, this.inheritedSourceData, Optional.ofNullable(value), this.state);
+  }
+
+  /**
+   * A copy of this ApprovalRequiredDetails with state set. The `state` detail.
+   * @param value the new state
+   * @return the copy
+   */
+  public ApprovalRequiredDetails withState(JsonNode value) {
+    return new ApprovalRequiredDetails(this.kind, this.reason, this.snapshotId, this.action, this.history, this.sourceData, this.inheritedSourceData, this.stepName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalRequiredDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

@@ -24,6 +24,15 @@ public record SandboxWasmExecuteResponse(Optional<Long> exitCode, Boolean timedO
     this(Optional.empty(), timedOut, outputTruncated, stdoutB64, stderrB64);
   }
 
+  /**
+   * A copy of this SandboxWasmExecuteResponse with exitCode set.
+   * @param value the new exitCode
+   * @return the copy
+   */
+  public SandboxWasmExecuteResponse withExitCode(Long value) {
+    return new SandboxWasmExecuteResponse(Optional.ofNullable(value), this.timedOut, this.outputTruncated, this.stdoutB64, this.stderrB64);
+  }
+
   static JsonNode encode(SandboxWasmExecuteResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "exit_code", value.exitCode(), Json::integer);

@@ -24,6 +24,24 @@ public record DataBlobContainsResponse(Optional<Boolean> contains, Map<String, J
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataBlobContainsResponse with contains set.
+   * @param value the new contains
+   * @return the copy
+   */
+  public DataBlobContainsResponse withContains(Boolean value) {
+    return new DataBlobContainsResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobContainsResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobContainsResponse withExtra(Map<String, JsonNode> value) {
+    return new DataBlobContainsResponse(this.contains, value);
+  }
+
   static JsonNode encode(DataBlobContainsResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "contains", value.contains(), Json::bool);

@@ -20,6 +20,15 @@ public record ToolOperationResultResponse(Optional<String> text) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ToolOperationResultResponse with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public ToolOperationResultResponse withText(String value) {
+    return new ToolOperationResultResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolOperationResultResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "text", value.text(), Json::str);

@@ -30,6 +30,60 @@ public record PersistenceCreateRequest(Optional<String> sqliteSynchronous, Optio
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceCreateRequest with sqliteSynchronous set. SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+   * @param value the new sqliteSynchronous
+   * @return the copy
+   */
+  public PersistenceCreateRequest withSqliteSynchronous(String value) {
+    return new PersistenceCreateRequest(Optional.ofNullable(value), this.sqliteBusyTimeoutMs, this.path, this.mode, this.overflowPolicy, this.capacity);
+  }
+
+  /**
+   * A copy of this PersistenceCreateRequest with sqliteBusyTimeoutMs set. SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
+   * @param value the new sqliteBusyTimeoutMs
+   * @return the copy
+   */
+  public PersistenceCreateRequest withSqliteBusyTimeoutMs(Long value) {
+    return new PersistenceCreateRequest(this.sqliteSynchronous, Optional.ofNullable(value), this.path, this.mode, this.overflowPolicy, this.capacity);
+  }
+
+  /**
+   * A copy of this PersistenceCreateRequest with path set. WAL database path; omitted/null for in-memory
+   * @param value the new path
+   * @return the copy
+   */
+  public PersistenceCreateRequest withPath(String value) {
+    return new PersistenceCreateRequest(this.sqliteSynchronous, this.sqliteBusyTimeoutMs, Optional.ofNullable(value), this.mode, this.overflowPolicy, this.capacity);
+  }
+
+  /**
+   * A copy of this PersistenceCreateRequest with mode set. Unknown strings fall back to DiskSync
+   * @param value the new mode
+   * @return the copy
+   */
+  public PersistenceCreateRequest withMode(PersistenceCreateRequestMode value) {
+    return new PersistenceCreateRequest(this.sqliteSynchronous, this.sqliteBusyTimeoutMs, this.path, Optional.ofNullable(value), this.overflowPolicy, this.capacity);
+  }
+
+  /**
+   * A copy of this PersistenceCreateRequest with overflowPolicy set. Unknown strings fall back to Reject
+   * @param value the new overflowPolicy
+   * @return the copy
+   */
+  public PersistenceCreateRequest withOverflowPolicy(PersistenceCreateRequestOverflowPolicy value) {
+    return new PersistenceCreateRequest(this.sqliteSynchronous, this.sqliteBusyTimeoutMs, this.path, this.mode, Optional.ofNullable(value), this.capacity);
+  }
+
+  /**
+   * A copy of this PersistenceCreateRequest with capacity set.
+   * @param value the new capacity
+   * @return the copy
+   */
+  public PersistenceCreateRequest withCapacity(Long value) {
+    return new PersistenceCreateRequest(this.sqliteSynchronous, this.sqliteBusyTimeoutMs, this.path, this.mode, this.overflowPolicy, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "sqlite_synchronous", value.sqliteSynchronous(), Json::str);

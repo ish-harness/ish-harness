@@ -22,6 +22,33 @@ public record Bm25AddRequest(Optional<String> handle, Optional<String> text, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this Bm25AddRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public Bm25AddRequest withHandle(String value) {
+    return new Bm25AddRequest(Optional.ofNullable(value), this.text, this.metadata);
+  }
+
+  /**
+   * A copy of this Bm25AddRequest with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public Bm25AddRequest withText(String value) {
+    return new Bm25AddRequest(this.handle, Optional.ofNullable(value), this.metadata);
+  }
+
+  /**
+   * A copy of this Bm25AddRequest with metadata set.
+   * @param value the new metadata
+   * @return the copy
+   */
+  public Bm25AddRequest withMetadata(JsonNode value) {
+    return new Bm25AddRequest(this.handle, this.text, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(Bm25AddRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

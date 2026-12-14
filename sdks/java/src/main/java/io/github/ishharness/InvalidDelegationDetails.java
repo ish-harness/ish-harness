@@ -26,6 +26,33 @@ public record InvalidDelegationDetails(Optional<Long> depth, Optional<Long> maxD
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this InvalidDelegationDetails with depth set. The `depth` detail.
+   * @param value the new depth
+   * @return the copy
+   */
+  public InvalidDelegationDetails withDepth(Long value) {
+    return new InvalidDelegationDetails(Optional.ofNullable(value), this.maxDepth, this.chain);
+  }
+
+  /**
+   * A copy of this InvalidDelegationDetails with maxDepth set. The `max_depth` detail.
+   * @param value the new maxDepth
+   * @return the copy
+   */
+  public InvalidDelegationDetails withMaxDepth(Long value) {
+    return new InvalidDelegationDetails(this.depth, Optional.ofNullable(value), this.chain);
+  }
+
+  /**
+   * A copy of this InvalidDelegationDetails with chain set. The `chain` detail.
+   * @param value the new chain
+   * @return the copy
+   */
+  public InvalidDelegationDetails withChain(List<JsonNode> value) {
+    return new InvalidDelegationDetails(this.depth, this.maxDepth, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(InvalidDelegationDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "depth", value.depth(), Json::integer);

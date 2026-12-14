@@ -21,4 +21,31 @@ public record RemoteAgentOptions(Optional<String> url, Optional<String> apiKey, 
   public RemoteAgentOptions() {
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
+
+  /**
+   * A copy of this RemoteAgentOptions with url set.
+   * @param value the new url
+   * @return the copy
+   */
+  public RemoteAgentOptions withUrl(String value) {
+    return new RemoteAgentOptions(Optional.ofNullable(value), this.apiKey, this.timeout);
+  }
+
+  /**
+   * A copy of this RemoteAgentOptions with apiKey set.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public RemoteAgentOptions withApiKey(String value) {
+    return new RemoteAgentOptions(this.url, Optional.ofNullable(value), this.timeout);
+  }
+
+  /**
+   * A copy of this RemoteAgentOptions with timeout set.
+   * @param value the new timeout
+   * @return the copy
+   */
+  public RemoteAgentOptions withTimeout(Double value) {
+    return new RemoteAgentOptions(this.url, this.apiKey, Optional.ofNullable(value));
+  }
 }

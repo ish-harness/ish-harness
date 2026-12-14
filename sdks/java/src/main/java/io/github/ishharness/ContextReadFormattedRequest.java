@@ -23,6 +23,42 @@ public record ContextReadFormattedRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextReadFormattedRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextReadFormattedRequest withHandle(String value) {
+    return new ContextReadFormattedRequest(Optional.ofNullable(value), this.key, this.startLine, this.endLine);
+  }
+
+  /**
+   * A copy of this ContextReadFormattedRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextReadFormattedRequest withKey(String value) {
+    return new ContextReadFormattedRequest(this.handle, Optional.ofNullable(value), this.startLine, this.endLine);
+  }
+
+  /**
+   * A copy of this ContextReadFormattedRequest with startLine set.
+   * @param value the new startLine
+   * @return the copy
+   */
+  public ContextReadFormattedRequest withStartLine(Long value) {
+    return new ContextReadFormattedRequest(this.handle, this.key, Optional.ofNullable(value), this.endLine);
+  }
+
+  /**
+   * A copy of this ContextReadFormattedRequest with endLine set.
+   * @param value the new endLine
+   * @return the copy
+   */
+  public ContextReadFormattedRequest withEndLine(Long value) {
+    return new ContextReadFormattedRequest(this.handle, this.key, this.startLine, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextReadFormattedRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

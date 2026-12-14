@@ -21,6 +21,24 @@ public record AguiEventSseResponse(Optional<String> sse, Optional<Double> timest
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AguiEventSseResponse with sse set.
+   * @param value the new sse
+   * @return the copy
+   */
+  public AguiEventSseResponse withSse(String value) {
+    return new AguiEventSseResponse(Optional.ofNullable(value), this.timestamp);
+  }
+
+  /**
+   * A copy of this AguiEventSseResponse with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public AguiEventSseResponse withTimestamp(Double value) {
+    return new AguiEventSseResponse(this.sse, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AguiEventSseResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "sse", value.sse(), Json::str);

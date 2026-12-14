@@ -33,6 +33,96 @@ public record McpServerCompleteResultRequestAction(Optional<McpServerCompleteRes
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withAction(McpServerCompleteResultRequestActionAction value) {
+    return new McpServerCompleteResultRequestAction(Optional.ofNullable(value), this.id, this.name, this.callbackId, this.arguments, this.modern, this.outputSchema, this.uri, this.promptDescription, this.extra);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withId(JsonNode value) {
+    return new McpServerCompleteResultRequestAction(this.action, Optional.ofNullable(value), this.name, this.callbackId, this.arguments, this.modern, this.outputSchema, this.uri, this.promptDescription, this.extra);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withName(String value) {
+    return new McpServerCompleteResultRequestAction(this.action, this.id, Optional.ofNullable(value), this.callbackId, this.arguments, this.modern, this.outputSchema, this.uri, this.promptDescription, this.extra);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with callbackId set.
+   * @param value the new callbackId
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withCallbackId(String value) {
+    return new McpServerCompleteResultRequestAction(this.action, this.id, this.name, Optional.ofNullable(value), this.arguments, this.modern, this.outputSchema, this.uri, this.promptDescription, this.extra);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withArguments(Map<String, JsonNode> value) {
+    return new McpServerCompleteResultRequestAction(this.action, this.id, this.name, this.callbackId, Optional.ofNullable(value), this.modern, this.outputSchema, this.uri, this.promptDescription, this.extra);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with modern set.
+   * @param value the new modern
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withModern(Boolean value) {
+    return new McpServerCompleteResultRequestAction(this.action, this.id, this.name, this.callbackId, this.arguments, Optional.ofNullable(value), this.outputSchema, this.uri, this.promptDescription, this.extra);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with outputSchema set.
+   * @param value the new outputSchema
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withOutputSchema(Map<String, JsonNode> value) {
+    return new McpServerCompleteResultRequestAction(this.action, this.id, this.name, this.callbackId, this.arguments, this.modern, Optional.ofNullable(value), this.uri, this.promptDescription, this.extra);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with uri set.
+   * @param value the new uri
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withUri(String value) {
+    return new McpServerCompleteResultRequestAction(this.action, this.id, this.name, this.callbackId, this.arguments, this.modern, this.outputSchema, Optional.ofNullable(value), this.promptDescription, this.extra);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with promptDescription set.
+   * @param value the new promptDescription
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withPromptDescription(String value) {
+    return new McpServerCompleteResultRequestAction(this.action, this.id, this.name, this.callbackId, this.arguments, this.modern, this.outputSchema, this.uri, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this McpServerCompleteResultRequestAction with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public McpServerCompleteResultRequestAction withExtra(Map<String, JsonNode> value) {
+    return new McpServerCompleteResultRequestAction(this.action, this.id, this.name, this.callbackId, this.arguments, this.modern, this.outputSchema, this.uri, this.promptDescription, value);
+  }
+
   static JsonNode encode(McpServerCompleteResultRequestAction value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "action", value.action(), McpServerCompleteResultRequestActionAction::encode);

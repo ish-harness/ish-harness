@@ -25,6 +25,33 @@ public record AgentRunResponseModelUsagesItem(Optional<Double> estimatedCostUsd,
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AgentRunResponseModelUsagesItem with estimatedCostUsd set.
+   * @param value the new estimatedCostUsd
+   * @return the copy
+   */
+  public AgentRunResponseModelUsagesItem withEstimatedCostUsd(Double value) {
+    return new AgentRunResponseModelUsagesItem(Optional.ofNullable(value), this.costRateProvenance, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunResponseModelUsagesItem with costRateProvenance set.
+   * @param value the new costRateProvenance
+   * @return the copy
+   */
+  public AgentRunResponseModelUsagesItem withCostRateProvenance(Map<String, JsonNode> value) {
+    return new AgentRunResponseModelUsagesItem(this.estimatedCostUsd, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunResponseModelUsagesItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AgentRunResponseModelUsagesItem withExtra(Map<String, JsonNode> value) {
+    return new AgentRunResponseModelUsagesItem(this.estimatedCostUsd, this.costRateProvenance, value);
+  }
+
   static JsonNode encode(AgentRunResponseModelUsagesItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "estimated_cost_usd", value.estimatedCostUsd(), Json::real);

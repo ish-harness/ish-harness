@@ -21,6 +21,24 @@ public record SubagentTaskVirtualizationPlanRequest(Optional<String> text, Optio
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskVirtualizationPlanRequest with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public SubagentTaskVirtualizationPlanRequest withText(String value) {
+    return new SubagentTaskVirtualizationPlanRequest(Optional.ofNullable(value), this.threshold);
+  }
+
+  /**
+   * A copy of this SubagentTaskVirtualizationPlanRequest with threshold set.
+   * @param value the new threshold
+   * @return the copy
+   */
+  public SubagentTaskVirtualizationPlanRequest withThreshold(Long value) {
+    return new SubagentTaskVirtualizationPlanRequest(this.text, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskVirtualizationPlanRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "text", value.text(), Json::str);

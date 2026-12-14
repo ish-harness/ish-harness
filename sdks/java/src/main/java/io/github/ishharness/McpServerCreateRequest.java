@@ -26,6 +26,42 @@ public record McpServerCreateRequest(Optional<String> serverName, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerCreateRequest with serverName set. Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+   * @param value the new serverName
+   * @return the copy
+   */
+  public McpServerCreateRequest withServerName(String value) {
+    return new McpServerCreateRequest(Optional.ofNullable(value), this.serverVersion, this.instructions, this.catalogPageSize);
+  }
+
+  /**
+   * A copy of this McpServerCreateRequest with serverVersion set. Server version in the initialize result; omitted, null or empty selects the ISH core version.
+   * @param value the new serverVersion
+   * @return the copy
+   */
+  public McpServerCreateRequest withServerVersion(String value) {
+    return new McpServerCreateRequest(this.serverName, Optional.ofNullable(value), this.instructions, this.catalogPageSize);
+  }
+
+  /**
+   * A copy of this McpServerCreateRequest with instructions set.
+   * @param value the new instructions
+   * @return the copy
+   */
+  public McpServerCreateRequest withInstructions(String value) {
+    return new McpServerCreateRequest(this.serverName, this.serverVersion, Optional.ofNullable(value), this.catalogPageSize);
+  }
+
+  /**
+   * A copy of this McpServerCreateRequest with catalogPageSize set. Items per catalog list page; null keeps the Rust default (100).
+   * @param value the new catalogPageSize
+   * @return the copy
+   */
+  public McpServerCreateRequest withCatalogPageSize(Long value) {
+    return new McpServerCreateRequest(this.serverName, this.serverVersion, this.instructions, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "server_name", value.serverName(), Json::str);

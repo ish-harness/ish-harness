@@ -46,6 +46,177 @@ public record ModelProviderNormalizeRequest(Optional<Double> connectTimeout, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ModelProviderNormalizeRequest with connectTimeout set. TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+   * @param value the new connectTimeout
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withConnectTimeout(Double value) {
+    return new ModelProviderNormalizeRequest(Optional.ofNullable(value), this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with retryBackoffBase set. First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+   * @param value the new retryBackoffBase
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withRetryBackoffBase(Double value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, Optional.ofNullable(value), this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with retryBackoffMax set. Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+   * @param value the new retryBackoffMax
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withRetryBackoffMax(Double value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, Optional.ofNullable(value), this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with sseMaxLineBytes set. Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+   * @param value the new sseMaxLineBytes
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withSseMaxLineBytes(Long value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, Optional.ofNullable(value), this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with provider set.
+   * @param value the new provider
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withProvider(String value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, Optional.ofNullable(value), this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with model set.
+   * @param value the new model
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withModel(String value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, Optional.ofNullable(value), this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with baseUrl set.
+   * @param value the new baseUrl
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withBaseUrl(String value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, Optional.ofNullable(value), this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with apiKey set.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withApiKey(String value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, Optional.ofNullable(value), this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with maxOutputTokens set.
+   * @param value the new maxOutputTokens
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withMaxOutputTokens(Long value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, Optional.ofNullable(value), this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with retryAttempts set.
+   * @param value the new retryAttempts
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withRetryAttempts(Long value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, Optional.ofNullable(value), this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with promptCostPerMillionTokens set.
+   * @param value the new promptCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withPromptCostPerMillionTokens(Double value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, Optional.ofNullable(value), this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with completionCostPerMillionTokens set.
+   * @param value the new completionCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withCompletionCostPerMillionTokens(Double value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, Optional.ofNullable(value), this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with cachedPromptCostPerMillionTokens set.
+   * @param value the new cachedPromptCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withCachedPromptCostPerMillionTokens(Double value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, Optional.ofNullable(value), this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with cacheWriteCostPerMillionTokens set.
+   * @param value the new cacheWriteCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withCacheWriteCostPerMillionTokens(Double value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, Optional.ofNullable(value), this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with deferRuntimeValidation set.
+   * @param value the new deferRuntimeValidation
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withDeferRuntimeValidation(Boolean value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, Optional.ofNullable(value), this.temperature, this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with temperature set. Optional; must be a finite number (a host sends a non-finite float as its text).
+   * @param value the new temperature
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withTemperature(JsonNode value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, Optional.ofNullable(value), this.store, this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with store set. Optional provider option; must be a boolean or null (anything else is a TypeError).
+   * @param value the new store
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withStore(JsonNode value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, Optional.ofNullable(value), this.anthropicPromptCaching, this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with anthropicPromptCaching set. Optional provider option; must be a boolean or null (anything else is a TypeError).
+   * @param value the new anthropicPromptCaching
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withAnthropicPromptCaching(JsonNode value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, Optional.ofNullable(value), this.streamOptionsIncludeUsage);
+  }
+
+  /**
+   * A copy of this ModelProviderNormalizeRequest with streamOptionsIncludeUsage set. Optional provider option; must be a boolean or null (anything else is a TypeError).
+   * @param value the new streamOptionsIncludeUsage
+   * @return the copy
+   */
+  public ModelProviderNormalizeRequest withStreamOptionsIncludeUsage(JsonNode value) {
+    return new ModelProviderNormalizeRequest(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.maxOutputTokens, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.deferRuntimeValidation, this.temperature, this.store, this.anthropicPromptCaching, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelProviderNormalizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "connect_timeout", value.connectTimeout(), Json::real);

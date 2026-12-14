@@ -22,6 +22,15 @@ public record DataBlobGetResponse(List<Long> bytes, Optional<String> text) {
     this(bytes, Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobGetResponse with text set. UTF-8 decoding of bytes, null if not valid UTF-8.
+   * @param value the new text
+   * @return the copy
+   */
+  public DataBlobGetResponse withText(String value) {
+    return new DataBlobGetResponse(this.bytes, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobGetResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "bytes", value.bytes(), Json.listOf(Json::integer));

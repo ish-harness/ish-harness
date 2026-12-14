@@ -23,6 +23,33 @@ public record SubagentTaskSchemaResponse(SubagentTaskSchemaResponseParameters pa
     this(parameters, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskSchemaResponse with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public SubagentTaskSchemaResponse withDescription(String value) {
+    return new SubagentTaskSchemaResponse(this.parameters, Optional.ofNullable(value), this.unknownMessage, this.tool);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaResponse with unknownMessage set.
+   * @param value the new unknownMessage
+   * @return the copy
+   */
+  public SubagentTaskSchemaResponse withUnknownMessage(String value) {
+    return new SubagentTaskSchemaResponse(this.parameters, this.description, Optional.ofNullable(value), this.tool);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaResponse with tool set.
+   * @param value the new tool
+   * @return the copy
+   */
+  public SubagentTaskSchemaResponse withTool(SubagentTaskSchemaResponseTool value) {
+    return new SubagentTaskSchemaResponse(this.parameters, this.description, this.unknownMessage, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskSchemaResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "parameters", value.parameters(), SubagentTaskSchemaResponseParameters::encode);

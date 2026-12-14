@@ -21,6 +21,24 @@ public record EvalAssertRequestExpectedToolCallsItem(Optional<String> name, Opti
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalAssertRequestExpectedToolCallsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public EvalAssertRequestExpectedToolCallsItem withName(String value) {
+    return new EvalAssertRequestExpectedToolCallsItem(Optional.ofNullable(value), this.arguments);
+  }
+
+  /**
+   * A copy of this EvalAssertRequestExpectedToolCallsItem with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public EvalAssertRequestExpectedToolCallsItem withArguments(Map<String, JsonNode> value) {
+    return new EvalAssertRequestExpectedToolCallsItem(this.name, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalAssertRequestExpectedToolCallsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

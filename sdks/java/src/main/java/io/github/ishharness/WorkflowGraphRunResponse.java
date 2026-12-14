@@ -30,6 +30,33 @@ public record WorkflowGraphRunResponse(WorkflowGraphRunResponseStatus status, Js
     this(status, state, executedSteps, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphRunResponse with snapshotId set. Present when status is pending_approval; pass it to workflow.approve or workflow.reject.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public WorkflowGraphRunResponse withSnapshotId(String value) {
+    return new WorkflowGraphRunResponse(this.status, this.state, this.executedSteps, Optional.ofNullable(value), this.nodeId, this.approval);
+  }
+
+  /**
+   * A copy of this WorkflowGraphRunResponse with nodeId set. Present when status is pending_approval: the node waiting for approval.
+   * @param value the new nodeId
+   * @return the copy
+   */
+  public WorkflowGraphRunResponse withNodeId(String value) {
+    return new WorkflowGraphRunResponse(this.status, this.state, this.executedSteps, this.snapshotId, Optional.ofNullable(value), this.approval);
+  }
+
+  /**
+   * A copy of this WorkflowGraphRunResponse with approval set. Present when status is pending_approval: the approval request a host raises as-is (its approval-required error). reason is "Workflow step '&lt;node_id&gt;' requires manual approval." and action is the node as a tool call without arguments.
+   * @param value the new approval
+   * @return the copy
+   */
+  public WorkflowGraphRunResponse withApproval(WorkflowGraphRunResponseApproval value) {
+    return new WorkflowGraphRunResponse(this.status, this.state, this.executedSteps, this.snapshotId, this.nodeId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphRunResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "status", value.status(), WorkflowGraphRunResponseStatus::encode);

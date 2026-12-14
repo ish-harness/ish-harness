@@ -22,6 +22,33 @@ public record GuardrailCheckAllRequest(Optional<List<String>> handles, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this GuardrailCheckAllRequest with handles set.
+   * @param value the new handles
+   * @return the copy
+   */
+  public GuardrailCheckAllRequest withHandles(List<String> value) {
+    return new GuardrailCheckAllRequest(Optional.ofNullable(value), this.stage, this.payload);
+  }
+
+  /**
+   * A copy of this GuardrailCheckAllRequest with stage set.
+   * @param value the new stage
+   * @return the copy
+   */
+  public GuardrailCheckAllRequest withStage(GuardrailCheckAllRequestStage value) {
+    return new GuardrailCheckAllRequest(this.handles, Optional.ofNullable(value), this.payload);
+  }
+
+  /**
+   * A copy of this GuardrailCheckAllRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public GuardrailCheckAllRequest withPayload(String value) {
+    return new GuardrailCheckAllRequest(this.handles, this.stage, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(GuardrailCheckAllRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handles", value.handles(), Json.listOf(Json::str));

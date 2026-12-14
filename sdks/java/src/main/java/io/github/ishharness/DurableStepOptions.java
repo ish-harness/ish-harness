@@ -30,6 +30,96 @@ public record DurableStepOptions(Optional<String> stepName, Optional<String> ope
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DurableStepOptions with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public DurableStepOptions withStepName(String value) {
+    return new DurableStepOptions(Optional.ofNullable(value), this.operation, this.input, this.position, this.stepKey, this.basePayload, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this DurableStepOptions with operation set.
+   * @param value the new operation
+   * @return the copy
+   */
+  public DurableStepOptions withOperation(String value) {
+    return new DurableStepOptions(this.stepName, Optional.ofNullable(value), this.input, this.position, this.stepKey, this.basePayload, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this DurableStepOptions with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public DurableStepOptions withInput(JsonNode value) {
+    return new DurableStepOptions(this.stepName, this.operation, Optional.ofNullable(value), this.position, this.stepKey, this.basePayload, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this DurableStepOptions with position set.
+   * @param value the new position
+   * @return the copy
+   */
+  public DurableStepOptions withPosition(Long value) {
+    return new DurableStepOptions(this.stepName, this.operation, this.input, Optional.ofNullable(value), this.stepKey, this.basePayload, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this DurableStepOptions with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public DurableStepOptions withStepKey(String value) {
+    return new DurableStepOptions(this.stepName, this.operation, this.input, this.position, Optional.ofNullable(value), this.basePayload, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this DurableStepOptions with basePayload set.
+   * @param value the new basePayload
+   * @return the copy
+   */
+  public DurableStepOptions withBasePayload(Map<String, JsonNode> value) {
+    return new DurableStepOptions(this.stepName, this.operation, this.input, this.position, this.stepKey, Optional.ofNullable(value), this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this DurableStepOptions with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public DurableStepOptions withRequiresApproval(Boolean value) {
+    return new DurableStepOptions(this.stepName, this.operation, this.input, this.position, this.stepKey, this.basePayload, Optional.ofNullable(value), this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this DurableStepOptions with retries set.
+   * @param value the new retries
+   * @return the copy
+   */
+  public DurableStepOptions withRetries(Long value) {
+    return new DurableStepOptions(this.stepName, this.operation, this.input, this.position, this.stepKey, this.basePayload, this.requiresApproval, Optional.ofNullable(value), this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this DurableStepOptions with backoffSeconds set.
+   * @param value the new backoffSeconds
+   * @return the copy
+   */
+  public DurableStepOptions withBackoffSeconds(Double value) {
+    return new DurableStepOptions(this.stepName, this.operation, this.input, this.position, this.stepKey, this.basePayload, this.requiresApproval, this.retries, Optional.ofNullable(value), this.backoffFactor);
+  }
+
+  /**
+   * A copy of this DurableStepOptions with backoffFactor set.
+   * @param value the new backoffFactor
+   * @return the copy
+   */
+  public DurableStepOptions withBackoffFactor(Double value) {
+    return new DurableStepOptions(this.stepName, this.operation, this.input, this.position, this.stepKey, this.basePayload, this.requiresApproval, this.retries, this.backoffSeconds, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DurableStepOptions value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "step_name", value.stepName(), Json::str);

@@ -23,6 +23,42 @@ public record PersistenceStepResultRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceStepResultRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceStepResultRequest withHandle(String value) {
+    return new PersistenceStepResultRequest(Optional.ofNullable(value), this.workflowId, this.stepName, this.stepKey);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultRequest with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public PersistenceStepResultRequest withWorkflowId(String value) {
+    return new PersistenceStepResultRequest(this.handle, Optional.ofNullable(value), this.stepName, this.stepKey);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultRequest with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public PersistenceStepResultRequest withStepName(String value) {
+    return new PersistenceStepResultRequest(this.handle, this.workflowId, Optional.ofNullable(value), this.stepKey);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultRequest with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public PersistenceStepResultRequest withStepKey(String value) {
+    return new PersistenceStepResultRequest(this.handle, this.workflowId, this.stepName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceStepResultRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

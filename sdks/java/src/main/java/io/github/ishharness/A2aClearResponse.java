@@ -24,6 +24,15 @@ public record A2aClearResponse(Boolean cleared, Map<String, JsonNode> extra) {
     this(cleared, Map.of());
   }
 
+  /**
+   * A copy of this A2aClearResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public A2aClearResponse withExtra(Map<String, JsonNode> value) {
+    return new A2aClearResponse(this.cleared, value);
+  }
+
   static JsonNode encode(A2aClearResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "cleared", value.cleared(), Json::bool);

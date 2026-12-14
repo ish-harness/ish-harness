@@ -25,6 +25,33 @@ public record DataBlobCreateRequest(Optional<String> directory, Optional<Long> c
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataBlobCreateRequest with directory set.
+   * @param value the new directory
+   * @return the copy
+   */
+  public DataBlobCreateRequest withDirectory(String value) {
+    return new DataBlobCreateRequest(Optional.ofNullable(value), this.cacheCapacityBytes, this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobCreateRequest with cacheCapacityBytes set.
+   * @param value the new cacheCapacityBytes
+   * @return the copy
+   */
+  public DataBlobCreateRequest withCacheCapacityBytes(Long value) {
+    return new DataBlobCreateRequest(this.directory, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobCreateRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobCreateRequest withExtra(Map<String, JsonNode> value) {
+    return new DataBlobCreateRequest(this.directory, this.cacheCapacityBytes, value);
+  }
+
   static JsonNode encode(DataBlobCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "directory", value.directory(), Json::str);

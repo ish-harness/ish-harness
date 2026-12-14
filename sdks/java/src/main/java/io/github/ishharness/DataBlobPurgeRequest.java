@@ -20,6 +20,15 @@ public record DataBlobPurgeRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobPurgeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobPurgeRequest withHandle(String value) {
+    return new DataBlobPurgeRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobPurgeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

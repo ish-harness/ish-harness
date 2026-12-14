@@ -28,6 +28,42 @@ public record BudgetExceededDetails(Optional<String> kind, Optional<String> reas
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this BudgetExceededDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public BudgetExceededDetails withKind(String value) {
+    return new BudgetExceededDetails(Optional.ofNullable(value), this.reason, this.totalTokens, this.totalCostUsd);
+  }
+
+  /**
+   * A copy of this BudgetExceededDetails with reason set. The `reason` detail.
+   * @param value the new reason
+   * @return the copy
+   */
+  public BudgetExceededDetails withReason(String value) {
+    return new BudgetExceededDetails(this.kind, Optional.ofNullable(value), this.totalTokens, this.totalCostUsd);
+  }
+
+  /**
+   * A copy of this BudgetExceededDetails with totalTokens set. The `total_tokens` detail.
+   * @param value the new totalTokens
+   * @return the copy
+   */
+  public BudgetExceededDetails withTotalTokens(Long value) {
+    return new BudgetExceededDetails(this.kind, this.reason, Optional.ofNullable(value), this.totalCostUsd);
+  }
+
+  /**
+   * A copy of this BudgetExceededDetails with totalCostUsd set. The `total_cost_usd` detail.
+   * @param value the new totalCostUsd
+   * @return the copy
+   */
+  public BudgetExceededDetails withTotalCostUsd(Double value) {
+    return new BudgetExceededDetails(this.kind, this.reason, this.totalTokens, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(BudgetExceededDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

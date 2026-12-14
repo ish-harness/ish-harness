@@ -23,6 +23,42 @@ public record ContextDocumentSearchRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextDocumentSearchRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextDocumentSearchRequest withHandle(String value) {
+    return new ContextDocumentSearchRequest(Optional.ofNullable(value), this.key, this.query, this.limit);
+  }
+
+  /**
+   * A copy of this ContextDocumentSearchRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextDocumentSearchRequest withKey(String value) {
+    return new ContextDocumentSearchRequest(this.handle, Optional.ofNullable(value), this.query, this.limit);
+  }
+
+  /**
+   * A copy of this ContextDocumentSearchRequest with query set.
+   * @param value the new query
+   * @return the copy
+   */
+  public ContextDocumentSearchRequest withQuery(String value) {
+    return new ContextDocumentSearchRequest(this.handle, this.key, Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this ContextDocumentSearchRequest with limit set.
+   * @param value the new limit
+   * @return the copy
+   */
+  public ContextDocumentSearchRequest withLimit(Long value) {
+    return new ContextDocumentSearchRequest(this.handle, this.key, this.query, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextDocumentSearchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

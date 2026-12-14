@@ -26,6 +26,15 @@ public record GuardrailCheckResponseViolation(GuardrailCheckResponseViolationTyp
     this(type, message, Map.of());
   }
 
+  /**
+   * A copy of this GuardrailCheckResponseViolation with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public GuardrailCheckResponseViolation withExtra(Map<String, JsonNode> value) {
+    return new GuardrailCheckResponseViolation(this.type, this.message, value);
+  }
+
   static JsonNode encode(GuardrailCheckResponseViolation value) {
     ObjectNode object = Json.object();
     Json.put(object, "type", value.type(), GuardrailCheckResponseViolationType::encode);

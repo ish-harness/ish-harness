@@ -28,6 +28,60 @@ public record DataPolicyEngineCheckRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicyEngineCheckRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataPolicyEngineCheckRequest withHandle(String value) {
+    return new DataPolicyEngineCheckRequest(Optional.ofNullable(value), this.agentName, this.sourceTool, this.targetTool, this.payload, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineCheckRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public DataPolicyEngineCheckRequest withAgentName(String value) {
+    return new DataPolicyEngineCheckRequest(this.handle, Optional.ofNullable(value), this.sourceTool, this.targetTool, this.payload, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineCheckRequest with sourceTool set.
+   * @param value the new sourceTool
+   * @return the copy
+   */
+  public DataPolicyEngineCheckRequest withSourceTool(String value) {
+    return new DataPolicyEngineCheckRequest(this.handle, this.agentName, Optional.ofNullable(value), this.targetTool, this.payload, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineCheckRequest with targetTool set.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public DataPolicyEngineCheckRequest withTargetTool(String value) {
+    return new DataPolicyEngineCheckRequest(this.handle, this.agentName, this.sourceTool, Optional.ofNullable(value), this.payload, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineCheckRequest with payload set. The payload; the policy engine receives its length.
+   * @param value the new payload
+   * @return the copy
+   */
+  public DataPolicyEngineCheckRequest withPayload(String value) {
+    return new DataPolicyEngineCheckRequest(this.handle, this.agentName, this.sourceTool, this.targetTool, Optional.ofNullable(value), this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineCheckRequest with registeredHandlers set. Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public DataPolicyEngineCheckRequest withRegisteredHandlers(List<String> value) {
+    return new DataPolicyEngineCheckRequest(this.handle, this.agentName, this.sourceTool, this.targetTool, this.payload, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicyEngineCheckRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -25,6 +25,33 @@ public record McpServerHandleRequest(Optional<String> handle, Optional<JsonNode>
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerHandleRequest with handle set. mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it.
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpServerHandleRequest withHandle(String value) {
+    return new McpServerHandleRequest(Optional.ofNullable(value), this.request, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this McpServerHandleRequest with request set. JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response.
+   * @param value the new request
+   * @return the copy
+   */
+  public McpServerHandleRequest withRequest(JsonNode value) {
+    return new McpServerHandleRequest(this.handle, Optional.ofNullable(value), this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this McpServerHandleRequest with registeredHandlers set. Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public McpServerHandleRequest withRegisteredHandlers(List<String> value) {
+    return new McpServerHandleRequest(this.handle, this.request, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerHandleRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

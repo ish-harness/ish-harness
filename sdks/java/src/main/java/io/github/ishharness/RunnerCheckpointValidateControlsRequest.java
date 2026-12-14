@@ -22,6 +22,33 @@ public record RunnerCheckpointValidateControlsRequest(Optional<String> checkpoin
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerCheckpointValidateControlsRequest with checkpointRunId set.
+   * @param value the new checkpointRunId
+   * @return the copy
+   */
+  public RunnerCheckpointValidateControlsRequest withCheckpointRunId(String value) {
+    return new RunnerCheckpointValidateControlsRequest(Optional.ofNullable(value), this.resumeCheckpoint, this.executionFingerprint);
+  }
+
+  /**
+   * A copy of this RunnerCheckpointValidateControlsRequest with resumeCheckpoint set.
+   * @param value the new resumeCheckpoint
+   * @return the copy
+   */
+  public RunnerCheckpointValidateControlsRequest withResumeCheckpoint(Boolean value) {
+    return new RunnerCheckpointValidateControlsRequest(this.checkpointRunId, Optional.ofNullable(value), this.executionFingerprint);
+  }
+
+  /**
+   * A copy of this RunnerCheckpointValidateControlsRequest with executionFingerprint set.
+   * @param value the new executionFingerprint
+   * @return the copy
+   */
+  public RunnerCheckpointValidateControlsRequest withExecutionFingerprint(String value) {
+    return new RunnerCheckpointValidateControlsRequest(this.checkpointRunId, this.resumeCheckpoint, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerCheckpointValidateControlsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "checkpoint_run_id", value.checkpointRunId(), Json::str);

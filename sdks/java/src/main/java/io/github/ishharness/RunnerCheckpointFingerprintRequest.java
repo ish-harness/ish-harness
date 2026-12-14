@@ -23,6 +23,24 @@ public record RunnerCheckpointFingerprintRequest(Optional<Map<String, JsonNode>>
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerCheckpointFingerprintRequest with modelConfig set. Model configuration to hash; secret fields are removed first.
+   * @param value the new modelConfig
+   * @return the copy
+   */
+  public RunnerCheckpointFingerprintRequest withModelConfig(Map<String, JsonNode> value) {
+    return new RunnerCheckpointFingerprintRequest(Optional.ofNullable(value), this.executionFingerprint);
+  }
+
+  /**
+   * A copy of this RunnerCheckpointFingerprintRequest with executionFingerprint set. Explicit fingerprint; wins over model_config.
+   * @param value the new executionFingerprint
+   * @return the copy
+   */
+  public RunnerCheckpointFingerprintRequest withExecutionFingerprint(String value) {
+    return new RunnerCheckpointFingerprintRequest(this.modelConfig, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerCheckpointFingerprintRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "model_config", value.modelConfig(), Json.mapOf(Json::same));

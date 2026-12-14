@@ -146,47 +146,13 @@ import io.github.ishharness.AgentRunRequest;
 import io.github.ishharness.Client;
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.ModelConfig;
-import java.util.Map;
-import java.util.Optional;
 
 try (Client ish = Client.open(new ClientOptions())) {
-  ModelConfig model = new ModelConfig(
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // connectTimeout, retryBackoffBase, retryBackoffMax, sseMaxLineBytes
-      Optional.empty(), // provider
-      Optional.of("gpt-4o-mini"), // name
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // baseUrl, apiKey, temperature, retryAttempts
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // promptCostPerMillionTokens, completionCostPerMillionTokens, cachedPromptCostPerMillionTokens, cacheWriteCostPerMillionTokens
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // anthropicPromptCaching, extraHeaders, extraBody, streamOptionsIncludeUsage
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // costRateProvenance, providers, maxOutputTokens, reasoningEffort
-      Optional.empty(), Optional.empty(), Map.of() // timeout, store, extra
-  );
-  AgentRunRequest request = new AgentRunRequest(
-      Optional.empty(), Optional.empty(), // circuitBreakerThreshold, lifecycleObservers
-      Optional.of(model), // model
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // reasoningEffort, tools, workflows, maxTurns
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // agentName, preset, sovereign, speculativeDraftModel
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // speculativeGate, subagents, maxDepth, passByReference
-      Optional.empty(), // traceId
-      Optional.of("Answer clearly and briefly."), // systemPrompt
-      Optional.of("Explain a Rust ownership rule in one sentence."), // userPrompt
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // history, approvedActions, timeout, maxCostUsd
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // costRateProvenance, promptCostPerMillionTokens, completionCostPerMillionTokens, cachedPromptCostPerMillionTokens
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // cacheWriteCostPerMillionTokens, maxTotalTokens, structuredOutputSchema, structuredOutputRetries
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // onBudgetExceeded, toolErrors, autoVirtualize, virtualizeThreshold
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // contextOffload, tombstoneObservations, tombstoneThreshold, contextCompaction
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // compactionTurnThreshold, enableCircuitBreaker, skipRustDeref, resolveSourceDataInRust
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // sanitizeLiteralArguments, maxUnfoldedCalls, knownSecrets, expectedArtifacts
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // artifactBarrier, maxArtifactRetries, initialSourceData, inheritedSourceData
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // workerId, guardrails, blobTableHandle, objectTableHandle
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // persistenceHandle, sessionId, hostPersistence, dataPolicyHandle
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // secretMaskerHandle, dataPlanePolicy, checkpointRunId, resumeCheckpoint
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // executionFingerprint, traceContext, contextWindowTokens, skillCatalogHandle
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // instructions, hostSubagents, registeredTools, delegation
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // contextHandle, contextKeys, contextStorageDir, contextDefaultKey
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // maxActiveSkills, maxSkillPromptItems, catalogFormat, streamHandle
-      Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // contextTools, contextHostEntries, contextProjections, contextPrompt
-      Optional.empty(), Optional.empty(), Map.of() // skillPrompt, hostWarnings, extra
-  );
+  ModelConfig model = new ModelConfig().withName("gpt-4o-mini");
+  AgentRunRequest request = new AgentRunRequest()
+      .withModel(model)
+      .withSystemPrompt("Answer clearly and briefly.")
+      .withUserPrompt("Explain a Rust ownership rule in one sentence.");
   var response = ish.agentRun(request, new AgentHandlers(), null);
   System.out.println(response.content());
 }
@@ -354,7 +320,7 @@ Console.WriteLine($"{server.Url} running={server.Status(new ControlPlaneStatusRe
 
 ```java
 try (Client ish = Client.open(new ClientOptions());
-     ControlPlaneServer server = ControlPlaneServer.create(ish, new ControlPlaneStartRequest(Optional.empty(), Optional.of(0L), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))) {
+     ControlPlaneServer server = ControlPlaneServer.create(ish, new ControlPlaneStartRequest().withPort(0L))) {
     System.out.println(server.url() + " running=" + server.status(new ControlPlaneStatusRequest()).running());
 }
 ```

@@ -27,6 +27,42 @@ public record AsyncJobsOpenFleetRequest(Optional<List<String>> subagents, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsOpenFleetRequest with subagents set. The subagent names the host can run. Duplicates are ignored; a blank name is an error. launch_subagent for any other name is answered with the unknown-subagent text.
+   * @param value the new subagents
+   * @return the copy
+   */
+  public AsyncJobsOpenFleetRequest withSubagents(List<String> value) {
+    return new AsyncJobsOpenFleetRequest(Optional.ofNullable(value), this.dbPath, this.maxConcurrency, this.sqliteSynchronous);
+  }
+
+  /**
+   * A copy of this AsyncJobsOpenFleetRequest with dbPath set. File path for a durable SQLite job store; omitted for an in-memory store.
+   * @param value the new dbPath
+   * @return the copy
+   */
+  public AsyncJobsOpenFleetRequest withDbPath(String value) {
+    return new AsyncJobsOpenFleetRequest(this.subagents, Optional.ofNullable(value), this.maxConcurrency, this.sqliteSynchronous);
+  }
+
+  /**
+   * A copy of this AsyncJobsOpenFleetRequest with maxConcurrency set. Most job handlers running at once; further jobs wait for a free slot. Omitted/null keeps the Rust default (unbounded).
+   * @param value the new maxConcurrency
+   * @return the copy
+   */
+  public AsyncJobsOpenFleetRequest withMaxConcurrency(Long value) {
+    return new AsyncJobsOpenFleetRequest(this.subagents, this.dbPath, Optional.ofNullable(value), this.sqliteSynchronous);
+  }
+
+  /**
+   * A copy of this AsyncJobsOpenFleetRequest with sqliteSynchronous set. SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a durable job store; omitted/null keeps the Rust default (FULL).
+   * @param value the new sqliteSynchronous
+   * @return the copy
+   */
+  public AsyncJobsOpenFleetRequest withSqliteSynchronous(String value) {
+    return new AsyncJobsOpenFleetRequest(this.subagents, this.dbPath, this.maxConcurrency, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsOpenFleetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "subagents", value.subagents(), Json.listOf(Json::str));

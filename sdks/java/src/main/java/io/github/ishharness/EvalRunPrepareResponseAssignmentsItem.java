@@ -26,6 +26,15 @@ public record EvalRunPrepareResponseAssignmentsItem(String assignmentId, Long in
     this(assignmentId, index, case_, Map.of());
   }
 
+  /**
+   * A copy of this EvalRunPrepareResponseAssignmentsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalRunPrepareResponseAssignmentsItem withExtra(Map<String, JsonNode> value) {
+    return new EvalRunPrepareResponseAssignmentsItem(this.assignmentId, this.index, this.case_, value);
+  }
+
   static JsonNode encode(EvalRunPrepareResponseAssignmentsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "assignment_id", value.assignmentId(), Json::str);

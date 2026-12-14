@@ -23,6 +23,42 @@ public record EvalDiffRequest(Optional<String> beforeArtifactJson, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalDiffRequest with beforeArtifactJson set.
+   * @param value the new beforeArtifactJson
+   * @return the copy
+   */
+  public EvalDiffRequest withBeforeArtifactJson(String value) {
+    return new EvalDiffRequest(Optional.ofNullable(value), this.afterArtifactJson, this.beforeCases, this.afterCases);
+  }
+
+  /**
+   * A copy of this EvalDiffRequest with afterArtifactJson set.
+   * @param value the new afterArtifactJson
+   * @return the copy
+   */
+  public EvalDiffRequest withAfterArtifactJson(String value) {
+    return new EvalDiffRequest(this.beforeArtifactJson, Optional.ofNullable(value), this.beforeCases, this.afterCases);
+  }
+
+  /**
+   * A copy of this EvalDiffRequest with beforeCases set.
+   * @param value the new beforeCases
+   * @return the copy
+   */
+  public EvalDiffRequest withBeforeCases(List<Map<String, JsonNode>> value) {
+    return new EvalDiffRequest(this.beforeArtifactJson, this.afterArtifactJson, Optional.ofNullable(value), this.afterCases);
+  }
+
+  /**
+   * A copy of this EvalDiffRequest with afterCases set.
+   * @param value the new afterCases
+   * @return the copy
+   */
+  public EvalDiffRequest withAfterCases(List<Map<String, JsonNode>> value) {
+    return new EvalDiffRequest(this.beforeArtifactJson, this.afterArtifactJson, this.beforeCases, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalDiffRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "before_artifact_json", value.beforeArtifactJson(), Json::str);

@@ -20,6 +20,15 @@ public record EvalNormalizeConcurrencyRequest(Optional<Long> concurrency) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EvalNormalizeConcurrencyRequest with concurrency set.
+   * @param value the new concurrency
+   * @return the copy
+   */
+  public EvalNormalizeConcurrencyRequest withConcurrency(Long value) {
+    return new EvalNormalizeConcurrencyRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalNormalizeConcurrencyRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "concurrency", value.concurrency(), Json::integer);

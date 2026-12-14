@@ -26,6 +26,69 @@ public record ContextSetRequest(Optional<String> handle, Optional<String> key, O
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextSetRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextSetRequest withHandle(String value) {
+    return new ContextSetRequest(Optional.ofNullable(value), this.key, this.value, this.author, this.description, this.timestamp, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextSetRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextSetRequest withKey(String value) {
+    return new ContextSetRequest(this.handle, Optional.ofNullable(value), this.value, this.author, this.description, this.timestamp, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextSetRequest with value set.
+   * @param value the new value
+   * @return the copy
+   */
+  public ContextSetRequest withValue(JsonNode value) {
+    return new ContextSetRequest(this.handle, this.key, Optional.ofNullable(value), this.author, this.description, this.timestamp, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextSetRequest with author set.
+   * @param value the new author
+   * @return the copy
+   */
+  public ContextSetRequest withAuthor(String value) {
+    return new ContextSetRequest(this.handle, this.key, this.value, Optional.ofNullable(value), this.description, this.timestamp, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextSetRequest with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public ContextSetRequest withDescription(String value) {
+    return new ContextSetRequest(this.handle, this.key, this.value, this.author, Optional.ofNullable(value), this.timestamp, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextSetRequest with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public ContextSetRequest withTimestamp(Double value) {
+    return new ContextSetRequest(this.handle, this.key, this.value, this.author, this.description, Optional.ofNullable(value), this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextSetRequest with expectedRev set.
+   * @param value the new expectedRev
+   * @return the copy
+   */
+  public ContextSetRequest withExpectedRev(Long value) {
+    return new ContextSetRequest(this.handle, this.key, this.value, this.author, this.description, this.timestamp, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextSetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

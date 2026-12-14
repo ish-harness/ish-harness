@@ -24,6 +24,51 @@ public record AsyncJobsCallbackResultRequest(Optional<String> handle, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsCallbackResultRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsCallbackResultRequest withHandle(String value) {
+    return new AsyncJobsCallbackResultRequest(Optional.ofNullable(value), this.jobId, this.result, this.error, this.cancelled);
+  }
+
+  /**
+   * A copy of this AsyncJobsCallbackResultRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsCallbackResultRequest withJobId(String value) {
+    return new AsyncJobsCallbackResultRequest(this.handle, Optional.ofNullable(value), this.result, this.error, this.cancelled);
+  }
+
+  /**
+   * A copy of this AsyncJobsCallbackResultRequest with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public AsyncJobsCallbackResultRequest withResult(String value) {
+    return new AsyncJobsCallbackResultRequest(this.handle, this.jobId, Optional.ofNullable(value), this.error, this.cancelled);
+  }
+
+  /**
+   * A copy of this AsyncJobsCallbackResultRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public AsyncJobsCallbackResultRequest withError(String value) {
+    return new AsyncJobsCallbackResultRequest(this.handle, this.jobId, this.result, Optional.ofNullable(value), this.cancelled);
+  }
+
+  /**
+   * A copy of this AsyncJobsCallbackResultRequest with cancelled set.
+   * @param value the new cancelled
+   * @return the copy
+   */
+  public AsyncJobsCallbackResultRequest withCancelled(Boolean value) {
+    return new AsyncJobsCallbackResultRequest(this.handle, this.jobId, this.result, this.error, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsCallbackResultRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

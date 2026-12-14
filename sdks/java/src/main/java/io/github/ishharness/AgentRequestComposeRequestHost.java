@@ -27,6 +27,69 @@ public record AgentRequestComposeRequestHost(Optional<List<AgentRequestComposeRe
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRequestComposeRequestHost with primitives set.
+   * @param value the new primitives
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHost withPrimitives(List<AgentRequestComposeRequestHostPrimitivesItem> value) {
+    return new AgentRequestComposeRequestHost(Optional.ofNullable(value), this.modelArguments, this.modelProviderOptions, this.persistenceHooks, this.ambientDelegation, this.context, this.handles);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHost with modelArguments set.
+   * @param value the new modelArguments
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHost withModelArguments(List<AgentRequestComposeRequestHostModelArgumentsItem> value) {
+    return new AgentRequestComposeRequestHost(this.primitives, Optional.ofNullable(value), this.modelProviderOptions, this.persistenceHooks, this.ambientDelegation, this.context, this.handles);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHost with modelProviderOptions set.
+   * @param value the new modelProviderOptions
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHost withModelProviderOptions(Map<String, JsonNode> value) {
+    return new AgentRequestComposeRequestHost(this.primitives, this.modelArguments, Optional.ofNullable(value), this.persistenceHooks, this.ambientDelegation, this.context, this.handles);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHost with persistenceHooks set.
+   * @param value the new persistenceHooks
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHost withPersistenceHooks(List<String> value) {
+    return new AgentRequestComposeRequestHost(this.primitives, this.modelArguments, this.modelProviderOptions, Optional.ofNullable(value), this.ambientDelegation, this.context, this.handles);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHost with ambientDelegation set.
+   * @param value the new ambientDelegation
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHost withAmbientDelegation(JsonNode value) {
+    return new AgentRequestComposeRequestHost(this.primitives, this.modelArguments, this.modelProviderOptions, this.persistenceHooks, Optional.ofNullable(value), this.context, this.handles);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHost with context set.
+   * @param value the new context
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHost withContext(AgentRequestComposeRequestHostContext value) {
+    return new AgentRequestComposeRequestHost(this.primitives, this.modelArguments, this.modelProviderOptions, this.persistenceHooks, this.ambientDelegation, Optional.ofNullable(value), this.handles);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHost with handles set.
+   * @param value the new handles
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHost withHandles(Map<String, String> value) {
+    return new AgentRequestComposeRequestHost(this.primitives, this.modelArguments, this.modelProviderOptions, this.persistenceHooks, this.ambientDelegation, this.context, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRequestComposeRequestHost value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "primitives", value.primitives(), Json.listOf(AgentRequestComposeRequestHostPrimitivesItem::encode));

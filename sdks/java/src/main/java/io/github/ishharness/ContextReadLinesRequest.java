@@ -24,6 +24,42 @@ public record ContextReadLinesRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextReadLinesRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextReadLinesRequest withHandle(String value) {
+    return new ContextReadLinesRequest(Optional.ofNullable(value), this.key, this.startLine, this.endLine);
+  }
+
+  /**
+   * A copy of this ContextReadLinesRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextReadLinesRequest withKey(String value) {
+    return new ContextReadLinesRequest(this.handle, Optional.ofNullable(value), this.startLine, this.endLine);
+  }
+
+  /**
+   * A copy of this ContextReadLinesRequest with startLine set.
+   * @param value the new startLine
+   * @return the copy
+   */
+  public ContextReadLinesRequest withStartLine(Long value) {
+    return new ContextReadLinesRequest(this.handle, this.key, Optional.ofNullable(value), this.endLine);
+  }
+
+  /**
+   * A copy of this ContextReadLinesRequest with endLine set. default: start_line
+   * @param value the new endLine
+   * @return the copy
+   */
+  public ContextReadLinesRequest withEndLine(Long value) {
+    return new ContextReadLinesRequest(this.handle, this.key, this.startLine, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextReadLinesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

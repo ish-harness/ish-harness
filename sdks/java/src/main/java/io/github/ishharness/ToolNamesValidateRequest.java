@@ -23,6 +23,24 @@ public record ToolNamesValidateRequest(Optional<List<String>> names, Optional<Li
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ToolNamesValidateRequest with names set. Tool names to check for duplicates.
+   * @param value the new names
+   * @return the copy
+   */
+  public ToolNamesValidateRequest withNames(List<String> value) {
+    return new ToolNamesValidateRequest(Optional.ofNullable(value), this.tools);
+  }
+
+  /**
+   * A copy of this ToolNamesValidateRequest with tools set. Tool descriptors; when present they are validated instead of names (duplicate names and execution metadata).
+   * @param value the new tools
+   * @return the copy
+   */
+  public ToolNamesValidateRequest withTools(List<Map<String, JsonNode>> value) {
+    return new ToolNamesValidateRequest(this.names, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolNamesValidateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "names", value.names(), Json.listOf(Json::str));

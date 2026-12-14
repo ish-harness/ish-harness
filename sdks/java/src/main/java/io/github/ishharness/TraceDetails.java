@@ -24,6 +24,24 @@ public record TraceDetails(Optional<String> kind, Optional<String> message) {
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this TraceDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public TraceDetails withKind(String value) {
+    return new TraceDetails(Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this TraceDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public TraceDetails withMessage(String value) {
+    return new TraceDetails(this.kind, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(TraceDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

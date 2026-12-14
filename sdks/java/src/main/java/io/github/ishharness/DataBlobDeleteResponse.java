@@ -24,6 +24,15 @@ public record DataBlobDeleteResponse(Boolean deleted, Map<String, JsonNode> extr
     this(deleted, Map.of());
   }
 
+  /**
+   * A copy of this DataBlobDeleteResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobDeleteResponse withExtra(Map<String, JsonNode> value) {
+    return new DataBlobDeleteResponse(this.deleted, value);
+  }
+
   static JsonNode encode(DataBlobDeleteResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "deleted", value.deleted(), Json::bool);

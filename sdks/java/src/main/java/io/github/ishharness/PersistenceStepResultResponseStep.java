@@ -32,6 +32,96 @@ public record PersistenceStepResultResponseStep(Optional<String> snapshotId, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PersistenceStepResultResponseStep with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withSnapshotId(String value) {
+    return new PersistenceStepResultResponseStep(Optional.ofNullable(value), this.workflowId, this.stepName, this.stepKey, this.status, this.inputJson, this.outputJson, this.error, this.durationMs, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultResponseStep with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withWorkflowId(String value) {
+    return new PersistenceStepResultResponseStep(this.snapshotId, Optional.ofNullable(value), this.stepName, this.stepKey, this.status, this.inputJson, this.outputJson, this.error, this.durationMs, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultResponseStep with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withStepName(String value) {
+    return new PersistenceStepResultResponseStep(this.snapshotId, this.workflowId, Optional.ofNullable(value), this.stepKey, this.status, this.inputJson, this.outputJson, this.error, this.durationMs, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultResponseStep with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withStepKey(String value) {
+    return new PersistenceStepResultResponseStep(this.snapshotId, this.workflowId, this.stepName, Optional.ofNullable(value), this.status, this.inputJson, this.outputJson, this.error, this.durationMs, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultResponseStep with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withStatus(String value) {
+    return new PersistenceStepResultResponseStep(this.snapshotId, this.workflowId, this.stepName, this.stepKey, Optional.ofNullable(value), this.inputJson, this.outputJson, this.error, this.durationMs, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultResponseStep with inputJson set.
+   * @param value the new inputJson
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withInputJson(String value) {
+    return new PersistenceStepResultResponseStep(this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, Optional.ofNullable(value), this.outputJson, this.error, this.durationMs, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultResponseStep with outputJson set.
+   * @param value the new outputJson
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withOutputJson(String value) {
+    return new PersistenceStepResultResponseStep(this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.inputJson, Optional.ofNullable(value), this.error, this.durationMs, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultResponseStep with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withError(String value) {
+    return new PersistenceStepResultResponseStep(this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.inputJson, this.outputJson, Optional.ofNullable(value), this.durationMs, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultResponseStep with durationMs set.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withDurationMs(Double value) {
+    return new PersistenceStepResultResponseStep(this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.inputJson, this.outputJson, this.error, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceStepResultResponseStep with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PersistenceStepResultResponseStep withExtra(Map<String, JsonNode> value) {
+    return new PersistenceStepResultResponseStep(this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.inputJson, this.outputJson, this.error, this.durationMs, value);
+  }
+
   static JsonNode encode(PersistenceStepResultResponseStep value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "snapshot_id", value.snapshotId(), Json::str);

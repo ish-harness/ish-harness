@@ -20,6 +20,15 @@ public record EventsClearHistoryRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EventsClearHistoryRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsClearHistoryRequest withHandle(String value) {
+    return new EventsClearHistoryRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsClearHistoryRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

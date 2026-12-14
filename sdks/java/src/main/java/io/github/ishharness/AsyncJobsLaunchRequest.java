@@ -22,6 +22,33 @@ public record AsyncJobsLaunchRequest(Optional<String> handle, Optional<String> s
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsLaunchRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsLaunchRequest withHandle(String value) {
+    return new AsyncJobsLaunchRequest(Optional.ofNullable(value), this.subagentName, this.prompt);
+  }
+
+  /**
+   * A copy of this AsyncJobsLaunchRequest with subagentName set.
+   * @param value the new subagentName
+   * @return the copy
+   */
+  public AsyncJobsLaunchRequest withSubagentName(String value) {
+    return new AsyncJobsLaunchRequest(this.handle, Optional.ofNullable(value), this.prompt);
+  }
+
+  /**
+   * A copy of this AsyncJobsLaunchRequest with prompt set.
+   * @param value the new prompt
+   * @return the copy
+   */
+  public AsyncJobsLaunchRequest withPrompt(String value) {
+    return new AsyncJobsLaunchRequest(this.handle, this.subagentName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsLaunchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

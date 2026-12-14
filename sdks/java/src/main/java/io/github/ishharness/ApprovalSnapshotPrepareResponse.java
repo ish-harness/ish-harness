@@ -23,6 +23,15 @@ public record ApprovalSnapshotPrepareResponse(Map<String, JsonNode> extra) {
     this(Map.of());
   }
 
+  /**
+   * A copy of this ApprovalSnapshotPrepareResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ApprovalSnapshotPrepareResponse withExtra(Map<String, JsonNode> value) {
+    return new ApprovalSnapshotPrepareResponse(value);
+  }
+
   static JsonNode encode(ApprovalSnapshotPrepareResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

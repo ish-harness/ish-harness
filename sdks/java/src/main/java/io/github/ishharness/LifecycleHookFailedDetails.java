@@ -24,6 +24,24 @@ public record LifecycleHookFailedDetails(Optional<String> kind, Optional<String>
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this LifecycleHookFailedDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public LifecycleHookFailedDetails withKind(String value) {
+    return new LifecycleHookFailedDetails(Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this LifecycleHookFailedDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public LifecycleHookFailedDetails withMessage(String value) {
+    return new LifecycleHookFailedDetails(this.kind, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(LifecycleHookFailedDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

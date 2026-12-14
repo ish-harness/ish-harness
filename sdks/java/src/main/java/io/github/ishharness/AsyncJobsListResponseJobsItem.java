@@ -31,6 +31,42 @@ public record AsyncJobsListResponseJobsItem(String jobId, String subagentName, S
     this(jobId, subagentName, prompt, startedAt, status, Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobsListResponseJobsItem with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public AsyncJobsListResponseJobsItem withResult(String value) {
+    return new AsyncJobsListResponseJobsItem(this.jobId, this.subagentName, this.prompt, this.startedAt, this.status, Optional.ofNullable(value), this.error, this.completedAt, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobsListResponseJobsItem with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public AsyncJobsListResponseJobsItem withError(String value) {
+    return new AsyncJobsListResponseJobsItem(this.jobId, this.subagentName, this.prompt, this.startedAt, this.status, this.result, Optional.ofNullable(value), this.completedAt, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobsListResponseJobsItem with completedAt set.
+   * @param value the new completedAt
+   * @return the copy
+   */
+  public AsyncJobsListResponseJobsItem withCompletedAt(Double value) {
+    return new AsyncJobsListResponseJobsItem(this.jobId, this.subagentName, this.prompt, this.startedAt, this.status, this.result, this.error, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobsListResponseJobsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobsListResponseJobsItem withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobsListResponseJobsItem(this.jobId, this.subagentName, this.prompt, this.startedAt, this.status, this.result, this.error, this.completedAt, value);
+  }
+
   static JsonNode encode(AsyncJobsListResponseJobsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "job_id", value.jobId(), Json::str);

@@ -21,6 +21,15 @@ public record ContextDeleteResponse(Boolean deleted, Optional<Long> revision) {
     this(deleted, Optional.empty());
   }
 
+  /**
+   * A copy of this ContextDeleteResponse with revision set.
+   * @param value the new revision
+   * @return the copy
+   */
+  public ContextDeleteResponse withRevision(Long value) {
+    return new ContextDeleteResponse(this.deleted, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextDeleteResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "deleted", value.deleted(), Json::bool);

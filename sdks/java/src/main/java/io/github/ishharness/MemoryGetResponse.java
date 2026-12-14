@@ -20,6 +20,15 @@ public record MemoryGetResponse(Optional<String> value) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this MemoryGetResponse with value set.
+   * @param value the new value
+   * @return the copy
+   */
+  public MemoryGetResponse withValue(String value) {
+    return new MemoryGetResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MemoryGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "value", value.value(), Json::str);

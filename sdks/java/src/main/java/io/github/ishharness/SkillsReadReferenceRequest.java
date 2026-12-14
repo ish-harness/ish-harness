@@ -22,6 +22,33 @@ public record SkillsReadReferenceRequest(Optional<String> skillDir, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsReadReferenceRequest with skillDir set.
+   * @param value the new skillDir
+   * @return the copy
+   */
+  public SkillsReadReferenceRequest withSkillDir(String value) {
+    return new SkillsReadReferenceRequest(Optional.ofNullable(value), this.skillName, this.relativePath);
+  }
+
+  /**
+   * A copy of this SkillsReadReferenceRequest with skillName set.
+   * @param value the new skillName
+   * @return the copy
+   */
+  public SkillsReadReferenceRequest withSkillName(String value) {
+    return new SkillsReadReferenceRequest(this.skillDir, Optional.ofNullable(value), this.relativePath);
+  }
+
+  /**
+   * A copy of this SkillsReadReferenceRequest with relativePath set.
+   * @param value the new relativePath
+   * @return the copy
+   */
+  public SkillsReadReferenceRequest withRelativePath(String value) {
+    return new SkillsReadReferenceRequest(this.skillDir, this.skillName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsReadReferenceRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "skill_dir", value.skillDir(), Json::str);

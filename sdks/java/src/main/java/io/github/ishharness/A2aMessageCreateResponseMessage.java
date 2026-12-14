@@ -26,6 +26,15 @@ public record A2aMessageCreateResponseMessage(String sender, String recipient, S
     this(sender, recipient, action, payload, messageId, Optional.empty(), timestamp);
   }
 
+  /**
+   * A copy of this A2aMessageCreateResponseMessage with correlationId set.
+   * @param value the new correlationId
+   * @return the copy
+   */
+  public A2aMessageCreateResponseMessage withCorrelationId(String value) {
+    return new A2aMessageCreateResponseMessage(this.sender, this.recipient, this.action, this.payload, this.messageId, Optional.ofNullable(value), this.timestamp);
+  }
+
   static JsonNode encode(A2aMessageCreateResponseMessage value) {
     ObjectNode object = Json.object();
     Json.put(object, "sender", value.sender(), Json::str);

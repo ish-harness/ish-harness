@@ -26,6 +26,60 @@ public record SecurityMaskerResolveRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityMaskerResolveRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SecurityMaskerResolveRequest withHandle(String value) {
+    return new SecurityMaskerResolveRequest(Optional.ofNullable(value), this.token, this.principal, this.targetTool, this.argumentPath, this.policyHandle);
+  }
+
+  /**
+   * A copy of this SecurityMaskerResolveRequest with token set.
+   * @param value the new token
+   * @return the copy
+   */
+  public SecurityMaskerResolveRequest withToken(String value) {
+    return new SecurityMaskerResolveRequest(this.handle, Optional.ofNullable(value), this.principal, this.targetTool, this.argumentPath, this.policyHandle);
+  }
+
+  /**
+   * A copy of this SecurityMaskerResolveRequest with principal set.
+   * @param value the new principal
+   * @return the copy
+   */
+  public SecurityMaskerResolveRequest withPrincipal(String value) {
+    return new SecurityMaskerResolveRequest(this.handle, this.token, Optional.ofNullable(value), this.targetTool, this.argumentPath, this.policyHandle);
+  }
+
+  /**
+   * A copy of this SecurityMaskerResolveRequest with targetTool set.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public SecurityMaskerResolveRequest withTargetTool(String value) {
+    return new SecurityMaskerResolveRequest(this.handle, this.token, this.principal, Optional.ofNullable(value), this.argumentPath, this.policyHandle);
+  }
+
+  /**
+   * A copy of this SecurityMaskerResolveRequest with argumentPath set.
+   * @param value the new argumentPath
+   * @return the copy
+   */
+  public SecurityMaskerResolveRequest withArgumentPath(String value) {
+    return new SecurityMaskerResolveRequest(this.handle, this.token, this.principal, this.targetTool, Optional.ofNullable(value), this.policyHandle);
+  }
+
+  /**
+   * A copy of this SecurityMaskerResolveRequest with policyHandle set. Optional data_policy handle; unknown handles are ignored
+   * @param value the new policyHandle
+   * @return the copy
+   */
+  public SecurityMaskerResolveRequest withPolicyHandle(String value) {
+    return new SecurityMaskerResolveRequest(this.handle, this.token, this.principal, this.targetTool, this.argumentPath, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityMaskerResolveRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -34,6 +34,96 @@ public record McpServerCompleteToolRequest(Optional<JsonNode> id, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerCompleteToolRequest with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withId(JsonNode value) {
+    return new McpServerCompleteToolRequest(Optional.ofNullable(value), this.text, this.toolResult, this.toolValue, this.toolError, this.outputSchema, this.isError, this.modern, this.serverName, this.serverVersion);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequest with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withText(String value) {
+    return new McpServerCompleteToolRequest(this.id, Optional.ofNullable(value), this.toolResult, this.toolValue, this.toolError, this.outputSchema, this.isError, this.modern, this.serverName, this.serverVersion);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequest with toolResult set. Complete normalized MCP tool result; takes precedence over text.
+   * @param value the new toolResult
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withToolResult(Map<String, JsonNode> value) {
+    return new McpServerCompleteToolRequest(this.id, this.text, Optional.ofNullable(value), this.toolValue, this.toolError, this.outputSchema, this.isError, this.modern, this.serverName, this.serverVersion);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequest with toolValue set.
+   * @param value the new toolValue
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withToolValue(JsonNode value) {
+    return new McpServerCompleteToolRequest(this.id, this.text, this.toolResult, Optional.ofNullable(value), this.toolError, this.outputSchema, this.isError, this.modern, this.serverName, this.serverVersion);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequest with toolError set. Host callback failure details; Rust formats the canonical MCP tool error result.
+   * @param value the new toolError
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withToolError(McpServerCompleteToolRequestToolError value) {
+    return new McpServerCompleteToolRequest(this.id, this.text, this.toolResult, this.toolValue, Optional.ofNullable(value), this.outputSchema, this.isError, this.modern, this.serverName, this.serverVersion);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequest with outputSchema set. When present, validate structuredContent before returning success.
+   * @param value the new outputSchema
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withOutputSchema(Map<String, JsonNode> value) {
+    return new McpServerCompleteToolRequest(this.id, this.text, this.toolResult, this.toolValue, this.toolError, Optional.ofNullable(value), this.isError, this.modern, this.serverName, this.serverVersion);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequest with isError set.
+   * @param value the new isError
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withIsError(Boolean value) {
+    return new McpServerCompleteToolRequest(this.id, this.text, this.toolResult, this.toolValue, this.toolError, this.outputSchema, Optional.ofNullable(value), this.modern, this.serverName, this.serverVersion);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequest with modern set.
+   * @param value the new modern
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withModern(Boolean value) {
+    return new McpServerCompleteToolRequest(this.id, this.text, this.toolResult, this.toolValue, this.toolError, this.outputSchema, this.isError, Optional.ofNullable(value), this.serverName, this.serverVersion);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequest with serverName set. Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+   * @param value the new serverName
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withServerName(String value) {
+    return new McpServerCompleteToolRequest(this.id, this.text, this.toolResult, this.toolValue, this.toolError, this.outputSchema, this.isError, this.modern, Optional.ofNullable(value), this.serverVersion);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequest with serverVersion set. Server version in the initialize result; omitted, null or empty selects the ISH core version.
+   * @param value the new serverVersion
+   * @return the copy
+   */
+  public McpServerCompleteToolRequest withServerVersion(String value) {
+    return new McpServerCompleteToolRequest(this.id, this.text, this.toolResult, this.toolValue, this.toolError, this.outputSchema, this.isError, this.modern, this.serverName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerCompleteToolRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::same);

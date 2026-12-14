@@ -22,6 +22,33 @@ public record PermissionsCheckRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PermissionsCheckRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PermissionsCheckRequest withHandle(String value) {
+    return new PermissionsCheckRequest(Optional.ofNullable(value), this.operation, this.path);
+  }
+
+  /**
+   * A copy of this PermissionsCheckRequest with operation set.
+   * @param value the new operation
+   * @return the copy
+   */
+  public PermissionsCheckRequest withOperation(String value) {
+    return new PermissionsCheckRequest(this.handle, Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this PermissionsCheckRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public PermissionsCheckRequest withPath(String value) {
+    return new PermissionsCheckRequest(this.handle, this.operation, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PermissionsCheckRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

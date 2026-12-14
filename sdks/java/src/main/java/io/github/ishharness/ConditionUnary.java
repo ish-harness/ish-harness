@@ -24,6 +24,24 @@ public record ConditionUnary(Optional<ConditionUnaryOp> op, Optional<String> pat
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ConditionUnary with op set.
+   * @param value the new op
+   * @return the copy
+   */
+  public ConditionUnary withOp(ConditionUnaryOp value) {
+    return new ConditionUnary(Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this ConditionUnary with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public ConditionUnary withPath(String value) {
+    return new ConditionUnary(this.op, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ConditionUnary value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), ConditionUnaryOp::encode);

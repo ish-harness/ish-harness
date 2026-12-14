@@ -24,6 +24,24 @@ public record DataBlobCreateResponse(Optional<String> handle, Map<String, JsonNo
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataBlobCreateResponse with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobCreateResponse withHandle(String value) {
+    return new DataBlobCreateResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobCreateResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobCreateResponse withExtra(Map<String, JsonNode> value) {
+    return new DataBlobCreateResponse(this.handle, value);
+  }
+
   static JsonNode encode(DataBlobCreateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

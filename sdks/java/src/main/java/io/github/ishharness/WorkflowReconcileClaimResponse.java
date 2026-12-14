@@ -22,6 +22,15 @@ public record WorkflowReconcileClaimResponse(Boolean resolved, WorkflowReconcile
     this(resolved, resolution, Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowReconcileClaimResponse with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public WorkflowReconcileClaimResponse withSnapshotId(String value) {
+    return new WorkflowReconcileClaimResponse(this.resolved, this.resolution, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowReconcileClaimResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "resolved", value.resolved(), Json::bool);

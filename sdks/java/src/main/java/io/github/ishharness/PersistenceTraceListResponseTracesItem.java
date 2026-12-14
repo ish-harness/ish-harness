@@ -25,6 +25,15 @@ public record PersistenceTraceListResponseTracesItem(String traceId, String agen
     this(traceId, agentName, status, inputPrompt, startTime, Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceTraceListResponseTracesItem with endTime set.
+   * @param value the new endTime
+   * @return the copy
+   */
+  public PersistenceTraceListResponseTracesItem withEndTime(Double value) {
+    return new PersistenceTraceListResponseTracesItem(this.traceId, this.agentName, this.status, this.inputPrompt, this.startTime, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceTraceListResponseTracesItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "trace_id", value.traceId(), Json::str);

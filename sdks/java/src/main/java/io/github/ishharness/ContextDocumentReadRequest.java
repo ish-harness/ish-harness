@@ -26,6 +26,60 @@ public record ContextDocumentReadRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextDocumentReadRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextDocumentReadRequest withHandle(String value) {
+    return new ContextDocumentReadRequest(Optional.ofNullable(value), this.key, this.startLine, this.endLine, this.path, this.full);
+  }
+
+  /**
+   * A copy of this ContextDocumentReadRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextDocumentReadRequest withKey(String value) {
+    return new ContextDocumentReadRequest(this.handle, Optional.ofNullable(value), this.startLine, this.endLine, this.path, this.full);
+  }
+
+  /**
+   * A copy of this ContextDocumentReadRequest with startLine set.
+   * @param value the new startLine
+   * @return the copy
+   */
+  public ContextDocumentReadRequest withStartLine(Long value) {
+    return new ContextDocumentReadRequest(this.handle, this.key, Optional.ofNullable(value), this.endLine, this.path, this.full);
+  }
+
+  /**
+   * A copy of this ContextDocumentReadRequest with endLine set.
+   * @param value the new endLine
+   * @return the copy
+   */
+  public ContextDocumentReadRequest withEndLine(Long value) {
+    return new ContextDocumentReadRequest(this.handle, this.key, this.startLine, Optional.ofNullable(value), this.path, this.full);
+  }
+
+  /**
+   * A copy of this ContextDocumentReadRequest with path set. Optional section path within the indexed document
+   * @param value the new path
+   * @return the copy
+   */
+  public ContextDocumentReadRequest withPath(String value) {
+    return new ContextDocumentReadRequest(this.handle, this.key, this.startLine, this.endLine, Optional.ofNullable(value), this.full);
+  }
+
+  /**
+   * A copy of this ContextDocumentReadRequest with full set.
+   * @param value the new full
+   * @return the copy
+   */
+  public ContextDocumentReadRequest withFull(Boolean value) {
+    return new ContextDocumentReadRequest(this.handle, this.key, this.startLine, this.endLine, this.path, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextDocumentReadRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

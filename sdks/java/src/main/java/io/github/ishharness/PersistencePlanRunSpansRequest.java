@@ -25,6 +25,33 @@ public record PersistencePlanRunSpansRequest(Optional<List<Map<String, JsonNode>
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PersistencePlanRunSpansRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public PersistencePlanRunSpansRequest withHistory(List<Map<String, JsonNode>> value) {
+    return new PersistencePlanRunSpansRequest(Optional.ofNullable(value), this.modelUsages, this.extra);
+  }
+
+  /**
+   * A copy of this PersistencePlanRunSpansRequest with modelUsages set.
+   * @param value the new modelUsages
+   * @return the copy
+   */
+  public PersistencePlanRunSpansRequest withModelUsages(List<Map<String, JsonNode>> value) {
+    return new PersistencePlanRunSpansRequest(this.history, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PersistencePlanRunSpansRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PersistencePlanRunSpansRequest withExtra(Map<String, JsonNode> value) {
+    return new PersistencePlanRunSpansRequest(this.history, this.modelUsages, value);
+  }
+
   static JsonNode encode(PersistencePlanRunSpansRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "history", value.history(), Json.listOf(Json.mapOf(Json::same)));

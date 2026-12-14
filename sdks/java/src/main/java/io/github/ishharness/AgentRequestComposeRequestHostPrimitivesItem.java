@@ -27,6 +27,78 @@ public record AgentRequestComposeRequestHostPrimitivesItem(Optional<AgentRequest
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRequestComposeRequestHostPrimitivesItem with kind set.
+   * @param value the new kind
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem withKind(AgentRequestComposeRequestHostPrimitivesItemKind value) {
+    return new AgentRequestComposeRequestHostPrimitivesItem(Optional.ofNullable(value), this.name, this.hasExecutor, this.hasAgent, this.acceptsContext, this.functionName, this.agentName, this.descriptor);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostPrimitivesItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem withName(String value) {
+    return new AgentRequestComposeRequestHostPrimitivesItem(this.kind, Optional.ofNullable(value), this.hasExecutor, this.hasAgent, this.acceptsContext, this.functionName, this.agentName, this.descriptor);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostPrimitivesItem with hasExecutor set.
+   * @param value the new hasExecutor
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem withHasExecutor(Boolean value) {
+    return new AgentRequestComposeRequestHostPrimitivesItem(this.kind, this.name, Optional.ofNullable(value), this.hasAgent, this.acceptsContext, this.functionName, this.agentName, this.descriptor);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostPrimitivesItem with hasAgent set.
+   * @param value the new hasAgent
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem withHasAgent(Boolean value) {
+    return new AgentRequestComposeRequestHostPrimitivesItem(this.kind, this.name, this.hasExecutor, Optional.ofNullable(value), this.acceptsContext, this.functionName, this.agentName, this.descriptor);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostPrimitivesItem with acceptsContext set.
+   * @param value the new acceptsContext
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem withAcceptsContext(Boolean value) {
+    return new AgentRequestComposeRequestHostPrimitivesItem(this.kind, this.name, this.hasExecutor, this.hasAgent, Optional.ofNullable(value), this.functionName, this.agentName, this.descriptor);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostPrimitivesItem with functionName set.
+   * @param value the new functionName
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem withFunctionName(String value) {
+    return new AgentRequestComposeRequestHostPrimitivesItem(this.kind, this.name, this.hasExecutor, this.hasAgent, this.acceptsContext, Optional.ofNullable(value), this.agentName, this.descriptor);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostPrimitivesItem with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem withAgentName(String value) {
+    return new AgentRequestComposeRequestHostPrimitivesItem(this.kind, this.name, this.hasExecutor, this.hasAgent, this.acceptsContext, this.functionName, Optional.ofNullable(value), this.descriptor);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostPrimitivesItem with descriptor set.
+   * @param value the new descriptor
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem withDescriptor(Map<String, JsonNode> value) {
+    return new AgentRequestComposeRequestHostPrimitivesItem(this.kind, this.name, this.hasExecutor, this.hasAgent, this.acceptsContext, this.functionName, this.agentName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRequestComposeRequestHostPrimitivesItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), AgentRequestComposeRequestHostPrimitivesItemKind::encode);

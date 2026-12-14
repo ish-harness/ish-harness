@@ -25,6 +25,51 @@ public record SubagentTaskSchemaRequest(Optional<Boolean> standalone, Optional<M
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskSchemaRequest with standalone set. Build a named task tool from exactly one host subagent descriptor.
+   * @param value the new standalone
+   * @return the copy
+   */
+  public SubagentTaskSchemaRequest withStandalone(Boolean value) {
+    return new SubagentTaskSchemaRequest(Optional.ofNullable(value), this.subagents, this.includeDescription, this.unknownName, this.hostSubagents);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaRequest with subagents set.
+   * @param value the new subagents
+   * @return the copy
+   */
+  public SubagentTaskSchemaRequest withSubagents(Map<String, String> value) {
+    return new SubagentTaskSchemaRequest(this.standalone, Optional.ofNullable(value), this.includeDescription, this.unknownName, this.hostSubagents);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaRequest with includeDescription set.
+   * @param value the new includeDescription
+   * @return the copy
+   */
+  public SubagentTaskSchemaRequest withIncludeDescription(Boolean value) {
+    return new SubagentTaskSchemaRequest(this.standalone, this.subagents, Optional.ofNullable(value), this.unknownName, this.hostSubagents);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaRequest with unknownName set.
+   * @param value the new unknownName
+   * @return the copy
+   */
+  public SubagentTaskSchemaRequest withUnknownName(String value) {
+    return new SubagentTaskSchemaRequest(this.standalone, this.subagents, this.includeDescription, Optional.ofNullable(value), this.hostSubagents);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaRequest with hostSubagents set.
+   * @param value the new hostSubagents
+   * @return the copy
+   */
+  public SubagentTaskSchemaRequest withHostSubagents(List<SubagentTaskSchemaRequestHostSubagentsItem> value) {
+    return new SubagentTaskSchemaRequest(this.standalone, this.subagents, this.includeDescription, this.unknownName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskSchemaRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "standalone", value.standalone(), Json::bool);

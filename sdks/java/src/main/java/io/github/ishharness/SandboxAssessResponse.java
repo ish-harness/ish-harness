@@ -28,6 +28,24 @@ public record SandboxAssessResponse(Map<String, JsonNode> profile, Optional<Stri
     this(profile, Optional.empty(), accepted, unsupported, isolationLevel, Map.of());
   }
 
+  /**
+   * A copy of this SandboxAssessResponse with backend set.
+   * @param value the new backend
+   * @return the copy
+   */
+  public SandboxAssessResponse withBackend(String value) {
+    return new SandboxAssessResponse(this.profile, Optional.ofNullable(value), this.accepted, this.unsupported, this.isolationLevel, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxAssessResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SandboxAssessResponse withExtra(Map<String, JsonNode> value) {
+    return new SandboxAssessResponse(this.profile, this.backend, this.accepted, this.unsupported, this.isolationLevel, value);
+  }
+
   static JsonNode encode(SandboxAssessResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "profile", value.profile(), Json.mapOf(Json::same));

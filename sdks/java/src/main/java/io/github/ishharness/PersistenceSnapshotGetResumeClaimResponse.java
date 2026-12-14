@@ -20,6 +20,15 @@ public record PersistenceSnapshotGetResumeClaimResponse(Optional<PersistenceSnap
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSnapshotGetResumeClaimResponse with claim set.
+   * @param value the new claim
+   * @return the copy
+   */
+  public PersistenceSnapshotGetResumeClaimResponse withClaim(PersistenceSnapshotGetResumeClaimResponseClaim value) {
+    return new PersistenceSnapshotGetResumeClaimResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSnapshotGetResumeClaimResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "claim", value.claim(), PersistenceSnapshotGetResumeClaimResponseClaim::encode);

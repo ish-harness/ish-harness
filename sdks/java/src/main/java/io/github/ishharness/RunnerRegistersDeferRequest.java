@@ -25,6 +25,33 @@ public record RunnerRegistersDeferRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerRegistersDeferRequest with handle set. runner_registers handle of runner.registers.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public RunnerRegistersDeferRequest withHandle(String value) {
+    return new RunnerRegistersDeferRequest(Optional.ofNullable(value), this.key, this.value);
+  }
+
+  /**
+   * A copy of this RunnerRegistersDeferRequest with key set. The source register key (a tool name).
+   * @param value the new key
+   * @return the copy
+   */
+  public RunnerRegistersDeferRequest withKey(String value) {
+    return new RunnerRegistersDeferRequest(this.handle, Optional.ofNullable(value), this.value);
+  }
+
+  /**
+   * A copy of this RunnerRegistersDeferRequest with value set. The output to hold back until finish; absent is null.
+   * @param value the new value
+   * @return the copy
+   */
+  public RunnerRegistersDeferRequest withValue(JsonNode value) {
+    return new RunnerRegistersDeferRequest(this.handle, this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerRegistersDeferRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

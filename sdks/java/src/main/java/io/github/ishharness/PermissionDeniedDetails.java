@@ -22,6 +22,15 @@ public record PermissionDeniedDetails(Optional<String> message) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PermissionDeniedDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public PermissionDeniedDetails withMessage(String value) {
+    return new PermissionDeniedDetails(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PermissionDeniedDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "message", value.message(), Json::str);

@@ -25,6 +25,33 @@ public record A2aMessageRouteResponse(Optional<A2aMessageRouteResponseStatus> st
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this A2aMessageRouteResponse with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public A2aMessageRouteResponse withStatus(A2aMessageRouteResponseStatus value) {
+    return new A2aMessageRouteResponse(Optional.ofNullable(value), this.error, this.extra);
+  }
+
+  /**
+   * A copy of this A2aMessageRouteResponse with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public A2aMessageRouteResponse withError(String value) {
+    return new A2aMessageRouteResponse(this.status, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this A2aMessageRouteResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public A2aMessageRouteResponse withExtra(Map<String, JsonNode> value) {
+    return new A2aMessageRouteResponse(this.status, this.error, value);
+  }
+
   static JsonNode encode(A2aMessageRouteResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "status", value.status(), A2aMessageRouteResponseStatus::encode);

@@ -22,6 +22,24 @@ public record ConditionalEdges(Optional<List<ConditionalBranch>> branches, Optio
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ConditionalEdges with branches set.
+   * @param value the new branches
+   * @return the copy
+   */
+  public ConditionalEdges withBranches(List<ConditionalBranch> value) {
+    return new ConditionalEdges(Optional.ofNullable(value), this.default_);
+  }
+
+  /**
+   * A copy of this ConditionalEdges with default_ set.
+   * @param value the new default_
+   * @return the copy
+   */
+  public ConditionalEdges withDefault(String value) {
+    return new ConditionalEdges(this.branches, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ConditionalEdges value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "branches", value.branches(), Json.listOf(ConditionalBranch::encode));

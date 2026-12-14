@@ -22,6 +22,24 @@ public record McpClientResultRequest(Optional<JsonNode> response, Optional<JsonN
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpClientResultRequest with response set. JSON-RPC 2.0 response object
+   * @param value the new response
+   * @return the copy
+   */
+  public McpClientResultRequest withResponse(JsonNode value) {
+    return new McpClientResultRequest(Optional.ofNullable(value), this.expectedId);
+  }
+
+  /**
+   * A copy of this McpClientResultRequest with expectedId set.
+   * @param value the new expectedId
+   * @return the copy
+   */
+  public McpClientResultRequest withExpectedId(JsonNode value) {
+    return new McpClientResultRequest(this.response, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpClientResultRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "response", value.response(), Json::same);

@@ -25,6 +25,33 @@ public record OtelExporterSpansResponse(Optional<Boolean> recorded, Optional<Lis
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this OtelExporterSpansResponse with recorded set.
+   * @param value the new recorded
+   * @return the copy
+   */
+  public OtelExporterSpansResponse withRecorded(Boolean value) {
+    return new OtelExporterSpansResponse(Optional.ofNullable(value), this.spans, this.extra);
+  }
+
+  /**
+   * A copy of this OtelExporterSpansResponse with spans set.
+   * @param value the new spans
+   * @return the copy
+   */
+  public OtelExporterSpansResponse withSpans(List<JsonNode> value) {
+    return new OtelExporterSpansResponse(this.recorded, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this OtelExporterSpansResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public OtelExporterSpansResponse withExtra(Map<String, JsonNode> value) {
+    return new OtelExporterSpansResponse(this.recorded, this.spans, value);
+  }
+
   static JsonNode encode(OtelExporterSpansResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "recorded", value.recorded(), Json::bool);

@@ -26,6 +26,42 @@ public record ToolCall(Optional<String> id, Optional<String> name, Optional<Json
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ToolCall with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public ToolCall withId(String value) {
+    return new ToolCall(Optional.ofNullable(value), this.name, this.arguments, this.extra);
+  }
+
+  /**
+   * A copy of this ToolCall with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolCall withName(String value) {
+    return new ToolCall(this.id, Optional.ofNullable(value), this.arguments, this.extra);
+  }
+
+  /**
+   * A copy of this ToolCall with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public ToolCall withArguments(JsonNode value) {
+    return new ToolCall(this.id, this.name, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ToolCall with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ToolCall withExtra(Map<String, JsonNode> value) {
+    return new ToolCall(this.id, this.name, this.arguments, value);
+  }
+
   static JsonNode encode(ToolCall value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

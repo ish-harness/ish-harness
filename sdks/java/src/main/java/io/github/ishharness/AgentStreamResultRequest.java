@@ -21,6 +21,15 @@ public record AgentStreamResultRequest(Optional<String> stream) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AgentStreamResultRequest with stream set.
+   * @param value the new stream
+   * @return the copy
+   */
+  public AgentStreamResultRequest withStream(String value) {
+    return new AgentStreamResultRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentStreamResultRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "stream", value.stream(), Json::str);

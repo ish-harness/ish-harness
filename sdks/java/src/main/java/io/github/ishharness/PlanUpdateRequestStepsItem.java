@@ -35,6 +35,105 @@ public record PlanUpdateRequestStepsItem(Optional<String> id, Optional<String> s
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withId(String value) {
+    return new PlanUpdateRequestStepsItem(Optional.ofNullable(value), this.step, this.stepId, this.title, this.description, this.name, this.task, this.status, this.notes, this.details, this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with step set.
+   * @param value the new step
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withStep(String value) {
+    return new PlanUpdateRequestStepsItem(this.id, Optional.ofNullable(value), this.stepId, this.title, this.description, this.name, this.task, this.status, this.notes, this.details, this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with stepId set.
+   * @param value the new stepId
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withStepId(String value) {
+    return new PlanUpdateRequestStepsItem(this.id, this.step, Optional.ofNullable(value), this.title, this.description, this.name, this.task, this.status, this.notes, this.details, this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with title set.
+   * @param value the new title
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withTitle(String value) {
+    return new PlanUpdateRequestStepsItem(this.id, this.step, this.stepId, Optional.ofNullable(value), this.description, this.name, this.task, this.status, this.notes, this.details, this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withDescription(String value) {
+    return new PlanUpdateRequestStepsItem(this.id, this.step, this.stepId, this.title, Optional.ofNullable(value), this.name, this.task, this.status, this.notes, this.details, this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withName(String value) {
+    return new PlanUpdateRequestStepsItem(this.id, this.step, this.stepId, this.title, this.description, Optional.ofNullable(value), this.task, this.status, this.notes, this.details, this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with task set.
+   * @param value the new task
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withTask(String value) {
+    return new PlanUpdateRequestStepsItem(this.id, this.step, this.stepId, this.title, this.description, this.name, Optional.ofNullable(value), this.status, this.notes, this.details, this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with status set. pending|in_progress|completed; other values normalize to pending.
+   * @param value the new status
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withStatus(String value) {
+    return new PlanUpdateRequestStepsItem(this.id, this.step, this.stepId, this.title, this.description, this.name, this.task, Optional.ofNullable(value), this.notes, this.details, this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with notes set.
+   * @param value the new notes
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withNotes(String value) {
+    return new PlanUpdateRequestStepsItem(this.id, this.step, this.stepId, this.title, this.description, this.name, this.task, this.status, Optional.ofNullable(value), this.details, this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with details set.
+   * @param value the new details
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withDetails(String value) {
+    return new PlanUpdateRequestStepsItem(this.id, this.step, this.stepId, this.title, this.description, this.name, this.task, this.status, this.notes, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequestStepsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PlanUpdateRequestStepsItem withExtra(Map<String, JsonNode> value) {
+    return new PlanUpdateRequestStepsItem(this.id, this.step, this.stepId, this.title, this.description, this.name, this.task, this.status, this.notes, this.details, value);
+  }
+
   static JsonNode encode(PlanUpdateRequestStepsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

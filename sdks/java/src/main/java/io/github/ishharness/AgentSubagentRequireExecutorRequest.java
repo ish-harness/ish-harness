@@ -24,6 +24,24 @@ public record AgentSubagentRequireExecutorRequest(Optional<Boolean> execute, Opt
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentSubagentRequireExecutorRequest with execute set. The host fact: whether the subagent has an execute handler.
+   * @param value the new execute
+   * @return the copy
+   */
+  public AgentSubagentRequireExecutorRequest withExecute(Boolean value) {
+    return new AgentSubagentRequireExecutorRequest(Optional.ofNullable(value), this.agent);
+  }
+
+  /**
+   * A copy of this AgentSubagentRequireExecutorRequest with agent set. The host fact: whether the subagent has an agent instance.
+   * @param value the new agent
+   * @return the copy
+   */
+  public AgentSubagentRequireExecutorRequest withAgent(Boolean value) {
+    return new AgentSubagentRequireExecutorRequest(this.execute, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentSubagentRequireExecutorRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "execute", value.execute(), Json::bool);

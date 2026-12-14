@@ -24,6 +24,24 @@ public record DataBlobCacheStatsRequest(Optional<String> handle, Map<String, Jso
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataBlobCacheStatsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobCacheStatsRequest withHandle(String value) {
+    return new DataBlobCacheStatsRequest(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobCacheStatsRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobCacheStatsRequest withExtra(Map<String, JsonNode> value) {
+    return new DataBlobCacheStatsRequest(this.handle, value);
+  }
+
   static JsonNode encode(DataBlobCacheStatsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

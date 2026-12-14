@@ -28,6 +28,69 @@ public record AcpCompleteTurnRequest(Optional<String> handle, Optional<JsonNode>
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AcpCompleteTurnRequest with handle set. Ignored by Rust; accepted so the call can be made through an acp handle.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AcpCompleteTurnRequest withHandle(String value) {
+    return new AcpCompleteTurnRequest(Optional.ofNullable(value), this.id, this.idJson, this.request, this.response, this.sessionId, this.error);
+  }
+
+  /**
+   * A copy of this AcpCompleteTurnRequest with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public AcpCompleteTurnRequest withId(JsonNode value) {
+    return new AcpCompleteTurnRequest(this.handle, Optional.ofNullable(value), this.idJson, this.request, this.response, this.sessionId, this.error);
+  }
+
+  /**
+   * A copy of this AcpCompleteTurnRequest with idJson set.
+   * @param value the new idJson
+   * @return the copy
+   */
+  public AcpCompleteTurnRequest withIdJson(String value) {
+    return new AcpCompleteTurnRequest(this.handle, this.id, Optional.ofNullable(value), this.request, this.response, this.sessionId, this.error);
+  }
+
+  /**
+   * A copy of this AcpCompleteTurnRequest with request set.
+   * @param value the new request
+   * @return the copy
+   */
+  public AcpCompleteTurnRequest withRequest(String value) {
+    return new AcpCompleteTurnRequest(this.handle, this.id, this.idJson, Optional.ofNullable(value), this.response, this.sessionId, this.error);
+  }
+
+  /**
+   * A copy of this AcpCompleteTurnRequest with response set.
+   * @param value the new response
+   * @return the copy
+   */
+  public AcpCompleteTurnRequest withResponse(JsonNode value) {
+    return new AcpCompleteTurnRequest(this.handle, this.id, this.idJson, this.request, Optional.ofNullable(value), this.sessionId, this.error);
+  }
+
+  /**
+   * A copy of this AcpCompleteTurnRequest with sessionId set.
+   * @param value the new sessionId
+   * @return the copy
+   */
+  public AcpCompleteTurnRequest withSessionId(String value) {
+    return new AcpCompleteTurnRequest(this.handle, this.id, this.idJson, this.request, this.response, Optional.ofNullable(value), this.error);
+  }
+
+  /**
+   * A copy of this AcpCompleteTurnRequest with error set. The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: &lt;message&gt;', data {sessionId, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
+   * @param value the new error
+   * @return the copy
+   */
+  public AcpCompleteTurnRequest withError(String value) {
+    return new AcpCompleteTurnRequest(this.handle, this.id, this.idJson, this.request, this.response, this.sessionId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AcpCompleteTurnRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

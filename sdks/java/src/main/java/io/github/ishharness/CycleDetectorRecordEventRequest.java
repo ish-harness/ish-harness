@@ -23,6 +23,33 @@ public record CycleDetectorRecordEventRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this CycleDetectorRecordEventRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public CycleDetectorRecordEventRequest withHandle(String value) {
+    return new CycleDetectorRecordEventRequest(Optional.ofNullable(value), this.toolName, this.payloadJson);
+  }
+
+  /**
+   * A copy of this CycleDetectorRecordEventRequest with toolName set.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public CycleDetectorRecordEventRequest withToolName(String value) {
+    return new CycleDetectorRecordEventRequest(this.handle, Optional.ofNullable(value), this.payloadJson);
+  }
+
+  /**
+   * A copy of this CycleDetectorRecordEventRequest with payloadJson set. JSON-encoded payload string; also the identity used for repeat detection.
+   * @param value the new payloadJson
+   * @return the copy
+   */
+  public CycleDetectorRecordEventRequest withPayloadJson(String value) {
+    return new CycleDetectorRecordEventRequest(this.handle, this.toolName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(CycleDetectorRecordEventRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

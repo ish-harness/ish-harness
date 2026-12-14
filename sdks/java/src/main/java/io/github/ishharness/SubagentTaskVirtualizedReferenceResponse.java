@@ -23,6 +23,15 @@ public record SubagentTaskVirtualizedReferenceResponse(Map<String, JsonNode> ext
     this(Map.of());
   }
 
+  /**
+   * A copy of this SubagentTaskVirtualizedReferenceResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SubagentTaskVirtualizedReferenceResponse withExtra(Map<String, JsonNode> value) {
+    return new SubagentTaskVirtualizedReferenceResponse(value);
+  }
+
   static JsonNode encode(SubagentTaskVirtualizedReferenceResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

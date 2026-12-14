@@ -23,6 +23,42 @@ public record EventsCallbackFailureRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsCallbackFailureRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsCallbackFailureRequest withHandle(String value) {
+    return new EventsCallbackFailureRequest(Optional.ofNullable(value), this.eventId, this.topic, this.handlerLabel);
+  }
+
+  /**
+   * A copy of this EventsCallbackFailureRequest with eventId set.
+   * @param value the new eventId
+   * @return the copy
+   */
+  public EventsCallbackFailureRequest withEventId(String value) {
+    return new EventsCallbackFailureRequest(this.handle, Optional.ofNullable(value), this.topic, this.handlerLabel);
+  }
+
+  /**
+   * A copy of this EventsCallbackFailureRequest with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsCallbackFailureRequest withTopic(String value) {
+    return new EventsCallbackFailureRequest(this.handle, this.eventId, Optional.ofNullable(value), this.handlerLabel);
+  }
+
+  /**
+   * A copy of this EventsCallbackFailureRequest with handlerLabel set.
+   * @param value the new handlerLabel
+   * @return the copy
+   */
+  public EventsCallbackFailureRequest withHandlerLabel(String value) {
+    return new EventsCallbackFailureRequest(this.handle, this.eventId, this.topic, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsCallbackFailureRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

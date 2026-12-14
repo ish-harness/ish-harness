@@ -28,6 +28,69 @@ public record PersistenceSnapshotSaveClaimedRequest(Optional<String> handle, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSnapshotSaveClaimedRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveClaimedRequest withHandle(String value) {
+    return new PersistenceSnapshotSaveClaimedRequest(Optional.ofNullable(value), this.snapshotId, this.expectedRevision, this.claimToken, this.payload, this.updatedAt, this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveClaimedRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveClaimedRequest withSnapshotId(String value) {
+    return new PersistenceSnapshotSaveClaimedRequest(this.handle, Optional.ofNullable(value), this.expectedRevision, this.claimToken, this.payload, this.updatedAt, this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveClaimedRequest with expectedRevision set.
+   * @param value the new expectedRevision
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveClaimedRequest withExpectedRevision(Long value) {
+    return new PersistenceSnapshotSaveClaimedRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.claimToken, this.payload, this.updatedAt, this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveClaimedRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveClaimedRequest withClaimToken(String value) {
+    return new PersistenceSnapshotSaveClaimedRequest(this.handle, this.snapshotId, this.expectedRevision, Optional.ofNullable(value), this.payload, this.updatedAt, this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveClaimedRequest with payload set. The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type.
+   * @param value the new payload
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveClaimedRequest withPayload(JsonNode value) {
+    return new PersistenceSnapshotSaveClaimedRequest(this.handle, this.snapshotId, this.expectedRevision, this.claimToken, Optional.ofNullable(value), this.updatedAt, this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveClaimedRequest with updatedAt set.
+   * @param value the new updatedAt
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveClaimedRequest withUpdatedAt(Double value) {
+    return new PersistenceSnapshotSaveClaimedRequest(this.handle, this.snapshotId, this.expectedRevision, this.claimToken, this.payload, Optional.ofNullable(value), this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveClaimedRequest with payloadText set. Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
+   * @param value the new payloadText
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveClaimedRequest withPayloadText(String value) {
+    return new PersistenceSnapshotSaveClaimedRequest(this.handle, this.snapshotId, this.expectedRevision, this.claimToken, this.payload, this.updatedAt, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSnapshotSaveClaimedRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

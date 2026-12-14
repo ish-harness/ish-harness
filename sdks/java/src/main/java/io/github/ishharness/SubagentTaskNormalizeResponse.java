@@ -22,6 +22,15 @@ public record SubagentTaskNormalizeResponse(String subagentName, String prompt, 
     this(subagentName, prompt, Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskNormalizeResponse with context set.
+   * @param value the new context
+   * @return the copy
+   */
+  public SubagentTaskNormalizeResponse withContext(String value) {
+    return new SubagentTaskNormalizeResponse(this.subagentName, this.prompt, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskNormalizeResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "subagent_name", value.subagentName(), Json::str);

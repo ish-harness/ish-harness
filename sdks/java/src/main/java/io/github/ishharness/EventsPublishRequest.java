@@ -25,6 +25,51 @@ public record EventsPublishRequest(Optional<String> handle, Optional<String> top
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsPublishRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsPublishRequest withHandle(String value) {
+    return new EventsPublishRequest(Optional.ofNullable(value), this.topic, this.payload, this.source, this.payloadText);
+  }
+
+  /**
+   * A copy of this EventsPublishRequest with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsPublishRequest withTopic(String value) {
+    return new EventsPublishRequest(this.handle, Optional.ofNullable(value), this.payload, this.source, this.payloadText);
+  }
+
+  /**
+   * A copy of this EventsPublishRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public EventsPublishRequest withPayload(JsonNode value) {
+    return new EventsPublishRequest(this.handle, this.topic, Optional.ofNullable(value), this.source, this.payloadText);
+  }
+
+  /**
+   * A copy of this EventsPublishRequest with source set.
+   * @param value the new source
+   * @return the copy
+   */
+  public EventsPublishRequest withSource(String value) {
+    return new EventsPublishRequest(this.handle, this.topic, this.payload, Optional.ofNullable(value), this.payloadText);
+  }
+
+  /**
+   * A copy of this EventsPublishRequest with payloadText set. Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
+   * @param value the new payloadText
+   * @return the copy
+   */
+  public EventsPublishRequest withPayloadText(String value) {
+    return new EventsPublishRequest(this.handle, this.topic, this.payload, this.source, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsPublishRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

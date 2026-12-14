@@ -26,6 +26,42 @@ public record SubagentTaskVirtualizedReferenceRequest(Optional<Long> chars, Opti
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this SubagentTaskVirtualizedReferenceRequest with chars set.
+   * @param value the new chars
+   * @return the copy
+   */
+  public SubagentTaskVirtualizedReferenceRequest withChars(Long value) {
+    return new SubagentTaskVirtualizedReferenceRequest(Optional.ofNullable(value), this.handle, this.key, this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskVirtualizedReferenceRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SubagentTaskVirtualizedReferenceRequest withHandle(String value) {
+    return new SubagentTaskVirtualizedReferenceRequest(this.chars, Optional.ofNullable(value), this.key, this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskVirtualizedReferenceRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public SubagentTaskVirtualizedReferenceRequest withKey(String value) {
+    return new SubagentTaskVirtualizedReferenceRequest(this.chars, this.handle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskVirtualizedReferenceRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SubagentTaskVirtualizedReferenceRequest withExtra(Map<String, JsonNode> value) {
+    return new SubagentTaskVirtualizedReferenceRequest(this.chars, this.handle, this.key, value);
+  }
+
   static JsonNode encode(SubagentTaskVirtualizedReferenceRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "chars", value.chars(), Json::integer);

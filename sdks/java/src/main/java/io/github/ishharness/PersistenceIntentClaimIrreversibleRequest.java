@@ -21,6 +21,24 @@ public record PersistenceIntentClaimIrreversibleRequest(Optional<String> handle,
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequest withHandle(String value) {
+    return new PersistenceIntentClaimIrreversibleRequest(Optional.ofNullable(value), this.intent);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequest with intent set.
+   * @param value the new intent
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequest withIntent(PersistenceIntentClaimIrreversibleRequestIntent value) {
+    return new PersistenceIntentClaimIrreversibleRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceIntentClaimIrreversibleRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

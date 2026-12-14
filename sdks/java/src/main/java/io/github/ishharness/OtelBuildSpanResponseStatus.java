@@ -24,6 +24,15 @@ public record OtelBuildSpanResponseStatus(Long code, Map<String, JsonNode> extra
     this(code, Map.of());
   }
 
+  /**
+   * A copy of this OtelBuildSpanResponseStatus with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public OtelBuildSpanResponseStatus withExtra(Map<String, JsonNode> value) {
+    return new OtelBuildSpanResponseStatus(this.code, value);
+  }
+
   static JsonNode encode(OtelBuildSpanResponseStatus value) {
     ObjectNode object = Json.object();
     Json.put(object, "code", value.code(), Json::integer);

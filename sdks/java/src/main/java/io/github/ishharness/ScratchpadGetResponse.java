@@ -25,6 +25,15 @@ public record ScratchpadGetResponse(Boolean exists, JsonNode value, Map<String, 
     this(exists, value, Map.of());
   }
 
+  /**
+   * A copy of this ScratchpadGetResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ScratchpadGetResponse withExtra(Map<String, JsonNode> value) {
+    return new ScratchpadGetResponse(this.exists, this.value, value);
+  }
+
   static JsonNode encode(ScratchpadGetResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "exists", value.exists(), Json::bool);

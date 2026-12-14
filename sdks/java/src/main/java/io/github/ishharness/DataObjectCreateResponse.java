@@ -22,6 +22,15 @@ public record DataObjectCreateResponse(Optional<Long> capacityBytes, String hand
     this(Optional.empty(), handle);
   }
 
+  /**
+   * A copy of this DataObjectCreateResponse with capacityBytes set. Effective retention bound in bytes (0 = unbounded).
+   * @param value the new capacityBytes
+   * @return the copy
+   */
+  public DataObjectCreateResponse withCapacityBytes(Long value) {
+    return new DataObjectCreateResponse(Optional.ofNullable(value), this.handle);
+  }
+
   static JsonNode encode(DataObjectCreateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "capacity_bytes", value.capacityBytes(), Json::integer);

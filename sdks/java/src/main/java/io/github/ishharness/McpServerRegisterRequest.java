@@ -27,6 +27,42 @@ public record McpServerRegisterRequest(Optional<String> handle, Optional<String>
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerRegisterRequest with handle set. mcp_server handle of mcp.server.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpServerRegisterRequest withHandle(String value) {
+    return new McpServerRegisterRequest(Optional.ofNullable(value), this.kind, this.descriptor, this.hasHandler);
+  }
+
+  /**
+   * A copy of this McpServerRegisterRequest with kind set. tool, resource, template or prompt; Rust refuses any other value.
+   * @param value the new kind
+   * @return the copy
+   */
+  public McpServerRegisterRequest withKind(String value) {
+    return new McpServerRegisterRequest(this.handle, Optional.ofNullable(value), this.descriptor, this.hasHandler);
+  }
+
+  /**
+   * A copy of this McpServerRegisterRequest with descriptor set. The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins.
+   * @param value the new descriptor
+   * @return the copy
+   */
+  public McpServerRegisterRequest withDescriptor(JsonNode value) {
+    return new McpServerRegisterRequest(this.handle, this.kind, Optional.ofNullable(value), this.hasHandler);
+  }
+
+  /**
+   * A copy of this McpServerRegisterRequest with hasHandler set. Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one.
+   * @param value the new hasHandler
+   * @return the copy
+   */
+  public McpServerRegisterRequest withHasHandler(Boolean value) {
+    return new McpServerRegisterRequest(this.handle, this.kind, this.descriptor, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerRegisterRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

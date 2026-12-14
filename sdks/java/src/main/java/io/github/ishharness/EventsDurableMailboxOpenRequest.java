@@ -29,6 +29,69 @@ public record EventsDurableMailboxOpenRequest(Optional<String> sqliteSynchronous
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsDurableMailboxOpenRequest with sqliteSynchronous set. SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+   * @param value the new sqliteSynchronous
+   * @return the copy
+   */
+  public EventsDurableMailboxOpenRequest withSqliteSynchronous(String value) {
+    return new EventsDurableMailboxOpenRequest(Optional.ofNullable(value), this.path, this.maxQueueMessages, this.maxQueueBytes, this.maxMessageBytes, this.maxTenantBacklogBytes, this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxOpenRequest with path set. Filesystem path to the persistent SQLite mailbox.
+   * @param value the new path
+   * @return the copy
+   */
+  public EventsDurableMailboxOpenRequest withPath(String value) {
+    return new EventsDurableMailboxOpenRequest(this.sqliteSynchronous, Optional.ofNullable(value), this.maxQueueMessages, this.maxQueueBytes, this.maxMessageBytes, this.maxTenantBacklogBytes, this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxOpenRequest with maxQueueMessages set.
+   * @param value the new maxQueueMessages
+   * @return the copy
+   */
+  public EventsDurableMailboxOpenRequest withMaxQueueMessages(Long value) {
+    return new EventsDurableMailboxOpenRequest(this.sqliteSynchronous, this.path, Optional.ofNullable(value), this.maxQueueBytes, this.maxMessageBytes, this.maxTenantBacklogBytes, this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxOpenRequest with maxQueueBytes set.
+   * @param value the new maxQueueBytes
+   * @return the copy
+   */
+  public EventsDurableMailboxOpenRequest withMaxQueueBytes(Long value) {
+    return new EventsDurableMailboxOpenRequest(this.sqliteSynchronous, this.path, this.maxQueueMessages, Optional.ofNullable(value), this.maxMessageBytes, this.maxTenantBacklogBytes, this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxOpenRequest with maxMessageBytes set.
+   * @param value the new maxMessageBytes
+   * @return the copy
+   */
+  public EventsDurableMailboxOpenRequest withMaxMessageBytes(Long value) {
+    return new EventsDurableMailboxOpenRequest(this.sqliteSynchronous, this.path, this.maxQueueMessages, this.maxQueueBytes, Optional.ofNullable(value), this.maxTenantBacklogBytes, this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxOpenRequest with maxTenantBacklogBytes set.
+   * @param value the new maxTenantBacklogBytes
+   * @return the copy
+   */
+  public EventsDurableMailboxOpenRequest withMaxTenantBacklogBytes(Long value) {
+    return new EventsDurableMailboxOpenRequest(this.sqliteSynchronous, this.path, this.maxQueueMessages, this.maxQueueBytes, this.maxMessageBytes, Optional.ofNullable(value), this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxOpenRequest with tenantId set. Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission isolates this mailbox.
+   * @param value the new tenantId
+   * @return the copy
+   */
+  public EventsDurableMailboxOpenRequest withTenantId(String value) {
+    return new EventsDurableMailboxOpenRequest(this.sqliteSynchronous, this.path, this.maxQueueMessages, this.maxQueueBytes, this.maxMessageBytes, this.maxTenantBacklogBytes, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsDurableMailboxOpenRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "sqlite_synchronous", value.sqliteSynchronous(), Json::str);

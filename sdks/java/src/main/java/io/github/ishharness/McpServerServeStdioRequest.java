@@ -25,6 +25,33 @@ public record McpServerServeStdioRequest(Optional<String> handle, Optional<List<
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerServeStdioRequest with handle set. mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it.
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpServerServeStdioRequest withHandle(String value) {
+    return new McpServerServeStdioRequest(Optional.ofNullable(value), this.registeredHandlers, this.maxLineBytes);
+  }
+
+  /**
+   * A copy of this McpServerServeStdioRequest with registeredHandlers set. Handler names the host can service, as for mcp.server.handle, plus the reserved stdio handlers '__ish_stdio_read' and '__ish_stdio_write'. A missing read handler makes Rust read the process's standard input; a missing write handler makes it write the process's standard output.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public McpServerServeStdioRequest withRegisteredHandlers(List<String> value) {
+    return new McpServerServeStdioRequest(this.handle, Optional.ofNullable(value), this.maxLineBytes);
+  }
+
+  /**
+   * A copy of this McpServerServeStdioRequest with maxLineBytes set. Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB).
+   * @param value the new maxLineBytes
+   * @return the copy
+   */
+  public McpServerServeStdioRequest withMaxLineBytes(Long value) {
+    return new McpServerServeStdioRequest(this.handle, this.registeredHandlers, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerServeStdioRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

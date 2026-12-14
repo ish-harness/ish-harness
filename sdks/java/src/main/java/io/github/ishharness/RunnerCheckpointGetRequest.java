@@ -21,6 +21,24 @@ public record RunnerCheckpointGetRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerCheckpointGetRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public RunnerCheckpointGetRequest withHandle(String value) {
+    return new RunnerCheckpointGetRequest(Optional.ofNullable(value), this.runId);
+  }
+
+  /**
+   * A copy of this RunnerCheckpointGetRequest with runId set.
+   * @param value the new runId
+   * @return the copy
+   */
+  public RunnerCheckpointGetRequest withRunId(String value) {
+    return new RunnerCheckpointGetRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerCheckpointGetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

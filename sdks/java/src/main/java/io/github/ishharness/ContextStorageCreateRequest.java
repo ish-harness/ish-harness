@@ -20,6 +20,15 @@ public record ContextStorageCreateRequest(Optional<String> storageDir) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ContextStorageCreateRequest with storageDir set.
+   * @param value the new storageDir
+   * @return the copy
+   */
+  public ContextStorageCreateRequest withStorageDir(String value) {
+    return new ContextStorageCreateRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextStorageCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "storage_dir", value.storageDir(), Json::str);

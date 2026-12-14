@@ -51,6 +51,204 @@ public record ToolDescriptor(Optional<String> name, Optional<String> operation, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ToolDescriptor with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolDescriptor withName(String value) {
+    return new ToolDescriptor(Optional.ofNullable(value), this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with operation set. Rust JSON operation the run executes itself, without a host round trip (for example the descriptors of context.agent_tools or async_fleet.tool_definitions: operation, base_payload, result_text_field). Omit it when the host SDK provides a tool callback. If the name is also listed in registered_tools the host wins: Rust drops operation, base_payload and result_text_field.
+   * @param value the new operation
+   * @return the copy
+   */
+  public ToolDescriptor withOperation(String value) {
+    return new ToolDescriptor(this.name, Optional.ofNullable(value), this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public ToolDescriptor withDescription(String value) {
+    return new ToolDescriptor(this.name, this.operation, Optional.ofNullable(value), this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with parameters set.
+   * @param value the new parameters
+   * @return the copy
+   */
+  public ToolDescriptor withParameters(Map<String, JsonNode> value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, Optional.ofNullable(value), this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with basePayload set.
+   * @param value the new basePayload
+   * @return the copy
+   */
+  public ToolDescriptor withBasePayload(Map<String, JsonNode> value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, Optional.ofNullable(value), this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with argumentsField set. For an `operation` tool: a dotted path (for example `params.arguments`) at which the model's arguments are placed, as one object, inside a copy of base_payload instead of being merged with it (mcp.transport.agent_tools descriptors use it).
+   * @param value the new argumentsField
+   * @return the copy
+   */
+  public ToolDescriptor withArgumentsField(String value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, Optional.ofNullable(value), this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public ToolDescriptor withRequiresApproval(Boolean value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, Optional.ofNullable(value), this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with secretInputs set.
+   * @param value the new secretInputs
+   * @return the copy
+   */
+  public ToolDescriptor withSecretInputs(List<String> value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, Optional.ofNullable(value), this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with rawHandles set.
+   * @param value the new rawHandles
+   * @return the copy
+   */
+  public ToolDescriptor withRawHandles(Boolean value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, Optional.ofNullable(value), this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with exposedToModel set.
+   * @param value the new exposedToModel
+   * @return the copy
+   */
+  public ToolDescriptor withExposedToModel(Boolean value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, Optional.ofNullable(value), this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with readOnly set.
+   * @param value the new readOnly
+   * @return the copy
+   */
+  public ToolDescriptor withReadOnly(Boolean value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, Optional.ofNullable(value), this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with returnDirect set.
+   * @param value the new returnDirect
+   * @return the copy
+   */
+  public ToolDescriptor withReturnDirect(Boolean value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, Optional.ofNullable(value), this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with parallelSafe set.
+   * @param value the new parallelSafe
+   * @return the copy
+   */
+  public ToolDescriptor withParallelSafe(Boolean value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, Optional.ofNullable(value), this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with mutates set.
+   * @param value the new mutates
+   * @return the copy
+   */
+  public ToolDescriptor withMutates(Boolean value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, Optional.ofNullable(value), this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with staged set. Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-&lt;n&gt;`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+   * @param value the new staged
+   * @return the copy
+   */
+  public ToolDescriptor withStaged(Boolean value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, Optional.ofNullable(value), this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with unfoldable set. Allow the Rust runner to fan array-valued arguments into multiple tool calls.
+   * @param value the new unfoldable
+   * @return the copy
+   */
+  public ToolDescriptor withUnfoldable(Boolean value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, Optional.ofNullable(value), this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with unfoldStrategy set. Array combination strategy when multiple argument fields are arrays.
+   * @param value the new unfoldStrategy
+   * @return the copy
+   */
+  public ToolDescriptor withUnfoldStrategy(AgentRunRequestToolsItemUnfoldStrategy value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, Optional.ofNullable(value), this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with requiresSkill set.
+   * @param value the new requiresSkill
+   * @return the copy
+   */
+  public ToolDescriptor withRequiresSkill(String value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, Optional.ofNullable(value), this.skillCatalogHandle, this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with skillCatalogHandle set.
+   * @param value the new skillCatalogHandle
+   * @return the copy
+   */
+  public ToolDescriptor withSkillCatalogHandle(String value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, Optional.ofNullable(value), this.resultTextField, this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with resultTextField set. For an `operation` tool: the field of the operation result returned to the model as text; the whole result is serialised when omitted.
+   * @param value the new resultTextField
+   * @return the copy
+   */
+  public ToolDescriptor withResultTextField(String value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, Optional.ofNullable(value), this.entityType, this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with entityType set. The host primitive this entry stands for. An entry of type `subagent` is not a model tool (the `task` tool fronts it); any other value is ignored. Workflows go in `workflows`, not here.
+   * @param value the new entityType
+   * @return the copy
+   */
+  public ToolDescriptor withEntityType(String value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ToolDescriptor with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ToolDescriptor withExtra(Map<String, JsonNode> value) {
+    return new ToolDescriptor(this.name, this.operation, this.description, this.parameters, this.basePayload, this.argumentsField, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.resultTextField, this.entityType, value);
+  }
+
   static JsonNode encode(ToolDescriptor value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

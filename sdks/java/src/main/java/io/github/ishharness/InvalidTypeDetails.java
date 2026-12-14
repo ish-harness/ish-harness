@@ -22,6 +22,15 @@ public record InvalidTypeDetails(Optional<String> message) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this InvalidTypeDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public InvalidTypeDetails withMessage(String value) {
+    return new InvalidTypeDetails(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(InvalidTypeDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "message", value.message(), Json::str);

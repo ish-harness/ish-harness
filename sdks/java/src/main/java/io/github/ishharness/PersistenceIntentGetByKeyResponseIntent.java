@@ -36,6 +36,33 @@ public record PersistenceIntentGetByKeyResponseIntent(String intentId, String st
     this(intentId, stepId, idempotencyKey, toolName, argumentsJson, capabilityTier, status, createdAt, updatedAt, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PersistenceIntentGetByKeyResponseIntent with resultJson set.
+   * @param value the new resultJson
+   * @return the copy
+   */
+  public PersistenceIntentGetByKeyResponseIntent withResultJson(String value) {
+    return new PersistenceIntentGetByKeyResponseIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, Optional.ofNullable(value), this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentGetByKeyResponseIntent with errorMessage set.
+   * @param value the new errorMessage
+   * @return the copy
+   */
+  public PersistenceIntentGetByKeyResponseIntent withErrorMessage(String value) {
+    return new PersistenceIntentGetByKeyResponseIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentGetByKeyResponseIntent with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PersistenceIntentGetByKeyResponseIntent withExtra(Map<String, JsonNode> value) {
+    return new PersistenceIntentGetByKeyResponseIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, value);
+  }
+
   static JsonNode encode(PersistenceIntentGetByKeyResponseIntent value) {
     ObjectNode object = Json.object();
     Json.put(object, "intent_id", value.intentId(), Json::str);

@@ -20,6 +20,15 @@ public record EventsMailboxDeliveryGapsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMailboxDeliveryGapsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsMailboxDeliveryGapsRequest withHandle(String value) {
+    return new EventsMailboxDeliveryGapsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMailboxDeliveryGapsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

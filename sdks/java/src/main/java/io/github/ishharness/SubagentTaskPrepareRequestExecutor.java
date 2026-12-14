@@ -23,6 +23,33 @@ public record SubagentTaskPrepareRequestExecutor(Optional<Boolean> execute, Opti
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskPrepareRequestExecutor with execute set.
+   * @param value the new execute
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequestExecutor withExecute(Boolean value) {
+    return new SubagentTaskPrepareRequestExecutor(Optional.ofNullable(value), this.agent, this.acceptsContext);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareRequestExecutor with agent set.
+   * @param value the new agent
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequestExecutor withAgent(Boolean value) {
+    return new SubagentTaskPrepareRequestExecutor(this.execute, Optional.ofNullable(value), this.acceptsContext);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareRequestExecutor with acceptsContext set.
+   * @param value the new acceptsContext
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequestExecutor withAcceptsContext(Boolean value) {
+    return new SubagentTaskPrepareRequestExecutor(this.execute, this.agent, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskPrepareRequestExecutor value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "execute", value.execute(), Json::bool);

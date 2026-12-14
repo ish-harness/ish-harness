@@ -20,6 +20,15 @@ public record SandboxEvalExpressionRequest(Optional<String> code) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxEvalExpressionRequest with code set.
+   * @param value the new code
+   * @return the copy
+   */
+  public SandboxEvalExpressionRequest withCode(String value) {
+    return new SandboxEvalExpressionRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxEvalExpressionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "code", value.code(), Json::str);

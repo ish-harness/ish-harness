@@ -23,6 +23,24 @@ public record AgentStreamAdvanceResponse(Optional<Map<String, JsonNode>> event, 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentStreamAdvanceResponse with event set. A stream event, as Rust emits it.
+   * @param value the new event
+   * @return the copy
+   */
+  public AgentStreamAdvanceResponse withEvent(Map<String, JsonNode> value) {
+    return new AgentStreamAdvanceResponse(Optional.ofNullable(value), this.pending);
+  }
+
+  /**
+   * A copy of this AgentStreamAdvanceResponse with pending set. The demand still outstanding after this pull; present only when the request set demanded.
+   * @param value the new pending
+   * @return the copy
+   */
+  public AgentStreamAdvanceResponse withPending(Long value) {
+    return new AgentStreamAdvanceResponse(this.event, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentStreamAdvanceResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "event", value.event(), Json.mapOf(Json::same));

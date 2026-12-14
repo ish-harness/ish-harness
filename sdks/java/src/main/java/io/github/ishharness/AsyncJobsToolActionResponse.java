@@ -23,6 +23,24 @@ public record AsyncJobsToolActionResponse(AsyncJobsToolActionResponseAction acti
     this(action, text, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsToolActionResponse with cancelCallback set.
+   * @param value the new cancelCallback
+   * @return the copy
+   */
+  public AsyncJobsToolActionResponse withCancelCallback(Boolean value) {
+    return new AsyncJobsToolActionResponse(this.action, this.text, Optional.ofNullable(value), this.job);
+  }
+
+  /**
+   * A copy of this AsyncJobsToolActionResponse with job set.
+   * @param value the new job
+   * @return the copy
+   */
+  public AsyncJobsToolActionResponse withJob(Map<String, JsonNode> value) {
+    return new AsyncJobsToolActionResponse(this.action, this.text, this.cancelCallback, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsToolActionResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "action", value.action(), AsyncJobsToolActionResponseAction::encode);

@@ -24,6 +24,24 @@ public record HostHandlersAddRequest(Optional<List<String>> table, Optional<List
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostHandlersAddRequest with table set. The table's names so far, in order (an empty table when absent).
+   * @param value the new table
+   * @return the copy
+   */
+  public HostHandlersAddRequest withTable(List<String> value) {
+    return new HostHandlersAddRequest(Optional.ofNullable(value), this.names);
+  }
+
+  /**
+   * A copy of this HostHandlersAddRequest with names set. The names to register, in order. A name already in the table keeps its place (registering it again replaces its handler); a new one is appended.
+   * @param value the new names
+   * @return the copy
+   */
+  public HostHandlersAddRequest withNames(List<String> value) {
+    return new HostHandlersAddRequest(this.table, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostHandlersAddRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "table", value.table(), Json.listOf(Json::str));

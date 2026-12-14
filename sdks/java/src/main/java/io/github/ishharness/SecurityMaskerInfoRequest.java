@@ -20,6 +20,15 @@ public record SecurityMaskerInfoRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityMaskerInfoRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SecurityMaskerInfoRequest withHandle(String value) {
+    return new SecurityMaskerInfoRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityMaskerInfoRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

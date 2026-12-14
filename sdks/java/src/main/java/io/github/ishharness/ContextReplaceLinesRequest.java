@@ -27,6 +27,69 @@ public record ContextReplaceLinesRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextReplaceLinesRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextReplaceLinesRequest withHandle(String value) {
+    return new ContextReplaceLinesRequest(Optional.ofNullable(value), this.key, this.startLine, this.endLine, this.replacement, this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextReplaceLinesRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextReplaceLinesRequest withKey(String value) {
+    return new ContextReplaceLinesRequest(this.handle, Optional.ofNullable(value), this.startLine, this.endLine, this.replacement, this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextReplaceLinesRequest with startLine set.
+   * @param value the new startLine
+   * @return the copy
+   */
+  public ContextReplaceLinesRequest withStartLine(Long value) {
+    return new ContextReplaceLinesRequest(this.handle, this.key, Optional.ofNullable(value), this.endLine, this.replacement, this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextReplaceLinesRequest with endLine set. default: start_line
+   * @param value the new endLine
+   * @return the copy
+   */
+  public ContextReplaceLinesRequest withEndLine(Long value) {
+    return new ContextReplaceLinesRequest(this.handle, this.key, this.startLine, Optional.ofNullable(value), this.replacement, this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextReplaceLinesRequest with replacement set.
+   * @param value the new replacement
+   * @return the copy
+   */
+  public ContextReplaceLinesRequest withReplacement(String value) {
+    return new ContextReplaceLinesRequest(this.handle, this.key, this.startLine, this.endLine, Optional.ofNullable(value), this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextReplaceLinesRequest with author set.
+   * @param value the new author
+   * @return the copy
+   */
+  public ContextReplaceLinesRequest withAuthor(String value) {
+    return new ContextReplaceLinesRequest(this.handle, this.key, this.startLine, this.endLine, this.replacement, Optional.ofNullable(value), this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextReplaceLinesRequest with expectedRev set.
+   * @param value the new expectedRev
+   * @return the copy
+   */
+  public ContextReplaceLinesRequest withExpectedRev(Long value) {
+    return new ContextReplaceLinesRequest(this.handle, this.key, this.startLine, this.endLine, this.replacement, this.author, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextReplaceLinesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

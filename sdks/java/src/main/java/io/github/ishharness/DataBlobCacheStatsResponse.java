@@ -25,6 +25,33 @@ public record DataBlobCacheStatsResponse(Optional<Long> cachedBytes, Optional<Lo
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataBlobCacheStatsResponse with cachedBytes set.
+   * @param value the new cachedBytes
+   * @return the copy
+   */
+  public DataBlobCacheStatsResponse withCachedBytes(Long value) {
+    return new DataBlobCacheStatsResponse(Optional.ofNullable(value), this.cacheCapacityBytes, this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobCacheStatsResponse with cacheCapacityBytes set.
+   * @param value the new cacheCapacityBytes
+   * @return the copy
+   */
+  public DataBlobCacheStatsResponse withCacheCapacityBytes(Long value) {
+    return new DataBlobCacheStatsResponse(this.cachedBytes, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobCacheStatsResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobCacheStatsResponse withExtra(Map<String, JsonNode> value) {
+    return new DataBlobCacheStatsResponse(this.cachedBytes, this.cacheCapacityBytes, value);
+  }
+
   static JsonNode encode(DataBlobCacheStatsResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "cached_bytes", value.cachedBytes(), Json::integer);

@@ -22,6 +22,15 @@ public record ConditionNot(Optional<Condition> not) implements Condition {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ConditionNot with not set.
+   * @param value the new not
+   * @return the copy
+   */
+  public ConditionNot withNot(Condition value) {
+    return new ConditionNot(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ConditionNot value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "not", value.not(), Unions::encodeCondition);

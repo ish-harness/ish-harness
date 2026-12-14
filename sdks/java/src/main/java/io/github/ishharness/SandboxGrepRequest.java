@@ -24,6 +24,42 @@ public record SandboxGrepRequest(Optional<String> handle, Optional<String> query
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxGrepRequest with handle set. Sandbox handle from sandbox.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxGrepRequest withHandle(String value) {
+    return new SandboxGrepRequest(Optional.ofNullable(value), this.query, this.path, this.caseSensitive);
+  }
+
+  /**
+   * A copy of this SandboxGrepRequest with query set.
+   * @param value the new query
+   * @return the copy
+   */
+  public SandboxGrepRequest withQuery(String value) {
+    return new SandboxGrepRequest(this.handle, Optional.ofNullable(value), this.path, this.caseSensitive);
+  }
+
+  /**
+   * A copy of this SandboxGrepRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SandboxGrepRequest withPath(String value) {
+    return new SandboxGrepRequest(this.handle, this.query, Optional.ofNullable(value), this.caseSensitive);
+  }
+
+  /**
+   * A copy of this SandboxGrepRequest with caseSensitive set.
+   * @param value the new caseSensitive
+   * @return the copy
+   */
+  public SandboxGrepRequest withCaseSensitive(Boolean value) {
+    return new SandboxGrepRequest(this.handle, this.query, this.path, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxGrepRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

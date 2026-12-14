@@ -24,6 +24,15 @@ public record SubagentGuardCheckResponse(Boolean allowed, Optional<SubagentGuard
     this(allowed, Optional.empty(), depth, maxDepth, chain);
   }
 
+  /**
+   * A copy of this SubagentGuardCheckResponse with reason set.
+   * @param value the new reason
+   * @return the copy
+   */
+  public SubagentGuardCheckResponse withReason(SubagentGuardCheckResponseReason value) {
+    return new SubagentGuardCheckResponse(this.allowed, Optional.ofNullable(value), this.depth, this.maxDepth, this.chain);
+  }
+
   static JsonNode encode(SubagentGuardCheckResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "allowed", value.allowed(), Json::bool);

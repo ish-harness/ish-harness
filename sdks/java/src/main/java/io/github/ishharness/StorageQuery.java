@@ -29,6 +29,60 @@ public record StorageQuery(Optional<String> op, Optional<String> collection, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this StorageQuery with op set.
+   * @param value the new op
+   * @return the copy
+   */
+  public StorageQuery withOp(String value) {
+    return new StorageQuery(Optional.ofNullable(value), this.collection, this.filters, this.orderBy, this.descending, this.limit);
+  }
+
+  /**
+   * A copy of this StorageQuery with collection set.
+   * @param value the new collection
+   * @return the copy
+   */
+  public StorageQuery withCollection(String value) {
+    return new StorageQuery(this.op, Optional.ofNullable(value), this.filters, this.orderBy, this.descending, this.limit);
+  }
+
+  /**
+   * A copy of this StorageQuery with filters set. Field (dotted path) to expected value; all must match.
+   * @param value the new filters
+   * @return the copy
+   */
+  public StorageQuery withFilters(Map<String, JsonNode> value) {
+    return new StorageQuery(this.op, this.collection, Optional.ofNullable(value), this.orderBy, this.descending, this.limit);
+  }
+
+  /**
+   * A copy of this StorageQuery with orderBy set.
+   * @param value the new orderBy
+   * @return the copy
+   */
+  public StorageQuery withOrderBy(String value) {
+    return new StorageQuery(this.op, this.collection, this.filters, Optional.ofNullable(value), this.descending, this.limit);
+  }
+
+  /**
+   * A copy of this StorageQuery with descending set.
+   * @param value the new descending
+   * @return the copy
+   */
+  public StorageQuery withDescending(Boolean value) {
+    return new StorageQuery(this.op, this.collection, this.filters, this.orderBy, Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this StorageQuery with limit set.
+   * @param value the new limit
+   * @return the copy
+   */
+  public StorageQuery withLimit(Long value) {
+    return new StorageQuery(this.op, this.collection, this.filters, this.orderBy, this.descending, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StorageQuery value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), Json::str);

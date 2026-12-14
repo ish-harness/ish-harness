@@ -21,6 +21,24 @@ public record SubagentTaskPrepareRequestSourceDataItem(Optional<String> key, Opt
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskPrepareRequestSourceDataItem with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequestSourceDataItem withKey(String value) {
+    return new SubagentTaskPrepareRequestSourceDataItem(Optional.ofNullable(value), this.value);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareRequestSourceDataItem with value set.
+   * @param value the new value
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequestSourceDataItem withValue(String value) {
+    return new SubagentTaskPrepareRequestSourceDataItem(this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskPrepareRequestSourceDataItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "key", value.key(), Json::str);

@@ -21,6 +21,24 @@ public record AgentRunRequestTraceContext(Optional<String> traceparent, Optional
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRunRequestTraceContext with traceparent set.
+   * @param value the new traceparent
+   * @return the copy
+   */
+  public AgentRunRequestTraceContext withTraceparent(String value) {
+    return new AgentRunRequestTraceContext(Optional.ofNullable(value), this.tracestate);
+  }
+
+  /**
+   * A copy of this AgentRunRequestTraceContext with tracestate set.
+   * @param value the new tracestate
+   * @return the copy
+   */
+  public AgentRunRequestTraceContext withTracestate(String value) {
+    return new AgentRunRequestTraceContext(this.traceparent, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRunRequestTraceContext value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "traceparent", value.traceparent(), Json::str);

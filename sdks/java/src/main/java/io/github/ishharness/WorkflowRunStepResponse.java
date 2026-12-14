@@ -29,6 +29,33 @@ public record WorkflowRunStepResponse(String status, JsonNode output, Optional<S
     this(status, output, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this WorkflowRunStepResponse with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public WorkflowRunStepResponse withSnapshotId(String value) {
+    return new WorkflowRunStepResponse(this.status, this.output, Optional.ofNullable(value), this.error, this.extra);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepResponse with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public WorkflowRunStepResponse withError(String value) {
+    return new WorkflowRunStepResponse(this.status, this.output, this.snapshotId, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public WorkflowRunStepResponse withExtra(Map<String, JsonNode> value) {
+    return new WorkflowRunStepResponse(this.status, this.output, this.snapshotId, this.error, value);
+  }
+
   static JsonNode encode(WorkflowRunStepResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "status", value.status(), Json::str);

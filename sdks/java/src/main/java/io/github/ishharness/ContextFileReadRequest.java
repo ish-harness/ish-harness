@@ -24,6 +24,33 @@ public record ContextFileReadRequest(Optional<String> handle, Optional<String> s
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextFileReadRequest with handle set. Context handle; supplies storage_dir when the request omits it.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextFileReadRequest withHandle(String value) {
+    return new ContextFileReadRequest(Optional.ofNullable(value), this.storageDir, this.filename);
+  }
+
+  /**
+   * A copy of this ContextFileReadRequest with storageDir set. Overrides the handle's storage directory.
+   * @param value the new storageDir
+   * @return the copy
+   */
+  public ContextFileReadRequest withStorageDir(String value) {
+    return new ContextFileReadRequest(this.handle, Optional.ofNullable(value), this.filename);
+  }
+
+  /**
+   * A copy of this ContextFileReadRequest with filename set.
+   * @param value the new filename
+   * @return the copy
+   */
+  public ContextFileReadRequest withFilename(String value) {
+    return new ContextFileReadRequest(this.handle, this.storageDir, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextFileReadRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -46,6 +46,123 @@ public record ControlPlaneStartRequest(Optional<String> host, Optional<Long> por
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ControlPlaneStartRequest with host set. Interface to bind.
+   * @param value the new host
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withHost(String value) {
+    return new ControlPlaneStartRequest(Optional.ofNullable(value), this.port, this.workspace, this.databasePath, this.uiDir, this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with port set. Port to bind; 0 picks a free port.
+   * @param value the new port
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withPort(Long value) {
+    return new ControlPlaneStartRequest(this.host, Optional.ofNullable(value), this.workspace, this.databasePath, this.uiDir, this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with workspace set. Workspace directory the chat tools and skill discovery read; default the current directory. Must exist.
+   * @param value the new workspace
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withWorkspace(String value) {
+    return new ControlPlaneStartRequest(this.host, this.port, Optional.ofNullable(value), this.databasePath, this.uiDir, this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with databasePath set. SQLite control-state database, created when missing; relative paths resolve against workspace.
+   * @param value the new databasePath
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withDatabasePath(String value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, Optional.ofNullable(value), this.uiDir, this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with uiDir set. Optional static UI directory served at /; relative paths resolve against workspace.
+   * @param value the new uiDir
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withUiDir(String value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, this.databasePath, Optional.ofNullable(value), this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with adminApiKey set. Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key.
+   * @param value the new adminApiKey
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withAdminApiKey(String value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, this.databasePath, this.uiDir, Optional.ofNullable(value), this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with corsOrigin set. Origin allowed by CORS (Access-Control-Allow-Origin when a request's Origin matches); default the ISH_CORS_ORIGIN environment variable, else no CORS header.
+   * @param value the new corsOrigin
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withCorsOrigin(String value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, this.databasePath, this.uiDir, this.adminApiKey, Optional.ofNullable(value), this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with rateLimitEnabled set. Enforce the per-tenant request limit for every tenant (tenants with a stored quota are always limited); default the ISH_ENABLE_RATE_LIMIT environment variable (1 or true), else off.
+   * @param value the new rateLimitEnabled
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withRateLimitEnabled(Boolean value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, this.databasePath, this.uiDir, this.adminApiKey, this.corsOrigin, Optional.ofNullable(value), this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with defaultRateLimit set. Requests per tenant per minute when rate limiting applies and the tenant has no stored quota; default the ISH_DEFAULT_RATE_LIMIT environment variable, else 10000.
+   * @param value the new defaultRateLimit
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withDefaultRateLimit(Long value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, this.databasePath, this.uiDir, this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, Optional.ofNullable(value), this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with decisionsRateLimit set. /api/decisions requests per tenant per minute; default the ISH_DECISIONS_RATE_LIMIT environment variable, else 60.
+   * @param value the new decisionsRateLimit
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withDecisionsRateLimit(Long value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, this.databasePath, this.uiDir, this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, Optional.ofNullable(value), this.maxBodyBytes, this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with maxBodyBytes set. Request body limit of the control plane API in bytes; a larger body is answered 413. Default 1048576 (1 MiB).
+   * @param value the new maxBodyBytes
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withMaxBodyBytes(Long value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, this.databasePath, this.uiDir, this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, Optional.ofNullable(value), this.blobDir, this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with blobDir set. Extra blob store directory searched first by /api/blobs; relative paths resolve against workspace. Default the ISH_BLOB_DIR environment variable, else none.
+   * @param value the new blobDir
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withBlobDir(String value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, this.databasePath, this.uiDir, this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, Optional.ofNullable(value), this.providerApiKeys);
+  }
+
+  /**
+   * A copy of this ControlPlaneStartRequest with providerApiKeys set. Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY.
+   * @param value the new providerApiKeys
+   * @return the copy
+   */
+  public ControlPlaneStartRequest withProviderApiKeys(Map<String, String> value) {
+    return new ControlPlaneStartRequest(this.host, this.port, this.workspace, this.databasePath, this.uiDir, this.adminApiKey, this.corsOrigin, this.rateLimitEnabled, this.defaultRateLimit, this.decisionsRateLimit, this.maxBodyBytes, this.blobDir, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ControlPlaneStartRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "host", value.host(), Json::str);

@@ -21,6 +21,15 @@ public record McpServerHandleResponse(Optional<Map<String, JsonNode>> response) 
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerHandleResponse with response set. The JSON-RPC response to write, or null when the message needs none (a notification).
+   * @param value the new response
+   * @return the copy
+   */
+  public McpServerHandleResponse withResponse(Map<String, JsonNode> value) {
+    return new McpServerHandleResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerHandleResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "response", value.response(), Json.mapOf(Json::same));

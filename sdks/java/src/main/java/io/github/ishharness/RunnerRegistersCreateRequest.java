@@ -23,6 +23,24 @@ public record RunnerRegistersCreateRequest(Optional<Map<String, JsonNode>> sourc
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerRegistersCreateRequest with source set. The root source register to start from; absent or null is empty.
+   * @param value the new source
+   * @return the copy
+   */
+  public RunnerRegistersCreateRequest withSource(Map<String, JsonNode> value) {
+    return new RunnerRegistersCreateRequest(Optional.ofNullable(value), this.inherited);
+  }
+
+  /**
+   * A copy of this RunnerRegistersCreateRequest with inherited set. The root inherited-source register to start from; absent or null is empty.
+   * @param value the new inherited
+   * @return the copy
+   */
+  public RunnerRegistersCreateRequest withInherited(Map<String, JsonNode> value) {
+    return new RunnerRegistersCreateRequest(this.source, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerRegistersCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "source", value.source(), Json.mapOf(Json::same));

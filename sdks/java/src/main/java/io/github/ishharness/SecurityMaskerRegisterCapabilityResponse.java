@@ -24,6 +24,15 @@ public record SecurityMaskerRegisterCapabilityResponse(String reference, Map<Str
     this(reference, Map.of());
   }
 
+  /**
+   * A copy of this SecurityMaskerRegisterCapabilityResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SecurityMaskerRegisterCapabilityResponse withExtra(Map<String, JsonNode> value) {
+    return new SecurityMaskerRegisterCapabilityResponse(this.reference, value);
+  }
+
   static JsonNode encode(SecurityMaskerRegisterCapabilityResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "reference", value.reference(), Json::str);

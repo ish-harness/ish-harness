@@ -24,6 +24,15 @@ public record DocumentIndexSearchResponse(String output, Map<String, JsonNode> e
     this(output, Map.of());
   }
 
+  /**
+   * A copy of this DocumentIndexSearchResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DocumentIndexSearchResponse withExtra(Map<String, JsonNode> value) {
+    return new DocumentIndexSearchResponse(this.output, value);
+  }
+
   static JsonNode encode(DocumentIndexSearchResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "output", value.output(), Json::str);

@@ -22,6 +22,15 @@ public record HttpServerStartRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this HttpServerStartRequest with handle set. Server handle from ish_ffi_http_server_open.
+   * @param value the new handle
+   * @return the copy
+   */
+  public HttpServerStartRequest withHandle(String value) {
+    return new HttpServerStartRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HttpServerStartRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

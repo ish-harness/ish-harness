@@ -24,6 +24,15 @@ public record ApprovalResumeInspectResponse(Map<String, JsonNode> snapshot, Long
     this(snapshot, revision, drift, Optional.empty(), blocked);
   }
 
+  /**
+   * A copy of this ApprovalResumeInspectResponse with warning set.
+   * @param value the new warning
+   * @return the copy
+   */
+  public ApprovalResumeInspectResponse withWarning(String value) {
+    return new ApprovalResumeInspectResponse(this.snapshot, this.revision, this.drift, Optional.ofNullable(value), this.blocked);
+  }
+
   static JsonNode encode(ApprovalResumeInspectResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "snapshot", value.snapshot(), Json.mapOf(Json::same));

@@ -21,6 +21,24 @@ public record OtelHexRequest(Optional<String> value, Optional<Long> length) {
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this OtelHexRequest with value set.
+   * @param value the new value
+   * @return the copy
+   */
+  public OtelHexRequest withValue(String value) {
+    return new OtelHexRequest(Optional.ofNullable(value), this.length);
+  }
+
+  /**
+   * A copy of this OtelHexRequest with length set.
+   * @param value the new length
+   * @return the copy
+   */
+  public OtelHexRequest withLength(Long value) {
+    return new OtelHexRequest(this.value, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OtelHexRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "value", value.value(), Json::str);

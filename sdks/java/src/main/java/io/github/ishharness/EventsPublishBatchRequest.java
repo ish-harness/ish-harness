@@ -22,6 +22,33 @@ public record EventsPublishBatchRequest(Optional<String> handle, Optional<List<E
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsPublishBatchRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsPublishBatchRequest withHandle(String value) {
+    return new EventsPublishBatchRequest(Optional.ofNullable(value), this.events, this.source);
+  }
+
+  /**
+   * A copy of this EventsPublishBatchRequest with events set.
+   * @param value the new events
+   * @return the copy
+   */
+  public EventsPublishBatchRequest withEvents(List<EventsPublishBatchRequestEventsItem> value) {
+    return new EventsPublishBatchRequest(this.handle, Optional.ofNullable(value), this.source);
+  }
+
+  /**
+   * A copy of this EventsPublishBatchRequest with source set.
+   * @param value the new source
+   * @return the copy
+   */
+  public EventsPublishBatchRequest withSource(String value) {
+    return new EventsPublishBatchRequest(this.handle, this.events, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsPublishBatchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

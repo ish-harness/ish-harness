@@ -20,6 +20,15 @@ public record SqliteDsnParseRequest(Optional<String> dsn) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this SqliteDsnParseRequest with dsn set.
+   * @param value the new dsn
+   * @return the copy
+   */
+  public SqliteDsnParseRequest withDsn(String value) {
+    return new SqliteDsnParseRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SqliteDsnParseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "dsn", value.dsn(), Json::str);

@@ -25,6 +25,33 @@ public record DataBlobPathRequest(Optional<String> handle, Optional<String> refe
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataBlobPathRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobPathRequest withHandle(String value) {
+    return new DataBlobPathRequest(Optional.ofNullable(value), this.reference, this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobPathRequest with reference set.
+   * @param value the new reference
+   * @return the copy
+   */
+  public DataBlobPathRequest withReference(String value) {
+    return new DataBlobPathRequest(this.handle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobPathRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobPathRequest withExtra(Map<String, JsonNode> value) {
+    return new DataBlobPathRequest(this.handle, this.reference, value);
+  }
+
   static JsonNode encode(DataBlobPathRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

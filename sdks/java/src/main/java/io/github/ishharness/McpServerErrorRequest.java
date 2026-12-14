@@ -23,6 +23,42 @@ public record McpServerErrorRequest(Optional<JsonNode> id, Optional<Long> code, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerErrorRequest with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public McpServerErrorRequest withId(JsonNode value) {
+    return new McpServerErrorRequest(Optional.ofNullable(value), this.code, this.message, this.failureKind);
+  }
+
+  /**
+   * A copy of this McpServerErrorRequest with code set.
+   * @param value the new code
+   * @return the copy
+   */
+  public McpServerErrorRequest withCode(Long value) {
+    return new McpServerErrorRequest(this.id, Optional.ofNullable(value), this.message, this.failureKind);
+  }
+
+  /**
+   * A copy of this McpServerErrorRequest with message set.
+   * @param value the new message
+   * @return the copy
+   */
+  public McpServerErrorRequest withMessage(String value) {
+    return new McpServerErrorRequest(this.id, this.code, Optional.ofNullable(value), this.failureKind);
+  }
+
+  /**
+   * A copy of this McpServerErrorRequest with failureKind set.
+   * @param value the new failureKind
+   * @return the copy
+   */
+  public McpServerErrorRequest withFailureKind(McpServerErrorRequestFailureKind value) {
+    return new McpServerErrorRequest(this.id, this.code, this.message, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerErrorRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::same);

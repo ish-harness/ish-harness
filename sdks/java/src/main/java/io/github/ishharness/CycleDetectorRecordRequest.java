@@ -22,6 +22,33 @@ public record CycleDetectorRecordRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this CycleDetectorRecordRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public CycleDetectorRecordRequest withHandle(String value) {
+    return new CycleDetectorRecordRequest(Optional.ofNullable(value), this.toolName, this.payloadHash);
+  }
+
+  /**
+   * A copy of this CycleDetectorRecordRequest with toolName set.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public CycleDetectorRecordRequest withToolName(String value) {
+    return new CycleDetectorRecordRequest(this.handle, Optional.ofNullable(value), this.payloadHash);
+  }
+
+  /**
+   * A copy of this CycleDetectorRecordRequest with payloadHash set.
+   * @param value the new payloadHash
+   * @return the copy
+   */
+  public CycleDetectorRecordRequest withPayloadHash(String value) {
+    return new CycleDetectorRecordRequest(this.handle, this.toolName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(CycleDetectorRecordRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

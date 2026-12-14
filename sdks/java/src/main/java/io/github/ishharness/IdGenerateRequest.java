@@ -25,6 +25,33 @@ public record IdGenerateRequest(Optional<String> prefix, Optional<Long> hexChars
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this IdGenerateRequest with prefix set.
+   * @param value the new prefix
+   * @return the copy
+   */
+  public IdGenerateRequest withPrefix(String value) {
+    return new IdGenerateRequest(Optional.ofNullable(value), this.hexChars, this.extra);
+  }
+
+  /**
+   * A copy of this IdGenerateRequest with hexChars set.
+   * @param value the new hexChars
+   * @return the copy
+   */
+  public IdGenerateRequest withHexChars(Long value) {
+    return new IdGenerateRequest(this.prefix, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this IdGenerateRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public IdGenerateRequest withExtra(Map<String, JsonNode> value) {
+    return new IdGenerateRequest(this.prefix, this.hexChars, value);
+  }
+
   static JsonNode encode(IdGenerateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "prefix", value.prefix(), Json::str);

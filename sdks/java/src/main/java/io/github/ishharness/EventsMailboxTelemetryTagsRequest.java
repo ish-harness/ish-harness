@@ -23,6 +23,24 @@ public record EventsMailboxTelemetryTagsRequest(Optional<String> messageClass, O
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMailboxTelemetryTagsRequest with messageClass set. Mailbox message class; unknown values use BestEffortTelemetry, matching BoundedMailbox.
+   * @param value the new messageClass
+   * @return the copy
+   */
+  public EventsMailboxTelemetryTagsRequest withMessageClass(String value) {
+    return new EventsMailboxTelemetryTagsRequest(Optional.ofNullable(value), this.status);
+  }
+
+  /**
+   * A copy of this EventsMailboxTelemetryTagsRequest with status set. Telemetry status; success, error, and gap are retained, while other values map to unknown.
+   * @param value the new status
+   * @return the copy
+   */
+  public EventsMailboxTelemetryTagsRequest withStatus(String value) {
+    return new EventsMailboxTelemetryTagsRequest(this.messageClass, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMailboxTelemetryTagsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "message_class", value.messageClass(), Json::str);

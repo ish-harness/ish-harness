@@ -21,6 +21,24 @@ public record ContextDocumentCompareRequestQueriesItem(Optional<String> label, O
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextDocumentCompareRequestQueriesItem with label set.
+   * @param value the new label
+   * @return the copy
+   */
+  public ContextDocumentCompareRequestQueriesItem withLabel(String value) {
+    return new ContextDocumentCompareRequestQueriesItem(Optional.ofNullable(value), this.query);
+  }
+
+  /**
+   * A copy of this ContextDocumentCompareRequestQueriesItem with query set.
+   * @param value the new query
+   * @return the copy
+   */
+  public ContextDocumentCompareRequestQueriesItem withQuery(String value) {
+    return new ContextDocumentCompareRequestQueriesItem(this.label, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextDocumentCompareRequestQueriesItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "label", value.label(), Json::str);

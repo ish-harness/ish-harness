@@ -34,6 +34,123 @@ public record ServerNotifyWebhookRequest(Optional<String> url, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ServerNotifyWebhookRequest with url set.
+   * @param value the new url
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withUrl(String value) {
+    return new ServerNotifyWebhookRequest(Optional.ofNullable(value), this.host, this.port, this.publicBaseUrl, this.snapshotId, this.reason, this.action, this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with host set.
+   * @param value the new host
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withHost(String value) {
+    return new ServerNotifyWebhookRequest(this.url, Optional.ofNullable(value), this.port, this.publicBaseUrl, this.snapshotId, this.reason, this.action, this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with port set.
+   * @param value the new port
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withPort(Long value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, Optional.ofNullable(value), this.publicBaseUrl, this.snapshotId, this.reason, this.action, this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with publicBaseUrl set.
+   * @param value the new publicBaseUrl
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withPublicBaseUrl(String value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, Optional.ofNullable(value), this.snapshotId, this.reason, this.action, this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withSnapshotId(String value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, this.publicBaseUrl, Optional.ofNullable(value), this.reason, this.action, this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with reason set.
+   * @param value the new reason
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withReason(String value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, this.publicBaseUrl, this.snapshotId, Optional.ofNullable(value), this.action, this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withAction(Map<String, JsonNode> value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, this.publicBaseUrl, this.snapshotId, this.reason, Optional.ofNullable(value), this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with timeoutSeconds set. Optional timeout in seconds. Rust defaults to 5 seconds and clamps finite values to the inclusive range 0.1 to 30 seconds.
+   * @param value the new timeoutSeconds
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withTimeoutSeconds(Double value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, this.publicBaseUrl, this.snapshotId, this.reason, this.action, Optional.ofNullable(value), this.maxRedirects, this.allowPrivateHosts, this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with maxRedirects set.
+   * @param value the new maxRedirects
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withMaxRedirects(Long value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, this.publicBaseUrl, this.snapshotId, this.reason, this.action, this.timeoutSeconds, Optional.ofNullable(value), this.allowPrivateHosts, this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with allowPrivateHosts set. Internal FFI-only override for trusted local test targets.
+   * @param value the new allowPrivateHosts
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withAllowPrivateHosts(Boolean value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, this.publicBaseUrl, this.snapshotId, this.reason, this.action, this.timeoutSeconds, this.maxRedirects, Optional.ofNullable(value), this.data, this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withData(Map<String, JsonNode> value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, this.publicBaseUrl, this.snapshotId, this.reason, this.action, this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, Optional.ofNullable(value), this.eventType, this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with eventType set.
+   * @param value the new eventType
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withEventType(String value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, this.publicBaseUrl, this.snapshotId, this.reason, this.action, this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, this.data, Optional.ofNullable(value), this.timestamp);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookRequest with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public ServerNotifyWebhookRequest withTimestamp(Double value) {
+    return new ServerNotifyWebhookRequest(this.url, this.host, this.port, this.publicBaseUrl, this.snapshotId, this.reason, this.action, this.timeoutSeconds, this.maxRedirects, this.allowPrivateHosts, this.data, this.eventType, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ServerNotifyWebhookRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "url", value.url(), Json::str);

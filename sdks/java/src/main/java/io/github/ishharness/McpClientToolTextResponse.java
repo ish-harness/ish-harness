@@ -24,6 +24,24 @@ public record McpClientToolTextResponse(Optional<String> text, Map<String, JsonN
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this McpClientToolTextResponse with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public McpClientToolTextResponse withText(String value) {
+    return new McpClientToolTextResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this McpClientToolTextResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public McpClientToolTextResponse withExtra(Map<String, JsonNode> value) {
+    return new McpClientToolTextResponse(this.text, value);
+  }
+
   static JsonNode encode(McpClientToolTextResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "text", value.text(), Json::str);

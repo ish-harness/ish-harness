@@ -26,6 +26,33 @@ public record ApprovalResumeSessionSettleResponse(Boolean settled, Optional<Stri
     this(settled, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ApprovalResumeSessionSettleResponse with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleResponse withStatus(String value) {
+    return new ApprovalResumeSessionSettleResponse(this.settled, Optional.ofNullable(value), this.snapshotId, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleResponse with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleResponse withSnapshotId(String value) {
+    return new ApprovalResumeSessionSettleResponse(this.settled, this.status, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSettleResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ApprovalResumeSessionSettleResponse withExtra(Map<String, JsonNode> value) {
+    return new ApprovalResumeSessionSettleResponse(this.settled, this.status, this.snapshotId, value);
+  }
+
   static JsonNode encode(ApprovalResumeSessionSettleResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "settled", value.settled(), Json::bool);

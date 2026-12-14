@@ -25,6 +25,33 @@ public record StorageGet(Optional<String> op, Optional<String> collection, Optio
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this StorageGet with op set.
+   * @param value the new op
+   * @return the copy
+   */
+  public StorageGet withOp(String value) {
+    return new StorageGet(Optional.ofNullable(value), this.collection, this.key);
+  }
+
+  /**
+   * A copy of this StorageGet with collection set.
+   * @param value the new collection
+   * @return the copy
+   */
+  public StorageGet withCollection(String value) {
+    return new StorageGet(this.op, Optional.ofNullable(value), this.key);
+  }
+
+  /**
+   * A copy of this StorageGet with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public StorageGet withKey(String value) {
+    return new StorageGet(this.op, this.collection, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StorageGet value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), Json::str);

@@ -25,6 +25,42 @@ public record SkillsSearchRequest(Optional<String> handle, Optional<String> quer
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsSearchRequest with handle set. Handle returned by the matching create operation.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsSearchRequest withHandle(String value) {
+    return new SkillsSearchRequest(Optional.ofNullable(value), this.query, this.limit, this.records);
+  }
+
+  /**
+   * A copy of this SkillsSearchRequest with query set.
+   * @param value the new query
+   * @return the copy
+   */
+  public SkillsSearchRequest withQuery(String value) {
+    return new SkillsSearchRequest(this.handle, Optional.ofNullable(value), this.limit, this.records);
+  }
+
+  /**
+   * A copy of this SkillsSearchRequest with limit set.
+   * @param value the new limit
+   * @return the copy
+   */
+  public SkillsSearchRequest withLimit(Long value) {
+    return new SkillsSearchRequest(this.handle, this.query, Optional.ofNullable(value), this.records);
+  }
+
+  /**
+   * A copy of this SkillsSearchRequest with records set. Also return `records`: the listed skills as {name, description, content, directory} records.
+   * @param value the new records
+   * @return the copy
+   */
+  public SkillsSearchRequest withRecords(Boolean value) {
+    return new SkillsSearchRequest(this.handle, this.query, this.limit, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsSearchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

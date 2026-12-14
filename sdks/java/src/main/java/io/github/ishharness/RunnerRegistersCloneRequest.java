@@ -21,6 +21,15 @@ public record RunnerRegistersCloneRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerRegistersCloneRequest with handle set. runner_registers handle of runner.registers.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public RunnerRegistersCloneRequest withHandle(String value) {
+    return new RunnerRegistersCloneRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerRegistersCloneRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

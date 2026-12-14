@@ -28,6 +28,15 @@ public record SkillsActivateStatelessResponse(String name, String description, S
     this(name, description, content, activeSkills, evicted, Map.of());
   }
 
+  /**
+   * A copy of this SkillsActivateStatelessResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SkillsActivateStatelessResponse withExtra(Map<String, JsonNode> value) {
+    return new SkillsActivateStatelessResponse(this.name, this.description, this.content, this.activeSkills, this.evicted, value);
+  }
+
   static JsonNode encode(SkillsActivateStatelessResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

@@ -24,6 +24,15 @@ public record WorkflowStepKeyResponse(String stepKey, Map<String, JsonNode> extr
     this(stepKey, Map.of());
   }
 
+  /**
+   * A copy of this WorkflowStepKeyResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public WorkflowStepKeyResponse withExtra(Map<String, JsonNode> value) {
+    return new WorkflowStepKeyResponse(this.stepKey, value);
+  }
+
   static JsonNode encode(WorkflowStepKeyResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "step_key", value.stepKey(), Json::str);

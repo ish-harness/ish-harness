@@ -21,6 +21,24 @@ public record ContextSectionsRequest(Optional<String> handle, Optional<String> k
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextSectionsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextSectionsRequest withHandle(String value) {
+    return new ContextSectionsRequest(Optional.ofNullable(value), this.key);
+  }
+
+  /**
+   * A copy of this ContextSectionsRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextSectionsRequest withKey(String value) {
+    return new ContextSectionsRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextSectionsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

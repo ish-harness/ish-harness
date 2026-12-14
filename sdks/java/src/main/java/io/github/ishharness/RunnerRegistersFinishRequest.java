@@ -27,6 +27,42 @@ public record RunnerRegistersFinishRequest(Optional<String> handle, Optional<Lon
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerRegistersFinishRequest with handle set. runner_registers handle of runner.registers.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public RunnerRegistersFinishRequest withHandle(String value) {
+    return new RunnerRegistersFinishRequest(Optional.ofNullable(value), this.workerId, this.key, this.publish);
+  }
+
+  /**
+   * A copy of this RunnerRegistersFinishRequest with workerId set. The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public RunnerRegistersFinishRequest withWorkerId(Long value) {
+    return new RunnerRegistersFinishRequest(this.handle, Optional.ofNullable(value), this.key, this.publish);
+  }
+
+  /**
+   * A copy of this RunnerRegistersFinishRequest with key set. The source register key (a tool name).
+   * @param value the new key
+   * @return the copy
+   */
+  public RunnerRegistersFinishRequest withKey(String value) {
+    return new RunnerRegistersFinishRequest(this.handle, this.workerId, Optional.ofNullable(value), this.publish);
+  }
+
+  /**
+   * A copy of this RunnerRegistersFinishRequest with publish set. The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false.
+   * @param value the new publish
+   * @return the copy
+   */
+  public RunnerRegistersFinishRequest withPublish(Boolean value) {
+    return new RunnerRegistersFinishRequest(this.handle, this.workerId, this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerRegistersFinishRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

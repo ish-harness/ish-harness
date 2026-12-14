@@ -25,6 +25,33 @@ public record WorkflowGraphValidateRequest(Optional<WorkflowGraph> graph, Option
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphValidateRequest with graph set.
+   * @param value the new graph
+   * @return the copy
+   */
+  public WorkflowGraphValidateRequest withGraph(WorkflowGraph value) {
+    return new WorkflowGraphValidateRequest(Optional.ofNullable(value), this.registeredHandlers, this.handle);
+  }
+
+  /**
+   * A copy of this WorkflowGraphValidateRequest with registeredHandlers set. The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public WorkflowGraphValidateRequest withRegisteredHandlers(List<String> value) {
+    return new WorkflowGraphValidateRequest(this.graph, Optional.ofNullable(value), this.handle);
+  }
+
+  /**
+   * A copy of this WorkflowGraphValidateRequest with handle set. workflow_graph handle of workflow.graph.create, instead of graph.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowGraphValidateRequest withHandle(String value) {
+    return new WorkflowGraphValidateRequest(this.graph, this.registeredHandlers, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphValidateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "graph", value.graph(), WorkflowGraph::encode);

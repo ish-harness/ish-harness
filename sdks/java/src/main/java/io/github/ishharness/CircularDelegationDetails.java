@@ -28,6 +28,42 @@ public record CircularDelegationDetails(Optional<Long> depth, Optional<Long> max
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this CircularDelegationDetails with depth set. The `depth` detail.
+   * @param value the new depth
+   * @return the copy
+   */
+  public CircularDelegationDetails withDepth(Long value) {
+    return new CircularDelegationDetails(Optional.ofNullable(value), this.maxDepth, this.chain, this.targetAgent);
+  }
+
+  /**
+   * A copy of this CircularDelegationDetails with maxDepth set. The `max_depth` detail.
+   * @param value the new maxDepth
+   * @return the copy
+   */
+  public CircularDelegationDetails withMaxDepth(Long value) {
+    return new CircularDelegationDetails(this.depth, Optional.ofNullable(value), this.chain, this.targetAgent);
+  }
+
+  /**
+   * A copy of this CircularDelegationDetails with chain set. The `chain` detail.
+   * @param value the new chain
+   * @return the copy
+   */
+  public CircularDelegationDetails withChain(List<JsonNode> value) {
+    return new CircularDelegationDetails(this.depth, this.maxDepth, Optional.ofNullable(value), this.targetAgent);
+  }
+
+  /**
+   * A copy of this CircularDelegationDetails with targetAgent set. The `target_agent` detail.
+   * @param value the new targetAgent
+   * @return the copy
+   */
+  public CircularDelegationDetails withTargetAgent(String value) {
+    return new CircularDelegationDetails(this.depth, this.maxDepth, this.chain, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(CircularDelegationDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "depth", value.depth(), Json::integer);

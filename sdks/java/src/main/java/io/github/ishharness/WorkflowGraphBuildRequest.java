@@ -21,6 +21,15 @@ public record WorkflowGraphBuildRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphBuildRequest with handle set. workflow_graph handle of workflow.graph.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowGraphBuildRequest withHandle(String value) {
+    return new WorkflowGraphBuildRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphBuildRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

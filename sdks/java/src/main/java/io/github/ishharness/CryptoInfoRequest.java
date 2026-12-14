@@ -25,6 +25,24 @@ public record CryptoInfoRequest(Optional<Long> payloadBytes, Map<String, JsonNod
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this CryptoInfoRequest with payloadBytes set. Echoed in the response
+   * @param value the new payloadBytes
+   * @return the copy
+   */
+  public CryptoInfoRequest withPayloadBytes(Long value) {
+    return new CryptoInfoRequest(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this CryptoInfoRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public CryptoInfoRequest withExtra(Map<String, JsonNode> value) {
+    return new CryptoInfoRequest(this.payloadBytes, value);
+  }
+
   static JsonNode encode(CryptoInfoRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "payload_bytes", value.payloadBytes(), Json::integer);

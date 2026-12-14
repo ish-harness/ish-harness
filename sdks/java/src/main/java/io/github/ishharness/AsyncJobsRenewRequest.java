@@ -24,6 +24,51 @@ public record AsyncJobsRenewRequest(Optional<String> handle, Optional<String> jo
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsRenewRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsRenewRequest withHandle(String value) {
+    return new AsyncJobsRenewRequest(Optional.ofNullable(value), this.jobId, this.workerId, this.claimToken, this.leaseSeconds);
+  }
+
+  /**
+   * A copy of this AsyncJobsRenewRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsRenewRequest withJobId(String value) {
+    return new AsyncJobsRenewRequest(this.handle, Optional.ofNullable(value), this.workerId, this.claimToken, this.leaseSeconds);
+  }
+
+  /**
+   * A copy of this AsyncJobsRenewRequest with workerId set.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public AsyncJobsRenewRequest withWorkerId(String value) {
+    return new AsyncJobsRenewRequest(this.handle, this.jobId, Optional.ofNullable(value), this.claimToken, this.leaseSeconds);
+  }
+
+  /**
+   * A copy of this AsyncJobsRenewRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public AsyncJobsRenewRequest withClaimToken(String value) {
+    return new AsyncJobsRenewRequest(this.handle, this.jobId, this.workerId, Optional.ofNullable(value), this.leaseSeconds);
+  }
+
+  /**
+   * A copy of this AsyncJobsRenewRequest with leaseSeconds set.
+   * @param value the new leaseSeconds
+   * @return the copy
+   */
+  public AsyncJobsRenewRequest withLeaseSeconds(Double value) {
+    return new AsyncJobsRenewRequest(this.handle, this.jobId, this.workerId, this.claimToken, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsRenewRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

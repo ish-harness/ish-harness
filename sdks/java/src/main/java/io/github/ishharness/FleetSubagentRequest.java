@@ -22,6 +22,24 @@ public record FleetSubagentRequest(Optional<String> jobId, Optional<String> prom
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this FleetSubagentRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public FleetSubagentRequest withJobId(String value) {
+    return new FleetSubagentRequest(Optional.ofNullable(value), this.prompt);
+  }
+
+  /**
+   * A copy of this FleetSubagentRequest with prompt set. The job's prompt as launched.
+   * @param value the new prompt
+   * @return the copy
+   */
+  public FleetSubagentRequest withPrompt(String value) {
+    return new FleetSubagentRequest(this.jobId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(FleetSubagentRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "job_id", value.jobId(), Json::str);

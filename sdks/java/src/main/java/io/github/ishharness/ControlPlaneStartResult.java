@@ -42,6 +42,15 @@ public record ControlPlaneStartResult(String handle, String host, Long port, Str
     this(handle, host, port, address, url, databasePath, workspace, Optional.empty());
   }
 
+  /**
+   * A copy of this ControlPlaneStartResult with adminApiKey set. The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key.
+   * @param value the new adminApiKey
+   * @return the copy
+   */
+  public ControlPlaneStartResult withAdminApiKey(String value) {
+    return new ControlPlaneStartResult(this.handle, this.host, this.port, this.address, this.url, this.databasePath, this.workspace, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ControlPlaneStartResult value) {
     ObjectNode object = Json.object();
     Json.put(object, "handle", value.handle(), Json::str);

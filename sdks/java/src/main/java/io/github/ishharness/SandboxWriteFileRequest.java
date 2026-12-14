@@ -23,6 +23,33 @@ public record SandboxWriteFileRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxWriteFileRequest with handle set. Sandbox handle from sandbox.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxWriteFileRequest withHandle(String value) {
+    return new SandboxWriteFileRequest(Optional.ofNullable(value), this.path, this.content);
+  }
+
+  /**
+   * A copy of this SandboxWriteFileRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SandboxWriteFileRequest withPath(String value) {
+    return new SandboxWriteFileRequest(this.handle, Optional.ofNullable(value), this.content);
+  }
+
+  /**
+   * A copy of this SandboxWriteFileRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public SandboxWriteFileRequest withContent(String value) {
+    return new SandboxWriteFileRequest(this.handle, this.path, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxWriteFileRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

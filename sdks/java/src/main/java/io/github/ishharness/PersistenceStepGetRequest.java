@@ -22,6 +22,24 @@ public record PersistenceStepGetRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceStepGetRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceStepGetRequest withHandle(String value) {
+    return new PersistenceStepGetRequest(Optional.ofNullable(value), this.snapshotId);
+  }
+
+  /**
+   * A copy of this PersistenceStepGetRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public PersistenceStepGetRequest withSnapshotId(String value) {
+    return new PersistenceStepGetRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceStepGetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

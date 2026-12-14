@@ -23,6 +23,42 @@ public record AsyncJobsReconcileRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsReconcileRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsReconcileRequest withHandle(String value) {
+    return new AsyncJobsReconcileRequest(Optional.ofNullable(value), this.jobId, this.outcome, this.detail);
+  }
+
+  /**
+   * A copy of this AsyncJobsReconcileRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsReconcileRequest withJobId(String value) {
+    return new AsyncJobsReconcileRequest(this.handle, Optional.ofNullable(value), this.outcome, this.detail);
+  }
+
+  /**
+   * A copy of this AsyncJobsReconcileRequest with outcome set.
+   * @param value the new outcome
+   * @return the copy
+   */
+  public AsyncJobsReconcileRequest withOutcome(AsyncJobsReconcileRequestOutcome value) {
+    return new AsyncJobsReconcileRequest(this.handle, this.jobId, Optional.ofNullable(value), this.detail);
+  }
+
+  /**
+   * A copy of this AsyncJobsReconcileRequest with detail set.
+   * @param value the new detail
+   * @return the copy
+   */
+  public AsyncJobsReconcileRequest withDetail(String value) {
+    return new AsyncJobsReconcileRequest(this.handle, this.jobId, this.outcome, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsReconcileRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -21,6 +21,24 @@ public record EventsCallbackUnregisterRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsCallbackUnregisterRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsCallbackUnregisterRequest withHandle(String value) {
+    return new EventsCallbackUnregisterRequest(Optional.ofNullable(value), this.registrationId);
+  }
+
+  /**
+   * A copy of this EventsCallbackUnregisterRequest with registrationId set.
+   * @param value the new registrationId
+   * @return the copy
+   */
+  public EventsCallbackUnregisterRequest withRegistrationId(String value) {
+    return new EventsCallbackUnregisterRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsCallbackUnregisterRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

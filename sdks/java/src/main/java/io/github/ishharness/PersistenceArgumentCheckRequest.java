@@ -24,6 +24,24 @@ public record PersistenceArgumentCheckRequest(Optional<PersistenceArgumentCheckR
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceArgumentCheckRequest with argument set. Which persistence argument the host is checking.
+   * @param value the new argument
+   * @return the copy
+   */
+  public PersistenceArgumentCheckRequest withArgument(PersistenceArgumentCheckRequestArgument value) {
+    return new PersistenceArgumentCheckRequest(Optional.ofNullable(value), this.kind);
+  }
+
+  /**
+   * A copy of this PersistenceArgumentCheckRequest with kind set. The host fact: what the value is. none is null/None/undefined/nil, string a string, rust_store a Rust persistence store or handle object, host_object a host persistence implementation, other anything else.
+   * @param value the new kind
+   * @return the copy
+   */
+  public PersistenceArgumentCheckRequest withKind(PersistenceArgumentCheckRequestKind value) {
+    return new PersistenceArgumentCheckRequest(this.argument, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceArgumentCheckRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "argument", value.argument(), PersistenceArgumentCheckRequestArgument::encode);

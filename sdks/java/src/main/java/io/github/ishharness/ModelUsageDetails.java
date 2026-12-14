@@ -26,6 +26,33 @@ public record ModelUsageDetails(Optional<String> kind, Optional<String> reason, 
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ModelUsageDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public ModelUsageDetails withKind(String value) {
+    return new ModelUsageDetails(Optional.ofNullable(value), this.reason, this.message);
+  }
+
+  /**
+   * A copy of this ModelUsageDetails with reason set. The `reason` detail.
+   * @param value the new reason
+   * @return the copy
+   */
+  public ModelUsageDetails withReason(String value) {
+    return new ModelUsageDetails(this.kind, Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this ModelUsageDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public ModelUsageDetails withMessage(String value) {
+    return new ModelUsageDetails(this.kind, this.reason, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelUsageDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

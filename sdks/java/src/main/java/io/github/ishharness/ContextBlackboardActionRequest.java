@@ -26,6 +26,42 @@ public record ContextBlackboardActionRequest(Optional<String> handle, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ContextBlackboardActionRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextBlackboardActionRequest withHandle(String value) {
+    return new ContextBlackboardActionRequest(Optional.ofNullable(value), this.agentName, this.action, this.extra);
+  }
+
+  /**
+   * A copy of this ContextBlackboardActionRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public ContextBlackboardActionRequest withAgentName(String value) {
+    return new ContextBlackboardActionRequest(this.handle, Optional.ofNullable(value), this.action, this.extra);
+  }
+
+  /**
+   * A copy of this ContextBlackboardActionRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public ContextBlackboardActionRequest withAction(ContextBlackboardActionRequestAction value) {
+    return new ContextBlackboardActionRequest(this.handle, this.agentName, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ContextBlackboardActionRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ContextBlackboardActionRequest withExtra(Map<String, JsonNode> value) {
+    return new ContextBlackboardActionRequest(this.handle, this.agentName, this.action, value);
+  }
+
   static JsonNode encode(ContextBlackboardActionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

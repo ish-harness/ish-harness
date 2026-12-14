@@ -22,6 +22,24 @@ public record AcpHandleRpcRequest(Optional<String> handle, Optional<String> requ
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AcpHandleRpcRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AcpHandleRpcRequest withHandle(String value) {
+    return new AcpHandleRpcRequest(Optional.ofNullable(value), this.request);
+  }
+
+  /**
+   * A copy of this AcpHandleRpcRequest with request set. JSON-RPC 2.0 request line
+   * @param value the new request
+   * @return the copy
+   */
+  public AcpHandleRpcRequest withRequest(String value) {
+    return new AcpHandleRpcRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AcpHandleRpcRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

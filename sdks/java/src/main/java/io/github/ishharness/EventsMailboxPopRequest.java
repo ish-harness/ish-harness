@@ -20,6 +20,15 @@ public record EventsMailboxPopRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMailboxPopRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsMailboxPopRequest withHandle(String value) {
+    return new EventsMailboxPopRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMailboxPopRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -21,6 +21,24 @@ public record SecurityMaskerHasRequest(Optional<String> handle, Optional<String>
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityMaskerHasRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SecurityMaskerHasRequest withHandle(String value) {
+    return new SecurityMaskerHasRequest(Optional.ofNullable(value), this.token);
+  }
+
+  /**
+   * A copy of this SecurityMaskerHasRequest with token set.
+   * @param value the new token
+   * @return the copy
+   */
+  public SecurityMaskerHasRequest withToken(String value) {
+    return new SecurityMaskerHasRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityMaskerHasRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

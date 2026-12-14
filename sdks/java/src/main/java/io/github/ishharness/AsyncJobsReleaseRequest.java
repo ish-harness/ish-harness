@@ -23,6 +23,42 @@ public record AsyncJobsReleaseRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsReleaseRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsReleaseRequest withHandle(String value) {
+    return new AsyncJobsReleaseRequest(Optional.ofNullable(value), this.jobId, this.workerId, this.claimToken);
+  }
+
+  /**
+   * A copy of this AsyncJobsReleaseRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsReleaseRequest withJobId(String value) {
+    return new AsyncJobsReleaseRequest(this.handle, Optional.ofNullable(value), this.workerId, this.claimToken);
+  }
+
+  /**
+   * A copy of this AsyncJobsReleaseRequest with workerId set.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public AsyncJobsReleaseRequest withWorkerId(String value) {
+    return new AsyncJobsReleaseRequest(this.handle, this.jobId, Optional.ofNullable(value), this.claimToken);
+  }
+
+  /**
+   * A copy of this AsyncJobsReleaseRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public AsyncJobsReleaseRequest withClaimToken(String value) {
+    return new AsyncJobsReleaseRequest(this.handle, this.jobId, this.workerId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsReleaseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

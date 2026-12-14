@@ -21,6 +21,24 @@ public record TraceContextParseRequest(Optional<String> traceparent, Optional<St
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this TraceContextParseRequest with traceparent set.
+   * @param value the new traceparent
+   * @return the copy
+   */
+  public TraceContextParseRequest withTraceparent(String value) {
+    return new TraceContextParseRequest(Optional.ofNullable(value), this.tracestate);
+  }
+
+  /**
+   * A copy of this TraceContextParseRequest with tracestate set.
+   * @param value the new tracestate
+   * @return the copy
+   */
+  public TraceContextParseRequest withTracestate(String value) {
+    return new TraceContextParseRequest(this.traceparent, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(TraceContextParseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "traceparent", value.traceparent(), Json::str);

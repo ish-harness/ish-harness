@@ -23,6 +23,24 @@ public record AgentStreamDemandRequest(Optional<String> stream, Optional<Long> n
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentStreamDemandRequest with stream set.
+   * @param value the new stream
+   * @return the copy
+   */
+  public AgentStreamDemandRequest withStream(String value) {
+    return new AgentStreamDemandRequest(Optional.ofNullable(value), this.n);
+  }
+
+  /**
+   * A copy of this AgentStreamDemandRequest with n set. The number of events the consumer asks for.
+   * @param value the new n
+   * @return the copy
+   */
+  public AgentStreamDemandRequest withN(Long value) {
+    return new AgentStreamDemandRequest(this.stream, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentStreamDemandRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "stream", value.stream(), Json::str);

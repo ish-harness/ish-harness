@@ -24,6 +24,33 @@ public record WorkflowCallbackStepRunResponse(String status, Optional<JsonNode> 
     this(status, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowCallbackStepRunResponse with output set. Callback output, or the replayed output; null when none.
+   * @param value the new output
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunResponse withOutput(JsonNode value) {
+    return new WorkflowCallbackStepRunResponse(this.status, Optional.ofNullable(value), this.snapshotId, this.error);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunResponse with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunResponse withSnapshotId(String value) {
+    return new WorkflowCallbackStepRunResponse(this.status, this.output, Optional.ofNullable(value), this.error);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunResponse with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunResponse withError(String value) {
+    return new WorkflowCallbackStepRunResponse(this.status, this.output, this.snapshotId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowCallbackStepRunResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "status", value.status(), Json::str);

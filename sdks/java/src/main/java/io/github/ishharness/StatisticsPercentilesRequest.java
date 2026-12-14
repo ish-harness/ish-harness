@@ -20,6 +20,15 @@ public record StatisticsPercentilesRequest(Optional<List<Double>> values) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this StatisticsPercentilesRequest with values set.
+   * @param value the new values
+   * @return the copy
+   */
+  public StatisticsPercentilesRequest withValues(List<Double> value) {
+    return new StatisticsPercentilesRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StatisticsPercentilesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "values", value.values(), Json.listOf(Json::real));

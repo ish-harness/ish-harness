@@ -24,6 +24,15 @@ public record WorkflowRejectResponse(Boolean rejected, Map<String, JsonNode> ext
     this(rejected, Map.of());
   }
 
+  /**
+   * A copy of this WorkflowRejectResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public WorkflowRejectResponse withExtra(Map<String, JsonNode> value) {
+    return new WorkflowRejectResponse(this.rejected, value);
+  }
+
   static JsonNode encode(WorkflowRejectResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "rejected", value.rejected(), Json::bool);

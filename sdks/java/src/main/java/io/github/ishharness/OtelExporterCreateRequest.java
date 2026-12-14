@@ -32,6 +32,105 @@ public record OtelExporterCreateRequest(Optional<String> serviceName, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this OtelExporterCreateRequest with serviceName set. Defaults to ish-agent.
+   * @param value the new serviceName
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withServiceName(String value) {
+    return new OtelExporterCreateRequest(Optional.ofNullable(value), this.endpoint, this.headers, this.traceExportData, this.exportToMemory, this.disabled, this.preset, this.apiKey, this.secretKey, this.genai, this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with endpoint set.
+   * @param value the new endpoint
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withEndpoint(String value) {
+    return new OtelExporterCreateRequest(this.serviceName, Optional.ofNullable(value), this.headers, this.traceExportData, this.exportToMemory, this.disabled, this.preset, this.apiKey, this.secretKey, this.genai, this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with headers set.
+   * @param value the new headers
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withHeaders(Map<String, String> value) {
+    return new OtelExporterCreateRequest(this.serviceName, this.endpoint, Optional.ofNullable(value), this.traceExportData, this.exportToMemory, this.disabled, this.preset, this.apiKey, this.secretKey, this.genai, this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with traceExportData set.
+   * @param value the new traceExportData
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withTraceExportData(String value) {
+    return new OtelExporterCreateRequest(this.serviceName, this.endpoint, this.headers, Optional.ofNullable(value), this.exportToMemory, this.disabled, this.preset, this.apiKey, this.secretKey, this.genai, this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with exportToMemory set.
+   * @param value the new exportToMemory
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withExportToMemory(Boolean value) {
+    return new OtelExporterCreateRequest(this.serviceName, this.endpoint, this.headers, this.traceExportData, Optional.ofNullable(value), this.disabled, this.preset, this.apiKey, this.secretKey, this.genai, this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with disabled set.
+   * @param value the new disabled
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withDisabled(Boolean value) {
+    return new OtelExporterCreateRequest(this.serviceName, this.endpoint, this.headers, this.traceExportData, this.exportToMemory, Optional.ofNullable(value), this.preset, this.apiKey, this.secretKey, this.genai, this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with preset set.
+   * @param value the new preset
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withPreset(String value) {
+    return new OtelExporterCreateRequest(this.serviceName, this.endpoint, this.headers, this.traceExportData, this.exportToMemory, this.disabled, Optional.ofNullable(value), this.apiKey, this.secretKey, this.genai, this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with apiKey set.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withApiKey(String value) {
+    return new OtelExporterCreateRequest(this.serviceName, this.endpoint, this.headers, this.traceExportData, this.exportToMemory, this.disabled, this.preset, Optional.ofNullable(value), this.secretKey, this.genai, this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with secretKey set.
+   * @param value the new secretKey
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withSecretKey(String value) {
+    return new OtelExporterCreateRequest(this.serviceName, this.endpoint, this.headers, this.traceExportData, this.exportToMemory, this.disabled, this.preset, this.apiKey, Optional.ofNullable(value), this.genai, this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with genai set.
+   * @param value the new genai
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withGenai(Boolean value) {
+    return new OtelExporterCreateRequest(this.serviceName, this.endpoint, this.headers, this.traceExportData, this.exportToMemory, this.disabled, this.preset, this.apiKey, this.secretKey, Optional.ofNullable(value), this.exportTimeoutMs);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateRequest with exportTimeoutMs set. Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at 300000 ms.
+   * @param value the new exportTimeoutMs
+   * @return the copy
+   */
+  public OtelExporterCreateRequest withExportTimeoutMs(Double value) {
+    return new OtelExporterCreateRequest(this.serviceName, this.endpoint, this.headers, this.traceExportData, this.exportToMemory, this.disabled, this.preset, this.apiKey, this.secretKey, this.genai, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OtelExporterCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "service_name", value.serviceName(), Json::str);

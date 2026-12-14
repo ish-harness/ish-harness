@@ -23,6 +23,33 @@ public record A2aHistoryRequest(Optional<String> handle, Optional<String> correl
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this A2aHistoryRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public A2aHistoryRequest withHandle(String value) {
+    return new A2aHistoryRequest(Optional.ofNullable(value), this.correlationId, this.limit);
+  }
+
+  /**
+   * A copy of this A2aHistoryRequest with correlationId set.
+   * @param value the new correlationId
+   * @return the copy
+   */
+  public A2aHistoryRequest withCorrelationId(String value) {
+    return new A2aHistoryRequest(this.handle, Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this A2aHistoryRequest with limit set. Newest N matching messages; null/absent = all retained
+   * @param value the new limit
+   * @return the copy
+   */
+  public A2aHistoryRequest withLimit(Long value) {
+    return new A2aHistoryRequest(this.handle, this.correlationId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(A2aHistoryRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -24,6 +24,15 @@ public record SecurityMaskerRevokeResponse(Boolean revoked, Map<String, JsonNode
     this(revoked, Map.of());
   }
 
+  /**
+   * A copy of this SecurityMaskerRevokeResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SecurityMaskerRevokeResponse withExtra(Map<String, JsonNode> value) {
+    return new SecurityMaskerRevokeResponse(this.revoked, value);
+  }
+
   static JsonNode encode(SecurityMaskerRevokeResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "revoked", value.revoked(), Json::bool);

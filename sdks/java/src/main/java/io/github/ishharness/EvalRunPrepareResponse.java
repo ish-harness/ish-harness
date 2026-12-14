@@ -30,6 +30,33 @@ public record EvalRunPrepareResponse(List<Map<String, JsonNode>> cases, Long con
     this(cases, concurrency, captureArtifact, captureInputs, claimed, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalRunPrepareResponse with runHandle set.
+   * @param value the new runHandle
+   * @return the copy
+   */
+  public EvalRunPrepareResponse withRunHandle(String value) {
+    return new EvalRunPrepareResponse(this.cases, this.concurrency, this.captureArtifact, this.captureInputs, this.claimed, Optional.ofNullable(value), this.assignments, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareResponse with assignments set.
+   * @param value the new assignments
+   * @return the copy
+   */
+  public EvalRunPrepareResponse withAssignments(List<EvalRunPrepareResponseAssignmentsItem> value) {
+    return new EvalRunPrepareResponse(this.cases, this.concurrency, this.captureArtifact, this.captureInputs, this.claimed, this.runHandle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalRunPrepareResponse withExtra(Map<String, JsonNode> value) {
+    return new EvalRunPrepareResponse(this.cases, this.concurrency, this.captureArtifact, this.captureInputs, this.claimed, this.runHandle, this.assignments, value);
+  }
+
   static JsonNode encode(EvalRunPrepareResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "cases", value.cases(), Json.listOf(Json.mapOf(Json::same)));

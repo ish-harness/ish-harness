@@ -25,6 +25,42 @@ public record SecurityMaskerCreateRequest(Optional<List<String>> knownSecrets, O
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityMaskerCreateRequest with knownSecrets set.
+   * @param value the new knownSecrets
+   * @return the copy
+   */
+  public SecurityMaskerCreateRequest withKnownSecrets(List<String> value) {
+    return new SecurityMaskerCreateRequest(Optional.ofNullable(value), this.sessionId, this.tenantId, this.defaultTtlSecs);
+  }
+
+  /**
+   * A copy of this SecurityMaskerCreateRequest with sessionId set. Random when absent
+   * @param value the new sessionId
+   * @return the copy
+   */
+  public SecurityMaskerCreateRequest withSessionId(String value) {
+    return new SecurityMaskerCreateRequest(this.knownSecrets, Optional.ofNullable(value), this.tenantId, this.defaultTtlSecs);
+  }
+
+  /**
+   * A copy of this SecurityMaskerCreateRequest with tenantId set.
+   * @param value the new tenantId
+   * @return the copy
+   */
+  public SecurityMaskerCreateRequest withTenantId(String value) {
+    return new SecurityMaskerCreateRequest(this.knownSecrets, this.sessionId, Optional.ofNullable(value), this.defaultTtlSecs);
+  }
+
+  /**
+   * A copy of this SecurityMaskerCreateRequest with defaultTtlSecs set. Non-positive or non-finite falls back to default
+   * @param value the new defaultTtlSecs
+   * @return the copy
+   */
+  public SecurityMaskerCreateRequest withDefaultTtlSecs(Double value) {
+    return new SecurityMaskerCreateRequest(this.knownSecrets, this.sessionId, this.tenantId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityMaskerCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "known_secrets", value.knownSecrets(), Json.listOf(Json::str));

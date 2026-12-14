@@ -26,6 +26,33 @@ public record EvalCaseIdRequest(Optional<String> input, Optional<String> id, Map
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalCaseIdRequest with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public EvalCaseIdRequest withInput(String value) {
+    return new EvalCaseIdRequest(Optional.ofNullable(value), this.id, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseIdRequest with id set. An explicit case id; when present and non-empty it is the result, otherwise the id is derived from input.
+   * @param value the new id
+   * @return the copy
+   */
+  public EvalCaseIdRequest withId(String value) {
+    return new EvalCaseIdRequest(this.input, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseIdRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalCaseIdRequest withExtra(Map<String, JsonNode> value) {
+    return new EvalCaseIdRequest(this.input, this.id, value);
+  }
+
   static JsonNode encode(EvalCaseIdRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "input", value.input(), Json::str);

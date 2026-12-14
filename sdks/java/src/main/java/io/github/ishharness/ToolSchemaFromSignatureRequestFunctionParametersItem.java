@@ -31,6 +31,69 @@ public record ToolSchemaFromSignatureRequestFunctionParametersItem(Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunctionParametersItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunctionParametersItem withName(String value) {
+    return new ToolSchemaFromSignatureRequestFunctionParametersItem(Optional.ofNullable(value), this.kind, this.annotation, this.hasDefault, this.default_, this.defaultRepr, this.extra);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunctionParametersItem with kind set. Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused.
+   * @param value the new kind
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunctionParametersItem withKind(ToolSchemaFromSignatureRequestFunctionParametersItemKind value) {
+    return new ToolSchemaFromSignatureRequestFunctionParametersItem(this.name, Optional.ofNullable(value), this.annotation, this.hasDefault, this.default_, this.defaultRepr, this.extra);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunctionParametersItem with annotation set.
+   * @param value the new annotation
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunctionParametersItem withAnnotation(JsonNode value) {
+    return new ToolSchemaFromSignatureRequestFunctionParametersItem(this.name, this.kind, Optional.ofNullable(value), this.hasDefault, this.default_, this.defaultRepr, this.extra);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunctionParametersItem with hasDefault set.
+   * @param value the new hasDefault
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunctionParametersItem withHasDefault(Boolean value) {
+    return new ToolSchemaFromSignatureRequestFunctionParametersItem(this.name, this.kind, this.annotation, Optional.ofNullable(value), this.default_, this.defaultRepr, this.extra);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunctionParametersItem with default_ set.
+   * @param value the new default_
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunctionParametersItem withDefault(JsonNode value) {
+    return new ToolSchemaFromSignatureRequestFunctionParametersItem(this.name, this.kind, this.annotation, this.hasDefault, Optional.ofNullable(value), this.defaultRepr, this.extra);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunctionParametersItem with defaultRepr set. The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given.
+   * @param value the new defaultRepr
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunctionParametersItem withDefaultRepr(String value) {
+    return new ToolSchemaFromSignatureRequestFunctionParametersItem(this.name, this.kind, this.annotation, this.hasDefault, this.default_, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunctionParametersItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunctionParametersItem withExtra(Map<String, JsonNode> value) {
+    return new ToolSchemaFromSignatureRequestFunctionParametersItem(this.name, this.kind, this.annotation, this.hasDefault, this.default_, this.defaultRepr, value);
+  }
+
   static JsonNode encode(ToolSchemaFromSignatureRequestFunctionParametersItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

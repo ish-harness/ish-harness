@@ -21,6 +21,24 @@ public record AcpSessionStatusRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AcpSessionStatusRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AcpSessionStatusRequest withHandle(String value) {
+    return new AcpSessionStatusRequest(Optional.ofNullable(value), this.sessionId);
+  }
+
+  /**
+   * A copy of this AcpSessionStatusRequest with sessionId set.
+   * @param value the new sessionId
+   * @return the copy
+   */
+  public AcpSessionStatusRequest withSessionId(String value) {
+    return new AcpSessionStatusRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AcpSessionStatusRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

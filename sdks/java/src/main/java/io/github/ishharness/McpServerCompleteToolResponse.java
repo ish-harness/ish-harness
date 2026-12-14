@@ -23,6 +23,15 @@ public record McpServerCompleteToolResponse(Map<String, JsonNode> extra) {
     this(Map.of());
   }
 
+  /**
+   * A copy of this McpServerCompleteToolResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public McpServerCompleteToolResponse withExtra(Map<String, JsonNode> value) {
+    return new McpServerCompleteToolResponse(value);
+  }
+
   static JsonNode encode(McpServerCompleteToolResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

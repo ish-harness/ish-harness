@@ -23,6 +23,24 @@ public record HttpServerOpenRequest(Optional<List<HttpServerOpenRequestHandlersI
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HttpServerOpenRequest with handlers set. The handlers the host serves; run is required. A route whose handler is missing is answered 501 not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame).
+   * @param value the new handlers
+   * @return the copy
+   */
+  public HttpServerOpenRequest withHandlers(List<HttpServerOpenRequestHandlersItem> value) {
+    return new HttpServerOpenRequest(Optional.ofNullable(value), this.options);
+  }
+
+  /**
+   * A copy of this HttpServerOpenRequest with options set. The server options (the SDK's HttpServerOptions); omitted: every default.
+   * @param value the new options
+   * @return the copy
+   */
+  public HttpServerOpenRequest withOptions(HttpServerOptions value) {
+    return new HttpServerOpenRequest(this.handlers, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HttpServerOpenRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handlers", value.handlers(), Json.listOf(HttpServerOpenRequestHandlersItem::encode));

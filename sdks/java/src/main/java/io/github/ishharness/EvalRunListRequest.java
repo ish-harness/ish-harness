@@ -21,6 +21,24 @@ public record EvalRunListRequest(Optional<String> handle, Optional<Long> limit) 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalRunListRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EvalRunListRequest withHandle(String value) {
+    return new EvalRunListRequest(Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this EvalRunListRequest with limit set.
+   * @param value the new limit
+   * @return the copy
+   */
+  public EvalRunListRequest withLimit(Long value) {
+    return new EvalRunListRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalRunListRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

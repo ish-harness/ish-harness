@@ -22,6 +22,15 @@ public record HostCallbackFailedDetails(Optional<String> message) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this HostCallbackFailedDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public HostCallbackFailedDetails withMessage(String value) {
+    return new HostCallbackFailedDetails(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostCallbackFailedDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "message", value.message(), Json::str);

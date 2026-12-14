@@ -22,6 +22,24 @@ public record PolicyDecision(Boolean allowed, Optional<String> reason, Optional<
     this(allowed, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PolicyDecision with reason set.
+   * @param value the new reason
+   * @return the copy
+   */
+  public PolicyDecision withReason(String value) {
+    return new PolicyDecision(this.allowed, Optional.ofNullable(value), this.sanitizedPayload);
+  }
+
+  /**
+   * A copy of this PolicyDecision with sanitizedPayload set.
+   * @param value the new sanitizedPayload
+   * @return the copy
+   */
+  public PolicyDecision withSanitizedPayload(String value) {
+    return new PolicyDecision(this.allowed, this.reason, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PolicyDecision value) {
     ObjectNode object = Json.object();
     Json.put(object, "allowed", value.allowed(), Json::bool);

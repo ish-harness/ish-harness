@@ -26,6 +26,60 @@ public record AgentHostRunnerPrepareRequestHandles(Optional<String> secretMasker
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentHostRunnerPrepareRequestHandles with secretMaskerHandle set.
+   * @param value the new secretMaskerHandle
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequestHandles withSecretMaskerHandle(String value) {
+    return new AgentHostRunnerPrepareRequestHandles(Optional.ofNullable(value), this.dataPolicyHandle, this.blobTableHandle, this.objectTableHandle, this.persistenceHandle, this.contextHandle);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequestHandles with dataPolicyHandle set.
+   * @param value the new dataPolicyHandle
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequestHandles withDataPolicyHandle(String value) {
+    return new AgentHostRunnerPrepareRequestHandles(this.secretMaskerHandle, Optional.ofNullable(value), this.blobTableHandle, this.objectTableHandle, this.persistenceHandle, this.contextHandle);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequestHandles with blobTableHandle set.
+   * @param value the new blobTableHandle
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequestHandles withBlobTableHandle(String value) {
+    return new AgentHostRunnerPrepareRequestHandles(this.secretMaskerHandle, this.dataPolicyHandle, Optional.ofNullable(value), this.objectTableHandle, this.persistenceHandle, this.contextHandle);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequestHandles with objectTableHandle set.
+   * @param value the new objectTableHandle
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequestHandles withObjectTableHandle(String value) {
+    return new AgentHostRunnerPrepareRequestHandles(this.secretMaskerHandle, this.dataPolicyHandle, this.blobTableHandle, Optional.ofNullable(value), this.persistenceHandle, this.contextHandle);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequestHandles with persistenceHandle set.
+   * @param value the new persistenceHandle
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequestHandles withPersistenceHandle(String value) {
+    return new AgentHostRunnerPrepareRequestHandles(this.secretMaskerHandle, this.dataPolicyHandle, this.blobTableHandle, this.objectTableHandle, Optional.ofNullable(value), this.contextHandle);
+  }
+
+  /**
+   * A copy of this AgentHostRunnerPrepareRequestHandles with contextHandle set.
+   * @param value the new contextHandle
+   * @return the copy
+   */
+  public AgentHostRunnerPrepareRequestHandles withContextHandle(String value) {
+    return new AgentHostRunnerPrepareRequestHandles(this.secretMaskerHandle, this.dataPolicyHandle, this.blobTableHandle, this.objectTableHandle, this.persistenceHandle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentHostRunnerPrepareRequestHandles value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "secret_masker_handle", value.secretMaskerHandle(), Json::str);

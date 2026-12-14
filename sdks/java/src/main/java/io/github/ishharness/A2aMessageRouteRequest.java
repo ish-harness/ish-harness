@@ -25,6 +25,33 @@ public record A2aMessageRouteRequest(Optional<String> handle, Optional<Map<Strin
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this A2aMessageRouteRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public A2aMessageRouteRequest withHandle(String value) {
+    return new A2aMessageRouteRequest(Optional.ofNullable(value), this.message, this.extra);
+  }
+
+  /**
+   * A copy of this A2aMessageRouteRequest with message set.
+   * @param value the new message
+   * @return the copy
+   */
+  public A2aMessageRouteRequest withMessage(Map<String, JsonNode> value) {
+    return new A2aMessageRouteRequest(this.handle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this A2aMessageRouteRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public A2aMessageRouteRequest withExtra(Map<String, JsonNode> value) {
+    return new A2aMessageRouteRequest(this.handle, this.message, value);
+  }
+
   static JsonNode encode(A2aMessageRouteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

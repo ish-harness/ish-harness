@@ -21,6 +21,15 @@ public record SecurityFindForgedSecretResponse(Optional<String> path) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityFindForgedSecretResponse with path set. Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none
+   * @param value the new path
+   * @return the copy
+   */
+  public SecurityFindForgedSecretResponse withPath(String value) {
+    return new SecurityFindForgedSecretResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityFindForgedSecretResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "path", value.path(), Json::str);

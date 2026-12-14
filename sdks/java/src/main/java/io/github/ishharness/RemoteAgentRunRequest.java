@@ -23,6 +23,42 @@ public record RemoteAgentRunRequest(Optional<String> url, Optional<String> promp
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RemoteAgentRunRequest with url set.
+   * @param value the new url
+   * @return the copy
+   */
+  public RemoteAgentRunRequest withUrl(String value) {
+    return new RemoteAgentRunRequest(Optional.ofNullable(value), this.prompt, this.apiKey, this.timeout);
+  }
+
+  /**
+   * A copy of this RemoteAgentRunRequest with prompt set.
+   * @param value the new prompt
+   * @return the copy
+   */
+  public RemoteAgentRunRequest withPrompt(String value) {
+    return new RemoteAgentRunRequest(this.url, Optional.ofNullable(value), this.apiKey, this.timeout);
+  }
+
+  /**
+   * A copy of this RemoteAgentRunRequest with apiKey set.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public RemoteAgentRunRequest withApiKey(String value) {
+    return new RemoteAgentRunRequest(this.url, this.prompt, Optional.ofNullable(value), this.timeout);
+  }
+
+  /**
+   * A copy of this RemoteAgentRunRequest with timeout set.
+   * @param value the new timeout
+   * @return the copy
+   */
+  public RemoteAgentRunRequest withTimeout(Double value) {
+    return new RemoteAgentRunRequest(this.url, this.prompt, this.apiKey, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RemoteAgentRunRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "url", value.url(), Json::str);

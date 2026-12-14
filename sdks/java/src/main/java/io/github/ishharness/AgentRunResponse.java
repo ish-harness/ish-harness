@@ -37,6 +37,51 @@ public record AgentRunResponse(String traceId, String content, List<JsonNode> hi
     this(traceId, content, history, toolCallsCount, durationMs, totalTokens, promptTokens, completionTokens, totalCostUsd, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AgentRunResponse with costIsEstimate set.
+   * @param value the new costIsEstimate
+   * @return the copy
+   */
+  public AgentRunResponse withCostIsEstimate(Boolean value) {
+    return new AgentRunResponse(this.traceId, this.content, this.history, this.toolCallsCount, this.durationMs, this.totalTokens, this.promptTokens, this.completionTokens, this.totalCostUsd, Optional.ofNullable(value), this.modelUsages, this.data, this.warnings, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunResponse with modelUsages set.
+   * @param value the new modelUsages
+   * @return the copy
+   */
+  public AgentRunResponse withModelUsages(List<AgentRunResponseModelUsagesItem> value) {
+    return new AgentRunResponse(this.traceId, this.content, this.history, this.toolCallsCount, this.durationMs, this.totalTokens, this.promptTokens, this.completionTokens, this.totalCostUsd, this.costIsEstimate, Optional.ofNullable(value), this.data, this.warnings, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunResponse with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public AgentRunResponse withData(JsonNode value) {
+    return new AgentRunResponse(this.traceId, this.content, this.history, this.toolCallsCount, this.durationMs, this.totalTokens, this.promptTokens, this.completionTokens, this.totalCostUsd, this.costIsEstimate, this.modelUsages, Optional.ofNullable(value), this.warnings, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunResponse with warnings set. The request's host_warnings (an empty array when none).
+   * @param value the new warnings
+   * @return the copy
+   */
+  public AgentRunResponse withWarnings(List<String> value) {
+    return new AgentRunResponse(this.traceId, this.content, this.history, this.toolCallsCount, this.durationMs, this.totalTokens, this.promptTokens, this.completionTokens, this.totalCostUsd, this.costIsEstimate, this.modelUsages, this.data, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AgentRunResponse withExtra(Map<String, JsonNode> value) {
+    return new AgentRunResponse(this.traceId, this.content, this.history, this.toolCallsCount, this.durationMs, this.totalTokens, this.promptTokens, this.completionTokens, this.totalCostUsd, this.costIsEstimate, this.modelUsages, this.data, this.warnings, value);
+  }
+
   static JsonNode encode(AgentRunResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "trace_id", value.traceId(), Json::str);

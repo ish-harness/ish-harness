@@ -22,6 +22,33 @@ public record ContextProjectRequest(Optional<String> handle, Optional<String> ke
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextProjectRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextProjectRequest withHandle(String value) {
+    return new ContextProjectRequest(Optional.ofNullable(value), this.key, this.path);
+  }
+
+  /**
+   * A copy of this ContextProjectRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextProjectRequest withKey(String value) {
+    return new ContextProjectRequest(this.handle, Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this ContextProjectRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public ContextProjectRequest withPath(String value) {
+    return new ContextProjectRequest(this.handle, this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextProjectRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

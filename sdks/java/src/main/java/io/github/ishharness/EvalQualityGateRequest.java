@@ -21,6 +21,24 @@ public record EvalQualityGateRequest(Optional<Map<String, JsonNode>> artifact, O
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalQualityGateRequest with artifact set.
+   * @param value the new artifact
+   * @return the copy
+   */
+  public EvalQualityGateRequest withArtifact(Map<String, JsonNode> value) {
+    return new EvalQualityGateRequest(Optional.ofNullable(value), this.policy);
+  }
+
+  /**
+   * A copy of this EvalQualityGateRequest with policy set.
+   * @param value the new policy
+   * @return the copy
+   */
+  public EvalQualityGateRequest withPolicy(Map<String, JsonNode> value) {
+    return new EvalQualityGateRequest(this.artifact, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalQualityGateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "artifact", value.artifact(), Json.mapOf(Json::same));

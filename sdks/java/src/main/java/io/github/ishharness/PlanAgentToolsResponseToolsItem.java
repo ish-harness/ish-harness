@@ -32,6 +32,60 @@ public record PlanAgentToolsResponseToolsItem(String name, String operation, Opt
     this(name, operation, Optional.empty(), Optional.empty(), parameters, basePayload, Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PlanAgentToolsResponseToolsItem with resultTextField set.
+   * @param value the new resultTextField
+   * @return the copy
+   */
+  public PlanAgentToolsResponseToolsItem withResultTextField(String value) {
+    return new PlanAgentToolsResponseToolsItem(this.name, this.operation, Optional.ofNullable(value), this.description, this.parameters, this.basePayload, this.readOnly, this.parallelSafe, this.mutates, this.extra);
+  }
+
+  /**
+   * A copy of this PlanAgentToolsResponseToolsItem with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public PlanAgentToolsResponseToolsItem withDescription(String value) {
+    return new PlanAgentToolsResponseToolsItem(this.name, this.operation, this.resultTextField, Optional.ofNullable(value), this.parameters, this.basePayload, this.readOnly, this.parallelSafe, this.mutates, this.extra);
+  }
+
+  /**
+   * A copy of this PlanAgentToolsResponseToolsItem with readOnly set.
+   * @param value the new readOnly
+   * @return the copy
+   */
+  public PlanAgentToolsResponseToolsItem withReadOnly(Boolean value) {
+    return new PlanAgentToolsResponseToolsItem(this.name, this.operation, this.resultTextField, this.description, this.parameters, this.basePayload, Optional.ofNullable(value), this.parallelSafe, this.mutates, this.extra);
+  }
+
+  /**
+   * A copy of this PlanAgentToolsResponseToolsItem with parallelSafe set.
+   * @param value the new parallelSafe
+   * @return the copy
+   */
+  public PlanAgentToolsResponseToolsItem withParallelSafe(Boolean value) {
+    return new PlanAgentToolsResponseToolsItem(this.name, this.operation, this.resultTextField, this.description, this.parameters, this.basePayload, this.readOnly, Optional.ofNullable(value), this.mutates, this.extra);
+  }
+
+  /**
+   * A copy of this PlanAgentToolsResponseToolsItem with mutates set.
+   * @param value the new mutates
+   * @return the copy
+   */
+  public PlanAgentToolsResponseToolsItem withMutates(Boolean value) {
+    return new PlanAgentToolsResponseToolsItem(this.name, this.operation, this.resultTextField, this.description, this.parameters, this.basePayload, this.readOnly, this.parallelSafe, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PlanAgentToolsResponseToolsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PlanAgentToolsResponseToolsItem withExtra(Map<String, JsonNode> value) {
+    return new PlanAgentToolsResponseToolsItem(this.name, this.operation, this.resultTextField, this.description, this.parameters, this.basePayload, this.readOnly, this.parallelSafe, this.mutates, value);
+  }
+
   static JsonNode encode(PlanAgentToolsResponseToolsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

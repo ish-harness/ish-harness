@@ -23,6 +23,15 @@ public record CycleDetectorBeforeToolResponse(Map<String, JsonNode> extra) {
     this(Map.of());
   }
 
+  /**
+   * A copy of this CycleDetectorBeforeToolResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public CycleDetectorBeforeToolResponse withExtra(Map<String, JsonNode> value) {
+    return new CycleDetectorBeforeToolResponse(value);
+  }
+
   static JsonNode encode(CycleDetectorBeforeToolResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

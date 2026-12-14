@@ -23,6 +23,33 @@ public record PersistenceSnapshotGetResponse(Optional<Map<String, JsonNode>> pay
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSnapshotGetResponse with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public PersistenceSnapshotGetResponse withPayload(Map<String, JsonNode> value) {
+    return new PersistenceSnapshotGetResponse(Optional.ofNullable(value), this.revision, this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotGetResponse with revision set.
+   * @param value the new revision
+   * @return the copy
+   */
+  public PersistenceSnapshotGetResponse withRevision(Long value) {
+    return new PersistenceSnapshotGetResponse(this.payload, Optional.ofNullable(value), this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotGetResponse with payloadText set. The stored payload text verbatim (null when the snapshot is absent)
+   * @param value the new payloadText
+   * @return the copy
+   */
+  public PersistenceSnapshotGetResponse withPayloadText(String value) {
+    return new PersistenceSnapshotGetResponse(this.payload, this.revision, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSnapshotGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "payload", value.payload(), Json.mapOf(Json::same));

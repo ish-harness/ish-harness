@@ -20,6 +20,15 @@ public record SchemaMinifyRequest(Optional<JsonNode> schema) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this SchemaMinifyRequest with schema set.
+   * @param value the new schema
+   * @return the copy
+   */
+  public SchemaMinifyRequest withSchema(JsonNode value) {
+    return new SchemaMinifyRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SchemaMinifyRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "schema", value.schema(), Json::same);

@@ -24,6 +24,15 @@ public record AsyncJobsReleaseResponse(Boolean released, Map<String, JsonNode> e
     this(released, Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobsReleaseResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobsReleaseResponse withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobsReleaseResponse(this.released, value);
+  }
+
   static JsonNode encode(AsyncJobsReleaseResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "released", value.released(), Json::bool);

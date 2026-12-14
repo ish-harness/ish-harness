@@ -23,6 +23,15 @@ public record PlanStepsResponseStepsItem(String id, String title, PlanStepsRespo
     this(id, title, status, Optional.empty());
   }
 
+  /**
+   * A copy of this PlanStepsResponseStepsItem with notes set.
+   * @param value the new notes
+   * @return the copy
+   */
+  public PlanStepsResponseStepsItem withNotes(String value) {
+    return new PlanStepsResponseStepsItem(this.id, this.title, this.status, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PlanStepsResponseStepsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "id", value.id(), Json::str);

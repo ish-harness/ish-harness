@@ -33,6 +33,33 @@ public record AsyncFleetCancelResponse(AsyncFleetCancelResponseAction action, St
     this(action, text, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AsyncFleetCancelResponse with job set. The affected job, when there is one.
+   * @param value the new job
+   * @return the copy
+   */
+  public AsyncFleetCancelResponse withJob(Map<String, JsonNode> value) {
+    return new AsyncFleetCancelResponse(this.action, this.text, Optional.ofNullable(value), this.cancelCallback, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncFleetCancelResponse with cancelCallback set. True when the job was running and the host handler was asked to stop.
+   * @param value the new cancelCallback
+   * @return the copy
+   */
+  public AsyncFleetCancelResponse withCancelCallback(Boolean value) {
+    return new AsyncFleetCancelResponse(this.action, this.text, this.job, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AsyncFleetCancelResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncFleetCancelResponse withExtra(Map<String, JsonNode> value) {
+    return new AsyncFleetCancelResponse(this.action, this.text, this.job, this.cancelCallback, value);
+  }
+
   static JsonNode encode(AsyncFleetCancelResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "action", value.action(), AsyncFleetCancelResponseAction::encode);

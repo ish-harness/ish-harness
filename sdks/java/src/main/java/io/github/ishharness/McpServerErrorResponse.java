@@ -23,6 +23,15 @@ public record McpServerErrorResponse(Map<String, JsonNode> extra) {
     this(Map.of());
   }
 
+  /**
+   * A copy of this McpServerErrorResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public McpServerErrorResponse withExtra(Map<String, JsonNode> value) {
+    return new McpServerErrorResponse(value);
+  }
+
   static JsonNode encode(McpServerErrorResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

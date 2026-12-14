@@ -28,6 +28,42 @@ public record HostValueRequireRequest(Optional<String> rule, Optional<String> ki
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostValueRequireRequest with rule set. What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule.
+   * @param value the new rule
+   * @return the copy
+   */
+  public HostValueRequireRequest withRule(String value) {
+    return new HostValueRequireRequest(Optional.ofNullable(value), this.kind, this.name, this.matches);
+  }
+
+  /**
+   * A copy of this HostValueRequireRequest with kind set. The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other.
+   * @param value the new kind
+   * @return the copy
+   */
+  public HostValueRequireRequest withKind(String value) {
+    return new HostValueRequireRequest(this.rule, Optional.ofNullable(value), this.name, this.matches);
+  }
+
+  /**
+   * A copy of this HostValueRequireRequest with name set. The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules.
+   * @param value the new name
+   * @return the copy
+   */
+  public HostValueRequireRequest withName(String value) {
+    return new HostValueRequireRequest(this.rule, this.kind, Optional.ofNullable(value), this.matches);
+  }
+
+  /**
+   * A copy of this HostValueRequireRequest with matches set. The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts.
+   * @param value the new matches
+   * @return the copy
+   */
+  public HostValueRequireRequest withMatches(Boolean value) {
+    return new HostValueRequireRequest(this.rule, this.kind, this.name, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostValueRequireRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "rule", value.rule(), Json::str);

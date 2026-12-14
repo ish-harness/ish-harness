@@ -21,6 +21,24 @@ public record OtelExporterOnLifecycleRequest(Optional<String> handle, Optional<M
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this OtelExporterOnLifecycleRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public OtelExporterOnLifecycleRequest withHandle(String value) {
+    return new OtelExporterOnLifecycleRequest(Optional.ofNullable(value), this.request);
+  }
+
+  /**
+   * A copy of this OtelExporterOnLifecycleRequest with request set.
+   * @param value the new request
+   * @return the copy
+   */
+  public OtelExporterOnLifecycleRequest withRequest(Map<String, JsonNode> value) {
+    return new OtelExporterOnLifecycleRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OtelExporterOnLifecycleRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

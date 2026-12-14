@@ -20,6 +20,15 @@ public record PersistenceInfoRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceInfoRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceInfoRequest withHandle(String value) {
+    return new PersistenceInfoRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceInfoRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

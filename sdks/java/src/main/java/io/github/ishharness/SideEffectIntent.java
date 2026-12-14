@@ -35,6 +35,105 @@ public record SideEffectIntent(Optional<String> intentId, Optional<String> stepI
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SideEffectIntent with intentId set.
+   * @param value the new intentId
+   * @return the copy
+   */
+  public SideEffectIntent withIntentId(String value) {
+    return new SideEffectIntent(Optional.ofNullable(value), this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with stepId set.
+   * @param value the new stepId
+   * @return the copy
+   */
+  public SideEffectIntent withStepId(String value) {
+    return new SideEffectIntent(this.intentId, Optional.ofNullable(value), this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with idempotencyKey set.
+   * @param value the new idempotencyKey
+   * @return the copy
+   */
+  public SideEffectIntent withIdempotencyKey(String value) {
+    return new SideEffectIntent(this.intentId, this.stepId, Optional.ofNullable(value), this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with toolName set.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public SideEffectIntent withToolName(String value) {
+    return new SideEffectIntent(this.intentId, this.stepId, this.idempotencyKey, Optional.ofNullable(value), this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with argumentsJson set. JSON-encoded arguments string
+   * @param value the new argumentsJson
+   * @return the copy
+   */
+  public SideEffectIntent withArgumentsJson(String value) {
+    return new SideEffectIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, Optional.ofNullable(value), this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with capabilityTier set. Omitted: StableIdempotency (Rust default).
+   * @param value the new capabilityTier
+   * @return the copy
+   */
+  public SideEffectIntent withCapabilityTier(SideEffectCapabilityTier value) {
+    return new SideEffectIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, Optional.ofNullable(value), this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with status set. Omitted: PendingIntent (Rust default).
+   * @param value the new status
+   * @return the copy
+   */
+  public SideEffectIntent withStatus(SideEffectStatus value) {
+    return new SideEffectIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, Optional.ofNullable(value), this.createdAt, this.updatedAt, this.resultJson, this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with createdAt set. Unix seconds. Omitted: Rust's clock.
+   * @param value the new createdAt
+   * @return the copy
+   */
+  public SideEffectIntent withCreatedAt(Double value) {
+    return new SideEffectIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, Optional.ofNullable(value), this.updatedAt, this.resultJson, this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with updatedAt set. Unix seconds. Omitted: Rust's clock.
+   * @param value the new updatedAt
+   * @return the copy
+   */
+  public SideEffectIntent withUpdatedAt(Double value) {
+    return new SideEffectIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, Optional.ofNullable(value), this.resultJson, this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with resultJson set.
+   * @param value the new resultJson
+   * @return the copy
+   */
+  public SideEffectIntent withResultJson(String value) {
+    return new SideEffectIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, Optional.ofNullable(value), this.errorMessage);
+  }
+
+  /**
+   * A copy of this SideEffectIntent with errorMessage set.
+   * @param value the new errorMessage
+   * @return the copy
+   */
+  public SideEffectIntent withErrorMessage(String value) {
+    return new SideEffectIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SideEffectIntent value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "intent_id", value.intentId(), Json::str);

@@ -20,6 +20,15 @@ public record ServerJsonBodyRequest(Optional<JsonNode> data) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ServerJsonBodyRequest with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public ServerJsonBodyRequest withData(JsonNode value) {
+    return new ServerJsonBodyRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ServerJsonBodyRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "data", value.data(), Json::same);

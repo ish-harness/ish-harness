@@ -20,6 +20,15 @@ public record EvalAggregateByTagRequest(Optional<Map<String, JsonNode>> artifact
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EvalAggregateByTagRequest with artifact set.
+   * @param value the new artifact
+   * @return the copy
+   */
+  public EvalAggregateByTagRequest withArtifact(Map<String, JsonNode> value) {
+    return new EvalAggregateByTagRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalAggregateByTagRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "artifact", value.artifact(), Json.mapOf(Json::same));

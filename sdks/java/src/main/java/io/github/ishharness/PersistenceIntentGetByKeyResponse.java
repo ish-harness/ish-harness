@@ -24,6 +24,24 @@ public record PersistenceIntentGetByKeyResponse(Optional<PersistenceIntentGetByK
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PersistenceIntentGetByKeyResponse with intent set.
+   * @param value the new intent
+   * @return the copy
+   */
+  public PersistenceIntentGetByKeyResponse withIntent(PersistenceIntentGetByKeyResponseIntent value) {
+    return new PersistenceIntentGetByKeyResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentGetByKeyResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PersistenceIntentGetByKeyResponse withExtra(Map<String, JsonNode> value) {
+    return new PersistenceIntentGetByKeyResponse(this.intent, value);
+  }
+
   static JsonNode encode(PersistenceIntentGetByKeyResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "intent", value.intent(), PersistenceIntentGetByKeyResponseIntent::encode);

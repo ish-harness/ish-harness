@@ -20,6 +20,15 @@ public record EventsSubscribeResponse(Optional<String> subscription) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EventsSubscribeResponse with subscription set.
+   * @param value the new subscription
+   * @return the copy
+   */
+  public EventsSubscribeResponse withSubscription(String value) {
+    return new EventsSubscribeResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsSubscribeResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "subscription", value.subscription(), Json::str);

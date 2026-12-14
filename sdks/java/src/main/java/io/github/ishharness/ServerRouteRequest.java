@@ -27,6 +27,51 @@ public record ServerRouteRequest(Optional<String> method, Optional<String> targe
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ServerRouteRequest with method set.
+   * @param value the new method
+   * @return the copy
+   */
+  public ServerRouteRequest withMethod(String value) {
+    return new ServerRouteRequest(Optional.ofNullable(value), this.target, this.body, this.accept, this.extra);
+  }
+
+  /**
+   * A copy of this ServerRouteRequest with target set.
+   * @param value the new target
+   * @return the copy
+   */
+  public ServerRouteRequest withTarget(String value) {
+    return new ServerRouteRequest(this.method, Optional.ofNullable(value), this.body, this.accept, this.extra);
+  }
+
+  /**
+   * A copy of this ServerRouteRequest with body set.
+   * @param value the new body
+   * @return the copy
+   */
+  public ServerRouteRequest withBody(String value) {
+    return new ServerRouteRequest(this.method, this.target, Optional.ofNullable(value), this.accept, this.extra);
+  }
+
+  /**
+   * A copy of this ServerRouteRequest with accept set.
+   * @param value the new accept
+   * @return the copy
+   */
+  public ServerRouteRequest withAccept(String value) {
+    return new ServerRouteRequest(this.method, this.target, this.body, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ServerRouteRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ServerRouteRequest withExtra(Map<String, JsonNode> value) {
+    return new ServerRouteRequest(this.method, this.target, this.body, this.accept, value);
+  }
+
   static JsonNode encode(ServerRouteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "method", value.method(), Json::str);

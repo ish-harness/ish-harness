@@ -22,6 +22,33 @@ public record DocumentIndexCompareRequest(Optional<String> handle, Optional<List
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DocumentIndexCompareRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DocumentIndexCompareRequest withHandle(String value) {
+    return new DocumentIndexCompareRequest(Optional.ofNullable(value), this.queries, this.limitEach);
+  }
+
+  /**
+   * A copy of this DocumentIndexCompareRequest with queries set.
+   * @param value the new queries
+   * @return the copy
+   */
+  public DocumentIndexCompareRequest withQueries(List<DocumentIndexCompareRequestQueriesItem> value) {
+    return new DocumentIndexCompareRequest(this.handle, Optional.ofNullable(value), this.limitEach);
+  }
+
+  /**
+   * A copy of this DocumentIndexCompareRequest with limitEach set.
+   * @param value the new limitEach
+   * @return the copy
+   */
+  public DocumentIndexCompareRequest withLimitEach(Long value) {
+    return new DocumentIndexCompareRequest(this.handle, this.queries, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DocumentIndexCompareRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

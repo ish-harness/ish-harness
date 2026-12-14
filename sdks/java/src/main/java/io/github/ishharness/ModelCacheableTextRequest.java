@@ -20,6 +20,15 @@ public record ModelCacheableTextRequest(Optional<String> content) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ModelCacheableTextRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public ModelCacheableTextRequest withContent(String value) {
+    return new ModelCacheableTextRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelCacheableTextRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "content", value.content(), Json::str);

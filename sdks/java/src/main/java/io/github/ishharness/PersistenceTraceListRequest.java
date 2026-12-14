@@ -23,6 +23,24 @@ public record PersistenceTraceListRequest(Optional<String> handle, Optional<Long
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceTraceListRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceTraceListRequest withHandle(String value) {
+    return new PersistenceTraceListRequest(Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this PersistenceTraceListRequest with limit set. Maximum rows to return
+   * @param value the new limit
+   * @return the copy
+   */
+  public PersistenceTraceListRequest withLimit(Long value) {
+    return new PersistenceTraceListRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceTraceListRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

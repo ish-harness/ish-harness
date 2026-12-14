@@ -34,6 +34,114 @@ public record PersistenceIntentClaimIrreversibleRequestIntent(Optional<String> i
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with intentId set.
+   * @param value the new intentId
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withIntentId(String value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(Optional.ofNullable(value), this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with stepId set.
+   * @param value the new stepId
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withStepId(String value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, Optional.ofNullable(value), this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with idempotencyKey set.
+   * @param value the new idempotencyKey
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withIdempotencyKey(String value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, Optional.ofNullable(value), this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with toolName set.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withToolName(String value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, this.idempotencyKey, Optional.ofNullable(value), this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with argumentsJson set.
+   * @param value the new argumentsJson
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withArgumentsJson(String value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, Optional.ofNullable(value), this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with capabilityTier set.
+   * @param value the new capabilityTier
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withCapabilityTier(PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, Optional.ofNullable(value), this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withStatus(String value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, Optional.ofNullable(value), this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with createdAt set.
+   * @param value the new createdAt
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withCreatedAt(Double value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, Optional.ofNullable(value), this.updatedAt, this.resultJson, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with updatedAt set.
+   * @param value the new updatedAt
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withUpdatedAt(Double value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, Optional.ofNullable(value), this.resultJson, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with resultJson set.
+   * @param value the new resultJson
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withResultJson(JsonNode value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, Optional.ofNullable(value), this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with errorMessage set.
+   * @param value the new errorMessage
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withErrorMessage(JsonNode value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentClaimIrreversibleRequestIntent with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent withExtra(Map<String, JsonNode> value) {
+    return new PersistenceIntentClaimIrreversibleRequestIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, value);
+  }
+
   static JsonNode encode(PersistenceIntentClaimIrreversibleRequestIntent value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "intent_id", value.intentId(), Json::str);

@@ -20,6 +20,15 @@ public record SqlitePathIsMemoryRequest(Optional<String> path) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this SqlitePathIsMemoryRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SqlitePathIsMemoryRequest withPath(String value) {
+    return new SqlitePathIsMemoryRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SqlitePathIsMemoryRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "path", value.path(), Json::str);

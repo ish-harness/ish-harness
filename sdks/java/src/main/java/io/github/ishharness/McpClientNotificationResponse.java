@@ -26,6 +26,24 @@ public record McpClientNotificationResponse(String jsonrpc, Optional<String> met
     this(jsonrpc, Optional.empty(), params, Map.of());
   }
 
+  /**
+   * A copy of this McpClientNotificationResponse with method set.
+   * @param value the new method
+   * @return the copy
+   */
+  public McpClientNotificationResponse withMethod(String value) {
+    return new McpClientNotificationResponse(this.jsonrpc, Optional.ofNullable(value), this.params, this.extra);
+  }
+
+  /**
+   * A copy of this McpClientNotificationResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public McpClientNotificationResponse withExtra(Map<String, JsonNode> value) {
+    return new McpClientNotificationResponse(this.jsonrpc, this.method, this.params, value);
+  }
+
   static JsonNode encode(McpClientNotificationResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "jsonrpc", value.jsonrpc(), Json::str);

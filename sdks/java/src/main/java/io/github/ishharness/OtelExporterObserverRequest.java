@@ -24,6 +24,33 @@ public record OtelExporterObserverRequest(Optional<String> handle, Optional<List
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this OtelExporterObserverRequest with handle set. A OTel exporter handle.
+   * @param value the new handle
+   * @return the copy
+   */
+  public OtelExporterObserverRequest withHandle(String value) {
+    return new OtelExporterObserverRequest(Optional.ofNullable(value), this.events, this.entityTypes);
+  }
+
+  /**
+   * A copy of this OtelExporterObserverRequest with events set.
+   * @param value the new events
+   * @return the copy
+   */
+  public OtelExporterObserverRequest withEvents(List<OtelExporterObserverRequestEventsItem> value) {
+    return new OtelExporterObserverRequest(this.handle, Optional.ofNullable(value), this.entityTypes);
+  }
+
+  /**
+   * A copy of this OtelExporterObserverRequest with entityTypes set.
+   * @param value the new entityTypes
+   * @return the copy
+   */
+  public OtelExporterObserverRequest withEntityTypes(List<OtelExporterObserverRequestEntityTypesItem> value) {
+    return new OtelExporterObserverRequest(this.handle, this.events, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OtelExporterObserverRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

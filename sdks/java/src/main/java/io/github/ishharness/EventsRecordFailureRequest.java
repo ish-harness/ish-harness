@@ -22,6 +22,24 @@ public record EventsRecordFailureRequest(Optional<String> handle, Optional<Map<S
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsRecordFailureRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsRecordFailureRequest withHandle(String value) {
+    return new EventsRecordFailureRequest(Optional.ofNullable(value), this.failure);
+  }
+
+  /**
+   * A copy of this EventsRecordFailureRequest with failure set. For callback records containing event_id, topic, and handler, Rust fills a missing error_type with CallbackError and a missing timestamp with current Unix time in seconds.
+   * @param value the new failure
+   * @return the copy
+   */
+  public EventsRecordFailureRequest withFailure(Map<String, JsonNode> value) {
+    return new EventsRecordFailureRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsRecordFailureRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

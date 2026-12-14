@@ -24,6 +24,33 @@ public record AsyncFleetLaunchRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncFleetLaunchRequest with handle set. Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncFleetLaunchRequest withHandle(String value) {
+    return new AsyncFleetLaunchRequest(Optional.ofNullable(value), this.subagentName, this.prompt);
+  }
+
+  /**
+   * A copy of this AsyncFleetLaunchRequest with subagentName set. One of the subagents given to ish_ffi_async_jobs_open_fleet.
+   * @param value the new subagentName
+   * @return the copy
+   */
+  public AsyncFleetLaunchRequest withSubagentName(String value) {
+    return new AsyncFleetLaunchRequest(this.handle, Optional.ofNullable(value), this.prompt);
+  }
+
+  /**
+   * A copy of this AsyncFleetLaunchRequest with prompt set.
+   * @param value the new prompt
+   * @return the copy
+   */
+  public AsyncFleetLaunchRequest withPrompt(String value) {
+    return new AsyncFleetLaunchRequest(this.handle, this.subagentName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncFleetLaunchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

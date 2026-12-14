@@ -21,6 +21,15 @@ public record ServerConfigureWebhooksRequest(Optional<Long> maxInFlight) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ServerConfigureWebhooksRequest with maxInFlight set. How many approval webhooks (server.notify_webhook, and the agent HTTP server's) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged.
+   * @param value the new maxInFlight
+   * @return the copy
+   */
+  public ServerConfigureWebhooksRequest withMaxInFlight(Long value) {
+    return new ServerConfigureWebhooksRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ServerConfigureWebhooksRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_in_flight", value.maxInFlight(), Json::integer);

@@ -28,6 +28,33 @@ public record PersistenceSpanListResponseSpansItem(String spanId, String traceId
     this(spanId, traceId, Optional.empty(), name, entityType, Optional.empty(), durationMs, Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSpanListResponseSpansItem with parentSpanId set.
+   * @param value the new parentSpanId
+   * @return the copy
+   */
+  public PersistenceSpanListResponseSpansItem withParentSpanId(String value) {
+    return new PersistenceSpanListResponseSpansItem(this.spanId, this.traceId, Optional.ofNullable(value), this.name, this.entityType, this.outputJson, this.durationMs, this.status);
+  }
+
+  /**
+   * A copy of this PersistenceSpanListResponseSpansItem with outputJson set.
+   * @param value the new outputJson
+   * @return the copy
+   */
+  public PersistenceSpanListResponseSpansItem withOutputJson(String value) {
+    return new PersistenceSpanListResponseSpansItem(this.spanId, this.traceId, this.parentSpanId, this.name, this.entityType, Optional.ofNullable(value), this.durationMs, this.status);
+  }
+
+  /**
+   * A copy of this PersistenceSpanListResponseSpansItem with status set. A logged span is a completed span (the status 0.1.2 reported)
+   * @param value the new status
+   * @return the copy
+   */
+  public PersistenceSpanListResponseSpansItem withStatus(PersistenceSpanListResponseSpansItemStatus value) {
+    return new PersistenceSpanListResponseSpansItem(this.spanId, this.traceId, this.parentSpanId, this.name, this.entityType, this.outputJson, this.durationMs, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSpanListResponseSpansItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "span_id", value.spanId(), Json::str);

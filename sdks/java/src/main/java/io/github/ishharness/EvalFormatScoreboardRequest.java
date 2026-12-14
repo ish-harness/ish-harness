@@ -20,6 +20,15 @@ public record EvalFormatScoreboardRequest(Optional<Map<String, JsonNode>> suite)
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EvalFormatScoreboardRequest with suite set.
+   * @param value the new suite
+   * @return the copy
+   */
+  public EvalFormatScoreboardRequest withSuite(Map<String, JsonNode> value) {
+    return new EvalFormatScoreboardRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalFormatScoreboardRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "suite", value.suite(), Json.mapOf(Json::same));

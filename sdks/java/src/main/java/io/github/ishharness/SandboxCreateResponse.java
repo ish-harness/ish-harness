@@ -32,6 +32,33 @@ public record SandboxCreateResponse(Double defaultTimeout, Optional<Long> maxCpu
     this(defaultTimeout, Optional.empty(), Optional.empty(), handle, Optional.empty(), rootDir);
   }
 
+  /**
+   * A copy of this SandboxCreateResponse with maxCpuSeconds set. Effective CPU-seconds limit; null means none.
+   * @param value the new maxCpuSeconds
+   * @return the copy
+   */
+  public SandboxCreateResponse withMaxCpuSeconds(Long value) {
+    return new SandboxCreateResponse(this.defaultTimeout, Optional.ofNullable(value), this.maxMemoryBytes, this.handle, this.kernelIsolationBackend, this.rootDir);
+  }
+
+  /**
+   * A copy of this SandboxCreateResponse with maxMemoryBytes set. Effective memory limit; null means none.
+   * @param value the new maxMemoryBytes
+   * @return the copy
+   */
+  public SandboxCreateResponse withMaxMemoryBytes(Long value) {
+    return new SandboxCreateResponse(this.defaultTimeout, this.maxCpuSeconds, Optional.ofNullable(value), this.handle, this.kernelIsolationBackend, this.rootDir);
+  }
+
+  /**
+   * A copy of this SandboxCreateResponse with kernelIsolationBackend set. Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable
+   * @param value the new kernelIsolationBackend
+   * @return the copy
+   */
+  public SandboxCreateResponse withKernelIsolationBackend(String value) {
+    return new SandboxCreateResponse(this.defaultTimeout, this.maxCpuSeconds, this.maxMemoryBytes, this.handle, Optional.ofNullable(value), this.rootDir);
+  }
+
   static JsonNode encode(SandboxCreateResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "default_timeout", value.defaultTimeout(), Json::real);

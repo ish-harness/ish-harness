@@ -25,6 +25,42 @@ public record PersistenceTraceFinishRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceTraceFinishRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceTraceFinishRequest withHandle(String value) {
+    return new PersistenceTraceFinishRequest(Optional.ofNullable(value), this.traceId, this.endTime, this.status);
+  }
+
+  /**
+   * A copy of this PersistenceTraceFinishRequest with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public PersistenceTraceFinishRequest withTraceId(String value) {
+    return new PersistenceTraceFinishRequest(this.handle, Optional.ofNullable(value), this.endTime, this.status);
+  }
+
+  /**
+   * A copy of this PersistenceTraceFinishRequest with endTime set. Unix seconds; defaults to now
+   * @param value the new endTime
+   * @return the copy
+   */
+  public PersistenceTraceFinishRequest withEndTime(Double value) {
+    return new PersistenceTraceFinishRequest(this.handle, this.traceId, Optional.ofNullable(value), this.status);
+  }
+
+  /**
+   * A copy of this PersistenceTraceFinishRequest with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public PersistenceTraceFinishRequest withStatus(String value) {
+    return new PersistenceTraceFinishRequest(this.handle, this.traceId, this.endTime, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceTraceFinishRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

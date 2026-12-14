@@ -21,6 +21,24 @@ public record PersistenceSnapshotGetRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSnapshotGetRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSnapshotGetRequest withHandle(String value) {
+    return new PersistenceSnapshotGetRequest(Optional.ofNullable(value), this.snapshotId);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotGetRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public PersistenceSnapshotGetRequest withSnapshotId(String value) {
+    return new PersistenceSnapshotGetRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSnapshotGetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -25,6 +25,33 @@ public record ScratchpadNormalizeEntriesRequest(Optional<Map<String, JsonNode>> 
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ScratchpadNormalizeEntriesRequest with entries set.
+   * @param value the new entries
+   * @return the copy
+   */
+  public ScratchpadNormalizeEntriesRequest withEntries(Map<String, JsonNode> value) {
+    return new ScratchpadNormalizeEntriesRequest(Optional.ofNullable(value), this.nodeId, this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadNormalizeEntriesRequest with nodeId set.
+   * @param value the new nodeId
+   * @return the copy
+   */
+  public ScratchpadNormalizeEntriesRequest withNodeId(String value) {
+    return new ScratchpadNormalizeEntriesRequest(this.entries, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadNormalizeEntriesRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ScratchpadNormalizeEntriesRequest withExtra(Map<String, JsonNode> value) {
+    return new ScratchpadNormalizeEntriesRequest(this.entries, this.nodeId, value);
+  }
+
   static JsonNode encode(ScratchpadNormalizeEntriesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "entries", value.entries(), Json.mapOf(Json::same));

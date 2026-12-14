@@ -19,4 +19,13 @@ public record DurableWorkflowOptions(Optional<String> workflowId) {
   public DurableWorkflowOptions() {
     this(Optional.empty());
   }
+
+  /**
+   * A copy of this DurableWorkflowOptions with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public DurableWorkflowOptions withWorkflowId(String value) {
+    return new DurableWorkflowOptions(Optional.ofNullable(value));
+  }
 }

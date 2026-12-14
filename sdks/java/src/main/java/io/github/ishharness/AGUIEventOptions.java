@@ -21,4 +21,31 @@ public record AGUIEventOptions(Optional<String> eventType, Optional<JsonNode> da
   public AGUIEventOptions() {
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
+
+  /**
+   * A copy of this AGUIEventOptions with eventType set.
+   * @param value the new eventType
+   * @return the copy
+   */
+  public AGUIEventOptions withEventType(String value) {
+    return new AGUIEventOptions(Optional.ofNullable(value), this.data, this.timestamp);
+  }
+
+  /**
+   * A copy of this AGUIEventOptions with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public AGUIEventOptions withData(JsonNode value) {
+    return new AGUIEventOptions(this.eventType, Optional.ofNullable(value), this.timestamp);
+  }
+
+  /**
+   * A copy of this AGUIEventOptions with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public AGUIEventOptions withTimestamp(Double value) {
+    return new AGUIEventOptions(this.eventType, this.data, Optional.ofNullable(value));
+  }
 }

@@ -34,6 +34,114 @@ public record ApprovalResumeSettleRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ApprovalResumeSettleRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withHandle(String value) {
+    return new ApprovalResumeSettleRequest(Optional.ofNullable(value), this.snapshotId, this.claimToken, this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withSnapshotId(String value) {
+    return new ApprovalResumeSettleRequest(this.handle, Optional.ofNullable(value), this.claimToken, this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withClaimToken(String value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with outcome set.
+   * @param value the new outcome
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withOutcome(ApprovalResumeSettleRequestOutcome value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, this.claimToken, Optional.ofNullable(value), this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withHistory(List<JsonNode> value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, this.claimToken, this.outcome, Optional.ofNullable(value), this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withAction(Map<String, JsonNode> value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, this.claimToken, this.outcome, this.history, Optional.ofNullable(value), this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with previousSnapshotId set.
+   * @param value the new previousSnapshotId
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withPreviousSnapshotId(String value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, this.claimToken, this.outcome, this.history, this.action, Optional.ofNullable(value), this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with nextSnapshotId set.
+   * @param value the new nextSnapshotId
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withNextSnapshotId(String value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, this.claimToken, this.outcome, this.history, this.action, this.previousSnapshotId, Optional.ofNullable(value), this.traceId, this.sourceData, this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withTraceId(String value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, this.claimToken, this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, Optional.ofNullable(value), this.sourceData, this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with sourceData set.
+   * @param value the new sourceData
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withSourceData(Map<String, JsonNode> value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, this.claimToken, this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, Optional.ofNullable(value), this.inheritedSourceData, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with inheritedSourceData set.
+   * @param value the new inheritedSourceData
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withInheritedSourceData(Map<String, JsonNode> value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, this.claimToken, this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSettleRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ApprovalResumeSettleRequest withExtra(Map<String, JsonNode> value) {
+    return new ApprovalResumeSettleRequest(this.handle, this.snapshotId, this.claimToken, this.outcome, this.history, this.action, this.previousSnapshotId, this.nextSnapshotId, this.traceId, this.sourceData, this.inheritedSourceData, value);
+  }
+
   static JsonNode encode(ApprovalResumeSettleRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

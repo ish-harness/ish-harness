@@ -33,6 +33,15 @@ public record DocumentIndexStatsResponse(String format, Long sourceCharacters, L
     this(format, sourceCharacters, inspectCalls, searchCalls, searchNoHits, readCalls, fullReadCalls, fullReadCharacters, returnedCharacters, indexedPassages, Map.of());
   }
 
+  /**
+   * A copy of this DocumentIndexStatsResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DocumentIndexStatsResponse withExtra(Map<String, JsonNode> value) {
+    return new DocumentIndexStatsResponse(this.format, this.sourceCharacters, this.inspectCalls, this.searchCalls, this.searchNoHits, this.readCalls, this.fullReadCalls, this.fullReadCharacters, this.returnedCharacters, this.indexedPassages, value);
+  }
+
   static JsonNode encode(DocumentIndexStatsResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "format", value.format(), Json::str);

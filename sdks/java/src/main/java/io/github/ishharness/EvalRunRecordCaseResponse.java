@@ -29,6 +29,69 @@ public record EvalRunRecordCaseResponse(Optional<String> timerHandle, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalRunRecordCaseResponse with timerHandle set.
+   * @param value the new timerHandle
+   * @return the copy
+   */
+  public EvalRunRecordCaseResponse withTimerHandle(String value) {
+    return new EvalRunRecordCaseResponse(Optional.ofNullable(value), this.id, this.result, this.capture, this.nextAssignment, this.completed, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseResponse with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public EvalRunRecordCaseResponse withId(String value) {
+    return new EvalRunRecordCaseResponse(this.timerHandle, Optional.ofNullable(value), this.result, this.capture, this.nextAssignment, this.completed, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseResponse with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public EvalRunRecordCaseResponse withResult(Map<String, JsonNode> value) {
+    return new EvalRunRecordCaseResponse(this.timerHandle, this.id, Optional.ofNullable(value), this.capture, this.nextAssignment, this.completed, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseResponse with capture set.
+   * @param value the new capture
+   * @return the copy
+   */
+  public EvalRunRecordCaseResponse withCapture(EvalRunRecordCaseResponseCapture value) {
+    return new EvalRunRecordCaseResponse(this.timerHandle, this.id, this.result, Optional.ofNullable(value), this.nextAssignment, this.completed, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseResponse with nextAssignment set.
+   * @param value the new nextAssignment
+   * @return the copy
+   */
+  public EvalRunRecordCaseResponse withNextAssignment(Map<String, JsonNode> value) {
+    return new EvalRunRecordCaseResponse(this.timerHandle, this.id, this.result, this.capture, Optional.ofNullable(value), this.completed, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseResponse with completed set.
+   * @param value the new completed
+   * @return the copy
+   */
+  public EvalRunRecordCaseResponse withCompleted(Boolean value) {
+    return new EvalRunRecordCaseResponse(this.timerHandle, this.id, this.result, this.capture, this.nextAssignment, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalRunRecordCaseResponse withExtra(Map<String, JsonNode> value) {
+    return new EvalRunRecordCaseResponse(this.timerHandle, this.id, this.result, this.capture, this.nextAssignment, this.completed, value);
+  }
+
   static JsonNode encode(EvalRunRecordCaseResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "timer_handle", value.timerHandle(), Json::str);

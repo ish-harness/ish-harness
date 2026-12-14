@@ -28,6 +28,51 @@ public record McpServerConfigureRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerConfigureRequest with handle set. mcp_server handle of mcp.server.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpServerConfigureRequest withHandle(String value) {
+    return new McpServerConfigureRequest(Optional.ofNullable(value), this.serverName, this.serverVersion, this.instructions, this.catalogPageSize);
+  }
+
+  /**
+   * A copy of this McpServerConfigureRequest with serverName set. Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+   * @param value the new serverName
+   * @return the copy
+   */
+  public McpServerConfigureRequest withServerName(String value) {
+    return new McpServerConfigureRequest(this.handle, Optional.ofNullable(value), this.serverVersion, this.instructions, this.catalogPageSize);
+  }
+
+  /**
+   * A copy of this McpServerConfigureRequest with serverVersion set. Server version in the initialize result; omitted, null or empty selects the ISH core version.
+   * @param value the new serverVersion
+   * @return the copy
+   */
+  public McpServerConfigureRequest withServerVersion(String value) {
+    return new McpServerConfigureRequest(this.handle, this.serverName, Optional.ofNullable(value), this.instructions, this.catalogPageSize);
+  }
+
+  /**
+   * A copy of this McpServerConfigureRequest with instructions set.
+   * @param value the new instructions
+   * @return the copy
+   */
+  public McpServerConfigureRequest withInstructions(String value) {
+    return new McpServerConfigureRequest(this.handle, this.serverName, this.serverVersion, Optional.ofNullable(value), this.catalogPageSize);
+  }
+
+  /**
+   * A copy of this McpServerConfigureRequest with catalogPageSize set. Items per catalog list page; null keeps the Rust default (100).
+   * @param value the new catalogPageSize
+   * @return the copy
+   */
+  public McpServerConfigureRequest withCatalogPageSize(Long value) {
+    return new McpServerConfigureRequest(this.handle, this.serverName, this.serverVersion, this.instructions, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerConfigureRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

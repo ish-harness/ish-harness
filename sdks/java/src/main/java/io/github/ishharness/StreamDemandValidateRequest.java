@@ -22,6 +22,15 @@ public record StreamDemandValidateRequest(Optional<Long> demand) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this StreamDemandValidateRequest with demand set. The number of items a host stream consumer asks for (a Reactive Streams request(n)).
+   * @param value the new demand
+   * @return the copy
+   */
+  public StreamDemandValidateRequest withDemand(Long value) {
+    return new StreamDemandValidateRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StreamDemandValidateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "demand", value.demand(), Json::integer);

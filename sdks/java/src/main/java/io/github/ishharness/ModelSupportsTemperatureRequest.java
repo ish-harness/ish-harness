@@ -20,6 +20,15 @@ public record ModelSupportsTemperatureRequest(Optional<String> model) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ModelSupportsTemperatureRequest with model set.
+   * @param value the new model
+   * @return the copy
+   */
+  public ModelSupportsTemperatureRequest withModel(String value) {
+    return new ModelSupportsTemperatureRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelSupportsTemperatureRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "model", value.model(), Json::str);

@@ -22,6 +22,24 @@ public record SubagentTaskNormalizeRequest(Optional<Boolean> standalone, Optiona
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskNormalizeRequest with standalone set. Require the named host tool's task argument and preserve its optional context string.
+   * @param value the new standalone
+   * @return the copy
+   */
+  public SubagentTaskNormalizeRequest withStandalone(Boolean value) {
+    return new SubagentTaskNormalizeRequest(Optional.ofNullable(value), this.arguments);
+  }
+
+  /**
+   * A copy of this SubagentTaskNormalizeRequest with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public SubagentTaskNormalizeRequest withArguments(Map<String, JsonNode> value) {
+    return new SubagentTaskNormalizeRequest(this.standalone, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskNormalizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "standalone", value.standalone(), Json::bool);

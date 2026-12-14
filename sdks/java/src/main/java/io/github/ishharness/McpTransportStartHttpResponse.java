@@ -22,6 +22,15 @@ public record McpTransportStartHttpResponse(Optional<Long> maxCatalogPages, Stri
     this(Optional.empty(), handle);
   }
 
+  /**
+   * A copy of this McpTransportStartHttpResponse with maxCatalogPages set. Effective catalog page limit.
+   * @param value the new maxCatalogPages
+   * @return the copy
+   */
+  public McpTransportStartHttpResponse withMaxCatalogPages(Long value) {
+    return new McpTransportStartHttpResponse(Optional.ofNullable(value), this.handle);
+  }
+
   static JsonNode encode(McpTransportStartHttpResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_catalog_pages", value.maxCatalogPages(), Json::integer);

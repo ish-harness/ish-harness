@@ -23,6 +23,42 @@ public record PromptAssembleRequest(Optional<String> baseInstructions, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PromptAssembleRequest with baseInstructions set.
+   * @param value the new baseInstructions
+   * @return the copy
+   */
+  public PromptAssembleRequest withBaseInstructions(String value) {
+    return new PromptAssembleRequest(Optional.ofNullable(value), this.subagents, this.contextProjections, this.contextBlock);
+  }
+
+  /**
+   * A copy of this PromptAssembleRequest with subagents set.
+   * @param value the new subagents
+   * @return the copy
+   */
+  public PromptAssembleRequest withSubagents(List<PromptAssembleRequestSubagentsItem> value) {
+    return new PromptAssembleRequest(this.baseInstructions, Optional.ofNullable(value), this.contextProjections, this.contextBlock);
+  }
+
+  /**
+   * A copy of this PromptAssembleRequest with contextProjections set.
+   * @param value the new contextProjections
+   * @return the copy
+   */
+  public PromptAssembleRequest withContextProjections(List<PromptAssembleRequestContextProjectionsItem> value) {
+    return new PromptAssembleRequest(this.baseInstructions, this.subagents, Optional.ofNullable(value), this.contextBlock);
+  }
+
+  /**
+   * A copy of this PromptAssembleRequest with contextBlock set.
+   * @param value the new contextBlock
+   * @return the copy
+   */
+  public PromptAssembleRequest withContextBlock(String value) {
+    return new PromptAssembleRequest(this.baseInstructions, this.subagents, this.contextProjections, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PromptAssembleRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "base_instructions", value.baseInstructions(), Json::str);

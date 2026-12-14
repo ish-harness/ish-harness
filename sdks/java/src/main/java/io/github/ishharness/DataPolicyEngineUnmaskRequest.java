@@ -31,6 +31,78 @@ public record DataPolicyEngineUnmaskRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicyEngineUnmaskRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataPolicyEngineUnmaskRequest withHandle(String value) {
+    return new DataPolicyEngineUnmaskRequest(Optional.ofNullable(value), this.maskerHandle, this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineUnmaskRequest with maskerHandle set. security.masker.create handle
+   * @param value the new maskerHandle
+   * @return the copy
+   */
+  public DataPolicyEngineUnmaskRequest withMaskerHandle(String value) {
+    return new DataPolicyEngineUnmaskRequest(this.handle, Optional.ofNullable(value), this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineUnmaskRequest with value set. Any JSON value; strings are unmasked recursively
+   * @param value the new value
+   * @return the copy
+   */
+  public DataPolicyEngineUnmaskRequest withValue(JsonNode value) {
+    return new DataPolicyEngineUnmaskRequest(this.handle, this.maskerHandle, Optional.ofNullable(value), this.principal, this.targetTool, this.argumentPath, this.failClosed, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineUnmaskRequest with principal set.
+   * @param value the new principal
+   * @return the copy
+   */
+  public DataPolicyEngineUnmaskRequest withPrincipal(String value) {
+    return new DataPolicyEngineUnmaskRequest(this.handle, this.maskerHandle, this.value, Optional.ofNullable(value), this.targetTool, this.argumentPath, this.failClosed, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineUnmaskRequest with targetTool set.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public DataPolicyEngineUnmaskRequest withTargetTool(String value) {
+    return new DataPolicyEngineUnmaskRequest(this.handle, this.maskerHandle, this.value, this.principal, Optional.ofNullable(value), this.argumentPath, this.failClosed, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineUnmaskRequest with argumentPath set.
+   * @param value the new argumentPath
+   * @return the copy
+   */
+  public DataPolicyEngineUnmaskRequest withArgumentPath(String value) {
+    return new DataPolicyEngineUnmaskRequest(this.handle, this.maskerHandle, this.value, this.principal, this.targetTool, Optional.ofNullable(value), this.failClosed, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineUnmaskRequest with failClosed set.
+   * @param value the new failClosed
+   * @return the copy
+   */
+  public DataPolicyEngineUnmaskRequest withFailClosed(Boolean value) {
+    return new DataPolicyEngineUnmaskRequest(this.handle, this.maskerHandle, this.value, this.principal, this.targetTool, this.argumentPath, Optional.ofNullable(value), this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineUnmaskRequest with registeredHandlers set. Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public DataPolicyEngineUnmaskRequest withRegisteredHandlers(List<String> value) {
+    return new DataPolicyEngineUnmaskRequest(this.handle, this.maskerHandle, this.value, this.principal, this.targetTool, this.argumentPath, this.failClosed, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicyEngineUnmaskRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

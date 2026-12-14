@@ -23,6 +23,33 @@ public record EventsCreateRequest(Optional<Long> subscriptionBuffer, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsCreateRequest with subscriptionBuffer set. Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024).
+   * @param value the new subscriptionBuffer
+   * @return the copy
+   */
+  public EventsCreateRequest withSubscriptionBuffer(Long value) {
+    return new EventsCreateRequest(Optional.ofNullable(value), this.grammar, this.diagnosticCapacity);
+  }
+
+  /**
+   * A copy of this EventsCreateRequest with grammar set.
+   * @param value the new grammar
+   * @return the copy
+   */
+  public EventsCreateRequest withGrammar(String value) {
+    return new EventsCreateRequest(this.subscriptionBuffer, Optional.ofNullable(value), this.diagnosticCapacity);
+  }
+
+  /**
+   * A copy of this EventsCreateRequest with diagnosticCapacity set.
+   * @param value the new diagnosticCapacity
+   * @return the copy
+   */
+  public EventsCreateRequest withDiagnosticCapacity(Long value) {
+    return new EventsCreateRequest(this.subscriptionBuffer, this.grammar, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "subscription_buffer", value.subscriptionBuffer(), Json::integer);

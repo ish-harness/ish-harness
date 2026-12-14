@@ -26,6 +26,51 @@ public record PersistenceTraceStartRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceTraceStartRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceTraceStartRequest withHandle(String value) {
+    return new PersistenceTraceStartRequest(Optional.ofNullable(value), this.traceId, this.agentName, this.inputPrompt, this.startTime);
+  }
+
+  /**
+   * A copy of this PersistenceTraceStartRequest with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public PersistenceTraceStartRequest withTraceId(String value) {
+    return new PersistenceTraceStartRequest(this.handle, Optional.ofNullable(value), this.agentName, this.inputPrompt, this.startTime);
+  }
+
+  /**
+   * A copy of this PersistenceTraceStartRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public PersistenceTraceStartRequest withAgentName(String value) {
+    return new PersistenceTraceStartRequest(this.handle, this.traceId, Optional.ofNullable(value), this.inputPrompt, this.startTime);
+  }
+
+  /**
+   * A copy of this PersistenceTraceStartRequest with inputPrompt set.
+   * @param value the new inputPrompt
+   * @return the copy
+   */
+  public PersistenceTraceStartRequest withInputPrompt(String value) {
+    return new PersistenceTraceStartRequest(this.handle, this.traceId, this.agentName, Optional.ofNullable(value), this.startTime);
+  }
+
+  /**
+   * A copy of this PersistenceTraceStartRequest with startTime set. Unix seconds; defaults to now
+   * @param value the new startTime
+   * @return the copy
+   */
+  public PersistenceTraceStartRequest withStartTime(Double value) {
+    return new PersistenceTraceStartRequest(this.handle, this.traceId, this.agentName, this.inputPrompt, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceTraceStartRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

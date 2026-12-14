@@ -40,6 +40,132 @@ public record ModelConfigProvidersItem(Optional<Double> connectTimeout, Optional
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ModelConfigProvidersItem with connectTimeout set. TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+   * @param value the new connectTimeout
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withConnectTimeout(Double value) {
+    return new ModelConfigProvidersItem(Optional.ofNullable(value), this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with retryBackoffBase set. First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+   * @param value the new retryBackoffBase
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withRetryBackoffBase(Double value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, Optional.ofNullable(value), this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with retryBackoffMax set. Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+   * @param value the new retryBackoffMax
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withRetryBackoffMax(Double value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, Optional.ofNullable(value), this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with sseMaxLineBytes set. Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+   * @param value the new sseMaxLineBytes
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withSseMaxLineBytes(Long value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, Optional.ofNullable(value), this.provider, this.model, this.baseUrl, this.apiKey, this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with provider set.
+   * @param value the new provider
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withProvider(ModelConfigProvidersItemProvider value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, Optional.ofNullable(value), this.model, this.baseUrl, this.apiKey, this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with model set.
+   * @param value the new model
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withModel(String value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, Optional.ofNullable(value), this.baseUrl, this.apiKey, this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with baseUrl set.
+   * @param value the new baseUrl
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withBaseUrl(String value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, Optional.ofNullable(value), this.apiKey, this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with apiKey set.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withApiKey(String value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, Optional.ofNullable(value), this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with temperature set.
+   * @param value the new temperature
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withTemperature(Double value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, Optional.ofNullable(value), this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with timeout set.
+   * @param value the new timeout
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withTimeout(Double value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.temperature, Optional.ofNullable(value), this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with retryAttempts set.
+   * @param value the new retryAttempts
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withRetryAttempts(Long value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.temperature, this.timeout, Optional.ofNullable(value), this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with promptCostPerMillionTokens set.
+   * @param value the new promptCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withPromptCostPerMillionTokens(Double value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.temperature, this.timeout, this.retryAttempts, Optional.ofNullable(value), this.completionCostPerMillionTokens, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with completionCostPerMillionTokens set.
+   * @param value the new completionCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withCompletionCostPerMillionTokens(Double value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigProvidersItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ModelConfigProvidersItem withExtra(Map<String, JsonNode> value) {
+    return new ModelConfigProvidersItem(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.model, this.baseUrl, this.apiKey, this.temperature, this.timeout, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, value);
+  }
+
   static JsonNode encode(ModelConfigProvidersItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "connect_timeout", value.connectTimeout(), Json::real);

@@ -22,6 +22,33 @@ public record EventsMatchesTopicRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMatchesTopicRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsMatchesTopicRequest withHandle(String value) {
+    return new EventsMatchesTopicRequest(Optional.ofNullable(value), this.topic, this.pattern);
+  }
+
+  /**
+   * A copy of this EventsMatchesTopicRequest with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsMatchesTopicRequest withTopic(String value) {
+    return new EventsMatchesTopicRequest(this.handle, Optional.ofNullable(value), this.pattern);
+  }
+
+  /**
+   * A copy of this EventsMatchesTopicRequest with pattern set.
+   * @param value the new pattern
+   * @return the copy
+   */
+  public EventsMatchesTopicRequest withPattern(String value) {
+    return new EventsMatchesTopicRequest(this.handle, this.topic, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMatchesTopicRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

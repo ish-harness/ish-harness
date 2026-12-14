@@ -26,6 +26,42 @@ public record ContextToolActionRequest(Optional<String> handle, Optional<Context
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ContextToolActionRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextToolActionRequest withHandle(String value) {
+    return new ContextToolActionRequest(Optional.ofNullable(value), this.tool, this.agentName, this.extra);
+  }
+
+  /**
+   * A copy of this ContextToolActionRequest with tool set.
+   * @param value the new tool
+   * @return the copy
+   */
+  public ContextToolActionRequest withTool(ContextToolActionRequestTool value) {
+    return new ContextToolActionRequest(this.handle, Optional.ofNullable(value), this.agentName, this.extra);
+  }
+
+  /**
+   * A copy of this ContextToolActionRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public ContextToolActionRequest withAgentName(String value) {
+    return new ContextToolActionRequest(this.handle, this.tool, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ContextToolActionRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ContextToolActionRequest withExtra(Map<String, JsonNode> value) {
+    return new ContextToolActionRequest(this.handle, this.tool, this.agentName, value);
+  }
+
   static JsonNode encode(ContextToolActionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

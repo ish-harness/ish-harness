@@ -21,6 +21,24 @@ public record GuardrailCheckRequest(Optional<String> handle, Optional<String> pa
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this GuardrailCheckRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public GuardrailCheckRequest withHandle(String value) {
+    return new GuardrailCheckRequest(Optional.ofNullable(value), this.payload);
+  }
+
+  /**
+   * A copy of this GuardrailCheckRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public GuardrailCheckRequest withPayload(String value) {
+    return new GuardrailCheckRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(GuardrailCheckRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

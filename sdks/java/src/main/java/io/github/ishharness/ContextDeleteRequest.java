@@ -26,6 +26,51 @@ public record ContextDeleteRequest(Optional<String> handle, Optional<String> key
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextDeleteRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextDeleteRequest withHandle(String value) {
+    return new ContextDeleteRequest(Optional.ofNullable(value), this.key, this.expectedRev, this.snapshot, this.requireExisting);
+  }
+
+  /**
+   * A copy of this ContextDeleteRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextDeleteRequest withKey(String value) {
+    return new ContextDeleteRequest(this.handle, Optional.ofNullable(value), this.expectedRev, this.snapshot, this.requireExisting);
+  }
+
+  /**
+   * A copy of this ContextDeleteRequest with expectedRev set.
+   * @param value the new expectedRev
+   * @return the copy
+   */
+  public ContextDeleteRequest withExpectedRev(Long value) {
+    return new ContextDeleteRequest(this.handle, this.key, Optional.ofNullable(value), this.snapshot, this.requireExisting);
+  }
+
+  /**
+   * A copy of this ContextDeleteRequest with snapshot set. The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+   * @param value the new snapshot
+   * @return the copy
+   */
+  public ContextDeleteRequest withSnapshot(Map<String, JsonNode> value) {
+    return new ContextDeleteRequest(this.handle, this.key, this.expectedRev, Optional.ofNullable(value), this.requireExisting);
+  }
+
+  /**
+   * A copy of this ContextDeleteRequest with requireExisting set. A missing key is an error (as with expected_rev) instead of deleted: false
+   * @param value the new requireExisting
+   * @return the copy
+   */
+  public ContextDeleteRequest withRequireExisting(Boolean value) {
+    return new ContextDeleteRequest(this.handle, this.key, this.expectedRev, this.snapshot, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextDeleteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

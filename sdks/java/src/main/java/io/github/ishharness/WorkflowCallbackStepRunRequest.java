@@ -34,6 +34,96 @@ public record WorkflowCallbackStepRunRequest(Optional<String> handle, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with handle set. Persistence handle, or a workflow-adapter store handle.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withHandle(String value) {
+    return new WorkflowCallbackStepRunRequest(Optional.ofNullable(value), this.workflowId, this.stepName, this.stepKey, this.position, this.input, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withWorkflowId(String value) {
+    return new WorkflowCallbackStepRunRequest(this.handle, Optional.ofNullable(value), this.stepName, this.stepKey, this.position, this.input, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withStepName(String value) {
+    return new WorkflowCallbackStepRunRequest(this.handle, this.workflowId, Optional.ofNullable(value), this.stepKey, this.position, this.input, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with stepKey set. Idempotency key; workflow.step_key derives a canonical one.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withStepKey(String value) {
+    return new WorkflowCallbackStepRunRequest(this.handle, this.workflowId, this.stepName, Optional.ofNullable(value), this.position, this.input, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with position set. Workflow position the host used to derive step_key (workflow.step_key). Rust takes the idempotency key from step_key and ignores this member; it is accepted so a host can carry the position it used.
+   * @param value the new position
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withPosition(Long value) {
+    return new WorkflowCallbackStepRunRequest(this.handle, this.workflowId, this.stepName, this.stepKey, Optional.ofNullable(value), this.input, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with input set. JSON input passed to the callback and compared on replay.
+   * @param value the new input
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withInput(JsonNode value) {
+    return new WorkflowCallbackStepRunRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.position, Optional.ofNullable(value), this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withRequiresApproval(Boolean value) {
+    return new WorkflowCallbackStepRunRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.position, this.input, Optional.ofNullable(value), this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with retries set. Rust caps retries at 20.
+   * @param value the new retries
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withRetries(Long value) {
+    return new WorkflowCallbackStepRunRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.position, this.input, this.requiresApproval, Optional.ofNullable(value), this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with backoffSeconds set.
+   * @param value the new backoffSeconds
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withBackoffSeconds(Double value) {
+    return new WorkflowCallbackStepRunRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.position, this.input, this.requiresApproval, this.retries, Optional.ofNullable(value), this.backoffFactor);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepRunRequest with backoffFactor set.
+   * @param value the new backoffFactor
+   * @return the copy
+   */
+  public WorkflowCallbackStepRunRequest withBackoffFactor(Double value) {
+    return new WorkflowCallbackStepRunRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.position, this.input, this.requiresApproval, this.retries, this.backoffSeconds, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowCallbackStepRunRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

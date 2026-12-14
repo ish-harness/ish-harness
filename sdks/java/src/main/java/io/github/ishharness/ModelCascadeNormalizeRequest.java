@@ -20,6 +20,15 @@ public record ModelCascadeNormalizeRequest(Optional<List<Map<String, JsonNode>>>
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ModelCascadeNormalizeRequest with providers set.
+   * @param value the new providers
+   * @return the copy
+   */
+  public ModelCascadeNormalizeRequest withProviders(List<Map<String, JsonNode>> value) {
+    return new ModelCascadeNormalizeRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelCascadeNormalizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "providers", value.providers(), Json.listOf(Json.mapOf(Json::same)));

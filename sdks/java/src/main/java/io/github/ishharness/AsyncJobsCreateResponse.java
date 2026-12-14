@@ -22,6 +22,15 @@ public record AsyncJobsCreateResponse(Optional<String> sqliteSynchronous, String
     this(Optional.empty(), handle);
   }
 
+  /**
+   * A copy of this AsyncJobsCreateResponse with sqliteSynchronous set. SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store.
+   * @param value the new sqliteSynchronous
+   * @return the copy
+   */
+  public AsyncJobsCreateResponse withSqliteSynchronous(String value) {
+    return new AsyncJobsCreateResponse(Optional.ofNullable(value), this.handle);
+  }
+
   static JsonNode encode(AsyncJobsCreateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "sqlite_synchronous", value.sqliteSynchronous(), Json::str);

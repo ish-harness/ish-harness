@@ -23,6 +23,33 @@ public record AgentRunRequestDelegation(Optional<Long> depth, Optional<Long> max
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRunRequestDelegation with depth set.
+   * @param value the new depth
+   * @return the copy
+   */
+  public AgentRunRequestDelegation withDepth(Long value) {
+    return new AgentRunRequestDelegation(Optional.ofNullable(value), this.maxDepth, this.chain);
+  }
+
+  /**
+   * A copy of this AgentRunRequestDelegation with maxDepth set.
+   * @param value the new maxDepth
+   * @return the copy
+   */
+  public AgentRunRequestDelegation withMaxDepth(Long value) {
+    return new AgentRunRequestDelegation(this.depth, Optional.ofNullable(value), this.chain);
+  }
+
+  /**
+   * A copy of this AgentRunRequestDelegation with chain set.
+   * @param value the new chain
+   * @return the copy
+   */
+  public AgentRunRequestDelegation withChain(List<String> value) {
+    return new AgentRunRequestDelegation(this.depth, this.maxDepth, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRunRequestDelegation value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "depth", value.depth(), Json::integer);

@@ -20,6 +20,15 @@ public record MetricsRecordErrorRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this MetricsRecordErrorRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MetricsRecordErrorRequest withHandle(String value) {
+    return new MetricsRecordErrorRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MetricsRecordErrorRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

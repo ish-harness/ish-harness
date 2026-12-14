@@ -26,6 +26,60 @@ public record McpClientRequestRequest(Optional<JsonNode> id, Optional<String> me
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpClientRequestRequest with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public McpClientRequestRequest withId(JsonNode value) {
+    return new McpClientRequestRequest(Optional.ofNullable(value), this.method, this.params, this.protocolVersion, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpClientRequestRequest with method set.
+   * @param value the new method
+   * @return the copy
+   */
+  public McpClientRequestRequest withMethod(String value) {
+    return new McpClientRequestRequest(this.id, Optional.ofNullable(value), this.params, this.protocolVersion, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpClientRequestRequest with params set. non-object values are replaced by {}
+   * @param value the new params
+   * @return the copy
+   */
+  public McpClientRequestRequest withParams(JsonNode value) {
+    return new McpClientRequestRequest(this.id, this.method, Optional.ofNullable(value), this.protocolVersion, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpClientRequestRequest with protocolVersion set.
+   * @param value the new protocolVersion
+   * @return the copy
+   */
+  public McpClientRequestRequest withProtocolVersion(String value) {
+    return new McpClientRequestRequest(this.id, this.method, this.params, Optional.ofNullable(value), this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpClientRequestRequest with clientName set.
+   * @param value the new clientName
+   * @return the copy
+   */
+  public McpClientRequestRequest withClientName(String value) {
+    return new McpClientRequestRequest(this.id, this.method, this.params, this.protocolVersion, Optional.ofNullable(value), this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpClientRequestRequest with clientVersion set.
+   * @param value the new clientVersion
+   * @return the copy
+   */
+  public McpClientRequestRequest withClientVersion(String value) {
+    return new McpClientRequestRequest(this.id, this.method, this.params, this.protocolVersion, this.clientName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpClientRequestRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::same);

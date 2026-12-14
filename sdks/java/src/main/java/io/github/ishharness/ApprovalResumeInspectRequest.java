@@ -24,6 +24,51 @@ public record ApprovalResumeInspectRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeInspectRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeInspectRequest withHandle(String value) {
+    return new ApprovalResumeInspectRequest(Optional.ofNullable(value), this.snapshotId, this.verifyEnvironment, this.onDrift, this.baseDir);
+  }
+
+  /**
+   * A copy of this ApprovalResumeInspectRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalResumeInspectRequest withSnapshotId(String value) {
+    return new ApprovalResumeInspectRequest(this.handle, Optional.ofNullable(value), this.verifyEnvironment, this.onDrift, this.baseDir);
+  }
+
+  /**
+   * A copy of this ApprovalResumeInspectRequest with verifyEnvironment set.
+   * @param value the new verifyEnvironment
+   * @return the copy
+   */
+  public ApprovalResumeInspectRequest withVerifyEnvironment(Boolean value) {
+    return new ApprovalResumeInspectRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.onDrift, this.baseDir);
+  }
+
+  /**
+   * A copy of this ApprovalResumeInspectRequest with onDrift set.
+   * @param value the new onDrift
+   * @return the copy
+   */
+  public ApprovalResumeInspectRequest withOnDrift(JsonNode value) {
+    return new ApprovalResumeInspectRequest(this.handle, this.snapshotId, this.verifyEnvironment, Optional.ofNullable(value), this.baseDir);
+  }
+
+  /**
+   * A copy of this ApprovalResumeInspectRequest with baseDir set.
+   * @param value the new baseDir
+   * @return the copy
+   */
+  public ApprovalResumeInspectRequest withBaseDir(String value) {
+    return new ApprovalResumeInspectRequest(this.handle, this.snapshotId, this.verifyEnvironment, this.onDrift, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeInspectRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

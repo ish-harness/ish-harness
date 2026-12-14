@@ -24,6 +24,51 @@ public record ApprovalResumeBeginRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeBeginRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeBeginRequest withHandle(String value) {
+    return new ApprovalResumeBeginRequest(Optional.ofNullable(value), this.snapshotId, this.expectedRevision, this.approved, this.feedback);
+  }
+
+  /**
+   * A copy of this ApprovalResumeBeginRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalResumeBeginRequest withSnapshotId(String value) {
+    return new ApprovalResumeBeginRequest(this.handle, Optional.ofNullable(value), this.expectedRevision, this.approved, this.feedback);
+  }
+
+  /**
+   * A copy of this ApprovalResumeBeginRequest with expectedRevision set.
+   * @param value the new expectedRevision
+   * @return the copy
+   */
+  public ApprovalResumeBeginRequest withExpectedRevision(Long value) {
+    return new ApprovalResumeBeginRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.approved, this.feedback);
+  }
+
+  /**
+   * A copy of this ApprovalResumeBeginRequest with approved set.
+   * @param value the new approved
+   * @return the copy
+   */
+  public ApprovalResumeBeginRequest withApproved(Boolean value) {
+    return new ApprovalResumeBeginRequest(this.handle, this.snapshotId, this.expectedRevision, Optional.ofNullable(value), this.feedback);
+  }
+
+  /**
+   * A copy of this ApprovalResumeBeginRequest with feedback set.
+   * @param value the new feedback
+   * @return the copy
+   */
+  public ApprovalResumeBeginRequest withFeedback(String value) {
+    return new ApprovalResumeBeginRequest(this.handle, this.snapshotId, this.expectedRevision, this.approved, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeBeginRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

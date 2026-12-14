@@ -24,6 +24,24 @@ public record StorageScan(Optional<String> op, Optional<String> collection) impl
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this StorageScan with op set.
+   * @param value the new op
+   * @return the copy
+   */
+  public StorageScan withOp(String value) {
+    return new StorageScan(Optional.ofNullable(value), this.collection);
+  }
+
+  /**
+   * A copy of this StorageScan with collection set.
+   * @param value the new collection
+   * @return the copy
+   */
+  public StorageScan withCollection(String value) {
+    return new StorageScan(this.op, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StorageScan value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), Json::str);

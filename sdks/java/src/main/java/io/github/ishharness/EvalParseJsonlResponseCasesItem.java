@@ -24,6 +24,15 @@ public record EvalParseJsonlResponseCasesItem(String input, Map<String, JsonNode
     this(input, Map.of());
   }
 
+  /**
+   * A copy of this EvalParseJsonlResponseCasesItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalParseJsonlResponseCasesItem withExtra(Map<String, JsonNode> value) {
+    return new EvalParseJsonlResponseCasesItem(this.input, value);
+  }
+
   static JsonNode encode(EvalParseJsonlResponseCasesItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "input", value.input(), Json::str);

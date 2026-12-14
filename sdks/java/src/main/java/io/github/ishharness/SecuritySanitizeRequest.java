@@ -22,6 +22,33 @@ public record SecuritySanitizeRequest(Optional<String> payload, Optional<Boolean
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecuritySanitizeRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public SecuritySanitizeRequest withPayload(String value) {
+    return new SecuritySanitizeRequest(Optional.ofNullable(value), this.maskSecrets, this.maskPii);
+  }
+
+  /**
+   * A copy of this SecuritySanitizeRequest with maskSecrets set.
+   * @param value the new maskSecrets
+   * @return the copy
+   */
+  public SecuritySanitizeRequest withMaskSecrets(Boolean value) {
+    return new SecuritySanitizeRequest(this.payload, Optional.ofNullable(value), this.maskPii);
+  }
+
+  /**
+   * A copy of this SecuritySanitizeRequest with maskPii set.
+   * @param value the new maskPii
+   * @return the copy
+   */
+  public SecuritySanitizeRequest withMaskPii(Boolean value) {
+    return new SecuritySanitizeRequest(this.payload, this.maskSecrets, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecuritySanitizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "payload", value.payload(), Json::str);

@@ -22,6 +22,24 @@ public record ServerNotifyWebhookResponse(Boolean accepted, Optional<String> rea
     this(accepted, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ServerNotifyWebhookResponse with reason set.
+   * @param value the new reason
+   * @return the copy
+   */
+  public ServerNotifyWebhookResponse withReason(String value) {
+    return new ServerNotifyWebhookResponse(this.accepted, Optional.ofNullable(value), this.resumeUrl);
+  }
+
+  /**
+   * A copy of this ServerNotifyWebhookResponse with resumeUrl set.
+   * @param value the new resumeUrl
+   * @return the copy
+   */
+  public ServerNotifyWebhookResponse withResumeUrl(String value) {
+    return new ServerNotifyWebhookResponse(this.accepted, this.reason, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ServerNotifyWebhookResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "accepted", value.accepted(), Json::bool);

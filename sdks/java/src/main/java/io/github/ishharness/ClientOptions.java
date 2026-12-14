@@ -20,4 +20,13 @@ public record ClientOptions(Optional<String> nativeLibrary) {
   public ClientOptions() {
     this(Optional.empty());
   }
+
+  /**
+   * A copy of this ClientOptions with nativeLibrary set. Path of the native ISH library to load (all languages except Rust, which links the core in-process and ignores it).
+   * @param value the new nativeLibrary
+   * @return the copy
+   */
+  public ClientOptions withNativeLibrary(String value) {
+    return new ClientOptions(Optional.ofNullable(value));
+  }
 }

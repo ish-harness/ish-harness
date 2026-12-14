@@ -21,6 +21,15 @@ public record ApprovalActionsIndexResponse(Optional<Long> index) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalActionsIndexResponse with index set. Position of the matching approved action, or null.
+   * @param value the new index
+   * @return the copy
+   */
+  public ApprovalActionsIndexResponse withIndex(Long value) {
+    return new ApprovalActionsIndexResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalActionsIndexResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "index", value.index(), Json::integer);

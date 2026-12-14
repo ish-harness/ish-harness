@@ -31,6 +31,78 @@ public record ModelGenerateResponse(Optional<String> content, Optional<List<Map<
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ModelGenerateResponse with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public ModelGenerateResponse withContent(String value) {
+    return new ModelGenerateResponse(Optional.ofNullable(value), this.toolCalls, this.promptTokens, this.completionTokens, this.model, this.provider, this.estimatedCostUsd, this.extra);
+  }
+
+  /**
+   * A copy of this ModelGenerateResponse with toolCalls set.
+   * @param value the new toolCalls
+   * @return the copy
+   */
+  public ModelGenerateResponse withToolCalls(List<Map<String, JsonNode>> value) {
+    return new ModelGenerateResponse(this.content, Optional.ofNullable(value), this.promptTokens, this.completionTokens, this.model, this.provider, this.estimatedCostUsd, this.extra);
+  }
+
+  /**
+   * A copy of this ModelGenerateResponse with promptTokens set.
+   * @param value the new promptTokens
+   * @return the copy
+   */
+  public ModelGenerateResponse withPromptTokens(Long value) {
+    return new ModelGenerateResponse(this.content, this.toolCalls, Optional.ofNullable(value), this.completionTokens, this.model, this.provider, this.estimatedCostUsd, this.extra);
+  }
+
+  /**
+   * A copy of this ModelGenerateResponse with completionTokens set.
+   * @param value the new completionTokens
+   * @return the copy
+   */
+  public ModelGenerateResponse withCompletionTokens(Long value) {
+    return new ModelGenerateResponse(this.content, this.toolCalls, this.promptTokens, Optional.ofNullable(value), this.model, this.provider, this.estimatedCostUsd, this.extra);
+  }
+
+  /**
+   * A copy of this ModelGenerateResponse with model set.
+   * @param value the new model
+   * @return the copy
+   */
+  public ModelGenerateResponse withModel(String value) {
+    return new ModelGenerateResponse(this.content, this.toolCalls, this.promptTokens, this.completionTokens, Optional.ofNullable(value), this.provider, this.estimatedCostUsd, this.extra);
+  }
+
+  /**
+   * A copy of this ModelGenerateResponse with provider set.
+   * @param value the new provider
+   * @return the copy
+   */
+  public ModelGenerateResponse withProvider(String value) {
+    return new ModelGenerateResponse(this.content, this.toolCalls, this.promptTokens, this.completionTokens, this.model, Optional.ofNullable(value), this.estimatedCostUsd, this.extra);
+  }
+
+  /**
+   * A copy of this ModelGenerateResponse with estimatedCostUsd set.
+   * @param value the new estimatedCostUsd
+   * @return the copy
+   */
+  public ModelGenerateResponse withEstimatedCostUsd(Double value) {
+    return new ModelGenerateResponse(this.content, this.toolCalls, this.promptTokens, this.completionTokens, this.model, this.provider, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ModelGenerateResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ModelGenerateResponse withExtra(Map<String, JsonNode> value) {
+    return new ModelGenerateResponse(this.content, this.toolCalls, this.promptTokens, this.completionTokens, this.model, this.provider, this.estimatedCostUsd, value);
+  }
+
   static JsonNode encode(ModelGenerateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "content", value.content(), Json::str);

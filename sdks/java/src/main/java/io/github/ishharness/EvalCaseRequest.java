@@ -51,6 +51,195 @@ public record EvalCaseRequest(Optional<Map<String, JsonNode>> case_, Optional<Ma
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalCaseRequest with case_ set. Raw evaluation case definition including its ID and expected assertions.
+   * @param value the new case_
+   * @return the copy
+   */
+  public EvalCaseRequest withCase(Map<String, JsonNode> value) {
+    return new EvalCaseRequest(Optional.ofNullable(value), this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with result set. Raw AgentResult fields or an execution_error payload.
+   * @param value the new result
+   * @return the copy
+   */
+  public EvalCaseRequest withResult(Map<String, JsonNode> value) {
+    return new EvalCaseRequest(this.case_, Optional.ofNullable(value), this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public EvalCaseRequest withContent(String value) {
+    return new EvalCaseRequest(this.case_, this.result, Optional.ofNullable(value), this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with caseId set. Optional case ID included in execution-failure results.
+   * @param value the new caseId
+   * @return the copy
+   */
+  public EvalCaseRequest withCaseId(String value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, Optional.ofNullable(value), this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with executionError set. When present, construct a standardized failed result for an agent execution exception.
+   * @param value the new executionError
+   * @return the copy
+   */
+  public EvalCaseRequest withExecutionError(String value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, Optional.ofNullable(value), this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with cancelled set. When true on the raw agent result, Rust records the canonical evaluation-cancelled failure.
+   * @param value the new cancelled
+   * @return the copy
+   */
+  public EvalCaseRequest withCancelled(Boolean value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, Optional.ofNullable(value), this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public EvalCaseRequest withHistory(List<Map<String, JsonNode>> value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, Optional.ofNullable(value), this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with durationMs set.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public EvalCaseRequest withDurationMs(Double value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, Optional.ofNullable(value), this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with totalTokens set.
+   * @param value the new totalTokens
+   * @return the copy
+   */
+  public EvalCaseRequest withTotalTokens(Long value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, Optional.ofNullable(value), this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with totalCostUsd set.
+   * @param value the new totalCostUsd
+   * @return the copy
+   */
+  public EvalCaseRequest withTotalCostUsd(Double value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, Optional.ofNullable(value), this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with expectedTools set.
+   * @param value the new expectedTools
+   * @return the copy
+   */
+  public EvalCaseRequest withExpectedTools(List<String> value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, Optional.ofNullable(value), this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with expectedToolSequence set. Exact ordered sequence of tool calls expected in the run.
+   * @param value the new expectedToolSequence
+   * @return the copy
+   */
+  public EvalCaseRequest withExpectedToolSequence(List<String> value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, Optional.ofNullable(value), this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with expectedToolCalls set. Exact ordered tool call names and JSON arguments; generated call IDs are ignored.
+   * @param value the new expectedToolCalls
+   * @return the copy
+   */
+  public EvalCaseRequest withExpectedToolCalls(List<EvalCaseRequestExpectedToolCallsItem> value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, Optional.ofNullable(value), this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with forbiddenTools set.
+   * @param value the new forbiddenTools
+   * @return the copy
+   */
+  public EvalCaseRequest withForbiddenTools(List<String> value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, Optional.ofNullable(value), this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with expectedOutputContains set.
+   * @param value the new expectedOutputContains
+   * @return the copy
+   */
+  public EvalCaseRequest withExpectedOutputContains(String value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, Optional.ofNullable(value), this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with expectedRegex set.
+   * @param value the new expectedRegex
+   * @return the copy
+   */
+  public EvalCaseRequest withExpectedRegex(String value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, Optional.ofNullable(value), this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with expectedOutputSchema set. JSON Schema subset checked against the output parsed as JSON.
+   * @param value the new expectedOutputSchema
+   * @return the copy
+   */
+  public EvalCaseRequest withExpectedOutputSchema(Map<String, JsonNode> value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, Optional.ofNullable(value), this.maxTurns, this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with maxTurns set.
+   * @param value the new maxTurns
+   * @return the copy
+   */
+  public EvalCaseRequest withMaxTurns(Long value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, Optional.ofNullable(value), this.maxTokens, this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with maxTokens set.
+   * @param value the new maxTokens
+   * @return the copy
+   */
+  public EvalCaseRequest withMaxTokens(Long value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, Optional.ofNullable(value), this.agentResult, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with agentResult set.
+   * @param value the new agentResult
+   * @return the copy
+   */
+  public EvalCaseRequest withAgentResult(Map<String, JsonNode> value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalCaseRequest withExtra(Map<String, JsonNode> value) {
+    return new EvalCaseRequest(this.case_, this.result, this.content, this.caseId, this.executionError, this.cancelled, this.history, this.durationMs, this.totalTokens, this.totalCostUsd, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.agentResult, value);
+  }
+
   static JsonNode encode(EvalCaseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "case", value.case_(), Json.mapOf(Json::same));

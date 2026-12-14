@@ -24,6 +24,15 @@ public record CycleDetectorHistoryResponse(List<CycleDetectorHistoryResponseCycl
     this(cycles, Map.of());
   }
 
+  /**
+   * A copy of this CycleDetectorHistoryResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public CycleDetectorHistoryResponse withExtra(Map<String, JsonNode> value) {
+    return new CycleDetectorHistoryResponse(this.cycles, value);
+  }
+
   static JsonNode encode(CycleDetectorHistoryResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "cycles", value.cycles(), Json.listOf(CycleDetectorHistoryResponseCyclesItem::encode));

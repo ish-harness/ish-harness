@@ -24,6 +24,24 @@ public record StructuredOutputConfigurationDetails(Optional<String> kind, Option
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this StructuredOutputConfigurationDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public StructuredOutputConfigurationDetails withKind(String value) {
+    return new StructuredOutputConfigurationDetails(Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this StructuredOutputConfigurationDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public StructuredOutputConfigurationDetails withMessage(String value) {
+    return new StructuredOutputConfigurationDetails(this.kind, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StructuredOutputConfigurationDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

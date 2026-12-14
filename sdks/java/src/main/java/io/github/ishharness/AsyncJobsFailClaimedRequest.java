@@ -24,6 +24,51 @@ public record AsyncJobsFailClaimedRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsFailClaimedRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsFailClaimedRequest withHandle(String value) {
+    return new AsyncJobsFailClaimedRequest(Optional.ofNullable(value), this.jobId, this.workerId, this.claimToken, this.error);
+  }
+
+  /**
+   * A copy of this AsyncJobsFailClaimedRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsFailClaimedRequest withJobId(String value) {
+    return new AsyncJobsFailClaimedRequest(this.handle, Optional.ofNullable(value), this.workerId, this.claimToken, this.error);
+  }
+
+  /**
+   * A copy of this AsyncJobsFailClaimedRequest with workerId set.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public AsyncJobsFailClaimedRequest withWorkerId(String value) {
+    return new AsyncJobsFailClaimedRequest(this.handle, this.jobId, Optional.ofNullable(value), this.claimToken, this.error);
+  }
+
+  /**
+   * A copy of this AsyncJobsFailClaimedRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public AsyncJobsFailClaimedRequest withClaimToken(String value) {
+    return new AsyncJobsFailClaimedRequest(this.handle, this.jobId, this.workerId, Optional.ofNullable(value), this.error);
+  }
+
+  /**
+   * A copy of this AsyncJobsFailClaimedRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public AsyncJobsFailClaimedRequest withError(String value) {
+    return new AsyncJobsFailClaimedRequest(this.handle, this.jobId, this.workerId, this.claimToken, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsFailClaimedRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

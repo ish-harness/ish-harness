@@ -25,6 +25,24 @@ public record AbiSchemaRequest(Optional<String> operation, Map<String, JsonNode>
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AbiSchemaRequest with operation set. Return only the named operation schema; omit to return the full catalog.
+   * @param value the new operation
+   * @return the copy
+   */
+  public AbiSchemaRequest withOperation(String value) {
+    return new AbiSchemaRequest(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AbiSchemaRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AbiSchemaRequest withExtra(Map<String, JsonNode> value) {
+    return new AbiSchemaRequest(this.operation, value);
+  }
+
   static JsonNode encode(AbiSchemaRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "operation", value.operation(), Json::str);

@@ -27,6 +27,42 @@ public record ToolOpenaiToolRequest(Optional<String> name, Optional<String> desc
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ToolOpenaiToolRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolOpenaiToolRequest withName(String value) {
+    return new ToolOpenaiToolRequest(Optional.ofNullable(value), this.description, this.parametersSchema, this.minify);
+  }
+
+  /**
+   * A copy of this ToolOpenaiToolRequest with description set. Omitted from the tool when absent or empty.
+   * @param value the new description
+   * @return the copy
+   */
+  public ToolOpenaiToolRequest withDescription(String value) {
+    return new ToolOpenaiToolRequest(this.name, Optional.ofNullable(value), this.parametersSchema, this.minify);
+  }
+
+  /**
+   * A copy of this ToolOpenaiToolRequest with parametersSchema set. JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters. Omitted when absent.
+   * @param value the new parametersSchema
+   * @return the copy
+   */
+  public ToolOpenaiToolRequest withParametersSchema(Map<String, JsonNode> value) {
+    return new ToolOpenaiToolRequest(this.name, this.description, Optional.ofNullable(value), this.minify);
+  }
+
+  /**
+   * A copy of this ToolOpenaiToolRequest with minify set. Minify the schema first (schema.minify).
+   * @param value the new minify
+   * @return the copy
+   */
+  public ToolOpenaiToolRequest withMinify(Boolean value) {
+    return new ToolOpenaiToolRequest(this.name, this.description, this.parametersSchema, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolOpenaiToolRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

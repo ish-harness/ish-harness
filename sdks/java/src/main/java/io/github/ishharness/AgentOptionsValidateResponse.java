@@ -28,6 +28,15 @@ public record AgentOptionsValidateResponse(Boolean valid, String agentName, Long
     this(valid, agentName, maxDepth, Optional.empty());
   }
 
+  /**
+   * A copy of this AgentOptionsValidateResponse with warnings set. Accepted options that do not take effect as named (an unknown on_budget_exceeded: as in 0.1.2 an exceeded budget then neither raises nor ends the run)
+   * @param value the new warnings
+   * @return the copy
+   */
+  public AgentOptionsValidateResponse withWarnings(List<String> value) {
+    return new AgentOptionsValidateResponse(this.valid, this.agentName, this.maxDepth, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentOptionsValidateResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "valid", value.valid(), Json::bool);

@@ -25,6 +25,51 @@ public record DataPolicyCreateRequest(Optional<String> defaultMode, Optional<Lis
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicyCreateRequest with defaultMode set.
+   * @param value the new defaultMode
+   * @return the copy
+   */
+  public DataPolicyCreateRequest withDefaultMode(String value) {
+    return new DataPolicyCreateRequest(Optional.ofNullable(value), this.rules, this.maskSecrets, this.maskPii, this.customPatterns);
+  }
+
+  /**
+   * A copy of this DataPolicyCreateRequest with rules set.
+   * @param value the new rules
+   * @return the copy
+   */
+  public DataPolicyCreateRequest withRules(List<RegisterAccessRule> value) {
+    return new DataPolicyCreateRequest(this.defaultMode, Optional.ofNullable(value), this.maskSecrets, this.maskPii, this.customPatterns);
+  }
+
+  /**
+   * A copy of this DataPolicyCreateRequest with maskSecrets set.
+   * @param value the new maskSecrets
+   * @return the copy
+   */
+  public DataPolicyCreateRequest withMaskSecrets(Boolean value) {
+    return new DataPolicyCreateRequest(this.defaultMode, this.rules, Optional.ofNullable(value), this.maskPii, this.customPatterns);
+  }
+
+  /**
+   * A copy of this DataPolicyCreateRequest with maskPii set.
+   * @param value the new maskPii
+   * @return the copy
+   */
+  public DataPolicyCreateRequest withMaskPii(Boolean value) {
+    return new DataPolicyCreateRequest(this.defaultMode, this.rules, this.maskSecrets, Optional.ofNullable(value), this.customPatterns);
+  }
+
+  /**
+   * A copy of this DataPolicyCreateRequest with customPatterns set. [pattern, replacement] pairs; malformed pairs are skipped
+   * @param value the new customPatterns
+   * @return the copy
+   */
+  public DataPolicyCreateRequest withCustomPatterns(List<List<String>> value) {
+    return new DataPolicyCreateRequest(this.defaultMode, this.rules, this.maskSecrets, this.maskPii, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicyCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "default_mode", value.defaultMode(), Json::str);

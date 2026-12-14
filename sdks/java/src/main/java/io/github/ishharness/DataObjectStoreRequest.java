@@ -24,6 +24,33 @@ public record DataObjectStoreRequest(Optional<String> handle, Optional<List<Long
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataObjectStoreRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataObjectStoreRequest withHandle(String value) {
+    return new DataObjectStoreRequest(Optional.ofNullable(value), this.bytes, this.text);
+  }
+
+  /**
+   * A copy of this DataObjectStoreRequest with bytes set. Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
+   * @param value the new bytes
+   * @return the copy
+   */
+  public DataObjectStoreRequest withBytes(List<Long> value) {
+    return new DataObjectStoreRequest(this.handle, Optional.ofNullable(value), this.text);
+  }
+
+  /**
+   * A copy of this DataObjectStoreRequest with text set. UTF-8 text stored when bytes is absent (default empty).
+   * @param value the new text
+   * @return the copy
+   */
+  public DataObjectStoreRequest withText(String value) {
+    return new DataObjectStoreRequest(this.handle, this.bytes, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataObjectStoreRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

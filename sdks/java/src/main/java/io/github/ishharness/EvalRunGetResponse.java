@@ -20,6 +20,15 @@ public record EvalRunGetResponse(Optional<String> artifactJson) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EvalRunGetResponse with artifactJson set.
+   * @param value the new artifactJson
+   * @return the copy
+   */
+  public EvalRunGetResponse withArtifactJson(String value) {
+    return new EvalRunGetResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalRunGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "artifact_json", value.artifactJson(), Json::str);

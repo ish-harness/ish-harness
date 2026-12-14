@@ -26,6 +26,42 @@ public record EventsHistoryResponseEventsItem(Optional<String> eventId, Optional
     this(Optional.empty(), Optional.empty(), Optional.empty(), payload, Optional.empty());
   }
 
+  /**
+   * A copy of this EventsHistoryResponseEventsItem with eventId set.
+   * @param value the new eventId
+   * @return the copy
+   */
+  public EventsHistoryResponseEventsItem withEventId(String value) {
+    return new EventsHistoryResponseEventsItem(Optional.ofNullable(value), this.topic, this.source, this.payload, this.timestamp);
+  }
+
+  /**
+   * A copy of this EventsHistoryResponseEventsItem with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsHistoryResponseEventsItem withTopic(String value) {
+    return new EventsHistoryResponseEventsItem(this.eventId, Optional.ofNullable(value), this.source, this.payload, this.timestamp);
+  }
+
+  /**
+   * A copy of this EventsHistoryResponseEventsItem with source set.
+   * @param value the new source
+   * @return the copy
+   */
+  public EventsHistoryResponseEventsItem withSource(String value) {
+    return new EventsHistoryResponseEventsItem(this.eventId, this.topic, Optional.ofNullable(value), this.payload, this.timestamp);
+  }
+
+  /**
+   * A copy of this EventsHistoryResponseEventsItem with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public EventsHistoryResponseEventsItem withTimestamp(Double value) {
+    return new EventsHistoryResponseEventsItem(this.eventId, this.topic, this.source, this.payload, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsHistoryResponseEventsItem value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "event_id", value.eventId(), Json::str);

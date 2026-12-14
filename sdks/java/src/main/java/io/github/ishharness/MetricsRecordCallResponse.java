@@ -24,6 +24,15 @@ public record MetricsRecordCallResponse(Boolean recorded, Map<String, JsonNode> 
     this(recorded, Map.of());
   }
 
+  /**
+   * A copy of this MetricsRecordCallResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public MetricsRecordCallResponse withExtra(Map<String, JsonNode> value) {
+    return new MetricsRecordCallResponse(this.recorded, value);
+  }
+
   static JsonNode encode(MetricsRecordCallResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "recorded", value.recorded(), Json::bool);

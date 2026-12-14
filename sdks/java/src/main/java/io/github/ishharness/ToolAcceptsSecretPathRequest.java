@@ -26,6 +26,42 @@ public record ToolAcceptsSecretPathRequest(Optional<List<String>> secretInputPat
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ToolAcceptsSecretPathRequest with secretInputPaths set.
+   * @param value the new secretInputPaths
+   * @return the copy
+   */
+  public ToolAcceptsSecretPathRequest withSecretInputPaths(List<String> value) {
+    return new ToolAcceptsSecretPathRequest(Optional.ofNullable(value), this.schema, this.path, this.extra);
+  }
+
+  /**
+   * A copy of this ToolAcceptsSecretPathRequest with schema set.
+   * @param value the new schema
+   * @return the copy
+   */
+  public ToolAcceptsSecretPathRequest withSchema(JsonNode value) {
+    return new ToolAcceptsSecretPathRequest(this.secretInputPaths, Optional.ofNullable(value), this.path, this.extra);
+  }
+
+  /**
+   * A copy of this ToolAcceptsSecretPathRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public ToolAcceptsSecretPathRequest withPath(String value) {
+    return new ToolAcceptsSecretPathRequest(this.secretInputPaths, this.schema, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ToolAcceptsSecretPathRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ToolAcceptsSecretPathRequest withExtra(Map<String, JsonNode> value) {
+    return new ToolAcceptsSecretPathRequest(this.secretInputPaths, this.schema, this.path, value);
+  }
+
   static JsonNode encode(ToolAcceptsSecretPathRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "secret_input_paths", value.secretInputPaths(), Json.listOf(Json::str));

@@ -21,6 +21,24 @@ public record ContextDocumentStatsRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextDocumentStatsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextDocumentStatsRequest withHandle(String value) {
+    return new ContextDocumentStatsRequest(Optional.ofNullable(value), this.key);
+  }
+
+  /**
+   * A copy of this ContextDocumentStatsRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextDocumentStatsRequest withKey(String value) {
+    return new ContextDocumentStatsRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextDocumentStatsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

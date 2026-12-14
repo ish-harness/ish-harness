@@ -26,6 +26,42 @@ public record ModelConfigCostRateProvenance(Optional<String> source, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ModelConfigCostRateProvenance with source set.
+   * @param value the new source
+   * @return the copy
+   */
+  public ModelConfigCostRateProvenance withSource(String value) {
+    return new ModelConfigCostRateProvenance(Optional.ofNullable(value), this.revision, this.expiresAtUnix, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigCostRateProvenance with revision set.
+   * @param value the new revision
+   * @return the copy
+   */
+  public ModelConfigCostRateProvenance withRevision(String value) {
+    return new ModelConfigCostRateProvenance(this.source, Optional.ofNullable(value), this.expiresAtUnix, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigCostRateProvenance with expiresAtUnix set.
+   * @param value the new expiresAtUnix
+   * @return the copy
+   */
+  public ModelConfigCostRateProvenance withExpiresAtUnix(Double value) {
+    return new ModelConfigCostRateProvenance(this.source, this.revision, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfigCostRateProvenance with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ModelConfigCostRateProvenance withExtra(Map<String, JsonNode> value) {
+    return new ModelConfigCostRateProvenance(this.source, this.revision, this.expiresAtUnix, value);
+  }
+
   static JsonNode encode(ModelConfigCostRateProvenance value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "source", value.source(), Json::str);

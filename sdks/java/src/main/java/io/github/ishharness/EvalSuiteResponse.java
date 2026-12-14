@@ -35,6 +35,150 @@ public record EvalSuiteResponse(Optional<Long> total, Optional<Long> passed, Opt
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalSuiteResponse with total set.
+   * @param value the new total
+   * @return the copy
+   */
+  public EvalSuiteResponse withTotal(Long value) {
+    return new EvalSuiteResponse(Optional.ofNullable(value), this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with passed set.
+   * @param value the new passed
+   * @return the copy
+   */
+  public EvalSuiteResponse withPassed(Long value) {
+    return new EvalSuiteResponse(this.total, Optional.ofNullable(value), this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with failed set.
+   * @param value the new failed
+   * @return the copy
+   */
+  public EvalSuiteResponse withFailed(Long value) {
+    return new EvalSuiteResponse(this.total, this.passed, Optional.ofNullable(value), this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with accuracyPct set.
+   * @param value the new accuracyPct
+   * @return the copy
+   */
+  public EvalSuiteResponse withAccuracyPct(Double value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, Optional.ofNullable(value), this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with avgDurationMs set.
+   * @param value the new avgDurationMs
+   * @return the copy
+   */
+  public EvalSuiteResponse withAvgDurationMs(Double value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, Optional.ofNullable(value), this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with totalTokens set.
+   * @param value the new totalTokens
+   * @return the copy
+   */
+  public EvalSuiteResponse withTotalTokens(Long value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, Optional.ofNullable(value), this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with totalCostUsd set.
+   * @param value the new totalCostUsd
+   * @return the copy
+   */
+  public EvalSuiteResponse withTotalCostUsd(Double value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, Optional.ofNullable(value), this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with results set.
+   * @param value the new results
+   * @return the copy
+   */
+  public EvalSuiteResponse withResults(List<Map<String, JsonNode>> value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, Optional.ofNullable(value), this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with artifact set.
+   * @param value the new artifact
+   * @return the copy
+   */
+  public EvalSuiteResponse withArtifact(Map<String, JsonNode> value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, Optional.ofNullable(value), this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with runId set.
+   * @param value the new runId
+   * @return the copy
+   */
+  public EvalSuiteResponse withRunId(String value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, Optional.ofNullable(value), this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with artifactVersion set.
+   * @param value the new artifactVersion
+   * @return the copy
+   */
+  public EvalSuiteResponse withArtifactVersion(JsonNode value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, Optional.ofNullable(value), this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with inputSha256 set.
+   * @param value the new inputSha256
+   * @return the copy
+   */
+  public EvalSuiteResponse withInputSha256(String value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, Optional.ofNullable(value), this.reportSha256, this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with reportSha256 set.
+   * @param value the new reportSha256
+   * @return the copy
+   */
+  public EvalSuiteResponse withReportSha256(String value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, Optional.ofNullable(value), this.sourceCases, this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with sourceCases set.
+   * @param value the new sourceCases
+   * @return the copy
+   */
+  public EvalSuiteResponse withSourceCases(List<Map<String, JsonNode>> value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, Optional.ofNullable(value), this.aggregate, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with aggregate set.
+   * @param value the new aggregate
+   * @return the copy
+   */
+  public EvalSuiteResponse withAggregate(Map<String, JsonNode> value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, Optional.ofNullable(value), this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteResponse with cases set.
+   * @param value the new cases
+   * @return the copy
+   */
+  public EvalSuiteResponse withCases(List<EvalSuiteResponseCasesItem> value) {
+    return new EvalSuiteResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd, this.results, this.artifact, this.runId, this.artifactVersion, this.inputSha256, this.reportSha256, this.sourceCases, this.aggregate, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalSuiteResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "total", value.total(), Json::integer);

@@ -21,6 +21,15 @@ public record DataBlobMetadataResponse(Optional<DataBlobMetadataResponseMetadata
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobMetadataResponse with metadata set. null when the reference is unknown.
+   * @param value the new metadata
+   * @return the copy
+   */
+  public DataBlobMetadataResponse withMetadata(DataBlobMetadataResponseMetadata value) {
+    return new DataBlobMetadataResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobMetadataResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "metadata", value.metadata(), DataBlobMetadataResponseMetadata::encode);

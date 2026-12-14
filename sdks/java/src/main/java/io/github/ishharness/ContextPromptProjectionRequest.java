@@ -20,6 +20,15 @@ public record ContextPromptProjectionRequest(Optional<JsonNode> value) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ContextPromptProjectionRequest with value set.
+   * @param value the new value
+   * @return the copy
+   */
+  public ContextPromptProjectionRequest withValue(JsonNode value) {
+    return new ContextPromptProjectionRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextPromptProjectionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "value", value.value(), Json::same);

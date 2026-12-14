@@ -23,6 +23,24 @@ public record McpTransportReadResourceRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportReadResourceRequest with handle set. An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpTransportReadResourceRequest withHandle(String value) {
+    return new McpTransportReadResourceRequest(Optional.ofNullable(value), this.uri);
+  }
+
+  /**
+   * A copy of this McpTransportReadResourceRequest with uri set.
+   * @param value the new uri
+   * @return the copy
+   */
+  public McpTransportReadResourceRequest withUri(String value) {
+    return new McpTransportReadResourceRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportReadResourceRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -25,6 +25,33 @@ public record WorkflowPositionsNextRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this WorkflowPositionsNextRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowPositionsNextRequest withHandle(String value) {
+    return new WorkflowPositionsNextRequest(Optional.ofNullable(value), this.stepName, this.extra);
+  }
+
+  /**
+   * A copy of this WorkflowPositionsNextRequest with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public WorkflowPositionsNextRequest withStepName(String value) {
+    return new WorkflowPositionsNextRequest(this.handle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this WorkflowPositionsNextRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public WorkflowPositionsNextRequest withExtra(Map<String, JsonNode> value) {
+    return new WorkflowPositionsNextRequest(this.handle, this.stepName, value);
+  }
+
   static JsonNode encode(WorkflowPositionsNextRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

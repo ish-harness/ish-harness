@@ -24,6 +24,42 @@ public record SkillsRegisterRequest(Optional<String> handle, Optional<String> na
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsRegisterRequest with handle set. Handle returned by the matching create operation.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsRegisterRequest withHandle(String value) {
+    return new SkillsRegisterRequest(Optional.ofNullable(value), this.name, this.description, this.content);
+  }
+
+  /**
+   * A copy of this SkillsRegisterRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public SkillsRegisterRequest withName(String value) {
+    return new SkillsRegisterRequest(this.handle, Optional.ofNullable(value), this.description, this.content);
+  }
+
+  /**
+   * A copy of this SkillsRegisterRequest with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public SkillsRegisterRequest withDescription(String value) {
+    return new SkillsRegisterRequest(this.handle, this.name, Optional.ofNullable(value), this.content);
+  }
+
+  /**
+   * A copy of this SkillsRegisterRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public SkillsRegisterRequest withContent(String value) {
+    return new SkillsRegisterRequest(this.handle, this.name, this.description, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsRegisterRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

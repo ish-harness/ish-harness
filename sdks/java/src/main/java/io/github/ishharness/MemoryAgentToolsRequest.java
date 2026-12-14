@@ -20,6 +20,15 @@ public record MemoryAgentToolsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this MemoryAgentToolsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MemoryAgentToolsRequest withHandle(String value) {
+    return new MemoryAgentToolsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MemoryAgentToolsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

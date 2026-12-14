@@ -23,6 +23,15 @@ public record PersistenceTelemetryResponse(Map<String, JsonNode> extra) {
     this(Map.of());
   }
 
+  /**
+   * A copy of this PersistenceTelemetryResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PersistenceTelemetryResponse withExtra(Map<String, JsonNode> value) {
+    return new PersistenceTelemetryResponse(value);
+  }
+
   static JsonNode encode(PersistenceTelemetryResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

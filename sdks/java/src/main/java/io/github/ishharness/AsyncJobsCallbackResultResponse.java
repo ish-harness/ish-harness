@@ -22,6 +22,15 @@ public record AsyncJobsCallbackResultResponse(Boolean updated, AsyncJobsCallback
     this(updated, status, Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsCallbackResultResponse with job set.
+   * @param value the new job
+   * @return the copy
+   */
+  public AsyncJobsCallbackResultResponse withJob(Map<String, JsonNode> value) {
+    return new AsyncJobsCallbackResultResponse(this.updated, this.status, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsCallbackResultResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "updated", value.updated(), Json::bool);

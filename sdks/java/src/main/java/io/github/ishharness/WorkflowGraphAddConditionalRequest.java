@@ -27,6 +27,42 @@ public record WorkflowGraphAddConditionalRequest(Optional<String> handle, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphAddConditionalRequest with handle set. workflow_graph handle of workflow.graph.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowGraphAddConditionalRequest withHandle(String value) {
+    return new WorkflowGraphAddConditionalRequest(Optional.ofNullable(value), this.from, this.branches, this.default_);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddConditionalRequest with from set. Source node id.
+   * @param value the new from
+   * @return the copy
+   */
+  public WorkflowGraphAddConditionalRequest withFrom(String value) {
+    return new WorkflowGraphAddConditionalRequest(this.handle, Optional.ofNullable(value), this.branches, this.default_);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddConditionalRequest with branches set. First matching branch wins; replaces the source's earlier conditional edges.
+   * @param value the new branches
+   * @return the copy
+   */
+  public WorkflowGraphAddConditionalRequest withBranches(List<ConditionalBranch> value) {
+    return new WorkflowGraphAddConditionalRequest(this.handle, this.from, Optional.ofNullable(value), this.default_);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddConditionalRequest with default_ set. Target when no branch matches.
+   * @param value the new default_
+   * @return the copy
+   */
+  public WorkflowGraphAddConditionalRequest withDefault(String value) {
+    return new WorkflowGraphAddConditionalRequest(this.handle, this.from, this.branches, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphAddConditionalRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -20,6 +20,15 @@ public record PermissionsDescribeRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PermissionsDescribeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PermissionsDescribeRequest withHandle(String value) {
+    return new PermissionsDescribeRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PermissionsDescribeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

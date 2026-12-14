@@ -23,6 +23,33 @@ public record SandboxGlobRequest(Optional<String> handle, Optional<String> patte
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxGlobRequest with handle set. Sandbox handle from sandbox.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxGlobRequest withHandle(String value) {
+    return new SandboxGlobRequest(Optional.ofNullable(value), this.pattern, this.path);
+  }
+
+  /**
+   * A copy of this SandboxGlobRequest with pattern set.
+   * @param value the new pattern
+   * @return the copy
+   */
+  public SandboxGlobRequest withPattern(String value) {
+    return new SandboxGlobRequest(this.handle, Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this SandboxGlobRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SandboxGlobRequest withPath(String value) {
+    return new SandboxGlobRequest(this.handle, this.pattern, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxGlobRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

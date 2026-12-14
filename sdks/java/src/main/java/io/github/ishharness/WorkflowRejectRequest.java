@@ -23,6 +23,33 @@ public record WorkflowRejectRequest(Optional<String> handle, Optional<String> sn
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowRejectRequest with handle set. Persistence handle (workflow WAL)
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowRejectRequest withHandle(String value) {
+    return new WorkflowRejectRequest(Optional.ofNullable(value), this.snapshotId, this.feedback);
+  }
+
+  /**
+   * A copy of this WorkflowRejectRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public WorkflowRejectRequest withSnapshotId(String value) {
+    return new WorkflowRejectRequest(this.handle, Optional.ofNullable(value), this.feedback);
+  }
+
+  /**
+   * A copy of this WorkflowRejectRequest with feedback set.
+   * @param value the new feedback
+   * @return the copy
+   */
+  public WorkflowRejectRequest withFeedback(String value) {
+    return new WorkflowRejectRequest(this.handle, this.snapshotId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowRejectRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

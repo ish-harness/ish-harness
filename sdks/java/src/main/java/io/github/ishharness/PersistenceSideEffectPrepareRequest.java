@@ -21,6 +21,24 @@ public record PersistenceSideEffectPrepareRequest(Optional<String> handle, Optio
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSideEffectPrepareRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSideEffectPrepareRequest withHandle(String value) {
+    return new PersistenceSideEffectPrepareRequest(Optional.ofNullable(value), this.intent);
+  }
+
+  /**
+   * A copy of this PersistenceSideEffectPrepareRequest with intent set.
+   * @param value the new intent
+   * @return the copy
+   */
+  public PersistenceSideEffectPrepareRequest withIntent(Map<String, JsonNode> value) {
+    return new PersistenceSideEffectPrepareRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSideEffectPrepareRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

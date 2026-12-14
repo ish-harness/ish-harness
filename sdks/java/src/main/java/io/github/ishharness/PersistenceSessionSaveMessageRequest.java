@@ -32,6 +32,87 @@ public record PersistenceSessionSaveMessageRequest(Optional<String> handle, Opti
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSessionSaveMessageRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSessionSaveMessageRequest withHandle(String value) {
+    return new PersistenceSessionSaveMessageRequest(Optional.ofNullable(value), this.sessionId, this.role, this.content, this.toolCalls, this.toolCallId, this.name, this.createdAt, this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionSaveMessageRequest with sessionId set.
+   * @param value the new sessionId
+   * @return the copy
+   */
+  public PersistenceSessionSaveMessageRequest withSessionId(String value) {
+    return new PersistenceSessionSaveMessageRequest(this.handle, Optional.ofNullable(value), this.role, this.content, this.toolCalls, this.toolCallId, this.name, this.createdAt, this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionSaveMessageRequest with role set.
+   * @param value the new role
+   * @return the copy
+   */
+  public PersistenceSessionSaveMessageRequest withRole(String value) {
+    return new PersistenceSessionSaveMessageRequest(this.handle, this.sessionId, Optional.ofNullable(value), this.content, this.toolCalls, this.toolCallId, this.name, this.createdAt, this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionSaveMessageRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public PersistenceSessionSaveMessageRequest withContent(String value) {
+    return new PersistenceSessionSaveMessageRequest(this.handle, this.sessionId, this.role, Optional.ofNullable(value), this.toolCalls, this.toolCallId, this.name, this.createdAt, this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionSaveMessageRequest with toolCalls set. Any JSON value, stored JSON-encoded
+   * @param value the new toolCalls
+   * @return the copy
+   */
+  public PersistenceSessionSaveMessageRequest withToolCalls(JsonNode value) {
+    return new PersistenceSessionSaveMessageRequest(this.handle, this.sessionId, this.role, this.content, Optional.ofNullable(value), this.toolCallId, this.name, this.createdAt, this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionSaveMessageRequest with toolCallId set.
+   * @param value the new toolCallId
+   * @return the copy
+   */
+  public PersistenceSessionSaveMessageRequest withToolCallId(String value) {
+    return new PersistenceSessionSaveMessageRequest(this.handle, this.sessionId, this.role, this.content, this.toolCalls, Optional.ofNullable(value), this.name, this.createdAt, this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionSaveMessageRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public PersistenceSessionSaveMessageRequest withName(String value) {
+    return new PersistenceSessionSaveMessageRequest(this.handle, this.sessionId, this.role, this.content, this.toolCalls, this.toolCallId, Optional.ofNullable(value), this.createdAt, this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionSaveMessageRequest with createdAt set. Unix seconds; defaults to now
+   * @param value the new createdAt
+   * @return the copy
+   */
+  public PersistenceSessionSaveMessageRequest withCreatedAt(Double value) {
+    return new PersistenceSessionSaveMessageRequest(this.handle, this.sessionId, this.role, this.content, this.toolCalls, this.toolCallId, this.name, Optional.ofNullable(value), this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionSaveMessageRequest with toolCallsText set. Stored verbatim instead of the JSON encoding of tool_calls (non-JSON text and exact formatting survive); mutually exclusive with tool_calls
+   * @param value the new toolCallsText
+   * @return the copy
+   */
+  public PersistenceSessionSaveMessageRequest withToolCallsText(String value) {
+    return new PersistenceSessionSaveMessageRequest(this.handle, this.sessionId, this.role, this.content, this.toolCalls, this.toolCallId, this.name, this.createdAt, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSessionSaveMessageRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

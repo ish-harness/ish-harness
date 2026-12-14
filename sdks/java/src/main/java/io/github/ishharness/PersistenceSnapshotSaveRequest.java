@@ -28,6 +28,51 @@ public record PersistenceSnapshotSaveRequest(Optional<String> handle, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSnapshotSaveRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveRequest withHandle(String value) {
+    return new PersistenceSnapshotSaveRequest(Optional.ofNullable(value), this.snapshotId, this.payload, this.updatedAt, this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveRequest withSnapshotId(String value) {
+    return new PersistenceSnapshotSaveRequest(this.handle, Optional.ofNullable(value), this.payload, this.updatedAt, this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveRequest with payload set. The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with invalid_type.
+   * @param value the new payload
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveRequest withPayload(JsonNode value) {
+    return new PersistenceSnapshotSaveRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.updatedAt, this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveRequest with updatedAt set. Unix seconds; defaults to now
+   * @param value the new updatedAt
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveRequest withUpdatedAt(Double value) {
+    return new PersistenceSnapshotSaveRequest(this.handle, this.snapshotId, this.payload, Optional.ofNullable(value), this.payloadText);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotSaveRequest with payloadText set. Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
+   * @param value the new payloadText
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveRequest withPayloadText(String value) {
+    return new PersistenceSnapshotSaveRequest(this.handle, this.snapshotId, this.payload, this.updatedAt, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSnapshotSaveRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

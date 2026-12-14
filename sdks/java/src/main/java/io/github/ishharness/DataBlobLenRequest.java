@@ -20,6 +20,15 @@ public record DataBlobLenRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobLenRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobLenRequest withHandle(String value) {
+    return new DataBlobLenRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobLenRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

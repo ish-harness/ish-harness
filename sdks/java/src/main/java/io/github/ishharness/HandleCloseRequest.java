@@ -22,6 +22,15 @@ public record HandleCloseRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this HandleCloseRequest with handle set. Any registry handle.
+   * @param value the new handle
+   * @return the copy
+   */
+  public HandleCloseRequest withHandle(String value) {
+    return new HandleCloseRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HandleCloseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

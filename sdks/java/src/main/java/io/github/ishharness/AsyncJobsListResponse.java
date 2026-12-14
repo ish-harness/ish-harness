@@ -24,6 +24,15 @@ public record AsyncJobsListResponse(List<AsyncJobsListResponseJobsItem> jobs, Ma
     this(jobs, Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobsListResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobsListResponse withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobsListResponse(this.jobs, value);
+  }
+
   static JsonNode encode(AsyncJobsListResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "jobs", value.jobs(), Json.listOf(AsyncJobsListResponseJobsItem::encode));

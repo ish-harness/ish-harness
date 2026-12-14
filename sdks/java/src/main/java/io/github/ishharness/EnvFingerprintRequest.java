@@ -21,6 +21,24 @@ public record EnvFingerprintRequest(Optional<String> baseDir, Optional<Long> max
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EnvFingerprintRequest with baseDir set.
+   * @param value the new baseDir
+   * @return the copy
+   */
+  public EnvFingerprintRequest withBaseDir(String value) {
+    return new EnvFingerprintRequest(Optional.ofNullable(value), this.maxFiles);
+  }
+
+  /**
+   * A copy of this EnvFingerprintRequest with maxFiles set.
+   * @param value the new maxFiles
+   * @return the copy
+   */
+  public EnvFingerprintRequest withMaxFiles(Long value) {
+    return new EnvFingerprintRequest(this.baseDir, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EnvFingerprintRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "base_dir", value.baseDir(), Json::str);

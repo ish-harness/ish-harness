@@ -25,6 +25,51 @@ public record SubagentGuardCheckRequest(Optional<String> targetAgent, Optional<L
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentGuardCheckRequest with targetAgent set.
+   * @param value the new targetAgent
+   * @return the copy
+   */
+  public SubagentGuardCheckRequest withTargetAgent(String value) {
+    return new SubagentGuardCheckRequest(Optional.ofNullable(value), this.depth, this.chain, this.maxDepth, this.enforce);
+  }
+
+  /**
+   * A copy of this SubagentGuardCheckRequest with depth set.
+   * @param value the new depth
+   * @return the copy
+   */
+  public SubagentGuardCheckRequest withDepth(Long value) {
+    return new SubagentGuardCheckRequest(this.targetAgent, Optional.ofNullable(value), this.chain, this.maxDepth, this.enforce);
+  }
+
+  /**
+   * A copy of this SubagentGuardCheckRequest with chain set.
+   * @param value the new chain
+   * @return the copy
+   */
+  public SubagentGuardCheckRequest withChain(List<String> value) {
+    return new SubagentGuardCheckRequest(this.targetAgent, this.depth, Optional.ofNullable(value), this.maxDepth, this.enforce);
+  }
+
+  /**
+   * A copy of this SubagentGuardCheckRequest with maxDepth set.
+   * @param value the new maxDepth
+   * @return the copy
+   */
+  public SubagentGuardCheckRequest withMaxDepth(Long value) {
+    return new SubagentGuardCheckRequest(this.targetAgent, this.depth, this.chain, Optional.ofNullable(value), this.enforce);
+  }
+
+  /**
+   * A copy of this SubagentGuardCheckRequest with enforce set. When true a refused delegation fails the call with code subagent_cycle or subagent_depth_exceeded and Rust's text, as agent.run reports it; default false (the decision is returned).
+   * @param value the new enforce
+   * @return the copy
+   */
+  public SubagentGuardCheckRequest withEnforce(Boolean value) {
+    return new SubagentGuardCheckRequest(this.targetAgent, this.depth, this.chain, this.maxDepth, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentGuardCheckRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "target_agent", value.targetAgent(), Json::str);

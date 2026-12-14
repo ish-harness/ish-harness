@@ -21,6 +21,24 @@ public record DataBlobDeleteRequest(Optional<String> handle, Optional<String> re
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobDeleteRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobDeleteRequest withHandle(String value) {
+    return new DataBlobDeleteRequest(Optional.ofNullable(value), this.reference);
+  }
+
+  /**
+   * A copy of this DataBlobDeleteRequest with reference set.
+   * @param value the new reference
+   * @return the copy
+   */
+  public DataBlobDeleteRequest withReference(String value) {
+    return new DataBlobDeleteRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobDeleteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -25,6 +25,33 @@ public record WorkflowGraphAddParallelRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphAddParallelRequest with handle set. workflow_graph handle of workflow.graph.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowGraphAddParallelRequest withHandle(String value) {
+    return new WorkflowGraphAddParallelRequest(Optional.ofNullable(value), this.from, this.targets);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddParallelRequest with from set. Source node id.
+   * @param value the new from
+   * @return the copy
+   */
+  public WorkflowGraphAddParallelRequest withFrom(String value) {
+    return new WorkflowGraphAddParallelRequest(this.handle, Optional.ofNullable(value), this.targets);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddParallelRequest with targets set. The fan-out targets; replaces the source's earlier parallel edges.
+   * @param value the new targets
+   * @return the copy
+   */
+  public WorkflowGraphAddParallelRequest withTargets(List<String> value) {
+    return new WorkflowGraphAddParallelRequest(this.handle, this.from, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphAddParallelRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

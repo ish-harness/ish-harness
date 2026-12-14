@@ -22,6 +22,24 @@ public record SkillsRemoveRequest(Optional<String> handle, Optional<String> name
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsRemoveRequest with handle set. Handle returned by the matching create operation.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsRemoveRequest withHandle(String value) {
+    return new SkillsRemoveRequest(Optional.ofNullable(value), this.name);
+  }
+
+  /**
+   * A copy of this SkillsRemoveRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public SkillsRemoveRequest withName(String value) {
+    return new SkillsRemoveRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsRemoveRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

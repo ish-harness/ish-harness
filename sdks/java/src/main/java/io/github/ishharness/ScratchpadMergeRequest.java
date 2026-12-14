@@ -27,6 +27,42 @@ public record ScratchpadMergeRequest(Optional<String> handle, Optional<String> n
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ScratchpadMergeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ScratchpadMergeRequest withHandle(String value) {
+    return new ScratchpadMergeRequest(Optional.ofNullable(value), this.nodeId, this.entries, this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadMergeRequest with nodeId set. Node id of entries that carry none; defaults to the scratchpad's own node id.
+   * @param value the new nodeId
+   * @return the copy
+   */
+  public ScratchpadMergeRequest withNodeId(String value) {
+    return new ScratchpadMergeRequest(this.handle, Optional.ofNullable(value), this.entries, this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadMergeRequest with entries set.
+   * @param value the new entries
+   * @return the copy
+   */
+  public ScratchpadMergeRequest withEntries(Map<String, JsonNode> value) {
+    return new ScratchpadMergeRequest(this.handle, this.nodeId, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadMergeRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ScratchpadMergeRequest withExtra(Map<String, JsonNode> value) {
+    return new ScratchpadMergeRequest(this.handle, this.nodeId, this.entries, value);
+  }
+
   static JsonNode encode(ScratchpadMergeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

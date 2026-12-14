@@ -33,6 +33,87 @@ public record EvalRunRecordCaseRequest(Optional<Boolean> startTimer, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalRunRecordCaseRequest with startTimer set. When true, start a Rust monotonic timer and return an opaque timer_handle for a later record_case call.
+   * @param value the new startTimer
+   * @return the copy
+   */
+  public EvalRunRecordCaseRequest withStartTimer(Boolean value) {
+    return new EvalRunRecordCaseRequest(Optional.ofNullable(value), this.timerHandle, this.case_, this.agentResult, this.durationMs, this.result, this.runHandle, this.assignmentId, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseRequest with timerHandle set. Consumes a timer created by this operation and uses its measured elapsed time as the case duration.
+   * @param value the new timerHandle
+   * @return the copy
+   */
+  public EvalRunRecordCaseRequest withTimerHandle(String value) {
+    return new EvalRunRecordCaseRequest(this.startTimer, Optional.ofNullable(value), this.case_, this.agentResult, this.durationMs, this.result, this.runHandle, this.assignmentId, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseRequest with case_ set.
+   * @param value the new case_
+   * @return the copy
+   */
+  public EvalRunRecordCaseRequest withCase(Map<String, JsonNode> value) {
+    return new EvalRunRecordCaseRequest(this.startTimer, this.timerHandle, Optional.ofNullable(value), this.agentResult, this.durationMs, this.result, this.runHandle, this.assignmentId, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseRequest with agentResult set.
+   * @param value the new agentResult
+   * @return the copy
+   */
+  public EvalRunRecordCaseRequest withAgentResult(Map<String, JsonNode> value) {
+    return new EvalRunRecordCaseRequest(this.startTimer, this.timerHandle, this.case_, Optional.ofNullable(value), this.durationMs, this.result, this.runHandle, this.assignmentId, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseRequest with durationMs set.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public EvalRunRecordCaseRequest withDurationMs(Double value) {
+    return new EvalRunRecordCaseRequest(this.startTimer, this.timerHandle, this.case_, this.agentResult, Optional.ofNullable(value), this.result, this.runHandle, this.assignmentId, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseRequest with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public EvalRunRecordCaseRequest withResult(Map<String, JsonNode> value) {
+    return new EvalRunRecordCaseRequest(this.startTimer, this.timerHandle, this.case_, this.agentResult, this.durationMs, Optional.ofNullable(value), this.runHandle, this.assignmentId, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseRequest with runHandle set.
+   * @param value the new runHandle
+   * @return the copy
+   */
+  public EvalRunRecordCaseRequest withRunHandle(String value) {
+    return new EvalRunRecordCaseRequest(this.startTimer, this.timerHandle, this.case_, this.agentResult, this.durationMs, this.result, Optional.ofNullable(value), this.assignmentId, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseRequest with assignmentId set.
+   * @param value the new assignmentId
+   * @return the copy
+   */
+  public EvalRunRecordCaseRequest withAssignmentId(String value) {
+    return new EvalRunRecordCaseRequest(this.startTimer, this.timerHandle, this.case_, this.agentResult, this.durationMs, this.result, this.runHandle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunRecordCaseRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalRunRecordCaseRequest withExtra(Map<String, JsonNode> value) {
+    return new EvalRunRecordCaseRequest(this.startTimer, this.timerHandle, this.case_, this.agentResult, this.durationMs, this.result, this.runHandle, this.assignmentId, value);
+  }
+
   static JsonNode encode(EvalRunRecordCaseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "start_timer", value.startTimer(), Json::bool);

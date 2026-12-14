@@ -24,6 +24,24 @@ public record ToolFromDescriptorsRequestDescriptorsItem(Optional<String> name, M
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ToolFromDescriptorsRequestDescriptorsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolFromDescriptorsRequestDescriptorsItem withName(String value) {
+    return new ToolFromDescriptorsRequestDescriptorsItem(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ToolFromDescriptorsRequestDescriptorsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ToolFromDescriptorsRequestDescriptorsItem withExtra(Map<String, JsonNode> value) {
+    return new ToolFromDescriptorsRequestDescriptorsItem(this.name, value);
+  }
+
   static JsonNode encode(ToolFromDescriptorsRequestDescriptorsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

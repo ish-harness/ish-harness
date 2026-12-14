@@ -22,6 +22,15 @@ public record ConditionAll(Optional<List<Condition>> all) implements Condition {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ConditionAll with all set.
+   * @param value the new all
+   * @return the copy
+   */
+  public ConditionAll withAll(List<Condition> value) {
+    return new ConditionAll(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ConditionAll value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "all", value.all(), Json.listOf(Unions::encodeCondition));

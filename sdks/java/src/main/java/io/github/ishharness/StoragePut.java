@@ -27,6 +27,42 @@ public record StoragePut(Optional<String> op, Optional<String> collection, Optio
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this StoragePut with op set.
+   * @param value the new op
+   * @return the copy
+   */
+  public StoragePut withOp(String value) {
+    return new StoragePut(Optional.ofNullable(value), this.collection, this.key, this.record);
+  }
+
+  /**
+   * A copy of this StoragePut with collection set.
+   * @param value the new collection
+   * @return the copy
+   */
+  public StoragePut withCollection(String value) {
+    return new StoragePut(this.op, Optional.ofNullable(value), this.key, this.record);
+  }
+
+  /**
+   * A copy of this StoragePut with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public StoragePut withKey(String value) {
+    return new StoragePut(this.op, this.collection, Optional.ofNullable(value), this.record);
+  }
+
+  /**
+   * A copy of this StoragePut with record set. Flat JSON record. Rust-owned records carry an integer revision used by put_if.
+   * @param value the new record
+   * @return the copy
+   */
+  public StoragePut withRecord(Map<String, JsonNode> value) {
+    return new StoragePut(this.op, this.collection, this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StoragePut value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), Json::str);

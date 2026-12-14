@@ -21,6 +21,15 @@ public record TraceContextParseHeadersRequest(Optional<Map<String, JsonNode>> tr
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this TraceContextParseHeadersRequest with traceContext set. Header-shaped context: traceparent and optional tracestate; other keys are rejected.
+   * @param value the new traceContext
+   * @return the copy
+   */
+  public TraceContextParseHeadersRequest withTraceContext(Map<String, JsonNode> value) {
+    return new TraceContextParseHeadersRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(TraceContextParseHeadersRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "trace_context", value.traceContext(), Json.mapOf(Json::same));

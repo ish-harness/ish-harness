@@ -25,6 +25,33 @@ public record EventsMailboxPopResponseMessage(Long seq, EventsMailboxPopResponse
     this(seq, class_, Optional.empty(), Optional.empty(), sizeBytes, Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMailboxPopResponseMessage with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsMailboxPopResponseMessage withTopic(String value) {
+    return new EventsMailboxPopResponseMessage(this.seq, this.class_, Optional.ofNullable(value), this.payload, this.sizeBytes, this.timestamp);
+  }
+
+  /**
+   * A copy of this EventsMailboxPopResponseMessage with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public EventsMailboxPopResponseMessage withPayload(String value) {
+    return new EventsMailboxPopResponseMessage(this.seq, this.class_, this.topic, Optional.ofNullable(value), this.sizeBytes, this.timestamp);
+  }
+
+  /**
+   * A copy of this EventsMailboxPopResponseMessage with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public EventsMailboxPopResponseMessage withTimestamp(Double value) {
+    return new EventsMailboxPopResponseMessage(this.seq, this.class_, this.topic, this.payload, this.sizeBytes, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMailboxPopResponseMessage value) {
     ObjectNode object = Json.object();
     Json.put(object, "seq", value.seq(), Json::integer);

@@ -24,6 +24,15 @@ public record DataObjectLenResponse(Long count, Map<String, JsonNode> extra) {
     this(count, Map.of());
   }
 
+  /**
+   * A copy of this DataObjectLenResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataObjectLenResponse withExtra(Map<String, JsonNode> value) {
+    return new DataObjectLenResponse(this.count, value);
+  }
+
   static JsonNode encode(DataObjectLenResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "count", value.count(), Json::integer);

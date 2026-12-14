@@ -27,6 +27,15 @@ public record PersistenceWorkflowStepsResponseExecutionClaimsItem(String workflo
     this(workflowId, stepName, stepKey, status, input, output, Optional.empty(), updatedAt);
   }
 
+  /**
+   * A copy of this PersistenceWorkflowStepsResponseExecutionClaimsItem with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public PersistenceWorkflowStepsResponseExecutionClaimsItem withError(String value) {
+    return new PersistenceWorkflowStepsResponseExecutionClaimsItem(this.workflowId, this.stepName, this.stepKey, this.status, this.input, this.output, Optional.ofNullable(value), this.updatedAt);
+  }
+
   static JsonNode encode(PersistenceWorkflowStepsResponseExecutionClaimsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "workflow_id", value.workflowId(), Json::str);

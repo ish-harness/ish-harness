@@ -20,6 +20,15 @@ public record ServerStreamPlanRequest(Optional<ServerStreamPlanRequestFormat> fo
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ServerStreamPlanRequest with format set.
+   * @param value the new format
+   * @return the copy
+   */
+  public ServerStreamPlanRequest withFormat(ServerStreamPlanRequestFormat value) {
+    return new ServerStreamPlanRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ServerStreamPlanRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "format", value.format(), ServerStreamPlanRequestFormat::encode);

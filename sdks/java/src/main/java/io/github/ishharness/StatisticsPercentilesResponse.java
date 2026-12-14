@@ -27,6 +27,15 @@ public record StatisticsPercentilesResponse(Long count, Double p50, Double p95, 
     this(count, p50, p95, p99, Map.of());
   }
 
+  /**
+   * A copy of this StatisticsPercentilesResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public StatisticsPercentilesResponse withExtra(Map<String, JsonNode> value) {
+    return new StatisticsPercentilesResponse(this.count, this.p50, this.p95, this.p99, value);
+  }
+
   static JsonNode encode(StatisticsPercentilesResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "count", value.count(), Json::integer);

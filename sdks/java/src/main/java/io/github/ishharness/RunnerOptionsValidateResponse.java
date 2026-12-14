@@ -21,6 +21,15 @@ public record RunnerOptionsValidateResponse(Boolean valid, Optional<Long> worker
     this(valid, Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerOptionsValidateResponse with workerId set.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public RunnerOptionsValidateResponse withWorkerId(Long value) {
+    return new RunnerOptionsValidateResponse(this.valid, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerOptionsValidateResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "valid", value.valid(), Json::bool);

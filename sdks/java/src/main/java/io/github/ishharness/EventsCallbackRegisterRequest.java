@@ -23,6 +23,42 @@ public record EventsCallbackRegisterRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsCallbackRegisterRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsCallbackRegisterRequest withHandle(String value) {
+    return new EventsCallbackRegisterRequest(Optional.ofNullable(value), this.callbackId, this.pattern, this.handlerLabel);
+  }
+
+  /**
+   * A copy of this EventsCallbackRegisterRequest with callbackId set.
+   * @param value the new callbackId
+   * @return the copy
+   */
+  public EventsCallbackRegisterRequest withCallbackId(String value) {
+    return new EventsCallbackRegisterRequest(this.handle, Optional.ofNullable(value), this.pattern, this.handlerLabel);
+  }
+
+  /**
+   * A copy of this EventsCallbackRegisterRequest with pattern set.
+   * @param value the new pattern
+   * @return the copy
+   */
+  public EventsCallbackRegisterRequest withPattern(String value) {
+    return new EventsCallbackRegisterRequest(this.handle, this.callbackId, Optional.ofNullable(value), this.handlerLabel);
+  }
+
+  /**
+   * A copy of this EventsCallbackRegisterRequest with handlerLabel set.
+   * @param value the new handlerLabel
+   * @return the copy
+   */
+  public EventsCallbackRegisterRequest withHandlerLabel(String value) {
+    return new EventsCallbackRegisterRequest(this.handle, this.callbackId, this.pattern, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsCallbackRegisterRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

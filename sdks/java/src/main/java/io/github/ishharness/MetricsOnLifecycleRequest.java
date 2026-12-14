@@ -21,6 +21,24 @@ public record MetricsOnLifecycleRequest(Optional<String> handle, Optional<Map<St
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this MetricsOnLifecycleRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MetricsOnLifecycleRequest withHandle(String value) {
+    return new MetricsOnLifecycleRequest(Optional.ofNullable(value), this.request);
+  }
+
+  /**
+   * A copy of this MetricsOnLifecycleRequest with request set.
+   * @param value the new request
+   * @return the copy
+   */
+  public MetricsOnLifecycleRequest withRequest(Map<String, JsonNode> value) {
+    return new MetricsOnLifecycleRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MetricsOnLifecycleRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

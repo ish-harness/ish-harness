@@ -21,6 +21,24 @@ public record PromptAssembleRequestContextProjectionsItem(Optional<String> key, 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PromptAssembleRequestContextProjectionsItem with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public PromptAssembleRequestContextProjectionsItem withKey(String value) {
+    return new PromptAssembleRequestContextProjectionsItem(Optional.ofNullable(value), this.value);
+  }
+
+  /**
+   * A copy of this PromptAssembleRequestContextProjectionsItem with value set.
+   * @param value the new value
+   * @return the copy
+   */
+  public PromptAssembleRequestContextProjectionsItem withValue(String value) {
+    return new PromptAssembleRequestContextProjectionsItem(this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PromptAssembleRequestContextProjectionsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "key", value.key(), Json::str);

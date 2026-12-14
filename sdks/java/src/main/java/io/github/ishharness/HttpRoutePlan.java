@@ -27,6 +27,69 @@ public record HttpRoutePlan(ServerRouteResponseAction action, Optional<String> p
     this(action, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HttpRoutePlan with prompt set.
+   * @param value the new prompt
+   * @return the copy
+   */
+  public HttpRoutePlan withPrompt(String value) {
+    return new HttpRoutePlan(this.action, Optional.ofNullable(value), this.ndjson, this.topic, this.snapshotId, this.approved, this.feedback, this.path);
+  }
+
+  /**
+   * A copy of this HttpRoutePlan with ndjson set.
+   * @param value the new ndjson
+   * @return the copy
+   */
+  public HttpRoutePlan withNdjson(Boolean value) {
+    return new HttpRoutePlan(this.action, this.prompt, Optional.ofNullable(value), this.topic, this.snapshotId, this.approved, this.feedback, this.path);
+  }
+
+  /**
+   * A copy of this HttpRoutePlan with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public HttpRoutePlan withTopic(String value) {
+    return new HttpRoutePlan(this.action, this.prompt, this.ndjson, Optional.ofNullable(value), this.snapshotId, this.approved, this.feedback, this.path);
+  }
+
+  /**
+   * A copy of this HttpRoutePlan with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public HttpRoutePlan withSnapshotId(String value) {
+    return new HttpRoutePlan(this.action, this.prompt, this.ndjson, this.topic, Optional.ofNullable(value), this.approved, this.feedback, this.path);
+  }
+
+  /**
+   * A copy of this HttpRoutePlan with approved set.
+   * @param value the new approved
+   * @return the copy
+   */
+  public HttpRoutePlan withApproved(Boolean value) {
+    return new HttpRoutePlan(this.action, this.prompt, this.ndjson, this.topic, this.snapshotId, Optional.ofNullable(value), this.feedback, this.path);
+  }
+
+  /**
+   * A copy of this HttpRoutePlan with feedback set.
+   * @param value the new feedback
+   * @return the copy
+   */
+  public HttpRoutePlan withFeedback(JsonNode value) {
+    return new HttpRoutePlan(this.action, this.prompt, this.ndjson, this.topic, this.snapshotId, this.approved, Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this HttpRoutePlan with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public HttpRoutePlan withPath(String value) {
+    return new HttpRoutePlan(this.action, this.prompt, this.ndjson, this.topic, this.snapshotId, this.approved, this.feedback, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HttpRoutePlan value) {
     ObjectNode object = Json.object();
     Json.put(object, "action", value.action(), ServerRouteResponseAction::encode);

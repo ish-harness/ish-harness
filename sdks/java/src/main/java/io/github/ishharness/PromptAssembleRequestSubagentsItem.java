@@ -21,6 +21,24 @@ public record PromptAssembleRequestSubagentsItem(Optional<String> name, Optional
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PromptAssembleRequestSubagentsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public PromptAssembleRequestSubagentsItem withName(String value) {
+    return new PromptAssembleRequestSubagentsItem(Optional.ofNullable(value), this.description);
+  }
+
+  /**
+   * A copy of this PromptAssembleRequestSubagentsItem with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public PromptAssembleRequestSubagentsItem withDescription(String value) {
+    return new PromptAssembleRequestSubagentsItem(this.name, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PromptAssembleRequestSubagentsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

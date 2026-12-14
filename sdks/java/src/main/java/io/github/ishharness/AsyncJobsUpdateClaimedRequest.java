@@ -24,6 +24,51 @@ public record AsyncJobsUpdateClaimedRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsUpdateClaimedRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsUpdateClaimedRequest withHandle(String value) {
+    return new AsyncJobsUpdateClaimedRequest(Optional.ofNullable(value), this.jobId, this.workerId, this.claimToken, this.message);
+  }
+
+  /**
+   * A copy of this AsyncJobsUpdateClaimedRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsUpdateClaimedRequest withJobId(String value) {
+    return new AsyncJobsUpdateClaimedRequest(this.handle, Optional.ofNullable(value), this.workerId, this.claimToken, this.message);
+  }
+
+  /**
+   * A copy of this AsyncJobsUpdateClaimedRequest with workerId set.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public AsyncJobsUpdateClaimedRequest withWorkerId(String value) {
+    return new AsyncJobsUpdateClaimedRequest(this.handle, this.jobId, Optional.ofNullable(value), this.claimToken, this.message);
+  }
+
+  /**
+   * A copy of this AsyncJobsUpdateClaimedRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public AsyncJobsUpdateClaimedRequest withClaimToken(String value) {
+    return new AsyncJobsUpdateClaimedRequest(this.handle, this.jobId, this.workerId, Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this AsyncJobsUpdateClaimedRequest with message set.
+   * @param value the new message
+   * @return the copy
+   */
+  public AsyncJobsUpdateClaimedRequest withMessage(String value) {
+    return new AsyncJobsUpdateClaimedRequest(this.handle, this.jobId, this.workerId, this.claimToken, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsUpdateClaimedRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -22,4 +22,40 @@ public record DecisionsClientOptions(Optional<String> provider, Optional<String>
   public DecisionsClientOptions() {
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
+
+  /**
+   * A copy of this DecisionsClientOptions with provider set.
+   * @param value the new provider
+   * @return the copy
+   */
+  public DecisionsClientOptions withProvider(String value) {
+    return new DecisionsClientOptions(Optional.ofNullable(value), this.model, this.baseUrl, this.apiKey);
+  }
+
+  /**
+   * A copy of this DecisionsClientOptions with model set.
+   * @param value the new model
+   * @return the copy
+   */
+  public DecisionsClientOptions withModel(String value) {
+    return new DecisionsClientOptions(this.provider, Optional.ofNullable(value), this.baseUrl, this.apiKey);
+  }
+
+  /**
+   * A copy of this DecisionsClientOptions with baseUrl set.
+   * @param value the new baseUrl
+   * @return the copy
+   */
+  public DecisionsClientOptions withBaseUrl(String value) {
+    return new DecisionsClientOptions(this.provider, this.model, Optional.ofNullable(value), this.apiKey);
+  }
+
+  /**
+   * A copy of this DecisionsClientOptions with apiKey set.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public DecisionsClientOptions withApiKey(String value) {
+    return new DecisionsClientOptions(this.provider, this.model, this.baseUrl, Optional.ofNullable(value));
+  }
 }

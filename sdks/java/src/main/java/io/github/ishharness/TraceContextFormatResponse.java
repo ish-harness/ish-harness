@@ -24,6 +24,15 @@ public record TraceContextFormatResponse(String traceparent, Map<String, JsonNod
     this(traceparent, Map.of());
   }
 
+  /**
+   * A copy of this TraceContextFormatResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public TraceContextFormatResponse withExtra(Map<String, JsonNode> value) {
+    return new TraceContextFormatResponse(this.traceparent, value);
+  }
+
   static JsonNode encode(TraceContextFormatResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "traceparent", value.traceparent(), Json::str);

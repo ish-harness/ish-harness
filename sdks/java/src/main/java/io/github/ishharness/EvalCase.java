@@ -31,6 +31,105 @@ public record EvalCase(Optional<String> input, Optional<String> id, Optional<Lis
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalCase with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public EvalCase withInput(String value) {
+    return new EvalCase(Optional.ofNullable(value), this.id, this.expectedTools, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.maxTurns, this.maxTokens, this.expectedOutputSchema, this.expectedToolSequence, this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public EvalCase withId(String value) {
+    return new EvalCase(this.input, Optional.ofNullable(value), this.expectedTools, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.maxTurns, this.maxTokens, this.expectedOutputSchema, this.expectedToolSequence, this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with expectedTools set.
+   * @param value the new expectedTools
+   * @return the copy
+   */
+  public EvalCase withExpectedTools(List<String> value) {
+    return new EvalCase(this.input, this.id, Optional.ofNullable(value), this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.maxTurns, this.maxTokens, this.expectedOutputSchema, this.expectedToolSequence, this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with forbiddenTools set.
+   * @param value the new forbiddenTools
+   * @return the copy
+   */
+  public EvalCase withForbiddenTools(List<String> value) {
+    return new EvalCase(this.input, this.id, this.expectedTools, Optional.ofNullable(value), this.expectedOutputContains, this.expectedRegex, this.maxTurns, this.maxTokens, this.expectedOutputSchema, this.expectedToolSequence, this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with expectedOutputContains set.
+   * @param value the new expectedOutputContains
+   * @return the copy
+   */
+  public EvalCase withExpectedOutputContains(String value) {
+    return new EvalCase(this.input, this.id, this.expectedTools, this.forbiddenTools, Optional.ofNullable(value), this.expectedRegex, this.maxTurns, this.maxTokens, this.expectedOutputSchema, this.expectedToolSequence, this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with expectedRegex set.
+   * @param value the new expectedRegex
+   * @return the copy
+   */
+  public EvalCase withExpectedRegex(String value) {
+    return new EvalCase(this.input, this.id, this.expectedTools, this.forbiddenTools, this.expectedOutputContains, Optional.ofNullable(value), this.maxTurns, this.maxTokens, this.expectedOutputSchema, this.expectedToolSequence, this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with maxTurns set.
+   * @param value the new maxTurns
+   * @return the copy
+   */
+  public EvalCase withMaxTurns(Long value) {
+    return new EvalCase(this.input, this.id, this.expectedTools, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, Optional.ofNullable(value), this.maxTokens, this.expectedOutputSchema, this.expectedToolSequence, this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with maxTokens set.
+   * @param value the new maxTokens
+   * @return the copy
+   */
+  public EvalCase withMaxTokens(Long value) {
+    return new EvalCase(this.input, this.id, this.expectedTools, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.maxTurns, Optional.ofNullable(value), this.expectedOutputSchema, this.expectedToolSequence, this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with expectedOutputSchema set.
+   * @param value the new expectedOutputSchema
+   * @return the copy
+   */
+  public EvalCase withExpectedOutputSchema(Map<String, JsonNode> value) {
+    return new EvalCase(this.input, this.id, this.expectedTools, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.maxTurns, this.maxTokens, Optional.ofNullable(value), this.expectedToolSequence, this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with expectedToolSequence set.
+   * @param value the new expectedToolSequence
+   * @return the copy
+   */
+  public EvalCase withExpectedToolSequence(List<String> value) {
+    return new EvalCase(this.input, this.id, this.expectedTools, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.maxTurns, this.maxTokens, this.expectedOutputSchema, Optional.ofNullable(value), this.expectedToolCalls);
+  }
+
+  /**
+   * A copy of this EvalCase with expectedToolCalls set.
+   * @param value the new expectedToolCalls
+   * @return the copy
+   */
+  public EvalCase withExpectedToolCalls(List<Map<String, JsonNode>> value) {
+    return new EvalCase(this.input, this.id, this.expectedTools, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.maxTurns, this.maxTokens, this.expectedOutputSchema, this.expectedToolSequence, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalCase value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "input", value.input(), Json::str);

@@ -25,6 +25,33 @@ public record ScratchpadGetRequest(Optional<String> handle, Optional<String> key
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ScratchpadGetRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ScratchpadGetRequest withHandle(String value) {
+    return new ScratchpadGetRequest(Optional.ofNullable(value), this.key, this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadGetRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ScratchpadGetRequest withKey(String value) {
+    return new ScratchpadGetRequest(this.handle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadGetRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ScratchpadGetRequest withExtra(Map<String, JsonNode> value) {
+    return new ScratchpadGetRequest(this.handle, this.key, value);
+  }
+
   static JsonNode encode(ScratchpadGetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

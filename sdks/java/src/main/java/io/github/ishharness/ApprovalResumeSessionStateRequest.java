@@ -20,6 +20,15 @@ public record ApprovalResumeSessionStateRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeSessionStateRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeSessionStateRequest withHandle(String value) {
+    return new ApprovalResumeSessionStateRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeSessionStateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

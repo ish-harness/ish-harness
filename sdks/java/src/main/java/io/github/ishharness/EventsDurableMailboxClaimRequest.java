@@ -21,6 +21,24 @@ public record EventsDurableMailboxClaimRequest(Optional<String> handle, Optional
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsDurableMailboxClaimRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsDurableMailboxClaimRequest withHandle(String value) {
+    return new EventsDurableMailboxClaimRequest(Optional.ofNullable(value), this.leaseSeconds);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxClaimRequest with leaseSeconds set.
+   * @param value the new leaseSeconds
+   * @return the copy
+   */
+  public EventsDurableMailboxClaimRequest withLeaseSeconds(Double value) {
+    return new EventsDurableMailboxClaimRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsDurableMailboxClaimRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

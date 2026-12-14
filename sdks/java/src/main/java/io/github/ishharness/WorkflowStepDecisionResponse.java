@@ -28,6 +28,33 @@ public record WorkflowStepDecisionResponse(WorkflowStepDecisionResponseDecision 
     this(decision, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this WorkflowStepDecisionResponse with output set. Stored output (present only for replay)
+   * @param value the new output
+   * @return the copy
+   */
+  public WorkflowStepDecisionResponse withOutput(JsonNode value) {
+    return new WorkflowStepDecisionResponse(this.decision, Optional.ofNullable(value), this.status, this.extra);
+  }
+
+  /**
+   * A copy of this WorkflowStepDecisionResponse with status set. Present only for unresolved
+   * @param value the new status
+   * @return the copy
+   */
+  public WorkflowStepDecisionResponse withStatus(String value) {
+    return new WorkflowStepDecisionResponse(this.decision, this.output, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this WorkflowStepDecisionResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public WorkflowStepDecisionResponse withExtra(Map<String, JsonNode> value) {
+    return new WorkflowStepDecisionResponse(this.decision, this.output, this.status, value);
+  }
+
   static JsonNode encode(WorkflowStepDecisionResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "decision", value.decision(), WorkflowStepDecisionResponseDecision::encode);

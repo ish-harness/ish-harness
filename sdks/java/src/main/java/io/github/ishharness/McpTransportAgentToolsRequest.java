@@ -22,6 +22,15 @@ public record McpTransportAgentToolsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportAgentToolsRequest with handle set. An MCP transport handle from mcp.transport.start_stdio or mcp.transport.start_http.
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpTransportAgentToolsRequest withHandle(String value) {
+    return new McpTransportAgentToolsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportAgentToolsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

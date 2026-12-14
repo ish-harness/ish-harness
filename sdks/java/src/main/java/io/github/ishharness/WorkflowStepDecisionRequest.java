@@ -28,6 +28,51 @@ public record WorkflowStepDecisionRequest(Optional<String> status, Optional<Json
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowStepDecisionRequest with status set. Stored step status (completed, approved, running, uncertain, interrupted, ...)
+   * @param value the new status
+   * @return the copy
+   */
+  public WorkflowStepDecisionRequest withStatus(String value) {
+    return new WorkflowStepDecisionRequest(Optional.ofNullable(value), this.input, this.storedInput, this.storedOutput, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowStepDecisionRequest with input set. Current step input
+   * @param value the new input
+   * @return the copy
+   */
+  public WorkflowStepDecisionRequest withInput(JsonNode value) {
+    return new WorkflowStepDecisionRequest(this.status, Optional.ofNullable(value), this.storedInput, this.storedOutput, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowStepDecisionRequest with storedInput set. Stored step input
+   * @param value the new storedInput
+   * @return the copy
+   */
+  public WorkflowStepDecisionRequest withStoredInput(JsonNode value) {
+    return new WorkflowStepDecisionRequest(this.status, this.input, Optional.ofNullable(value), this.storedOutput, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowStepDecisionRequest with storedOutput set. Stored step output
+   * @param value the new storedOutput
+   * @return the copy
+   */
+  public WorkflowStepDecisionRequest withStoredOutput(JsonNode value) {
+    return new WorkflowStepDecisionRequest(this.status, this.input, this.storedInput, Optional.ofNullable(value), this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowStepDecisionRequest with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public WorkflowStepDecisionRequest withRequiresApproval(Boolean value) {
+    return new WorkflowStepDecisionRequest(this.status, this.input, this.storedInput, this.storedOutput, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowStepDecisionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "status", value.status(), Json::str);

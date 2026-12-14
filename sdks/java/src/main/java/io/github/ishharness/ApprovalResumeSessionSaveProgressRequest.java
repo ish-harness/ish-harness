@@ -21,6 +21,24 @@ public record ApprovalResumeSessionSaveProgressRequest(Optional<String> handle, 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeSessionSaveProgressRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeSessionSaveProgressRequest withHandle(String value) {
+    return new ApprovalResumeSessionSaveProgressRequest(Optional.ofNullable(value), this.history);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionSaveProgressRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public ApprovalResumeSessionSaveProgressRequest withHistory(List<Map<String, JsonNode>> value) {
+    return new ApprovalResumeSessionSaveProgressRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeSessionSaveProgressRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -24,6 +24,42 @@ public record Skill(Optional<String> name, Optional<String> description, Optiona
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this Skill with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public Skill withName(String value) {
+    return new Skill(Optional.ofNullable(value), this.description, this.content, this.directory);
+  }
+
+  /**
+   * A copy of this Skill with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public Skill withDescription(String value) {
+    return new Skill(this.name, Optional.ofNullable(value), this.content, this.directory);
+  }
+
+  /**
+   * A copy of this Skill with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public Skill withContent(String value) {
+    return new Skill(this.name, this.description, Optional.ofNullable(value), this.directory);
+  }
+
+  /**
+   * A copy of this Skill with directory set.
+   * @param value the new directory
+   * @return the copy
+   */
+  public Skill withDirectory(String value) {
+    return new Skill(this.name, this.description, this.content, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(Skill value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

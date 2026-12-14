@@ -23,6 +23,42 @@ public record EvalRunSaveClaimedRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalRunSaveClaimedRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EvalRunSaveClaimedRequest withHandle(String value) {
+    return new EvalRunSaveClaimedRequest(Optional.ofNullable(value), this.runId, this.artifactJson, this.createdAt);
+  }
+
+  /**
+   * A copy of this EvalRunSaveClaimedRequest with runId set.
+   * @param value the new runId
+   * @return the copy
+   */
+  public EvalRunSaveClaimedRequest withRunId(String value) {
+    return new EvalRunSaveClaimedRequest(this.handle, Optional.ofNullable(value), this.artifactJson, this.createdAt);
+  }
+
+  /**
+   * A copy of this EvalRunSaveClaimedRequest with artifactJson set.
+   * @param value the new artifactJson
+   * @return the copy
+   */
+  public EvalRunSaveClaimedRequest withArtifactJson(String value) {
+    return new EvalRunSaveClaimedRequest(this.handle, this.runId, Optional.ofNullable(value), this.createdAt);
+  }
+
+  /**
+   * A copy of this EvalRunSaveClaimedRequest with createdAt set.
+   * @param value the new createdAt
+   * @return the copy
+   */
+  public EvalRunSaveClaimedRequest withCreatedAt(Double value) {
+    return new EvalRunSaveClaimedRequest(this.handle, this.runId, this.artifactJson, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalRunSaveClaimedRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -24,6 +24,24 @@ public record HttpServerStopRequest(Optional<String> handle, Optional<Long> time
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HttpServerStopRequest with handle set. Server handle from ish_ffi_http_server_open.
+   * @param value the new handle
+   * @return the copy
+   */
+  public HttpServerStopRequest withHandle(String value) {
+    return new HttpServerStopRequest(Optional.ofNullable(value), this.timeoutMs);
+  }
+
+  /**
+   * A copy of this HttpServerStopRequest with timeoutMs set. How long open requests may finish; their handlers are cancelled at once.
+   * @param value the new timeoutMs
+   * @return the copy
+   */
+  public HttpServerStopRequest withTimeoutMs(Long value) {
+    return new HttpServerStopRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HttpServerStopRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

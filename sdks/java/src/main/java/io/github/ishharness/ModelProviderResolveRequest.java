@@ -22,6 +22,33 @@ public record ModelProviderResolveRequest(Optional<String> model, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ModelProviderResolveRequest with model set.
+   * @param value the new model
+   * @return the copy
+   */
+  public ModelProviderResolveRequest withModel(String value) {
+    return new ModelProviderResolveRequest(Optional.ofNullable(value), this.baseUrl, this.provider);
+  }
+
+  /**
+   * A copy of this ModelProviderResolveRequest with baseUrl set.
+   * @param value the new baseUrl
+   * @return the copy
+   */
+  public ModelProviderResolveRequest withBaseUrl(String value) {
+    return new ModelProviderResolveRequest(this.model, Optional.ofNullable(value), this.provider);
+  }
+
+  /**
+   * A copy of this ModelProviderResolveRequest with provider set.
+   * @param value the new provider
+   * @return the copy
+   */
+  public ModelProviderResolveRequest withProvider(String value) {
+    return new ModelProviderResolveRequest(this.model, this.baseUrl, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelProviderResolveRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "model", value.model(), Json::str);

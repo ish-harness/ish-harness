@@ -40,6 +40,105 @@ public record ServerValidateBindRequest(Optional<String> host, Optional<Boolean>
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ServerValidateBindRequest with host set.
+   * @param value the new host
+   * @return the copy
+   */
+  public ServerValidateBindRequest withHost(String value) {
+    return new ServerValidateBindRequest(Optional.ofNullable(value), this.hasAuthToken, this.requestTimeoutSeconds, this.port, this.maxBodyBytes, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with hasAuthToken set.
+   * @param value the new hasAuthToken
+   * @return the copy
+   */
+  public ServerValidateBindRequest withHasAuthToken(Boolean value) {
+    return new ServerValidateBindRequest(this.host, Optional.ofNullable(value), this.requestTimeoutSeconds, this.port, this.maxBodyBytes, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with requestTimeoutSeconds set. Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1 seconds to 0.1.
+   * @param value the new requestTimeoutSeconds
+   * @return the copy
+   */
+  public ServerValidateBindRequest withRequestTimeoutSeconds(Double value) {
+    return new ServerValidateBindRequest(this.host, this.hasAuthToken, Optional.ofNullable(value), this.port, this.maxBodyBytes, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with port set. Port the host intends to bind (0 asks the OS for a free port).
+   * @param value the new port
+   * @return the copy
+   */
+  public ServerValidateBindRequest withPort(Long value) {
+    return new ServerValidateBindRequest(this.host, this.hasAuthToken, this.requestTimeoutSeconds, Optional.ofNullable(value), this.maxBodyBytes, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with maxBodyBytes set. Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid.
+   * @param value the new maxBodyBytes
+   * @return the copy
+   */
+  public ServerValidateBindRequest withMaxBodyBytes(Long value) {
+    return new ServerValidateBindRequest(this.host, this.hasAuthToken, this.requestTimeoutSeconds, this.port, Optional.ofNullable(value), this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with publicBaseUrl set. Empty string is the same as omitted.
+   * @param value the new publicBaseUrl
+   * @return the copy
+   */
+  public ServerValidateBindRequest withPublicBaseUrl(String value) {
+    return new ServerValidateBindRequest(this.host, this.hasAuthToken, this.requestTimeoutSeconds, this.port, this.maxBodyBytes, Optional.ofNullable(value), this.webhookUrl, this.webhookTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with webhookUrl set. Empty string is the same as omitted.
+   * @param value the new webhookUrl
+   * @return the copy
+   */
+  public ServerValidateBindRequest withWebhookUrl(String value) {
+    return new ServerValidateBindRequest(this.host, this.hasAuthToken, this.requestTimeoutSeconds, this.port, this.maxBodyBytes, this.publicBaseUrl, Optional.ofNullable(value), this.webhookTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with webhookTimeoutSeconds set.
+   * @param value the new webhookTimeoutSeconds
+   * @return the copy
+   */
+  public ServerValidateBindRequest withWebhookTimeoutSeconds(Double value) {
+    return new ServerValidateBindRequest(this.host, this.hasAuthToken, this.requestTimeoutSeconds, this.port, this.maxBodyBytes, this.publicBaseUrl, this.webhookUrl, Optional.ofNullable(value), this.handlerTimeoutMs, this.keepaliveSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with handlerTimeoutMs set. Hard per-request handler timeout in milliseconds; 0 means none. Omitted or null: the default handler deadline (the request timeout) applies instead.
+   * @param value the new handlerTimeoutMs
+   * @return the copy
+   */
+  public ServerValidateBindRequest withHandlerTimeoutMs(Long value) {
+    return new ServerValidateBindRequest(this.host, this.hasAuthToken, this.requestTimeoutSeconds, this.port, this.maxBodyBytes, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, Optional.ofNullable(value), this.keepaliveSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with keepaliveSeconds set. SSE keepalive interval of the events route; null or 0 selects 15.
+   * @param value the new keepaliveSeconds
+   * @return the copy
+   */
+  public ServerValidateBindRequest withKeepaliveSeconds(Double value) {
+    return new ServerValidateBindRequest(this.host, this.hasAuthToken, this.requestTimeoutSeconds, this.port, this.maxBodyBytes, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.handlerTimeoutMs, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateBindRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ServerValidateBindRequest withExtra(Map<String, JsonNode> value) {
+    return new ServerValidateBindRequest(this.host, this.hasAuthToken, this.requestTimeoutSeconds, this.port, this.maxBodyBytes, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, value);
+  }
+
   static JsonNode encode(ServerValidateBindRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "host", value.host(), Json::str);

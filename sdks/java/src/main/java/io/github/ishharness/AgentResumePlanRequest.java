@@ -22,6 +22,33 @@ public record AgentResumePlanRequest(Optional<Map<String, JsonNode>> snapshot, O
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentResumePlanRequest with snapshot set.
+   * @param value the new snapshot
+   * @return the copy
+   */
+  public AgentResumePlanRequest withSnapshot(Map<String, JsonNode> value) {
+    return new AgentResumePlanRequest(Optional.ofNullable(value), this.approved, this.feedback);
+  }
+
+  /**
+   * A copy of this AgentResumePlanRequest with approved set.
+   * @param value the new approved
+   * @return the copy
+   */
+  public AgentResumePlanRequest withApproved(Boolean value) {
+    return new AgentResumePlanRequest(this.snapshot, Optional.ofNullable(value), this.feedback);
+  }
+
+  /**
+   * A copy of this AgentResumePlanRequest with feedback set.
+   * @param value the new feedback
+   * @return the copy
+   */
+  public AgentResumePlanRequest withFeedback(String value) {
+    return new AgentResumePlanRequest(this.snapshot, this.approved, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentResumePlanRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "snapshot", value.snapshot(), Json.mapOf(Json::same));

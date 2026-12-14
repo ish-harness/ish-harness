@@ -23,6 +23,42 @@ public record ApprovalResumeFinishRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeFinishRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeFinishRequest withHandle(String value) {
+    return new ApprovalResumeFinishRequest(Optional.ofNullable(value), this.snapshotId, this.claimToken, this.status);
+  }
+
+  /**
+   * A copy of this ApprovalResumeFinishRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalResumeFinishRequest withSnapshotId(String value) {
+    return new ApprovalResumeFinishRequest(this.handle, Optional.ofNullable(value), this.claimToken, this.status);
+  }
+
+  /**
+   * A copy of this ApprovalResumeFinishRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public ApprovalResumeFinishRequest withClaimToken(String value) {
+    return new ApprovalResumeFinishRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.status);
+  }
+
+  /**
+   * A copy of this ApprovalResumeFinishRequest with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public ApprovalResumeFinishRequest withStatus(JsonNode value) {
+    return new ApprovalResumeFinishRequest(this.handle, this.snapshotId, this.claimToken, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeFinishRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

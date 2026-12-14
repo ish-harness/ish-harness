@@ -23,6 +23,24 @@ public record CallWithHandlersRequest(Optional<CallWithHandlersRequestOperation>
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this CallWithHandlersRequest with operation set. The operation to run. Its payload is the request schema of the same catalog operation (see `operations`).
+   * @param value the new operation
+   * @return the copy
+   */
+  public CallWithHandlersRequest withOperation(CallWithHandlersRequestOperation value) {
+    return new CallWithHandlersRequest(Optional.ofNullable(value), this.payload);
+  }
+
+  /**
+   * A copy of this CallWithHandlersRequest with payload set. The operation's request, exactly as for ish_ffi_call.
+   * @param value the new payload
+   * @return the copy
+   */
+  public CallWithHandlersRequest withPayload(Map<String, JsonNode> value) {
+    return new CallWithHandlersRequest(this.operation, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(CallWithHandlersRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "operation", value.operation(), CallWithHandlersRequestOperation::encode);

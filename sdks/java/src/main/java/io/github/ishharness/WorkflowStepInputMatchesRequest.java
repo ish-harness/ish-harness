@@ -21,6 +21,24 @@ public record WorkflowStepInputMatchesRequest(Optional<String> storedJson, Optio
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowStepInputMatchesRequest with storedJson set.
+   * @param value the new storedJson
+   * @return the copy
+   */
+  public WorkflowStepInputMatchesRequest withStoredJson(String value) {
+    return new WorkflowStepInputMatchesRequest(Optional.ofNullable(value), this.currentJson);
+  }
+
+  /**
+   * A copy of this WorkflowStepInputMatchesRequest with currentJson set.
+   * @param value the new currentJson
+   * @return the copy
+   */
+  public WorkflowStepInputMatchesRequest withCurrentJson(String value) {
+    return new WorkflowStepInputMatchesRequest(this.storedJson, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowStepInputMatchesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "stored_json", value.storedJson(), Json::str);

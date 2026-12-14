@@ -24,6 +24,24 @@ public record ScratchpadExportRequest(Optional<String> handle, Map<String, JsonN
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ScratchpadExportRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ScratchpadExportRequest withHandle(String value) {
+    return new ScratchpadExportRequest(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadExportRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ScratchpadExportRequest withExtra(Map<String, JsonNode> value) {
+    return new ScratchpadExportRequest(this.handle, value);
+  }
+
   static JsonNode encode(ScratchpadExportRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

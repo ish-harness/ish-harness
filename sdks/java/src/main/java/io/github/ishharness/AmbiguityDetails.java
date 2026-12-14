@@ -32,6 +32,60 @@ public record AmbiguityDetails(Optional<String> kind, Optional<String> resolutio
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AmbiguityDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public AmbiguityDetails withKind(String value) {
+    return new AmbiguityDetails(Optional.ofNullable(value), this.resolution, this.reference, this.sources, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this AmbiguityDetails with resolution set. The `resolution` detail.
+   * @param value the new resolution
+   * @return the copy
+   */
+  public AmbiguityDetails withResolution(String value) {
+    return new AmbiguityDetails(this.kind, Optional.ofNullable(value), this.reference, this.sources, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this AmbiguityDetails with reference set. The `reference` detail.
+   * @param value the new reference
+   * @return the copy
+   */
+  public AmbiguityDetails withReference(String value) {
+    return new AmbiguityDetails(this.kind, this.resolution, Optional.ofNullable(value), this.sources, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this AmbiguityDetails with sources set. The `sources` detail.
+   * @param value the new sources
+   * @return the copy
+   */
+  public AmbiguityDetails withSources(List<JsonNode> value) {
+    return new AmbiguityDetails(this.kind, this.resolution, this.reference, Optional.ofNullable(value), this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this AmbiguityDetails with errorClass set. The `error_class` detail.
+   * @param value the new errorClass
+   * @return the copy
+   */
+  public AmbiguityDetails withErrorClass(String value) {
+    return new AmbiguityDetails(this.kind, this.resolution, this.reference, this.sources, Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this AmbiguityDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public AmbiguityDetails withMessage(String value) {
+    return new AmbiguityDetails(this.kind, this.resolution, this.reference, this.sources, this.errorClass, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AmbiguityDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

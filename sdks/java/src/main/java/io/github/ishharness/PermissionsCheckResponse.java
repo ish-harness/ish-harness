@@ -26,6 +26,24 @@ public record PermissionsCheckResponse(Boolean allowed, String operation, String
     this(allowed, operation, targetPath, source, Optional.empty(), Optional.empty(), reason);
   }
 
+  /**
+   * A copy of this PermissionsCheckResponse with matchedRuleIndex set.
+   * @param value the new matchedRuleIndex
+   * @return the copy
+   */
+  public PermissionsCheckResponse withMatchedRuleIndex(Long value) {
+    return new PermissionsCheckResponse(this.allowed, this.operation, this.targetPath, this.source, Optional.ofNullable(value), this.matchedPattern, this.reason);
+  }
+
+  /**
+   * A copy of this PermissionsCheckResponse with matchedPattern set.
+   * @param value the new matchedPattern
+   * @return the copy
+   */
+  public PermissionsCheckResponse withMatchedPattern(String value) {
+    return new PermissionsCheckResponse(this.allowed, this.operation, this.targetPath, this.source, this.matchedRuleIndex, Optional.ofNullable(value), this.reason);
+  }
+
   static JsonNode encode(PermissionsCheckResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "allowed", value.allowed(), Json::bool);

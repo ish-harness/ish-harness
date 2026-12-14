@@ -23,6 +23,24 @@ public record AgentsMdCreateRequest(Optional<String> path, Optional<String> file
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentsMdCreateRequest with path set. AGENTS.md file path.
+   * @param value the new path
+   * @return the copy
+   */
+  public AgentsMdCreateRequest withPath(String value) {
+    return new AgentsMdCreateRequest(Optional.ofNullable(value), this.filePath);
+  }
+
+  /**
+   * A copy of this AgentsMdCreateRequest with filePath set. Alternative alias for path.
+   * @param value the new filePath
+   * @return the copy
+   */
+  public AgentsMdCreateRequest withFilePath(String value) {
+    return new AgentsMdCreateRequest(this.path, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentsMdCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "path", value.path(), Json::str);

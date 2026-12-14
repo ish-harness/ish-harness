@@ -25,6 +25,33 @@ public record StorageDelete(Optional<String> op, Optional<String> collection, Op
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this StorageDelete with op set.
+   * @param value the new op
+   * @return the copy
+   */
+  public StorageDelete withOp(String value) {
+    return new StorageDelete(Optional.ofNullable(value), this.collection, this.key);
+  }
+
+  /**
+   * A copy of this StorageDelete with collection set.
+   * @param value the new collection
+   * @return the copy
+   */
+  public StorageDelete withCollection(String value) {
+    return new StorageDelete(this.op, Optional.ofNullable(value), this.key);
+  }
+
+  /**
+   * A copy of this StorageDelete with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public StorageDelete withKey(String value) {
+    return new StorageDelete(this.op, this.collection, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StorageDelete value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), Json::str);

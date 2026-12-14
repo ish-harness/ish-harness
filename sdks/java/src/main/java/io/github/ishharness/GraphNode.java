@@ -34,6 +34,96 @@ public record GraphNode(Optional<String> id, Optional<GraphNodeKind> kind, Optio
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this GraphNode with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public GraphNode withId(String value) {
+    return new GraphNode(Optional.ofNullable(value), this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this GraphNode with kind set.
+   * @param value the new kind
+   * @return the copy
+   */
+  public GraphNode withKind(GraphNodeKind value) {
+    return new GraphNode(this.id, Optional.ofNullable(value), this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this GraphNode with handler set. Host handler name Rust calls for this node.
+   * @param value the new handler
+   * @return the copy
+   */
+  public GraphNode withHandler(String value) {
+    return new GraphNode(this.id, this.kind, Optional.ofNullable(value), this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this GraphNode with outputKey set. State key that receives a map_fan_out result.
+   * @param value the new outputKey
+   * @return the copy
+   */
+  public GraphNode withOutputKey(String value) {
+    return new GraphNode(this.id, this.kind, this.handler, Optional.ofNullable(value), this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this GraphNode with itemsPath set. Dotted state path of the items a map_fan_out node maps over.
+   * @param value the new itemsPath
+   * @return the copy
+   */
+  public GraphNode withItemsPath(String value) {
+    return new GraphNode(this.id, this.kind, this.handler, this.outputKey, Optional.ofNullable(value), this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this GraphNode with maxConcurrency set.
+   * @param value the new maxConcurrency
+   * @return the copy
+   */
+  public GraphNode withMaxConcurrency(Long value) {
+    return new GraphNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, Optional.ofNullable(value), this.maxVisits, this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this GraphNode with maxVisits set.
+   * @param value the new maxVisits
+   * @return the copy
+   */
+  public GraphNode withMaxVisits(Long value) {
+    return new GraphNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, Optional.ofNullable(value), this.requiresApproval, this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this GraphNode with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public GraphNode withRequiresApproval(Boolean value) {
+    return new GraphNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, Optional.ofNullable(value), this.compensate, this.join);
+  }
+
+  /**
+   * A copy of this GraphNode with compensate set. Handler name called to undo this node when compensate_on_failure is set.
+   * @param value the new compensate
+   * @return the copy
+   */
+  public GraphNode withCompensate(String value) {
+    return new GraphNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, Optional.ofNullable(value), this.join);
+  }
+
+  /**
+   * A copy of this GraphNode with join set. Marks the join node of a parallel fan-out.
+   * @param value the new join
+   * @return the copy
+   */
+  public GraphNode withJoin(Boolean value) {
+    return new GraphNode(this.id, this.kind, this.handler, this.outputKey, this.itemsPath, this.maxConcurrency, this.maxVisits, this.requiresApproval, this.compensate, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(GraphNode value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

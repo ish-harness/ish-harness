@@ -27,6 +27,60 @@ public record ServerStreamRecordRequest(Optional<ServerStreamRecordRequestFormat
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ServerStreamRecordRequest with format set.
+   * @param value the new format
+   * @return the copy
+   */
+  public ServerStreamRecordRequest withFormat(ServerStreamRecordRequestFormat value) {
+    return new ServerStreamRecordRequest(Optional.ofNullable(value), this.eventType, this.data, this.comment, this.eventSource, this.chunked);
+  }
+
+  /**
+   * A copy of this ServerStreamRecordRequest with eventType set.
+   * @param value the new eventType
+   * @return the copy
+   */
+  public ServerStreamRecordRequest withEventType(String value) {
+    return new ServerStreamRecordRequest(this.format, Optional.ofNullable(value), this.data, this.comment, this.eventSource, this.chunked);
+  }
+
+  /**
+   * A copy of this ServerStreamRecordRequest with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public ServerStreamRecordRequest withData(JsonNode value) {
+    return new ServerStreamRecordRequest(this.format, this.eventType, Optional.ofNullable(value), this.comment, this.eventSource, this.chunked);
+  }
+
+  /**
+   * A copy of this ServerStreamRecordRequest with comment set.
+   * @param value the new comment
+   * @return the copy
+   */
+  public ServerStreamRecordRequest withComment(String value) {
+    return new ServerStreamRecordRequest(this.format, this.eventType, this.data, Optional.ofNullable(value), this.eventSource, this.chunked);
+  }
+
+  /**
+   * A copy of this ServerStreamRecordRequest with eventSource set. Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.
+   * @param value the new eventSource
+   * @return the copy
+   */
+  public ServerStreamRecordRequest withEventSource(ServerStreamRecordRequestEventSource value) {
+    return new ServerStreamRecordRequest(this.format, this.eventType, this.data, this.comment, Optional.ofNullable(value), this.chunked);
+  }
+
+  /**
+   * A copy of this ServerStreamRecordRequest with chunked set. Return the record framed as one HTTP/1.1 transfer chunk (hexadecimal byte length, CRLF, record, CRLF), for a socket host writing a chunked NDJSON stream.
+   * @param value the new chunked
+   * @return the copy
+   */
+  public ServerStreamRecordRequest withChunked(Boolean value) {
+    return new ServerStreamRecordRequest(this.format, this.eventType, this.data, this.comment, this.eventSource, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ServerStreamRecordRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "format", value.format(), ServerStreamRecordRequestFormat::encode);

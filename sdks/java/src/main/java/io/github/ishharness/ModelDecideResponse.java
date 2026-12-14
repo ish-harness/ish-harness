@@ -29,6 +29,15 @@ public record ModelDecideResponse(String model, String provider, List<ModelDecid
     this(model, provider, answers, inputTokens, outputTokens, durationMs, Map.of());
   }
 
+  /**
+   * A copy of this ModelDecideResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ModelDecideResponse withExtra(Map<String, JsonNode> value) {
+    return new ModelDecideResponse(this.model, this.provider, this.answers, this.inputTokens, this.outputTokens, this.durationMs, value);
+  }
+
   static JsonNode encode(ModelDecideResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "model", value.model(), Json::str);

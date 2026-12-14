@@ -36,6 +36,78 @@ public record DataPlanePolicyViolationDetails(Optional<String> kind, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPlanePolicyViolationDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public DataPlanePolicyViolationDetails withKind(String value) {
+    return new DataPlanePolicyViolationDetails(Optional.ofNullable(value), this.access, this.callingAgent, this.targetTool, this.resource, this.handle, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this DataPlanePolicyViolationDetails with access set. The `access` detail.
+   * @param value the new access
+   * @return the copy
+   */
+  public DataPlanePolicyViolationDetails withAccess(String value) {
+    return new DataPlanePolicyViolationDetails(this.kind, Optional.ofNullable(value), this.callingAgent, this.targetTool, this.resource, this.handle, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this DataPlanePolicyViolationDetails with callingAgent set. The `calling_agent` detail.
+   * @param value the new callingAgent
+   * @return the copy
+   */
+  public DataPlanePolicyViolationDetails withCallingAgent(String value) {
+    return new DataPlanePolicyViolationDetails(this.kind, this.access, Optional.ofNullable(value), this.targetTool, this.resource, this.handle, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this DataPlanePolicyViolationDetails with targetTool set. The `target_tool` detail.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public DataPlanePolicyViolationDetails withTargetTool(String value) {
+    return new DataPlanePolicyViolationDetails(this.kind, this.access, this.callingAgent, Optional.ofNullable(value), this.resource, this.handle, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this DataPlanePolicyViolationDetails with resource set. The `resource` detail.
+   * @param value the new resource
+   * @return the copy
+   */
+  public DataPlanePolicyViolationDetails withResource(String value) {
+    return new DataPlanePolicyViolationDetails(this.kind, this.access, this.callingAgent, this.targetTool, Optional.ofNullable(value), this.handle, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this DataPlanePolicyViolationDetails with handle set. The `handle` detail.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataPlanePolicyViolationDetails withHandle(String value) {
+    return new DataPlanePolicyViolationDetails(this.kind, this.access, this.callingAgent, this.targetTool, this.resource, Optional.ofNullable(value), this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this DataPlanePolicyViolationDetails with errorClass set. The `error_class` detail.
+   * @param value the new errorClass
+   * @return the copy
+   */
+  public DataPlanePolicyViolationDetails withErrorClass(String value) {
+    return new DataPlanePolicyViolationDetails(this.kind, this.access, this.callingAgent, this.targetTool, this.resource, this.handle, Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this DataPlanePolicyViolationDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public DataPlanePolicyViolationDetails withMessage(String value) {
+    return new DataPlanePolicyViolationDetails(this.kind, this.access, this.callingAgent, this.targetTool, this.resource, this.handle, this.errorClass, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPlanePolicyViolationDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

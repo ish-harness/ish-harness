@@ -23,6 +23,33 @@ public record SkillsPromptRequest(Optional<String> handle, Optional<Long> maxIte
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsPromptRequest with handle set. Handle returned by the matching create operation.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsPromptRequest withHandle(String value) {
+    return new SkillsPromptRequest(Optional.ofNullable(value), this.maxItems, this.catalogFormat);
+  }
+
+  /**
+   * A copy of this SkillsPromptRequest with maxItems set.
+   * @param value the new maxItems
+   * @return the copy
+   */
+  public SkillsPromptRequest withMaxItems(Long value) {
+    return new SkillsPromptRequest(this.handle, Optional.ofNullable(value), this.catalogFormat);
+  }
+
+  /**
+   * A copy of this SkillsPromptRequest with catalogFormat set.
+   * @param value the new catalogFormat
+   * @return the copy
+   */
+  public SkillsPromptRequest withCatalogFormat(SkillsPromptRequestCatalogFormat value) {
+    return new SkillsPromptRequest(this.handle, this.maxItems, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsPromptRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

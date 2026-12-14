@@ -20,6 +20,15 @@ public record SkillsParseMarkdownRequest(Optional<String> content) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsParseMarkdownRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public SkillsParseMarkdownRequest withContent(String value) {
+    return new SkillsParseMarkdownRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsParseMarkdownRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "content", value.content(), Json::str);

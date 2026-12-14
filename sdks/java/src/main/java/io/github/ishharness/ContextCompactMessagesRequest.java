@@ -23,6 +23,42 @@ public record ContextCompactMessagesRequest(Optional<List<ContextCompactMessages
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextCompactMessagesRequest with messages set.
+   * @param value the new messages
+   * @return the copy
+   */
+  public ContextCompactMessagesRequest withMessages(List<ContextCompactMessagesRequestMessagesItem> value) {
+    return new ContextCompactMessagesRequest(Optional.ofNullable(value), this.maxMessages, this.keepFirst, this.keepLast);
+  }
+
+  /**
+   * A copy of this ContextCompactMessagesRequest with maxMessages set.
+   * @param value the new maxMessages
+   * @return the copy
+   */
+  public ContextCompactMessagesRequest withMaxMessages(Long value) {
+    return new ContextCompactMessagesRequest(this.messages, Optional.ofNullable(value), this.keepFirst, this.keepLast);
+  }
+
+  /**
+   * A copy of this ContextCompactMessagesRequest with keepFirst set.
+   * @param value the new keepFirst
+   * @return the copy
+   */
+  public ContextCompactMessagesRequest withKeepFirst(Long value) {
+    return new ContextCompactMessagesRequest(this.messages, this.maxMessages, Optional.ofNullable(value), this.keepLast);
+  }
+
+  /**
+   * A copy of this ContextCompactMessagesRequest with keepLast set.
+   * @param value the new keepLast
+   * @return the copy
+   */
+  public ContextCompactMessagesRequest withKeepLast(Long value) {
+    return new ContextCompactMessagesRequest(this.messages, this.maxMessages, this.keepFirst, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextCompactMessagesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "messages", value.messages(), Json.listOf(ContextCompactMessagesRequestMessagesItem::encode));

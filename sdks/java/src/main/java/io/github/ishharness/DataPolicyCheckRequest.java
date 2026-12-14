@@ -23,6 +23,42 @@ public record DataPolicyCheckRequest(Optional<String> handle, Optional<String> a
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicyCheckRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataPolicyCheckRequest withHandle(String value) {
+    return new DataPolicyCheckRequest(Optional.ofNullable(value), this.agentName, this.sourceTool, this.targetTool);
+  }
+
+  /**
+   * A copy of this DataPolicyCheckRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public DataPolicyCheckRequest withAgentName(String value) {
+    return new DataPolicyCheckRequest(this.handle, Optional.ofNullable(value), this.sourceTool, this.targetTool);
+  }
+
+  /**
+   * A copy of this DataPolicyCheckRequest with sourceTool set.
+   * @param value the new sourceTool
+   * @return the copy
+   */
+  public DataPolicyCheckRequest withSourceTool(String value) {
+    return new DataPolicyCheckRequest(this.handle, this.agentName, Optional.ofNullable(value), this.targetTool);
+  }
+
+  /**
+   * A copy of this DataPolicyCheckRequest with targetTool set.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public DataPolicyCheckRequest withTargetTool(String value) {
+    return new DataPolicyCheckRequest(this.handle, this.agentName, this.sourceTool, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicyCheckRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -22,6 +22,15 @@ public record McpTransportListPromptsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportListPromptsRequest with handle set. An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpTransportListPromptsRequest withHandle(String value) {
+    return new McpTransportListPromptsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportListPromptsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

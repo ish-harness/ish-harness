@@ -28,6 +28,87 @@ public record ApprovalResumePersistReapprovalRequest(Optional<String> handle, Op
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequest withHandle(String value) {
+    return new ApprovalResumePersistReapprovalRequest(Optional.ofNullable(value), this.previousSnapshotId, this.claimToken, this.snapshotId, this.traceId, this.history, this.action, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequest with previousSnapshotId set.
+   * @param value the new previousSnapshotId
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequest withPreviousSnapshotId(String value) {
+    return new ApprovalResumePersistReapprovalRequest(this.handle, Optional.ofNullable(value), this.claimToken, this.snapshotId, this.traceId, this.history, this.action, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequest withClaimToken(String value) {
+    return new ApprovalResumePersistReapprovalRequest(this.handle, this.previousSnapshotId, Optional.ofNullable(value), this.snapshotId, this.traceId, this.history, this.action, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequest withSnapshotId(String value) {
+    return new ApprovalResumePersistReapprovalRequest(this.handle, this.previousSnapshotId, this.claimToken, Optional.ofNullable(value), this.traceId, this.history, this.action, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequest with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequest withTraceId(String value) {
+    return new ApprovalResumePersistReapprovalRequest(this.handle, this.previousSnapshotId, this.claimToken, this.snapshotId, Optional.ofNullable(value), this.history, this.action, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequest withHistory(List<Map<String, JsonNode>> value) {
+    return new ApprovalResumePersistReapprovalRequest(this.handle, this.previousSnapshotId, this.claimToken, this.snapshotId, this.traceId, Optional.ofNullable(value), this.action, this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequest withAction(ApprovalResumePersistReapprovalRequestAction value) {
+    return new ApprovalResumePersistReapprovalRequest(this.handle, this.previousSnapshotId, this.claimToken, this.snapshotId, this.traceId, this.history, Optional.ofNullable(value), this.sourceData, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequest with sourceData set.
+   * @param value the new sourceData
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequest withSourceData(Map<String, JsonNode> value) {
+    return new ApprovalResumePersistReapprovalRequest(this.handle, this.previousSnapshotId, this.claimToken, this.snapshotId, this.traceId, this.history, this.action, Optional.ofNullable(value), this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this ApprovalResumePersistReapprovalRequest with inheritedSourceData set.
+   * @param value the new inheritedSourceData
+   * @return the copy
+   */
+  public ApprovalResumePersistReapprovalRequest withInheritedSourceData(Map<String, JsonNode> value) {
+    return new ApprovalResumePersistReapprovalRequest(this.handle, this.previousSnapshotId, this.claimToken, this.snapshotId, this.traceId, this.history, this.action, this.sourceData, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumePersistReapprovalRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

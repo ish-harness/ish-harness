@@ -29,6 +29,60 @@ public record ToolOperationRequestRequestTool(Optional<String> name, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ToolOperationRequestRequestTool with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolOperationRequestRequestTool withName(String value) {
+    return new ToolOperationRequestRequestTool(Optional.ofNullable(value), this.operation, this.basePayload, this.argumentsField, this.resultTextField, this.extra);
+  }
+
+  /**
+   * A copy of this ToolOperationRequestRequestTool with operation set.
+   * @param value the new operation
+   * @return the copy
+   */
+  public ToolOperationRequestRequestTool withOperation(String value) {
+    return new ToolOperationRequestRequestTool(this.name, Optional.ofNullable(value), this.basePayload, this.argumentsField, this.resultTextField, this.extra);
+  }
+
+  /**
+   * A copy of this ToolOperationRequestRequestTool with basePayload set.
+   * @param value the new basePayload
+   * @return the copy
+   */
+  public ToolOperationRequestRequestTool withBasePayload(Map<String, JsonNode> value) {
+    return new ToolOperationRequestRequestTool(this.name, this.operation, Optional.ofNullable(value), this.argumentsField, this.resultTextField, this.extra);
+  }
+
+  /**
+   * A copy of this ToolOperationRequestRequestTool with argumentsField set.
+   * @param value the new argumentsField
+   * @return the copy
+   */
+  public ToolOperationRequestRequestTool withArgumentsField(String value) {
+    return new ToolOperationRequestRequestTool(this.name, this.operation, this.basePayload, Optional.ofNullable(value), this.resultTextField, this.extra);
+  }
+
+  /**
+   * A copy of this ToolOperationRequestRequestTool with resultTextField set.
+   * @param value the new resultTextField
+   * @return the copy
+   */
+  public ToolOperationRequestRequestTool withResultTextField(String value) {
+    return new ToolOperationRequestRequestTool(this.name, this.operation, this.basePayload, this.argumentsField, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ToolOperationRequestRequestTool with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ToolOperationRequestRequestTool withExtra(Map<String, JsonNode> value) {
+    return new ToolOperationRequestRequestTool(this.name, this.operation, this.basePayload, this.argumentsField, this.resultTextField, value);
+  }
+
   static JsonNode encode(ToolOperationRequestRequestTool value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

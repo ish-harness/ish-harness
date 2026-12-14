@@ -32,6 +32,60 @@ public record MissingHandleDetails(Optional<String> kind, Optional<String> resol
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this MissingHandleDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public MissingHandleDetails withKind(String value) {
+    return new MissingHandleDetails(Optional.ofNullable(value), this.resolution, this.reference, this.targetTool, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this MissingHandleDetails with resolution set. The `resolution` detail.
+   * @param value the new resolution
+   * @return the copy
+   */
+  public MissingHandleDetails withResolution(String value) {
+    return new MissingHandleDetails(this.kind, Optional.ofNullable(value), this.reference, this.targetTool, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this MissingHandleDetails with reference set. The `reference` detail.
+   * @param value the new reference
+   * @return the copy
+   */
+  public MissingHandleDetails withReference(String value) {
+    return new MissingHandleDetails(this.kind, this.resolution, Optional.ofNullable(value), this.targetTool, this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this MissingHandleDetails with targetTool set. The `target_tool` detail.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public MissingHandleDetails withTargetTool(String value) {
+    return new MissingHandleDetails(this.kind, this.resolution, this.reference, Optional.ofNullable(value), this.errorClass, this.message);
+  }
+
+  /**
+   * A copy of this MissingHandleDetails with errorClass set. The `error_class` detail.
+   * @param value the new errorClass
+   * @return the copy
+   */
+  public MissingHandleDetails withErrorClass(String value) {
+    return new MissingHandleDetails(this.kind, this.resolution, this.reference, this.targetTool, Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this MissingHandleDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public MissingHandleDetails withMessage(String value) {
+    return new MissingHandleDetails(this.kind, this.resolution, this.reference, this.targetTool, this.errorClass, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MissingHandleDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

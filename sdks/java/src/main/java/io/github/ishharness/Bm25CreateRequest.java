@@ -21,6 +21,24 @@ public record Bm25CreateRequest(Optional<Double> k1, Optional<Double> b) {
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this Bm25CreateRequest with k1 set.
+   * @param value the new k1
+   * @return the copy
+   */
+  public Bm25CreateRequest withK1(Double value) {
+    return new Bm25CreateRequest(Optional.ofNullable(value), this.b);
+  }
+
+  /**
+   * A copy of this Bm25CreateRequest with b set.
+   * @param value the new b
+   * @return the copy
+   */
+  public Bm25CreateRequest withB(Double value) {
+    return new Bm25CreateRequest(this.k1, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(Bm25CreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "k1", value.k1(), Json::real);

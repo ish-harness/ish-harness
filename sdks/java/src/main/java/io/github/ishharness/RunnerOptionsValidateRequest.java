@@ -22,6 +22,24 @@ public record RunnerOptionsValidateRequest(Optional<Long> workerId, Optional<Dou
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerOptionsValidateRequest with workerId set.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public RunnerOptionsValidateRequest withWorkerId(Long value) {
+    return new RunnerOptionsValidateRequest(Optional.ofNullable(value), this.timeoutSeconds);
+  }
+
+  /**
+   * A copy of this RunnerOptionsValidateRequest with timeoutSeconds set. Positive finite seconds, or null.
+   * @param value the new timeoutSeconds
+   * @return the copy
+   */
+  public RunnerOptionsValidateRequest withTimeoutSeconds(Double value) {
+    return new RunnerOptionsValidateRequest(this.workerId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerOptionsValidateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "worker_id", value.workerId(), Json::integer);

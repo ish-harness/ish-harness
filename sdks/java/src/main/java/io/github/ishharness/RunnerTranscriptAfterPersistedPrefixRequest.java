@@ -23,6 +23,42 @@ public record RunnerTranscriptAfterPersistedPrefixRequest(Optional<List<Map<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerTranscriptAfterPersistedPrefixRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public RunnerTranscriptAfterPersistedPrefixRequest withHistory(List<Map<String, JsonNode>> value) {
+    return new RunnerTranscriptAfterPersistedPrefixRequest(Optional.ofNullable(value), this.persistedSessionHistory, this.callerHistory, this.userPrompt);
+  }
+
+  /**
+   * A copy of this RunnerTranscriptAfterPersistedPrefixRequest with persistedSessionHistory set.
+   * @param value the new persistedSessionHistory
+   * @return the copy
+   */
+  public RunnerTranscriptAfterPersistedPrefixRequest withPersistedSessionHistory(List<Map<String, JsonNode>> value) {
+    return new RunnerTranscriptAfterPersistedPrefixRequest(this.history, Optional.ofNullable(value), this.callerHistory, this.userPrompt);
+  }
+
+  /**
+   * A copy of this RunnerTranscriptAfterPersistedPrefixRequest with callerHistory set.
+   * @param value the new callerHistory
+   * @return the copy
+   */
+  public RunnerTranscriptAfterPersistedPrefixRequest withCallerHistory(List<Map<String, JsonNode>> value) {
+    return new RunnerTranscriptAfterPersistedPrefixRequest(this.history, this.persistedSessionHistory, Optional.ofNullable(value), this.userPrompt);
+  }
+
+  /**
+   * A copy of this RunnerTranscriptAfterPersistedPrefixRequest with userPrompt set.
+   * @param value the new userPrompt
+   * @return the copy
+   */
+  public RunnerTranscriptAfterPersistedPrefixRequest withUserPrompt(String value) {
+    return new RunnerTranscriptAfterPersistedPrefixRequest(this.history, this.persistedSessionHistory, this.callerHistory, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerTranscriptAfterPersistedPrefixRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "history", value.history(), Json.listOf(Json.mapOf(Json::same)));

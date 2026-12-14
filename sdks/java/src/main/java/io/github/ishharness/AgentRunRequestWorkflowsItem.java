@@ -42,6 +42,159 @@ public record AgentRunRequestWorkflowsItem(Optional<String> name, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withName(String value) {
+    return new AgentRunRequestWorkflowsItem(Optional.ofNullable(value), this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withDescription(String value) {
+    return new AgentRunRequestWorkflowsItem(this.name, Optional.ofNullable(value), this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with parameters set.
+   * @param value the new parameters
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withParameters(Map<String, JsonNode> value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, Optional.ofNullable(value), this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withRequiresApproval(Boolean value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, Optional.ofNullable(value), this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with secretInputs set.
+   * @param value the new secretInputs
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withSecretInputs(List<String> value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, Optional.ofNullable(value), this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with rawHandles set.
+   * @param value the new rawHandles
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withRawHandles(Boolean value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, Optional.ofNullable(value), this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with exposedToModel set.
+   * @param value the new exposedToModel
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withExposedToModel(Boolean value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, Optional.ofNullable(value), this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with readOnly set.
+   * @param value the new readOnly
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withReadOnly(Boolean value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, Optional.ofNullable(value), this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with returnDirect set.
+   * @param value the new returnDirect
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withReturnDirect(Boolean value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, Optional.ofNullable(value), this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with parallelSafe set.
+   * @param value the new parallelSafe
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withParallelSafe(Boolean value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, Optional.ofNullable(value), this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with mutates set.
+   * @param value the new mutates
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withMutates(Boolean value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, Optional.ofNullable(value), this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with staged set. Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-&lt;n&gt;`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2.
+   * @param value the new staged
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withStaged(Boolean value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, Optional.ofNullable(value), this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with unfoldable set. Allow the Rust runner to fan array-valued arguments into multiple tool calls.
+   * @param value the new unfoldable
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withUnfoldable(Boolean value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, Optional.ofNullable(value), this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with unfoldStrategy set. Array combination strategy when multiple argument fields are arrays.
+   * @param value the new unfoldStrategy
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withUnfoldStrategy(AgentRunRequestWorkflowsItemUnfoldStrategy value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, Optional.ofNullable(value), this.requiresSkill, this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with requiresSkill set.
+   * @param value the new requiresSkill
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withRequiresSkill(String value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, Optional.ofNullable(value), this.skillCatalogHandle, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with skillCatalogHandle set.
+   * @param value the new skillCatalogHandle
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withSkillCatalogHandle(String value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestWorkflowsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AgentRunRequestWorkflowsItem withExtra(Map<String, JsonNode> value) {
+    return new AgentRunRequestWorkflowsItem(this.name, this.description, this.parameters, this.requiresApproval, this.secretInputs, this.rawHandles, this.exposedToModel, this.readOnly, this.returnDirect, this.parallelSafe, this.mutates, this.staged, this.unfoldable, this.unfoldStrategy, this.requiresSkill, this.skillCatalogHandle, value);
+  }
+
   static JsonNode encode(AgentRunRequestWorkflowsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

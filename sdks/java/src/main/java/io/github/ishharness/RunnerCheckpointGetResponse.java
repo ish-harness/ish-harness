@@ -20,6 +20,15 @@ public record RunnerCheckpointGetResponse(Optional<Map<String, JsonNode>> checkp
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerCheckpointGetResponse with checkpoint set.
+   * @param value the new checkpoint
+   * @return the copy
+   */
+  public RunnerCheckpointGetResponse withCheckpoint(Map<String, JsonNode> value) {
+    return new RunnerCheckpointGetResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerCheckpointGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "checkpoint", value.checkpoint(), Json.mapOf(Json::same));

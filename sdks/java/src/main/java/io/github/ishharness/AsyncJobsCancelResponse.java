@@ -24,6 +24,15 @@ public record AsyncJobsCancelResponse(AsyncJobsCancelResponseJob job, Map<String
     this(job, Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobsCancelResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobsCancelResponse withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobsCancelResponse(this.job, value);
+  }
+
   static JsonNode encode(AsyncJobsCancelResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "job", value.job(), AsyncJobsCancelResponseJob::encode);

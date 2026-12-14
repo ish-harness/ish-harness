@@ -20,6 +20,15 @@ public record McpClientRouteResponseRequest(Optional<String> responseJson) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this McpClientRouteResponseRequest with responseJson set.
+   * @param value the new responseJson
+   * @return the copy
+   */
+  public McpClientRouteResponseRequest withResponseJson(String value) {
+    return new McpClientRouteResponseRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpClientRouteResponseRequest value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "response_json", value.responseJson(), Json::str);

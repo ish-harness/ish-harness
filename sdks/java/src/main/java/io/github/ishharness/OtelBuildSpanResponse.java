@@ -32,6 +32,15 @@ public record OtelBuildSpanResponse(String traceId, String spanId, String parent
     this(traceId, spanId, parentSpanId, name, kind, startTimeUnixNano, endTimeUnixNano, attributes, status, Map.of());
   }
 
+  /**
+   * A copy of this OtelBuildSpanResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public OtelBuildSpanResponse withExtra(Map<String, JsonNode> value) {
+    return new OtelBuildSpanResponse(this.traceId, this.spanId, this.parentSpanId, this.name, this.kind, this.startTimeUnixNano, this.endTimeUnixNano, this.attributes, this.status, value);
+  }
+
   static JsonNode encode(OtelBuildSpanResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "traceId", value.traceId(), Json::str);

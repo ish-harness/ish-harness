@@ -24,6 +24,33 @@ public record McpTransportRequestRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportRequestRequest with handle set. An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpTransportRequestRequest withHandle(String value) {
+    return new McpTransportRequestRequest(Optional.ofNullable(value), this.method, this.params);
+  }
+
+  /**
+   * A copy of this McpTransportRequestRequest with method set.
+   * @param value the new method
+   * @return the copy
+   */
+  public McpTransportRequestRequest withMethod(String value) {
+    return new McpTransportRequestRequest(this.handle, Optional.ofNullable(value), this.params);
+  }
+
+  /**
+   * A copy of this McpTransportRequestRequest with params set.
+   * @param value the new params
+   * @return the copy
+   */
+  public McpTransportRequestRequest withParams(Map<String, JsonNode> value) {
+    return new McpTransportRequestRequest(this.handle, this.method, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportRequestRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

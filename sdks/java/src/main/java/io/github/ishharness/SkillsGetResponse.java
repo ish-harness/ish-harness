@@ -24,6 +24,42 @@ public record SkillsGetResponse(Optional<String> content, Optional<List<String>>
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsGetResponse with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public SkillsGetResponse withContent(String value) {
+    return new SkillsGetResponse(Optional.ofNullable(value), this.references, this.directory, this.record);
+  }
+
+  /**
+   * A copy of this SkillsGetResponse with references set.
+   * @param value the new references
+   * @return the copy
+   */
+  public SkillsGetResponse withReferences(List<String> value) {
+    return new SkillsGetResponse(this.content, Optional.ofNullable(value), this.directory, this.record);
+  }
+
+  /**
+   * A copy of this SkillsGetResponse with directory set.
+   * @param value the new directory
+   * @return the copy
+   */
+  public SkillsGetResponse withDirectory(String value) {
+    return new SkillsGetResponse(this.content, this.references, Optional.ofNullable(value), this.record);
+  }
+
+  /**
+   * A copy of this SkillsGetResponse with record set. With `record: true`: the named skill's record, or null.
+   * @param value the new record
+   * @return the copy
+   */
+  public SkillsGetResponse withRecord(SkillsGetResponseRecord value) {
+    return new SkillsGetResponse(this.content, this.references, this.directory, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "content", value.content(), Json::str);

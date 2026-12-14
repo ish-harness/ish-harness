@@ -25,6 +25,42 @@ public record ContextCreateResponse(Optional<Long> documentMaxOutputChars, Optio
     this(Optional.empty(), Optional.empty(), Optional.empty(), handle, Optional.empty());
   }
 
+  /**
+   * A copy of this ContextCreateResponse with documentMaxOutputChars set.
+   * @param value the new documentMaxOutputChars
+   * @return the copy
+   */
+  public ContextCreateResponse withDocumentMaxOutputChars(Long value) {
+    return new ContextCreateResponse(Optional.ofNullable(value), this.documentMaxReadLines, this.documentFullReadChars, this.handle, this.storageDir);
+  }
+
+  /**
+   * A copy of this ContextCreateResponse with documentMaxReadLines set.
+   * @param value the new documentMaxReadLines
+   * @return the copy
+   */
+  public ContextCreateResponse withDocumentMaxReadLines(Long value) {
+    return new ContextCreateResponse(this.documentMaxOutputChars, Optional.ofNullable(value), this.documentFullReadChars, this.handle, this.storageDir);
+  }
+
+  /**
+   * A copy of this ContextCreateResponse with documentFullReadChars set.
+   * @param value the new documentFullReadChars
+   * @return the copy
+   */
+  public ContextCreateResponse withDocumentFullReadChars(Long value) {
+    return new ContextCreateResponse(this.documentMaxOutputChars, this.documentMaxReadLines, Optional.ofNullable(value), this.handle, this.storageDir);
+  }
+
+  /**
+   * A copy of this ContextCreateResponse with storageDir set. The resolved (created and canonicalised) storage directory bound to the handle; present only when the request carried storage_dir.
+   * @param value the new storageDir
+   * @return the copy
+   */
+  public ContextCreateResponse withStorageDir(String value) {
+    return new ContextCreateResponse(this.documentMaxOutputChars, this.documentMaxReadLines, this.documentFullReadChars, this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextCreateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "document_max_output_chars", value.documentMaxOutputChars(), Json::integer);

@@ -20,6 +20,15 @@ public record DataPolicyPayloadLengthRequest(Optional<String> payload) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicyPayloadLengthRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public DataPolicyPayloadLengthRequest withPayload(String value) {
+    return new DataPolicyPayloadLengthRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicyPayloadLengthRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "payload", value.payload(), Json::str);

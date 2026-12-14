@@ -24,6 +24,42 @@ public record ApprovalResumeSessionInspectRequest(Optional<String> handle, Optio
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeSessionInspectRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeSessionInspectRequest withHandle(String value) {
+    return new ApprovalResumeSessionInspectRequest(Optional.ofNullable(value), this.verifyEnvironment, this.onDrift, this.baseDir);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionInspectRequest with verifyEnvironment set.
+   * @param value the new verifyEnvironment
+   * @return the copy
+   */
+  public ApprovalResumeSessionInspectRequest withVerifyEnvironment(Boolean value) {
+    return new ApprovalResumeSessionInspectRequest(this.handle, Optional.ofNullable(value), this.onDrift, this.baseDir);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionInspectRequest with onDrift set.
+   * @param value the new onDrift
+   * @return the copy
+   */
+  public ApprovalResumeSessionInspectRequest withOnDrift(ApprovalResumeSessionInspectRequestOnDrift value) {
+    return new ApprovalResumeSessionInspectRequest(this.handle, this.verifyEnvironment, Optional.ofNullable(value), this.baseDir);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSessionInspectRequest with baseDir set.
+   * @param value the new baseDir
+   * @return the copy
+   */
+  public ApprovalResumeSessionInspectRequest withBaseDir(String value) {
+    return new ApprovalResumeSessionInspectRequest(this.handle, this.verifyEnvironment, this.onDrift, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeSessionInspectRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

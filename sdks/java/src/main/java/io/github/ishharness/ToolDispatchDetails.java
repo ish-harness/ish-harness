@@ -32,6 +32,60 @@ public record ToolDispatchDetails(Optional<String> kind, Optional<String> reason
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ToolDispatchDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public ToolDispatchDetails withKind(String value) {
+    return new ToolDispatchDetails(Optional.ofNullable(value), this.reason, this.toolName, this.parameterName, this.callCount, this.limit);
+  }
+
+  /**
+   * A copy of this ToolDispatchDetails with reason set. The `reason` detail.
+   * @param value the new reason
+   * @return the copy
+   */
+  public ToolDispatchDetails withReason(String value) {
+    return new ToolDispatchDetails(this.kind, Optional.ofNullable(value), this.toolName, this.parameterName, this.callCount, this.limit);
+  }
+
+  /**
+   * A copy of this ToolDispatchDetails with toolName set. The `tool_name` detail.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public ToolDispatchDetails withToolName(String value) {
+    return new ToolDispatchDetails(this.kind, this.reason, Optional.ofNullable(value), this.parameterName, this.callCount, this.limit);
+  }
+
+  /**
+   * A copy of this ToolDispatchDetails with parameterName set. The `parameter_name` detail.
+   * @param value the new parameterName
+   * @return the copy
+   */
+  public ToolDispatchDetails withParameterName(String value) {
+    return new ToolDispatchDetails(this.kind, this.reason, this.toolName, Optional.ofNullable(value), this.callCount, this.limit);
+  }
+
+  /**
+   * A copy of this ToolDispatchDetails with callCount set. The `call_count` detail.
+   * @param value the new callCount
+   * @return the copy
+   */
+  public ToolDispatchDetails withCallCount(Long value) {
+    return new ToolDispatchDetails(this.kind, this.reason, this.toolName, this.parameterName, Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this ToolDispatchDetails with limit set. The `limit` detail.
+   * @param value the new limit
+   * @return the copy
+   */
+  public ToolDispatchDetails withLimit(Long value) {
+    return new ToolDispatchDetails(this.kind, this.reason, this.toolName, this.parameterName, this.callCount, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolDispatchDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

@@ -22,6 +22,24 @@ public record EventsAgentToolsRequest(Optional<String> agentName, Optional<Strin
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsAgentToolsRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public EventsAgentToolsRequest withAgentName(String value) {
+    return new EventsAgentToolsRequest(Optional.ofNullable(value), this.handle);
+  }
+
+  /**
+   * A copy of this EventsAgentToolsRequest with handle set. Event bus handle: each tool is then operation-backed (events.tool_action on this bus), so hosts bind it without a callback.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsAgentToolsRequest withHandle(String value) {
+    return new EventsAgentToolsRequest(this.agentName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsAgentToolsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "agent_name", value.agentName(), Json::str);

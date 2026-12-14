@@ -22,6 +22,33 @@ public record Bm25SearchRequest(Optional<String> handle, Optional<String> query,
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this Bm25SearchRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public Bm25SearchRequest withHandle(String value) {
+    return new Bm25SearchRequest(Optional.ofNullable(value), this.query, this.topK);
+  }
+
+  /**
+   * A copy of this Bm25SearchRequest with query set.
+   * @param value the new query
+   * @return the copy
+   */
+  public Bm25SearchRequest withQuery(String value) {
+    return new Bm25SearchRequest(this.handle, Optional.ofNullable(value), this.topK);
+  }
+
+  /**
+   * A copy of this Bm25SearchRequest with topK set.
+   * @param value the new topK
+   * @return the copy
+   */
+  public Bm25SearchRequest withTopK(Long value) {
+    return new Bm25SearchRequest(this.handle, this.query, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(Bm25SearchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

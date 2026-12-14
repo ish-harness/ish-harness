@@ -21,6 +21,15 @@ public record AsyncFleetToolDefinitionsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncFleetToolDefinitionsRequest with handle set. Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncFleetToolDefinitionsRequest withHandle(String value) {
+    return new AsyncFleetToolDefinitionsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncFleetToolDefinitionsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -21,6 +21,15 @@ public record Bm25NumDocsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this Bm25NumDocsRequest with handle set. BM25 index handle.
+   * @param value the new handle
+   * @return the copy
+   */
+  public Bm25NumDocsRequest withHandle(String value) {
+    return new Bm25NumDocsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(Bm25NumDocsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

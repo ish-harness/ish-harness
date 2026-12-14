@@ -23,6 +23,42 @@ public record MemoryStoreRequest(Optional<String> handle, Optional<String> key, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this MemoryStoreRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MemoryStoreRequest withHandle(String value) {
+    return new MemoryStoreRequest(Optional.ofNullable(value), this.key, this.content, this.scope);
+  }
+
+  /**
+   * A copy of this MemoryStoreRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public MemoryStoreRequest withKey(String value) {
+    return new MemoryStoreRequest(this.handle, Optional.ofNullable(value), this.content, this.scope);
+  }
+
+  /**
+   * A copy of this MemoryStoreRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public MemoryStoreRequest withContent(String value) {
+    return new MemoryStoreRequest(this.handle, this.key, Optional.ofNullable(value), this.scope);
+  }
+
+  /**
+   * A copy of this MemoryStoreRequest with scope set.
+   * @param value the new scope
+   * @return the copy
+   */
+  public MemoryStoreRequest withScope(String value) {
+    return new MemoryStoreRequest(this.handle, this.key, this.content, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MemoryStoreRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

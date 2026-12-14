@@ -24,6 +24,42 @@ public record EventsInboxRequest(Optional<String> handle, Optional<String> agent
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsInboxRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsInboxRequest withHandle(String value) {
+    return new EventsInboxRequest(Optional.ofNullable(value), this.agent, this.sinceTimestamp, this.unreadOnly);
+  }
+
+  /**
+   * A copy of this EventsInboxRequest with agent set.
+   * @param value the new agent
+   * @return the copy
+   */
+  public EventsInboxRequest withAgent(String value) {
+    return new EventsInboxRequest(this.handle, Optional.ofNullable(value), this.sinceTimestamp, this.unreadOnly);
+  }
+
+  /**
+   * A copy of this EventsInboxRequest with sinceTimestamp set.
+   * @param value the new sinceTimestamp
+   * @return the copy
+   */
+  public EventsInboxRequest withSinceTimestamp(Double value) {
+    return new EventsInboxRequest(this.handle, this.agent, Optional.ofNullable(value), this.unreadOnly);
+  }
+
+  /**
+   * A copy of this EventsInboxRequest with unreadOnly set. ignored when since_timestamp is given
+   * @param value the new unreadOnly
+   * @return the copy
+   */
+  public EventsInboxRequest withUnreadOnly(Boolean value) {
+    return new EventsInboxRequest(this.handle, this.agent, this.sinceTimestamp, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsInboxRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

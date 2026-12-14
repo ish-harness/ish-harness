@@ -33,6 +33,105 @@ public record PersistenceStepSaveRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceStepSaveRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withHandle(String value) {
+    return new PersistenceStepSaveRequest(Optional.ofNullable(value), this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.input, this.output, this.error, this.durationMs, this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with snapshotId set. Generated when omitted
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withSnapshotId(String value) {
+    return new PersistenceStepSaveRequest(this.handle, Optional.ofNullable(value), this.workflowId, this.stepName, this.stepKey, this.status, this.input, this.output, this.error, this.durationMs, this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withWorkflowId(String value) {
+    return new PersistenceStepSaveRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.stepName, this.stepKey, this.status, this.input, this.output, this.error, this.durationMs, this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withStepName(String value) {
+    return new PersistenceStepSaveRequest(this.handle, this.snapshotId, this.workflowId, Optional.ofNullable(value), this.stepKey, this.status, this.input, this.output, this.error, this.durationMs, this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withStepKey(String value) {
+    return new PersistenceStepSaveRequest(this.handle, this.snapshotId, this.workflowId, this.stepName, Optional.ofNullable(value), this.status, this.input, this.output, this.error, this.durationMs, this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withStatus(String value) {
+    return new PersistenceStepSaveRequest(this.handle, this.snapshotId, this.workflowId, this.stepName, this.stepKey, Optional.ofNullable(value), this.input, this.output, this.error, this.durationMs, this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withInput(JsonNode value) {
+    return new PersistenceStepSaveRequest(this.handle, this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, Optional.ofNullable(value), this.output, this.error, this.durationMs, this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with output set.
+   * @param value the new output
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withOutput(JsonNode value) {
+    return new PersistenceStepSaveRequest(this.handle, this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.input, Optional.ofNullable(value), this.error, this.durationMs, this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withError(String value) {
+    return new PersistenceStepSaveRequest(this.handle, this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.input, this.output, Optional.ofNullable(value), this.durationMs, this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with durationMs set.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withDurationMs(Double value) {
+    return new PersistenceStepSaveRequest(this.handle, this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.input, this.output, this.error, Optional.ofNullable(value), this.createdAt);
+  }
+
+  /**
+   * A copy of this PersistenceStepSaveRequest with createdAt set. Unix seconds; defaults to now
+   * @param value the new createdAt
+   * @return the copy
+   */
+  public PersistenceStepSaveRequest withCreatedAt(Double value) {
+    return new PersistenceStepSaveRequest(this.handle, this.snapshotId, this.workflowId, this.stepName, this.stepKey, this.status, this.input, this.output, this.error, this.durationMs, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceStepSaveRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

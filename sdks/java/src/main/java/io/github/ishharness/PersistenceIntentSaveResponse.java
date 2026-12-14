@@ -24,6 +24,15 @@ public record PersistenceIntentSaveResponse(Long sequence, Map<String, JsonNode>
     this(sequence, Map.of());
   }
 
+  /**
+   * A copy of this PersistenceIntentSaveResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PersistenceIntentSaveResponse withExtra(Map<String, JsonNode> value) {
+    return new PersistenceIntentSaveResponse(this.sequence, value);
+  }
+
   static JsonNode encode(PersistenceIntentSaveResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "sequence", value.sequence(), Json::integer);

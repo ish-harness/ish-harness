@@ -19,4 +19,13 @@ public record ProgressiveContextOptions(Optional<String> defaultKey) {
   public ProgressiveContextOptions() {
     this(Optional.empty());
   }
+
+  /**
+   * A copy of this ProgressiveContextOptions with defaultKey set.
+   * @param value the new defaultKey
+   * @return the copy
+   */
+  public ProgressiveContextOptions withDefaultKey(String value) {
+    return new ProgressiveContextOptions(Optional.ofNullable(value));
+  }
 }

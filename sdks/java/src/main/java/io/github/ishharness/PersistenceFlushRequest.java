@@ -21,6 +21,15 @@ public record PersistenceFlushRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceFlushRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceFlushRequest withHandle(String value) {
+    return new PersistenceFlushRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceFlushRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

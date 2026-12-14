@@ -21,6 +21,24 @@ public record DataPolicySanitizeRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicySanitizeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataPolicySanitizeRequest withHandle(String value) {
+    return new DataPolicySanitizeRequest(Optional.ofNullable(value), this.payload);
+  }
+
+  /**
+   * A copy of this DataPolicySanitizeRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public DataPolicySanitizeRequest withPayload(String value) {
+    return new DataPolicySanitizeRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicySanitizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

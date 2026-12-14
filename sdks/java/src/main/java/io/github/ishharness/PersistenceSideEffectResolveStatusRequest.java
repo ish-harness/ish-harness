@@ -23,6 +23,42 @@ public record PersistenceSideEffectResolveStatusRequest(Optional<String> handle,
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSideEffectResolveStatusRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSideEffectResolveStatusRequest withHandle(String value) {
+    return new PersistenceSideEffectResolveStatusRequest(Optional.ofNullable(value), this.intentId, this.resultJson, this.error);
+  }
+
+  /**
+   * A copy of this PersistenceSideEffectResolveStatusRequest with intentId set.
+   * @param value the new intentId
+   * @return the copy
+   */
+  public PersistenceSideEffectResolveStatusRequest withIntentId(String value) {
+    return new PersistenceSideEffectResolveStatusRequest(this.handle, Optional.ofNullable(value), this.resultJson, this.error);
+  }
+
+  /**
+   * A copy of this PersistenceSideEffectResolveStatusRequest with resultJson set.
+   * @param value the new resultJson
+   * @return the copy
+   */
+  public PersistenceSideEffectResolveStatusRequest withResultJson(String value) {
+    return new PersistenceSideEffectResolveStatusRequest(this.handle, this.intentId, Optional.ofNullable(value), this.error);
+  }
+
+  /**
+   * A copy of this PersistenceSideEffectResolveStatusRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public PersistenceSideEffectResolveStatusRequest withError(String value) {
+    return new PersistenceSideEffectResolveStatusRequest(this.handle, this.intentId, this.resultJson, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSideEffectResolveStatusRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

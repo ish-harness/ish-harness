@@ -31,6 +31,87 @@ public record McpServerDispatchRequest(Optional<Long> catalogPageSize, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerDispatchRequest with catalogPageSize set. Items per catalog list page; omitted/null keeps the Rust default (100).
+   * @param value the new catalogPageSize
+   * @return the copy
+   */
+  public McpServerDispatchRequest withCatalogPageSize(Long value) {
+    return new McpServerDispatchRequest(Optional.ofNullable(value), this.request, this.serverName, this.serverVersion, this.tools, this.resources, this.resourceTemplates, this.prompts, this.instructions);
+  }
+
+  /**
+   * A copy of this McpServerDispatchRequest with request set. JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error response.
+   * @param value the new request
+   * @return the copy
+   */
+  public McpServerDispatchRequest withRequest(JsonNode value) {
+    return new McpServerDispatchRequest(this.catalogPageSize, Optional.ofNullable(value), this.serverName, this.serverVersion, this.tools, this.resources, this.resourceTemplates, this.prompts, this.instructions);
+  }
+
+  /**
+   * A copy of this McpServerDispatchRequest with serverName set.
+   * @param value the new serverName
+   * @return the copy
+   */
+  public McpServerDispatchRequest withServerName(String value) {
+    return new McpServerDispatchRequest(this.catalogPageSize, this.request, Optional.ofNullable(value), this.serverVersion, this.tools, this.resources, this.resourceTemplates, this.prompts, this.instructions);
+  }
+
+  /**
+   * A copy of this McpServerDispatchRequest with serverVersion set.
+   * @param value the new serverVersion
+   * @return the copy
+   */
+  public McpServerDispatchRequest withServerVersion(String value) {
+    return new McpServerDispatchRequest(this.catalogPageSize, this.request, this.serverName, Optional.ofNullable(value), this.tools, this.resources, this.resourceTemplates, this.prompts, this.instructions);
+  }
+
+  /**
+   * A copy of this McpServerDispatchRequest with tools set.
+   * @param value the new tools
+   * @return the copy
+   */
+  public McpServerDispatchRequest withTools(List<Map<String, JsonNode>> value) {
+    return new McpServerDispatchRequest(this.catalogPageSize, this.request, this.serverName, this.serverVersion, Optional.ofNullable(value), this.resources, this.resourceTemplates, this.prompts, this.instructions);
+  }
+
+  /**
+   * A copy of this McpServerDispatchRequest with resources set.
+   * @param value the new resources
+   * @return the copy
+   */
+  public McpServerDispatchRequest withResources(List<Map<String, JsonNode>> value) {
+    return new McpServerDispatchRequest(this.catalogPageSize, this.request, this.serverName, this.serverVersion, this.tools, Optional.ofNullable(value), this.resourceTemplates, this.prompts, this.instructions);
+  }
+
+  /**
+   * A copy of this McpServerDispatchRequest with resourceTemplates set. Static MCP resource templates with uriTemplate, name, and optional description and mimeType.
+   * @param value the new resourceTemplates
+   * @return the copy
+   */
+  public McpServerDispatchRequest withResourceTemplates(List<Map<String, JsonNode>> value) {
+    return new McpServerDispatchRequest(this.catalogPageSize, this.request, this.serverName, this.serverVersion, this.tools, this.resources, Optional.ofNullable(value), this.prompts, this.instructions);
+  }
+
+  /**
+   * A copy of this McpServerDispatchRequest with prompts set.
+   * @param value the new prompts
+   * @return the copy
+   */
+  public McpServerDispatchRequest withPrompts(List<Map<String, JsonNode>> value) {
+    return new McpServerDispatchRequest(this.catalogPageSize, this.request, this.serverName, this.serverVersion, this.tools, this.resources, this.resourceTemplates, Optional.ofNullable(value), this.instructions);
+  }
+
+  /**
+   * A copy of this McpServerDispatchRequest with instructions set.
+   * @param value the new instructions
+   * @return the copy
+   */
+  public McpServerDispatchRequest withInstructions(String value) {
+    return new McpServerDispatchRequest(this.catalogPageSize, this.request, this.serverName, this.serverVersion, this.tools, this.resources, this.resourceTemplates, this.prompts, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerDispatchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "catalog_page_size", value.catalogPageSize(), Json::integer);

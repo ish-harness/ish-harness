@@ -28,6 +28,60 @@ public record EvalSuiteRequest(Optional<String> handle, Optional<String> runId, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalSuiteRequest with handle set. Optional persistence handle; provide together with run_id to store the generated artifact.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EvalSuiteRequest withHandle(String value) {
+    return new EvalSuiteRequest(Optional.ofNullable(value), this.runId, this.captures, this.captureArtifact, this.captureInputs, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteRequest with runId set. Optional evaluation run ID; requires handle.
+   * @param value the new runId
+   * @return the copy
+   */
+  public EvalSuiteRequest withRunId(String value) {
+    return new EvalSuiteRequest(this.handle, Optional.ofNullable(value), this.captures, this.captureArtifact, this.captureInputs, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteRequest with captures set. Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.
+   * @param value the new captures
+   * @return the copy
+   */
+  public EvalSuiteRequest withCaptures(List<EvalSuiteRequestCapturesItem> value) {
+    return new EvalSuiteRequest(this.handle, this.runId, Optional.ofNullable(value), this.captureArtifact, this.captureInputs, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteRequest with captureArtifact set.
+   * @param value the new captureArtifact
+   * @return the copy
+   */
+  public EvalSuiteRequest withCaptureArtifact(Boolean value) {
+    return new EvalSuiteRequest(this.handle, this.runId, this.captures, Optional.ofNullable(value), this.captureInputs, this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteRequest with captureInputs set.
+   * @param value the new captureInputs
+   * @return the copy
+   */
+  public EvalSuiteRequest withCaptureInputs(Boolean value) {
+    return new EvalSuiteRequest(this.handle, this.runId, this.captures, this.captureArtifact, Optional.ofNullable(value), this.cases);
+  }
+
+  /**
+   * A copy of this EvalSuiteRequest with cases set.
+   * @param value the new cases
+   * @return the copy
+   */
+  public EvalSuiteRequest withCases(List<EvalArtifactCase> value) {
+    return new EvalSuiteRequest(this.handle, this.runId, this.captures, this.captureArtifact, this.captureInputs, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalSuiteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

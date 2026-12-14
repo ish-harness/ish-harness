@@ -30,6 +30,15 @@ public record OtelExporterDescribeResponse(String endpoint, Map<String, String> 
     this(endpoint, headers, serviceName, traceExportData, exportTimeout, exportToMemory, disabled, genai, Optional.empty());
   }
 
+  /**
+   * A copy of this OtelExporterDescribeResponse with preset set.
+   * @param value the new preset
+   * @return the copy
+   */
+  public OtelExporterDescribeResponse withPreset(String value) {
+    return new OtelExporterDescribeResponse(this.endpoint, this.headers, this.serviceName, this.traceExportData, this.exportTimeout, this.exportToMemory, this.disabled, this.genai, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OtelExporterDescribeResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "endpoint", value.endpoint(), Json::str);

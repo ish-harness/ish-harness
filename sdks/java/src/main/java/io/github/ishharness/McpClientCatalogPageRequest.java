@@ -21,6 +21,24 @@ public record McpClientCatalogPageRequest(Optional<Map<String, JsonNode>> result
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpClientCatalogPageRequest with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public McpClientCatalogPageRequest withResult(Map<String, JsonNode> value) {
+    return new McpClientCatalogPageRequest(Optional.ofNullable(value), this.kind);
+  }
+
+  /**
+   * A copy of this McpClientCatalogPageRequest with kind set.
+   * @param value the new kind
+   * @return the copy
+   */
+  public McpClientCatalogPageRequest withKind(McpClientCatalogPageRequestKind value) {
+    return new McpClientCatalogPageRequest(this.result, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpClientCatalogPageRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "result", value.result(), Json.mapOf(Json::same));

@@ -26,6 +26,33 @@ public record SchemaProviderNormalizeRequest(Optional<Map<String, JsonNode>> sch
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this SchemaProviderNormalizeRequest with schema set.
+   * @param value the new schema
+   * @return the copy
+   */
+  public SchemaProviderNormalizeRequest withSchema(Map<String, JsonNode> value) {
+    return new SchemaProviderNormalizeRequest(Optional.ofNullable(value), this.minify, this.extra);
+  }
+
+  /**
+   * A copy of this SchemaProviderNormalizeRequest with minify set. Apply schema.minify before removing provider annotations.
+   * @param value the new minify
+   * @return the copy
+   */
+  public SchemaProviderNormalizeRequest withMinify(Boolean value) {
+    return new SchemaProviderNormalizeRequest(this.schema, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this SchemaProviderNormalizeRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SchemaProviderNormalizeRequest withExtra(Map<String, JsonNode> value) {
+    return new SchemaProviderNormalizeRequest(this.schema, this.minify, value);
+  }
+
   static JsonNode encode(SchemaProviderNormalizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "schema", value.schema(), Json.mapOf(Json::same));

@@ -23,6 +23,33 @@ public record EventsDurableMailboxSendRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsDurableMailboxSendRequest with handle set. Handle returned by events.durable_mailbox.open.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsDurableMailboxSendRequest withHandle(String value) {
+    return new EventsDurableMailboxSendRequest(Optional.ofNullable(value), this.topic, this.payload);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxSendRequest with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsDurableMailboxSendRequest withTopic(String value) {
+    return new EventsDurableMailboxSendRequest(this.handle, Optional.ofNullable(value), this.payload);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxSendRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public EventsDurableMailboxSendRequest withPayload(JsonNode value) {
+    return new EventsDurableMailboxSendRequest(this.handle, this.topic, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsDurableMailboxSendRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

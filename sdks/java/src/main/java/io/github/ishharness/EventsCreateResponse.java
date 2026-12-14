@@ -27,6 +27,24 @@ public record EventsCreateResponse(Optional<Long> diagnosticCapacity, Optional<L
     this(Optional.empty(), Optional.empty(), handle, grammar);
   }
 
+  /**
+   * A copy of this EventsCreateResponse with diagnosticCapacity set. Effective delivery-failure buffer size.
+   * @param value the new diagnosticCapacity
+   * @return the copy
+   */
+  public EventsCreateResponse withDiagnosticCapacity(Long value) {
+    return new EventsCreateResponse(Optional.ofNullable(value), this.subscriptionBuffer, this.handle, this.grammar);
+  }
+
+  /**
+   * A copy of this EventsCreateResponse with subscriptionBuffer set. Effective per-subscription buffer.
+   * @param value the new subscriptionBuffer
+   * @return the copy
+   */
+  public EventsCreateResponse withSubscriptionBuffer(Long value) {
+    return new EventsCreateResponse(this.diagnosticCapacity, Optional.ofNullable(value), this.handle, this.grammar);
+  }
+
   static JsonNode encode(EventsCreateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "diagnostic_capacity", value.diagnosticCapacity(), Json::integer);

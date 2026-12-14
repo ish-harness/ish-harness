@@ -22,41 +22,9 @@ import org.junit.jupiter.api.Test;
 class SdkTest {
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
-  /** An agent request with only the prompt, the timeout and the tool-error policy set. */
-  private static AgentRunRequest request(Optional<String> userPrompt, Optional<Double> timeout, Optional<AgentRunRequestToolErrors> toolErrors) {
-    return new AgentRunRequest(
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // circuitBreakerThreshold, lifecycleObservers, model, reasoningEffort
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // tools, workflows, maxTurns, agentName
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // preset, sovereign, speculativeDraftModel, speculativeGate
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // subagents, maxDepth, passByReference, traceId
-        Optional.empty(), // systemPrompt
-        userPrompt, // userPrompt
-        Optional.empty(), Optional.empty(), // history, approvedActions
-        timeout, // timeout
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // maxCostUsd, costRateProvenance, promptCostPerMillionTokens, completionCostPerMillionTokens
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // cachedPromptCostPerMillionTokens, cacheWriteCostPerMillionTokens, maxTotalTokens, structuredOutputSchema
-        Optional.empty(), Optional.empty(), // structuredOutputRetries, onBudgetExceeded
-        toolErrors, // toolErrors
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // autoVirtualize, virtualizeThreshold, contextOffload, tombstoneObservations
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // tombstoneThreshold, contextCompaction, compactionTurnThreshold, enableCircuitBreaker
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // skipRustDeref, resolveSourceDataInRust, sanitizeLiteralArguments, maxUnfoldedCalls
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // knownSecrets, expectedArtifacts, artifactBarrier, maxArtifactRetries
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // initialSourceData, inheritedSourceData, workerId, guardrails
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // blobTableHandle, objectTableHandle, persistenceHandle, sessionId
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // hostPersistence, dataPolicyHandle, secretMaskerHandle, dataPlanePolicy
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // checkpointRunId, resumeCheckpoint, executionFingerprint, traceContext
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // contextWindowTokens, skillCatalogHandle, instructions, hostSubagents
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // registeredTools, delegation, contextHandle, contextKeys
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // contextStorageDir, contextDefaultKey, maxActiveSkills, maxSkillPromptItems
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // catalogFormat, streamHandle, contextTools, contextHostEntries
-        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // contextProjections, contextPrompt, skillPrompt, hostWarnings
-        Map.of() // extra
-    );
-  }
-
   /** Agent handlers with only the host tools and the model handler set. */
   private static AgentHandlers handlers(List<HostTool> tools, ModelHandler model) {
-    return new AgentHandlers(tools, List.of(), List.of(), Map.of(), Optional.empty(), Optional.empty(), Optional.of(model), Optional.empty(), Optional.empty(), Optional.empty());
+    return new AgentHandlers().withTools(tools).withModel(model);
   }
 
   private static Client client() {
@@ -66,7 +34,7 @@ class SdkTest {
   @Test
   void anOperationReturnsItsTypedResponse() {
     Client c = client();
-    CryptoSha256Response response = c.cryptoSha256(new CryptoSha256Request(Optional.of("abc"), Optional.empty(), Optional.empty(), Map.of()));
+    CryptoSha256Response response = c.cryptoSha256(new CryptoSha256Request().withText("abc"));
     assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", response.sha256());
   }
 
@@ -85,10 +53,10 @@ class SdkTest {
   @Test
   void rustRefusesANonFiniteNumberAndAnUnknownEnumValue() {
     Client c = client();
-    AgentRunRequest nan = request(Optional.empty(), Optional.of(Double.NaN), Optional.empty());
+    AgentRunRequest nan = new AgentRunRequest().withTimeout(Double.NaN);
     IshException error = assertThrows(IshException.class, () -> c.agentRun(nan, new AgentHandlers(), null));
     assertEquals("invalid_argument", error.code);
-    AgentRunRequest bad = request(Optional.empty(), Optional.empty(), Optional.of(new AgentRunRequestToolErrors("bogus")));
+    AgentRunRequest bad = new AgentRunRequest().withToolErrors(new AgentRunRequestToolErrors("bogus"));
     error = assertThrows(IshException.class, () -> c.agentRun(bad, new AgentHandlers(), null));
     assertTrue(error.getMessage().contains("tool_errors must be"), error.getMessage());
   }
@@ -108,7 +76,7 @@ class SdkTest {
   @Test
   void theAsyncFormMatchesTheBlockingForm() throws Exception {
     Client c = client();
-    CryptoSha256Request request = new CryptoSha256Request(Optional.of("abc"), Optional.empty(), Optional.empty(), Map.of());
+    CryptoSha256Request request = new CryptoSha256Request().withText("abc");
     CryptoSha256Response blocking = c.cryptoSha256(request);
     CryptoSha256Response asynchronous = c.cryptoSha256Async(request).get(30, TimeUnit.SECONDS);
     assertEquals(blocking, asynchronous);
@@ -119,35 +87,15 @@ class SdkTest {
       int n = calls.getAndIncrement();
       boolean hasToolResult = request.messages().stream().flatMap(List::stream).anyMatch(m -> m.role().equals(Optional.of("tool")));
       if (n == 0 && !hasToolResult) {
-        ToolCall call = new ToolCall(Optional.of("call_1"), Optional.of("echo"), Optional.of(MAPPER.readTree("{\"text\":\"hi\"}")), Map.of());
-        return new ModelResponse(
-            Optional.empty(), // content
-            Optional.of(List.of(call)), // toolCalls
-            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // promptTokens, cachedPromptTokens, cacheWriteTokens, completionTokens
-            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // reasoningTokens, totalTokens, latencyMs, provider
-            Optional.empty(), Optional.empty(), Optional.empty() // model, estimatedCostUsd, costRateProvenance
-        );
+        ToolCall call = new ToolCall().withId("call_1").withName("echo").withArguments(MAPPER.readTree("{\"text\":\"hi\"}"));
+        return new ModelResponse().withToolCalls(List.of(call));
       }
-      return new ModelResponse(
-          Optional.of("done"), // content
-          Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // toolCalls, promptTokens, cachedPromptTokens, cacheWriteTokens
-          Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // completionTokens, reasoningTokens, totalTokens, latencyMs
-          Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty() // provider, model, estimatedCostUsd, costRateProvenance
-      );
+      return new ModelResponse().withContent("done");
     });
   }
 
   private static HostTool echo(ToolHandler handler) {
-    return new HostTool(new ToolDescriptor(
-          Optional.of("echo"), // name
-          Optional.empty(), // operation
-          Optional.of("Echo"), // description
-          Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // parameters, basePayload, argumentsField, requiresApproval
-          Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // secretInputs, rawHandles, exposedToModel, readOnly
-          Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // returnDirect, parallelSafe, mutates, staged
-          Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // unfoldable, unfoldStrategy, requiresSkill, skillCatalogHandle
-          Optional.empty(), Optional.empty(), Map.of() // resultTextField, entityType, extra
-      ), handler);
+    return new HostTool(new ToolDescriptor().withName("echo").withDescription("Echo"), handler);
   }
 
   @Test
@@ -160,7 +108,7 @@ class SdkTest {
       return MAPPER.getNodeFactory().textNode("echoed");
     });
     AgentHandlers handlers = handlers(List.of(echo(tool)), hostModel(new AtomicInteger()));
-    AgentRunResponse response = c.agentRun(request(Optional.of("say hi"), Optional.empty(), Optional.empty()), handlers, null);
+    AgentRunResponse response = c.agentRun(new AgentRunRequest().withUserPrompt("say hi"), handlers, null);
     assertEquals("done", response.content());
     assertEquals(1L, response.toolCallsCount());
     assertEquals(1, seen.size());
@@ -171,7 +119,7 @@ class SdkTest {
     Client c = client();
     ToolHandler tool = ToolHandler.asynchronous((name, arguments, cancel) -> CompletableFuture.completedFuture(MAPPER.getNodeFactory().textNode("async")));
     AgentHandlers handlers = handlers(List.of(echo(tool)), hostModel(new AtomicInteger()));
-    AgentRunResponse response = c.agentRunAsync(request(Optional.of("go"), Optional.empty(), Optional.empty()), handlers, null).get(60, TimeUnit.SECONDS);
+    AgentRunResponse response = c.agentRunAsync(new AgentRunRequest().withUserPrompt("go"), handlers, null).get(60, TimeUnit.SECONDS);
     assertEquals("done", response.content());
   }
 
@@ -182,7 +130,7 @@ class SdkTest {
       throw new IllegalStateException("boom");
     });
     AgentHandlers handlers = handlers(List.of(echo(tool)), hostModel(new AtomicInteger()));
-    AgentRunRequest request = request(Optional.of("x"), Optional.empty(), Optional.of(AgentRunRequestToolErrors.RAISE));
+    AgentRunRequest request = new AgentRunRequest().withUserPrompt("x").withToolErrors(AgentRunRequestToolErrors.RAISE);
     IshException error = assertThrows(IshException.class, () -> c.agentRun(request, handlers, null));
     assertEquals("host_callback_failed", error.code);
     assertTrue(error.getMessage().contains("boom"), error.getMessage());
@@ -193,7 +141,7 @@ class SdkTest {
   void anAgentStreamIteratesEventsAndReturnsTheResult() {
     Client c = client();
     AgentHandlers handlers = handlers(List.of(), hostModel(new AtomicInteger(1)));
-    try (AgentStream stream = c.agentStream(request(Optional.of("x"), Optional.empty(), Optional.empty()), handlers, null)) {
+    try (AgentStream stream = c.agentStream(new AgentRunRequest().withUserPrompt("x"), handlers, null)) {
       List<Map<String, JsonNode>> events = new ArrayList<>();
       stream.forEach(events::add);
       assertFalse(events.isEmpty());
@@ -205,7 +153,7 @@ class SdkTest {
   void anAgentStreamIteratesAsynchronouslyThroughAPublisher() throws Exception {
     Client c = client();
     AgentHandlers handlers = handlers(List.of(), hostModel(new AtomicInteger(1)));
-    try (AgentStream stream = c.agentStream(request(Optional.of("x"), Optional.empty(), Optional.empty()), handlers, null)) {
+    try (AgentStream stream = c.agentStream(new AgentRunRequest().withUserPrompt("x"), handlers, null)) {
       CompletableFuture<List<Map<String, JsonNode>>> events = new CompletableFuture<>();
       List<Map<String, JsonNode>> seen = new CopyOnWriteArrayList<>();
       stream.aiter().subscribe(new java.util.concurrent.Flow.Subscriber<>() {
@@ -262,7 +210,7 @@ class SdkTest {
       return MAPPER.getNodeFactory().textNode("late");
     });
     AgentHandlers handlers = handlers(List.of(echo(tool)), hostModel(new AtomicInteger()));
-    CompletableFuture<AgentRunResponse> run = c.agentRunAsync(request(Optional.of("x"), Optional.empty(), Optional.empty()), handlers, cancel);
+    CompletableFuture<AgentRunResponse> run = c.agentRunAsync(new AgentRunRequest().withUserPrompt("x"), handlers, cancel);
     started.get(30, TimeUnit.SECONDS);
     cancel.cancel();
     stopped.get(30, TimeUnit.SECONDS);

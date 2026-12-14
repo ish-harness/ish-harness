@@ -20,6 +20,15 @@ public record PersistenceStepGetResponse(Optional<PersistenceStepGetResponseStep
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceStepGetResponse with step set.
+   * @param value the new step
+   * @return the copy
+   */
+  public PersistenceStepGetResponse withStep(PersistenceStepGetResponseStep value) {
+    return new PersistenceStepGetResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceStepGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "step", value.step(), PersistenceStepGetResponseStep::encode);

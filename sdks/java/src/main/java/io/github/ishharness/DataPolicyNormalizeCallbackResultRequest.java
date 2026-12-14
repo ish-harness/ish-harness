@@ -21,6 +21,24 @@ public record DataPolicyNormalizeCallbackResultRequest(Optional<DataPolicyNormal
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicyNormalizeCallbackResultRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public DataPolicyNormalizeCallbackResultRequest withAction(DataPolicyNormalizeCallbackResultRequestAction value) {
+    return new DataPolicyNormalizeCallbackResultRequest(Optional.ofNullable(value), this.result);
+  }
+
+  /**
+   * A copy of this DataPolicyNormalizeCallbackResultRequest with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public DataPolicyNormalizeCallbackResultRequest withResult(JsonNode value) {
+    return new DataPolicyNormalizeCallbackResultRequest(this.action, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicyNormalizeCallbackResultRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "action", value.action(), DataPolicyNormalizeCallbackResultRequestAction::encode);

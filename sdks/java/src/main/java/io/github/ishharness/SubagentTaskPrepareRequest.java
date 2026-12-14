@@ -27,6 +27,60 @@ public record SubagentTaskPrepareRequest(Optional<String> prompt, Optional<List<
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskPrepareRequest with prompt set.
+   * @param value the new prompt
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequest withPrompt(String value) {
+    return new SubagentTaskPrepareRequest(Optional.ofNullable(value), this.sourceData, this.passByReference, this.subagentInstructions, this.executor, this.context);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareRequest with sourceData set.
+   * @param value the new sourceData
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequest withSourceData(List<SubagentTaskPrepareRequestSourceDataItem> value) {
+    return new SubagentTaskPrepareRequest(this.prompt, Optional.ofNullable(value), this.passByReference, this.subagentInstructions, this.executor, this.context);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareRequest with passByReference set.
+   * @param value the new passByReference
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequest withPassByReference(Boolean value) {
+    return new SubagentTaskPrepareRequest(this.prompt, this.sourceData, Optional.ofNullable(value), this.subagentInstructions, this.executor, this.context);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareRequest with subagentInstructions set.
+   * @param value the new subagentInstructions
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequest withSubagentInstructions(String value) {
+    return new SubagentTaskPrepareRequest(this.prompt, this.sourceData, this.passByReference, Optional.ofNullable(value), this.executor, this.context);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareRequest with executor set. How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins.
+   * @param value the new executor
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequest withExecutor(SubagentTaskPrepareRequestExecutor value) {
+    return new SubagentTaskPrepareRequest(this.prompt, this.sourceData, this.passByReference, this.subagentInstructions, Optional.ofNullable(value), this.context);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareRequest with context set. The context string of the task (with executor).
+   * @param value the new context
+   * @return the copy
+   */
+  public SubagentTaskPrepareRequest withContext(String value) {
+    return new SubagentTaskPrepareRequest(this.prompt, this.sourceData, this.passByReference, this.subagentInstructions, this.executor, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskPrepareRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "prompt", value.prompt(), Json::str);

@@ -25,6 +25,42 @@ public record WorkflowGraphConfigureRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphConfigureRequest with handle set. workflow_graph handle of workflow.graph.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowGraphConfigureRequest withHandle(String value) {
+    return new WorkflowGraphConfigureRequest(Optional.ofNullable(value), this.entry, this.maxSteps, this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraphConfigureRequest with entry set. The entry node id.
+   * @param value the new entry
+   * @return the copy
+   */
+  public WorkflowGraphConfigureRequest withEntry(String value) {
+    return new WorkflowGraphConfigureRequest(this.handle, Optional.ofNullable(value), this.maxSteps, this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraphConfigureRequest with maxSteps set.
+   * @param value the new maxSteps
+   * @return the copy
+   */
+  public WorkflowGraphConfigureRequest withMaxSteps(Long value) {
+    return new WorkflowGraphConfigureRequest(this.handle, this.entry, Optional.ofNullable(value), this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraphConfigureRequest with compensateOnFailure set.
+   * @param value the new compensateOnFailure
+   * @return the copy
+   */
+  public WorkflowGraphConfigureRequest withCompensateOnFailure(Boolean value) {
+    return new WorkflowGraphConfigureRequest(this.handle, this.entry, this.maxSteps, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphConfigureRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -23,6 +23,42 @@ public record SkillsActivationTransitionRequest(Optional<SkillsActivationTransit
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsActivationTransitionRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public SkillsActivationTransitionRequest withAction(SkillsActivationTransitionRequestAction value) {
+    return new SkillsActivationTransitionRequest(Optional.ofNullable(value), this.activeSkills, this.skillName, this.maxActive);
+  }
+
+  /**
+   * A copy of this SkillsActivationTransitionRequest with activeSkills set.
+   * @param value the new activeSkills
+   * @return the copy
+   */
+  public SkillsActivationTransitionRequest withActiveSkills(List<String> value) {
+    return new SkillsActivationTransitionRequest(this.action, Optional.ofNullable(value), this.skillName, this.maxActive);
+  }
+
+  /**
+   * A copy of this SkillsActivationTransitionRequest with skillName set.
+   * @param value the new skillName
+   * @return the copy
+   */
+  public SkillsActivationTransitionRequest withSkillName(String value) {
+    return new SkillsActivationTransitionRequest(this.action, this.activeSkills, Optional.ofNullable(value), this.maxActive);
+  }
+
+  /**
+   * A copy of this SkillsActivationTransitionRequest with maxActive set.
+   * @param value the new maxActive
+   * @return the copy
+   */
+  public SkillsActivationTransitionRequest withMaxActive(Long value) {
+    return new SkillsActivationTransitionRequest(this.action, this.activeSkills, this.skillName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsActivationTransitionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "action", value.action(), SkillsActivationTransitionRequestAction::encode);

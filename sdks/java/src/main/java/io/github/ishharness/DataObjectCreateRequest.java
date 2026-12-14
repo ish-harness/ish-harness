@@ -21,6 +21,15 @@ public record DataObjectCreateRequest(Optional<Long> capacityBytes) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this DataObjectCreateRequest with capacityBytes set. Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps the Rust default (64 MiB).
+   * @param value the new capacityBytes
+   * @return the copy
+   */
+  public DataObjectCreateRequest withCapacityBytes(Long value) {
+    return new DataObjectCreateRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataObjectCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "capacity_bytes", value.capacityBytes(), Json::integer);

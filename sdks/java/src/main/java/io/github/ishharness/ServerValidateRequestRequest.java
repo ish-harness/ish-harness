@@ -29,6 +29,69 @@ public record ServerValidateRequestRequest(Optional<String> authToken, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ServerValidateRequestRequest with authToken set.
+   * @param value the new authToken
+   * @return the copy
+   */
+  public ServerValidateRequestRequest withAuthToken(String value) {
+    return new ServerValidateRequestRequest(Optional.ofNullable(value), this.authorization, this.contentLength, this.transferEncoding, this.hasContentLength, this.maxBodyBytes, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateRequestRequest with authorization set.
+   * @param value the new authorization
+   * @return the copy
+   */
+  public ServerValidateRequestRequest withAuthorization(String value) {
+    return new ServerValidateRequestRequest(this.authToken, Optional.ofNullable(value), this.contentLength, this.transferEncoding, this.hasContentLength, this.maxBodyBytes, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateRequestRequest with contentLength set.
+   * @param value the new contentLength
+   * @return the copy
+   */
+  public ServerValidateRequestRequest withContentLength(Long value) {
+    return new ServerValidateRequestRequest(this.authToken, this.authorization, Optional.ofNullable(value), this.transferEncoding, this.hasContentLength, this.maxBodyBytes, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateRequestRequest with transferEncoding set.
+   * @param value the new transferEncoding
+   * @return the copy
+   */
+  public ServerValidateRequestRequest withTransferEncoding(String value) {
+    return new ServerValidateRequestRequest(this.authToken, this.authorization, this.contentLength, Optional.ofNullable(value), this.hasContentLength, this.maxBodyBytes, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateRequestRequest with hasContentLength set.
+   * @param value the new hasContentLength
+   * @return the copy
+   */
+  public ServerValidateRequestRequest withHasContentLength(Boolean value) {
+    return new ServerValidateRequestRequest(this.authToken, this.authorization, this.contentLength, this.transferEncoding, Optional.ofNullable(value), this.maxBodyBytes, this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateRequestRequest with maxBodyBytes set.
+   * @param value the new maxBodyBytes
+   * @return the copy
+   */
+  public ServerValidateRequestRequest withMaxBodyBytes(Long value) {
+    return new ServerValidateRequestRequest(this.authToken, this.authorization, this.contentLength, this.transferEncoding, this.hasContentLength, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ServerValidateRequestRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ServerValidateRequestRequest withExtra(Map<String, JsonNode> value) {
+    return new ServerValidateRequestRequest(this.authToken, this.authorization, this.contentLength, this.transferEncoding, this.hasContentLength, this.maxBodyBytes, value);
+  }
+
   static JsonNode encode(ServerValidateRequestRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "auth_token", value.authToken(), Json::str);

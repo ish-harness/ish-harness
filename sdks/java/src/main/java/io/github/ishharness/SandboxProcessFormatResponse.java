@@ -23,6 +23,15 @@ public record SandboxProcessFormatResponse(Map<String, JsonNode> extra) {
     this(Map.of());
   }
 
+  /**
+   * A copy of this SandboxProcessFormatResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SandboxProcessFormatResponse withExtra(Map<String, JsonNode> value) {
+    return new SandboxProcessFormatResponse(value);
+  }
+
   static JsonNode encode(SandboxProcessFormatResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

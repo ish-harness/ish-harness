@@ -28,6 +28,51 @@ public record EventsPollRequest(Optional<String> handle, Optional<String> subscr
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsPollRequest with handle set. Optional event bus handle; when set the subscription must belong to it.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsPollRequest withHandle(String value) {
+    return new EventsPollRequest(Optional.ofNullable(value), this.subscription, this.limit, this.waitMs, this.cancellationToken);
+  }
+
+  /**
+   * A copy of this EventsPollRequest with subscription set.
+   * @param value the new subscription
+   * @return the copy
+   */
+  public EventsPollRequest withSubscription(String value) {
+    return new EventsPollRequest(this.handle, Optional.ofNullable(value), this.limit, this.waitMs, this.cancellationToken);
+  }
+
+  /**
+   * A copy of this EventsPollRequest with limit set. clamped to 1..1000
+   * @param value the new limit
+   * @return the copy
+   */
+  public EventsPollRequest withLimit(Long value) {
+    return new EventsPollRequest(this.handle, this.subscription, Optional.ofNullable(value), this.waitMs, this.cancellationToken);
+  }
+
+  /**
+   * A copy of this EventsPollRequest with waitMs set. block up to this long (capped at 60000) for an event
+   * @param value the new waitMs
+   * @return the copy
+   */
+  public EventsPollRequest withWaitMs(Long value) {
+    return new EventsPollRequest(this.handle, this.subscription, this.limit, Optional.ofNullable(value), this.cancellationToken);
+  }
+
+  /**
+   * A copy of this EventsPollRequest with cancellationToken set. A token id from ish_ffi_cancellation_token_create; when it is cancelled the wait ends with code stream_cancelled.
+   * @param value the new cancellationToken
+   * @return the copy
+   */
+  public EventsPollRequest withCancellationToken(Long value) {
+    return new EventsPollRequest(this.handle, this.subscription, this.limit, this.waitMs, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsPollRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

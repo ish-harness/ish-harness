@@ -22,6 +22,33 @@ public record ApprovalActionsIndexRequest(Optional<String> toolName, Optional<Js
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalActionsIndexRequest with toolName set.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public ApprovalActionsIndexRequest withToolName(String value) {
+    return new ApprovalActionsIndexRequest(Optional.ofNullable(value), this.arguments, this.approvedActions);
+  }
+
+  /**
+   * A copy of this ApprovalActionsIndexRequest with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public ApprovalActionsIndexRequest withArguments(JsonNode value) {
+    return new ApprovalActionsIndexRequest(this.toolName, Optional.ofNullable(value), this.approvedActions);
+  }
+
+  /**
+   * A copy of this ApprovalActionsIndexRequest with approvedActions set.
+   * @param value the new approvedActions
+   * @return the copy
+   */
+  public ApprovalActionsIndexRequest withApprovedActions(List<Map<String, JsonNode>> value) {
+    return new ApprovalActionsIndexRequest(this.toolName, this.arguments, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalActionsIndexRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "tool_name", value.toolName(), Json::str);

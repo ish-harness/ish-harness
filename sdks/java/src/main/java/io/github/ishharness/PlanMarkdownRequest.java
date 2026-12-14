@@ -20,6 +20,15 @@ public record PlanMarkdownRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PlanMarkdownRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PlanMarkdownRequest withHandle(String value) {
+    return new PlanMarkdownRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PlanMarkdownRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

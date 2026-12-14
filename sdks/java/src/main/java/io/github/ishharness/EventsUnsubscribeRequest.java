@@ -22,6 +22,24 @@ public record EventsUnsubscribeRequest(Optional<String> handle, Optional<String>
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsUnsubscribeRequest with handle set. Optional event bus handle; when set the subscription must belong to it.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsUnsubscribeRequest withHandle(String value) {
+    return new EventsUnsubscribeRequest(Optional.ofNullable(value), this.subscription);
+  }
+
+  /**
+   * A copy of this EventsUnsubscribeRequest with subscription set.
+   * @param value the new subscription
+   * @return the copy
+   */
+  public EventsUnsubscribeRequest withSubscription(String value) {
+    return new EventsUnsubscribeRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsUnsubscribeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

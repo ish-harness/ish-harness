@@ -21,6 +21,24 @@ public record SandboxAssessRequest(Optional<Map<String, JsonNode>> profile, Opti
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxAssessRequest with profile set.
+   * @param value the new profile
+   * @return the copy
+   */
+  public SandboxAssessRequest withProfile(Map<String, JsonNode> value) {
+    return new SandboxAssessRequest(Optional.ofNullable(value), this.capabilities);
+  }
+
+  /**
+   * A copy of this SandboxAssessRequest with capabilities set.
+   * @param value the new capabilities
+   * @return the copy
+   */
+  public SandboxAssessRequest withCapabilities(Map<String, JsonNode> value) {
+    return new SandboxAssessRequest(this.profile, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxAssessRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "profile", value.profile(), Json.mapOf(Json::same));

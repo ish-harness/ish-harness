@@ -24,6 +24,24 @@ public record ToolOperationRequestRequest(Optional<ToolOperationRequestRequestTo
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ToolOperationRequestRequest with tool set. An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload, arguments_field and result_text_field; other members are ignored.
+   * @param value the new tool
+   * @return the copy
+   */
+  public ToolOperationRequestRequest withTool(ToolOperationRequestRequestTool value) {
+    return new ToolOperationRequestRequest(Optional.ofNullable(value), this.arguments);
+  }
+
+  /**
+   * A copy of this ToolOperationRequestRequest with arguments set. The model-generated tool arguments; anything but an object counts as no arguments
+   * @param value the new arguments
+   * @return the copy
+   */
+  public ToolOperationRequestRequest withArguments(JsonNode value) {
+    return new ToolOperationRequestRequest(this.tool, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolOperationRequestRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "tool", value.tool(), ToolOperationRequestRequestTool::encode);

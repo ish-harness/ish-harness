@@ -23,6 +23,42 @@ public record SubagentTaskSchemaRequestHostSubagentsItem(Optional<String> name, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskSchemaRequestHostSubagentsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public SubagentTaskSchemaRequestHostSubagentsItem withName(String value) {
+    return new SubagentTaskSchemaRequestHostSubagentsItem(Optional.ofNullable(value), this.description, this.returnDirect, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaRequestHostSubagentsItem with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public SubagentTaskSchemaRequestHostSubagentsItem withDescription(String value) {
+    return new SubagentTaskSchemaRequestHostSubagentsItem(this.name, Optional.ofNullable(value), this.returnDirect, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaRequestHostSubagentsItem with returnDirect set.
+   * @param value the new returnDirect
+   * @return the copy
+   */
+  public SubagentTaskSchemaRequestHostSubagentsItem withReturnDirect(Boolean value) {
+    return new SubagentTaskSchemaRequestHostSubagentsItem(this.name, this.description, Optional.ofNullable(value), this.requiresApproval);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaRequestHostSubagentsItem with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public SubagentTaskSchemaRequestHostSubagentsItem withRequiresApproval(Boolean value) {
+    return new SubagentTaskSchemaRequestHostSubagentsItem(this.name, this.description, this.returnDirect, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskSchemaRequestHostSubagentsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

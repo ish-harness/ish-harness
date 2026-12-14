@@ -20,6 +20,15 @@ public record AcpSessionStatusResponse(Optional<String> status) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AcpSessionStatusResponse with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public AcpSessionStatusResponse withStatus(String value) {
+    return new AcpSessionStatusResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AcpSessionStatusResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "status", value.status(), Json::str);

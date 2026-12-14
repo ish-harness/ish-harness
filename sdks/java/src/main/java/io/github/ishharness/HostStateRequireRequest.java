@@ -26,6 +26,33 @@ public record HostStateRequireRequest(Optional<HostStateRequireRequestSubject> s
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostStateRequireRequest with subject set. What the host found in that state.
+   * @param value the new subject
+   * @return the copy
+   */
+  public HostStateRequireRequest withSubject(HostStateRequireRequestSubject value) {
+    return new HostStateRequireRequest(Optional.ofNullable(value), this.state, this.name);
+  }
+
+  /**
+   * A copy of this HostStateRequireRequest with state set. The state: closed, missing, not_registered, not_implemented or unknown.
+   * @param value the new state
+   * @return the copy
+   */
+  public HostStateRequireRequest withState(HostStateRequireRequestState value) {
+    return new HostStateRequireRequest(this.subject, Optional.ofNullable(value), this.name);
+  }
+
+  /**
+   * A copy of this HostStateRequireRequest with name set. The name the error text mentions (a tool, step, handler, subagent, hook, connector method, request id or object); required where the text names one.
+   * @param value the new name
+   * @return the copy
+   */
+  public HostStateRequireRequest withName(String value) {
+    return new HostStateRequireRequest(this.subject, this.state, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostStateRequireRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "subject", value.subject(), HostStateRequireRequestSubject::encode);

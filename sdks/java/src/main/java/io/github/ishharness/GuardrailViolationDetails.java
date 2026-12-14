@@ -28,6 +28,42 @@ public record GuardrailViolationDetails(Optional<String> kind, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this GuardrailViolationDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public GuardrailViolationDetails withKind(String value) {
+    return new GuardrailViolationDetails(Optional.ofNullable(value), this.stage, this.violationType, this.message);
+  }
+
+  /**
+   * A copy of this GuardrailViolationDetails with stage set. The `stage` detail.
+   * @param value the new stage
+   * @return the copy
+   */
+  public GuardrailViolationDetails withStage(String value) {
+    return new GuardrailViolationDetails(this.kind, Optional.ofNullable(value), this.violationType, this.message);
+  }
+
+  /**
+   * A copy of this GuardrailViolationDetails with violationType set. The `violation_type` detail.
+   * @param value the new violationType
+   * @return the copy
+   */
+  public GuardrailViolationDetails withViolationType(String value) {
+    return new GuardrailViolationDetails(this.kind, this.stage, Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this GuardrailViolationDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public GuardrailViolationDetails withMessage(String value) {
+    return new GuardrailViolationDetails(this.kind, this.stage, this.violationType, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(GuardrailViolationDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

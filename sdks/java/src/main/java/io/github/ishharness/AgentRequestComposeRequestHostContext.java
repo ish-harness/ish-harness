@@ -21,6 +21,24 @@ public record AgentRequestComposeRequestHostContext(Optional<String> handle, Opt
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRequestComposeRequestHostContext with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostContext withHandle(String value) {
+    return new AgentRequestComposeRequestHostContext(Optional.ofNullable(value), this.storageDir);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostContext with storageDir set.
+   * @param value the new storageDir
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostContext withStorageDir(String value) {
+    return new AgentRequestComposeRequestHostContext(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRequestComposeRequestHostContext value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

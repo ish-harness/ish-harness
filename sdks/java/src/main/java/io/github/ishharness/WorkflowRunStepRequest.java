@@ -37,6 +37,114 @@ public record WorkflowRunStepRequest(Optional<String> handle, Optional<String> o
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowRunStepRequest with handle set. Persistence handle (workflow WAL)
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withHandle(String value) {
+    return new WorkflowRunStepRequest(Optional.ofNullable(value), this.operation, this.input, this.basePayload, this.stepName, this.workflowId, this.position, this.stepKey, this.retries, this.backoffSeconds, this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with operation set. ABI op to run as the step; agent.run and workflow.run_step are rejected
+   * @param value the new operation
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withOperation(String value) {
+    return new WorkflowRunStepRequest(this.handle, Optional.ofNullable(value), this.input, this.basePayload, this.stepName, this.workflowId, this.position, this.stepKey, this.retries, this.backoffSeconds, this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with input set. Step input merged into the operation payload (object)
+   * @param value the new input
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withInput(JsonNode value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, Optional.ofNullable(value), this.basePayload, this.stepName, this.workflowId, this.position, this.stepKey, this.retries, this.backoffSeconds, this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with basePayload set. Fixed payload entries overriding input
+   * @param value the new basePayload
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withBasePayload(Map<String, JsonNode> value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, this.input, Optional.ofNullable(value), this.stepName, this.workflowId, this.position, this.stepKey, this.retries, this.backoffSeconds, this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withStepName(String value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, this.input, this.basePayload, Optional.ofNullable(value), this.workflowId, this.position, this.stepKey, this.retries, this.backoffSeconds, this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withWorkflowId(String value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, this.input, this.basePayload, this.stepName, Optional.ofNullable(value), this.position, this.stepKey, this.retries, this.backoffSeconds, this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with position set.
+   * @param value the new position
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withPosition(Long value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, this.input, this.basePayload, this.stepName, this.workflowId, Optional.ofNullable(value), this.stepKey, this.retries, this.backoffSeconds, this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with stepKey set. Explicit replay key; derived from step_name/position/input when absent
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withStepKey(String value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, this.input, this.basePayload, this.stepName, this.workflowId, this.position, Optional.ofNullable(value), this.retries, this.backoffSeconds, this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with retries set. Clamped to 20
+   * @param value the new retries
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withRetries(Long value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, this.input, this.basePayload, this.stepName, this.workflowId, this.position, this.stepKey, Optional.ofNullable(value), this.backoffSeconds, this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with backoffSeconds set.
+   * @param value the new backoffSeconds
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withBackoffSeconds(Double value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, this.input, this.basePayload, this.stepName, this.workflowId, this.position, this.stepKey, this.retries, Optional.ofNullable(value), this.backoffFactor, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with backoffFactor set.
+   * @param value the new backoffFactor
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withBackoffFactor(Double value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, this.input, this.basePayload, this.stepName, this.workflowId, this.position, this.stepKey, this.retries, this.backoffSeconds, Optional.ofNullable(value), this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowRunStepRequest with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public WorkflowRunStepRequest withRequiresApproval(Boolean value) {
+    return new WorkflowRunStepRequest(this.handle, this.operation, this.input, this.basePayload, this.stepName, this.workflowId, this.position, this.stepKey, this.retries, this.backoffSeconds, this.backoffFactor, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowRunStepRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -26,6 +26,60 @@ public record McpTransportStartHttpRequest(Optional<Long> maxCatalogPages, Optio
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportStartHttpRequest with maxCatalogPages set. Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+   * @param value the new maxCatalogPages
+   * @return the copy
+   */
+  public McpTransportStartHttpRequest withMaxCatalogPages(Long value) {
+    return new McpTransportStartHttpRequest(Optional.ofNullable(value), this.url, this.headers, this.timeout, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartHttpRequest with url set.
+   * @param value the new url
+   * @return the copy
+   */
+  public McpTransportStartHttpRequest withUrl(String value) {
+    return new McpTransportStartHttpRequest(this.maxCatalogPages, Optional.ofNullable(value), this.headers, this.timeout, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartHttpRequest with headers set.
+   * @param value the new headers
+   * @return the copy
+   */
+  public McpTransportStartHttpRequest withHeaders(Map<String, String> value) {
+    return new McpTransportStartHttpRequest(this.maxCatalogPages, this.url, Optional.ofNullable(value), this.timeout, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartHttpRequest with timeout set.
+   * @param value the new timeout
+   * @return the copy
+   */
+  public McpTransportStartHttpRequest withTimeout(Double value) {
+    return new McpTransportStartHttpRequest(this.maxCatalogPages, this.url, this.headers, Optional.ofNullable(value), this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartHttpRequest with clientName set.
+   * @param value the new clientName
+   * @return the copy
+   */
+  public McpTransportStartHttpRequest withClientName(String value) {
+    return new McpTransportStartHttpRequest(this.maxCatalogPages, this.url, this.headers, this.timeout, Optional.ofNullable(value), this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartHttpRequest with clientVersion set.
+   * @param value the new clientVersion
+   * @return the copy
+   */
+  public McpTransportStartHttpRequest withClientVersion(String value) {
+    return new McpTransportStartHttpRequest(this.maxCatalogPages, this.url, this.headers, this.timeout, this.clientName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportStartHttpRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_catalog_pages", value.maxCatalogPages(), Json::integer);

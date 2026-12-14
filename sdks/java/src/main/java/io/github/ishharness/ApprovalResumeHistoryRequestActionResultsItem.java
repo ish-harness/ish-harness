@@ -21,6 +21,24 @@ public record ApprovalResumeHistoryRequestActionResultsItem(Optional<String> id,
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeHistoryRequestActionResultsItem with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequestActionResultsItem withId(String value) {
+    return new ApprovalResumeHistoryRequestActionResultsItem(Optional.ofNullable(value), this.content);
+  }
+
+  /**
+   * A copy of this ApprovalResumeHistoryRequestActionResultsItem with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequestActionResultsItem withContent(String value) {
+    return new ApprovalResumeHistoryRequestActionResultsItem(this.id, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeHistoryRequestActionResultsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

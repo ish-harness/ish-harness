@@ -24,6 +24,51 @@ public record ContextSearchFormattedRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextSearchFormattedRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextSearchFormattedRequest withHandle(String value) {
+    return new ContextSearchFormattedRequest(Optional.ofNullable(value), this.key, this.query, this.useRegex, this.maxMatches);
+  }
+
+  /**
+   * A copy of this ContextSearchFormattedRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextSearchFormattedRequest withKey(String value) {
+    return new ContextSearchFormattedRequest(this.handle, Optional.ofNullable(value), this.query, this.useRegex, this.maxMatches);
+  }
+
+  /**
+   * A copy of this ContextSearchFormattedRequest with query set.
+   * @param value the new query
+   * @return the copy
+   */
+  public ContextSearchFormattedRequest withQuery(String value) {
+    return new ContextSearchFormattedRequest(this.handle, this.key, Optional.ofNullable(value), this.useRegex, this.maxMatches);
+  }
+
+  /**
+   * A copy of this ContextSearchFormattedRequest with useRegex set.
+   * @param value the new useRegex
+   * @return the copy
+   */
+  public ContextSearchFormattedRequest withUseRegex(Boolean value) {
+    return new ContextSearchFormattedRequest(this.handle, this.key, this.query, Optional.ofNullable(value), this.maxMatches);
+  }
+
+  /**
+   * A copy of this ContextSearchFormattedRequest with maxMatches set.
+   * @param value the new maxMatches
+   * @return the copy
+   */
+  public ContextSearchFormattedRequest withMaxMatches(Long value) {
+    return new ContextSearchFormattedRequest(this.handle, this.key, this.query, this.useRegex, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextSearchFormattedRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

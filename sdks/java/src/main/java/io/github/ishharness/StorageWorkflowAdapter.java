@@ -26,6 +26,33 @@ public record StorageWorkflowAdapter(Optional<String> op, Optional<StorageWorkfl
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this StorageWorkflowAdapter with op set.
+   * @param value the new op
+   * @return the copy
+   */
+  public StorageWorkflowAdapter withOp(String value) {
+    return new StorageWorkflowAdapter(Optional.ofNullable(value), this.method, this.arguments);
+  }
+
+  /**
+   * A copy of this StorageWorkflowAdapter with method set.
+   * @param value the new method
+   * @return the copy
+   */
+  public StorageWorkflowAdapter withMethod(StorageWorkflowAdapterMethod value) {
+    return new StorageWorkflowAdapter(this.op, Optional.ofNullable(value), this.arguments);
+  }
+
+  /**
+   * A copy of this StorageWorkflowAdapter with arguments set. Rust-built step record with the shared workflow field names.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public StorageWorkflowAdapter withArguments(Map<String, JsonNode> value) {
+    return new StorageWorkflowAdapter(this.op, this.method, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StorageWorkflowAdapter value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), Json::str);

@@ -27,6 +27,51 @@ public record SandboxProcessOptionsRequest(Optional<Double> defaultTimeout, Opti
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this SandboxProcessOptionsRequest with defaultTimeout set.
+   * @param value the new defaultTimeout
+   * @return the copy
+   */
+  public SandboxProcessOptionsRequest withDefaultTimeout(Double value) {
+    return new SandboxProcessOptionsRequest(Optional.ofNullable(value), this.maxCpuSeconds, this.maxMemoryBytes, this.timeoutSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsRequest with maxCpuSeconds set.
+   * @param value the new maxCpuSeconds
+   * @return the copy
+   */
+  public SandboxProcessOptionsRequest withMaxCpuSeconds(Long value) {
+    return new SandboxProcessOptionsRequest(this.defaultTimeout, Optional.ofNullable(value), this.maxMemoryBytes, this.timeoutSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsRequest with maxMemoryBytes set.
+   * @param value the new maxMemoryBytes
+   * @return the copy
+   */
+  public SandboxProcessOptionsRequest withMaxMemoryBytes(Long value) {
+    return new SandboxProcessOptionsRequest(this.defaultTimeout, this.maxCpuSeconds, Optional.ofNullable(value), this.timeoutSeconds, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsRequest with timeoutSeconds set.
+   * @param value the new timeoutSeconds
+   * @return the copy
+   */
+  public SandboxProcessOptionsRequest withTimeoutSeconds(Double value) {
+    return new SandboxProcessOptionsRequest(this.defaultTimeout, this.maxCpuSeconds, this.maxMemoryBytes, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SandboxProcessOptionsRequest withExtra(Map<String, JsonNode> value) {
+    return new SandboxProcessOptionsRequest(this.defaultTimeout, this.maxCpuSeconds, this.maxMemoryBytes, this.timeoutSeconds, value);
+  }
+
   static JsonNode encode(SandboxProcessOptionsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "default_timeout", value.defaultTimeout(), Json::real);

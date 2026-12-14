@@ -24,6 +24,33 @@ public record McpTransportGetPromptRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportGetPromptRequest with handle set. An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpTransportGetPromptRequest withHandle(String value) {
+    return new McpTransportGetPromptRequest(Optional.ofNullable(value), this.name, this.arguments);
+  }
+
+  /**
+   * A copy of this McpTransportGetPromptRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public McpTransportGetPromptRequest withName(String value) {
+    return new McpTransportGetPromptRequest(this.handle, Optional.ofNullable(value), this.arguments);
+  }
+
+  /**
+   * A copy of this McpTransportGetPromptRequest with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public McpTransportGetPromptRequest withArguments(Map<String, String> value) {
+    return new McpTransportGetPromptRequest(this.handle, this.name, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportGetPromptRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

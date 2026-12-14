@@ -23,6 +23,42 @@ public record AsyncJobsToolActionRequest(Optional<String> handle, Optional<Async
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsToolActionRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsToolActionRequest withHandle(String value) {
+    return new AsyncJobsToolActionRequest(Optional.ofNullable(value), this.toolName, this.arguments, this.subagents);
+  }
+
+  /**
+   * A copy of this AsyncJobsToolActionRequest with toolName set.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public AsyncJobsToolActionRequest withToolName(AsyncJobsToolActionRequestToolName value) {
+    return new AsyncJobsToolActionRequest(this.handle, Optional.ofNullable(value), this.arguments, this.subagents);
+  }
+
+  /**
+   * A copy of this AsyncJobsToolActionRequest with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public AsyncJobsToolActionRequest withArguments(Map<String, JsonNode> value) {
+    return new AsyncJobsToolActionRequest(this.handle, this.toolName, Optional.ofNullable(value), this.subagents);
+  }
+
+  /**
+   * A copy of this AsyncJobsToolActionRequest with subagents set.
+   * @param value the new subagents
+   * @return the copy
+   */
+  public AsyncJobsToolActionRequest withSubagents(List<String> value) {
+    return new AsyncJobsToolActionRequest(this.handle, this.toolName, this.arguments, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsToolActionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

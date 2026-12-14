@@ -26,6 +26,60 @@ public record HostDurableStepOptions(Optional<Long> position, Optional<String> s
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostDurableStepOptions with position set.
+   * @param value the new position
+   * @return the copy
+   */
+  public HostDurableStepOptions withPosition(Long value) {
+    return new HostDurableStepOptions(Optional.ofNullable(value), this.stepKey, this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this HostDurableStepOptions with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public HostDurableStepOptions withStepKey(String value) {
+    return new HostDurableStepOptions(this.position, Optional.ofNullable(value), this.requiresApproval, this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this HostDurableStepOptions with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public HostDurableStepOptions withRequiresApproval(Boolean value) {
+    return new HostDurableStepOptions(this.position, this.stepKey, Optional.ofNullable(value), this.retries, this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this HostDurableStepOptions with retries set.
+   * @param value the new retries
+   * @return the copy
+   */
+  public HostDurableStepOptions withRetries(Long value) {
+    return new HostDurableStepOptions(this.position, this.stepKey, this.requiresApproval, Optional.ofNullable(value), this.backoffSeconds, this.backoffFactor);
+  }
+
+  /**
+   * A copy of this HostDurableStepOptions with backoffSeconds set.
+   * @param value the new backoffSeconds
+   * @return the copy
+   */
+  public HostDurableStepOptions withBackoffSeconds(Double value) {
+    return new HostDurableStepOptions(this.position, this.stepKey, this.requiresApproval, this.retries, Optional.ofNullable(value), this.backoffFactor);
+  }
+
+  /**
+   * A copy of this HostDurableStepOptions with backoffFactor set.
+   * @param value the new backoffFactor
+   * @return the copy
+   */
+  public HostDurableStepOptions withBackoffFactor(Double value) {
+    return new HostDurableStepOptions(this.position, this.stepKey, this.requiresApproval, this.retries, this.backoffSeconds, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostDurableStepOptions value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "position", value.position(), Json::integer);

@@ -24,6 +24,24 @@ public record DataBlobClearResponse(Optional<Boolean> cleared, Map<String, JsonN
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataBlobClearResponse with cleared set.
+   * @param value the new cleared
+   * @return the copy
+   */
+  public DataBlobClearResponse withCleared(Boolean value) {
+    return new DataBlobClearResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobClearResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobClearResponse withExtra(Map<String, JsonNode> value) {
+    return new DataBlobClearResponse(this.cleared, value);
+  }
+
   static JsonNode encode(DataBlobClearResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "cleared", value.cleared(), Json::bool);

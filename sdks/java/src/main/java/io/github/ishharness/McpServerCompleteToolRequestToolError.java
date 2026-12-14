@@ -22,6 +22,24 @@ public record McpServerCompleteToolRequestToolError(Optional<JsonNode> kind, Opt
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpServerCompleteToolRequestToolError with kind set.
+   * @param value the new kind
+   * @return the copy
+   */
+  public McpServerCompleteToolRequestToolError withKind(JsonNode value) {
+    return new McpServerCompleteToolRequestToolError(Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this McpServerCompleteToolRequestToolError with message set.
+   * @param value the new message
+   * @return the copy
+   */
+  public McpServerCompleteToolRequestToolError withMessage(String value) {
+    return new McpServerCompleteToolRequestToolError(this.kind, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpServerCompleteToolRequestToolError value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::same);

@@ -22,6 +22,15 @@ public record AsyncFleetCloseRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncFleetCloseRequest with handle set. Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncFleetCloseRequest withHandle(String value) {
+    return new AsyncFleetCloseRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncFleetCloseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

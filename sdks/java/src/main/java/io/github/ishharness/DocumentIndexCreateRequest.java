@@ -28,6 +28,60 @@ public record DocumentIndexCreateRequest(Optional<Long> maxOutputChars, Optional
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DocumentIndexCreateRequest with maxOutputChars set. Longest tool output in characters; omitted/null keeps the Rust default (9000).
+   * @param value the new maxOutputChars
+   * @return the copy
+   */
+  public DocumentIndexCreateRequest withMaxOutputChars(Long value) {
+    return new DocumentIndexCreateRequest(Optional.ofNullable(value), this.maxReadLines, this.fullReadChars, this.source, this.formatHint, this.handle);
+  }
+
+  /**
+   * A copy of this DocumentIndexCreateRequest with maxReadLines set. Most lines one read returns; omitted/null keeps the Rust default (80).
+   * @param value the new maxReadLines
+   * @return the copy
+   */
+  public DocumentIndexCreateRequest withMaxReadLines(Long value) {
+    return new DocumentIndexCreateRequest(this.maxOutputChars, Optional.ofNullable(value), this.fullReadChars, this.source, this.formatHint, this.handle);
+  }
+
+  /**
+   * A copy of this DocumentIndexCreateRequest with fullReadChars set. Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+   * @param value the new fullReadChars
+   * @return the copy
+   */
+  public DocumentIndexCreateRequest withFullReadChars(Long value) {
+    return new DocumentIndexCreateRequest(this.maxOutputChars, this.maxReadLines, Optional.ofNullable(value), this.source, this.formatHint, this.handle);
+  }
+
+  /**
+   * A copy of this DocumentIndexCreateRequest with source set.
+   * @param value the new source
+   * @return the copy
+   */
+  public DocumentIndexCreateRequest withSource(String value) {
+    return new DocumentIndexCreateRequest(this.maxOutputChars, this.maxReadLines, this.fullReadChars, Optional.ofNullable(value), this.formatHint, this.handle);
+  }
+
+  /**
+   * A copy of this DocumentIndexCreateRequest with formatHint set.
+   * @param value the new formatHint
+   * @return the copy
+   */
+  public DocumentIndexCreateRequest withFormatHint(String value) {
+    return new DocumentIndexCreateRequest(this.maxOutputChars, this.maxReadLines, this.fullReadChars, this.source, Optional.ofNullable(value), this.handle);
+  }
+
+  /**
+   * A copy of this DocumentIndexCreateRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DocumentIndexCreateRequest withHandle(String value) {
+    return new DocumentIndexCreateRequest(this.maxOutputChars, this.maxReadLines, this.fullReadChars, this.source, this.formatHint, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DocumentIndexCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_output_chars", value.maxOutputChars(), Json::integer);

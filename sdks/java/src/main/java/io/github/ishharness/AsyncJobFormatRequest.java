@@ -33,6 +33,105 @@ public record AsyncJobFormatRequest(Optional<String> action, Optional<String> jo
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobFormatRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withAction(String value) {
+    return new AsyncJobFormatRequest(Optional.ofNullable(value), this.jobId, this.job, this.jobs, this.subagentName, this.available, this.status, this.outcome, this.now, this.skillName, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withJobId(String value) {
+    return new AsyncJobFormatRequest(this.action, Optional.ofNullable(value), this.job, this.jobs, this.subagentName, this.available, this.status, this.outcome, this.now, this.skillName, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with job set.
+   * @param value the new job
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withJob(Map<String, JsonNode> value) {
+    return new AsyncJobFormatRequest(this.action, this.jobId, Optional.ofNullable(value), this.jobs, this.subagentName, this.available, this.status, this.outcome, this.now, this.skillName, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with jobs set.
+   * @param value the new jobs
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withJobs(List<Map<String, JsonNode>> value) {
+    return new AsyncJobFormatRequest(this.action, this.jobId, this.job, Optional.ofNullable(value), this.subagentName, this.available, this.status, this.outcome, this.now, this.skillName, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with subagentName set.
+   * @param value the new subagentName
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withSubagentName(String value) {
+    return new AsyncJobFormatRequest(this.action, this.jobId, this.job, this.jobs, Optional.ofNullable(value), this.available, this.status, this.outcome, this.now, this.skillName, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with available set.
+   * @param value the new available
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withAvailable(List<String> value) {
+    return new AsyncJobFormatRequest(this.action, this.jobId, this.job, this.jobs, this.subagentName, Optional.ofNullable(value), this.status, this.outcome, this.now, this.skillName, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withStatus(String value) {
+    return new AsyncJobFormatRequest(this.action, this.jobId, this.job, this.jobs, this.subagentName, this.available, Optional.ofNullable(value), this.outcome, this.now, this.skillName, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with outcome set.
+   * @param value the new outcome
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withOutcome(String value) {
+    return new AsyncJobFormatRequest(this.action, this.jobId, this.job, this.jobs, this.subagentName, this.available, this.status, Optional.ofNullable(value), this.now, this.skillName, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with now set.
+   * @param value the new now
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withNow(Double value) {
+    return new AsyncJobFormatRequest(this.action, this.jobId, this.job, this.jobs, this.subagentName, this.available, this.status, this.outcome, Optional.ofNullable(value), this.skillName, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with skillName set.
+   * @param value the new skillName
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withSkillName(String value) {
+    return new AsyncJobFormatRequest(this.action, this.jobId, this.job, this.jobs, this.subagentName, this.available, this.status, this.outcome, this.now, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobFormatRequest withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobFormatRequest(this.action, this.jobId, this.job, this.jobs, this.subagentName, this.available, this.status, this.outcome, this.now, this.skillName, value);
+  }
+
   static JsonNode encode(AsyncJobFormatRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "action", value.action(), Json::str);

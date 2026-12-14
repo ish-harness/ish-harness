@@ -22,6 +22,24 @@ public record AgentsMdAppendRequest(Optional<String> handle, Optional<String> co
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentsMdAppendRequest with handle set. Handle returned by the matching create operation.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AgentsMdAppendRequest withHandle(String value) {
+    return new AgentsMdAppendRequest(Optional.ofNullable(value), this.content);
+  }
+
+  /**
+   * A copy of this AgentsMdAppendRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public AgentsMdAppendRequest withContent(String value) {
+    return new AgentsMdAppendRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentsMdAppendRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

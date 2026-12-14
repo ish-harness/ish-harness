@@ -27,6 +27,51 @@ public record SubagentTaskSchemaResponseParameters(Optional<String> type, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this SubagentTaskSchemaResponseParameters with type set.
+   * @param value the new type
+   * @return the copy
+   */
+  public SubagentTaskSchemaResponseParameters withType(String value) {
+    return new SubagentTaskSchemaResponseParameters(Optional.ofNullable(value), this.properties, this.required, this.additionalProperties, this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaResponseParameters with properties set.
+   * @param value the new properties
+   * @return the copy
+   */
+  public SubagentTaskSchemaResponseParameters withProperties(Map<String, JsonNode> value) {
+    return new SubagentTaskSchemaResponseParameters(this.type, Optional.ofNullable(value), this.required, this.additionalProperties, this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaResponseParameters with required set.
+   * @param value the new required
+   * @return the copy
+   */
+  public SubagentTaskSchemaResponseParameters withRequired(List<String> value) {
+    return new SubagentTaskSchemaResponseParameters(this.type, this.properties, Optional.ofNullable(value), this.additionalProperties, this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaResponseParameters with additionalProperties set.
+   * @param value the new additionalProperties
+   * @return the copy
+   */
+  public SubagentTaskSchemaResponseParameters withAdditionalProperties(Boolean value) {
+    return new SubagentTaskSchemaResponseParameters(this.type, this.properties, this.required, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this SubagentTaskSchemaResponseParameters with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SubagentTaskSchemaResponseParameters withExtra(Map<String, JsonNode> value) {
+    return new SubagentTaskSchemaResponseParameters(this.type, this.properties, this.required, this.additionalProperties, value);
+  }
+
   static JsonNode encode(SubagentTaskSchemaResponseParameters value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "type", value.type(), Json::str);

@@ -24,6 +24,24 @@ public record GuardrailConfigurationDetails(Optional<String> kind, Optional<Stri
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this GuardrailConfigurationDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public GuardrailConfigurationDetails withKind(String value) {
+    return new GuardrailConfigurationDetails(Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this GuardrailConfigurationDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public GuardrailConfigurationDetails withMessage(String value) {
+    return new GuardrailConfigurationDetails(this.kind, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(GuardrailConfigurationDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

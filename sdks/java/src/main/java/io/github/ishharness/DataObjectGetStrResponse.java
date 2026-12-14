@@ -24,6 +24,24 @@ public record DataObjectGetStrResponse(Optional<String> text, Map<String, JsonNo
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataObjectGetStrResponse with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public DataObjectGetStrResponse withText(String value) {
+    return new DataObjectGetStrResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataObjectGetStrResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataObjectGetStrResponse withExtra(Map<String, JsonNode> value) {
+    return new DataObjectGetStrResponse(this.text, value);
+  }
+
   static JsonNode encode(DataObjectGetStrResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "text", value.text(), Json::str);

@@ -20,6 +20,15 @@ public record AsyncFleetGetResponse(Optional<AsyncJob> job) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncFleetGetResponse with job set.
+   * @param value the new job
+   * @return the copy
+   */
+  public AsyncFleetGetResponse withJob(AsyncJob value) {
+    return new AsyncFleetGetResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncFleetGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "job", value.job(), AsyncJob::encode);

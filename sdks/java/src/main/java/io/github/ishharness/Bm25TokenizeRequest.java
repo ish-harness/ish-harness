@@ -23,6 +23,24 @@ public record Bm25TokenizeRequest(Optional<String> text, Optional<String> handle
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this Bm25TokenizeRequest with text set. Text normalized using the shared BM25 tokenizer.
+   * @param value the new text
+   * @return the copy
+   */
+  public Bm25TokenizeRequest withText(String value) {
+    return new Bm25TokenizeRequest(Optional.ofNullable(value), this.handle);
+  }
+
+  /**
+   * A copy of this Bm25TokenizeRequest with handle set. Sent by SDKs (e.g. Go conformance) but ignored; tokenization is stateless.
+   * @param value the new handle
+   * @return the copy
+   */
+  public Bm25TokenizeRequest withHandle(String value) {
+    return new Bm25TokenizeRequest(this.text, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(Bm25TokenizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "text", value.text(), Json::str);

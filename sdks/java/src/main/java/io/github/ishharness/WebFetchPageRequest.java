@@ -27,6 +27,69 @@ public record WebFetchPageRequest(Optional<String> url, Optional<Long> maxChars,
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WebFetchPageRequest with url set.
+   * @param value the new url
+   * @return the copy
+   */
+  public WebFetchPageRequest withUrl(String value) {
+    return new WebFetchPageRequest(Optional.ofNullable(value), this.maxChars, this.timeoutSeconds, this.allowPrivateHosts, this.maxRedirects, this.userAgent, this.maxResponseBytes);
+  }
+
+  /**
+   * A copy of this WebFetchPageRequest with maxChars set.
+   * @param value the new maxChars
+   * @return the copy
+   */
+  public WebFetchPageRequest withMaxChars(Long value) {
+    return new WebFetchPageRequest(this.url, Optional.ofNullable(value), this.timeoutSeconds, this.allowPrivateHosts, this.maxRedirects, this.userAgent, this.maxResponseBytes);
+  }
+
+  /**
+   * A copy of this WebFetchPageRequest with timeoutSeconds set.
+   * @param value the new timeoutSeconds
+   * @return the copy
+   */
+  public WebFetchPageRequest withTimeoutSeconds(Double value) {
+    return new WebFetchPageRequest(this.url, this.maxChars, Optional.ofNullable(value), this.allowPrivateHosts, this.maxRedirects, this.userAgent, this.maxResponseBytes);
+  }
+
+  /**
+   * A copy of this WebFetchPageRequest with allowPrivateHosts set. Internal FFI-only override for trusted local test targets; not exposed in web.tools.
+   * @param value the new allowPrivateHosts
+   * @return the copy
+   */
+  public WebFetchPageRequest withAllowPrivateHosts(Boolean value) {
+    return new WebFetchPageRequest(this.url, this.maxChars, this.timeoutSeconds, Optional.ofNullable(value), this.maxRedirects, this.userAgent, this.maxResponseBytes);
+  }
+
+  /**
+   * A copy of this WebFetchPageRequest with maxRedirects set.
+   * @param value the new maxRedirects
+   * @return the copy
+   */
+  public WebFetchPageRequest withMaxRedirects(Long value) {
+    return new WebFetchPageRequest(this.url, this.maxChars, this.timeoutSeconds, this.allowPrivateHosts, Optional.ofNullable(value), this.userAgent, this.maxResponseBytes);
+  }
+
+  /**
+   * A copy of this WebFetchPageRequest with userAgent set.
+   * @param value the new userAgent
+   * @return the copy
+   */
+  public WebFetchPageRequest withUserAgent(String value) {
+    return new WebFetchPageRequest(this.url, this.maxChars, this.timeoutSeconds, this.allowPrivateHosts, this.maxRedirects, Optional.ofNullable(value), this.maxResponseBytes);
+  }
+
+  /**
+   * A copy of this WebFetchPageRequest with maxResponseBytes set.
+   * @param value the new maxResponseBytes
+   * @return the copy
+   */
+  public WebFetchPageRequest withMaxResponseBytes(Long value) {
+    return new WebFetchPageRequest(this.url, this.maxChars, this.timeoutSeconds, this.allowPrivateHosts, this.maxRedirects, this.userAgent, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WebFetchPageRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "url", value.url(), Json::str);

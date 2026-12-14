@@ -24,6 +24,42 @@ public record HostModelRequest(Optional<List<ChatMessage>> messages, Optional<Li
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostModelRequest with messages set.
+   * @param value the new messages
+   * @return the copy
+   */
+  public HostModelRequest withMessages(List<ChatMessage> value) {
+    return new HostModelRequest(Optional.ofNullable(value), this.tools, this.outputSchema, this.options);
+  }
+
+  /**
+   * A copy of this HostModelRequest with tools set.
+   * @param value the new tools
+   * @return the copy
+   */
+  public HostModelRequest withTools(List<Map<String, JsonNode>> value) {
+    return new HostModelRequest(this.messages, Optional.ofNullable(value), this.outputSchema, this.options);
+  }
+
+  /**
+   * A copy of this HostModelRequest with outputSchema set.
+   * @param value the new outputSchema
+   * @return the copy
+   */
+  public HostModelRequest withOutputSchema(Map<String, JsonNode> value) {
+    return new HostModelRequest(this.messages, this.tools, Optional.ofNullable(value), this.options);
+  }
+
+  /**
+   * A copy of this HostModelRequest with options set.
+   * @param value the new options
+   * @return the copy
+   */
+  public HostModelRequest withOptions(Map<String, JsonNode> value) {
+    return new HostModelRequest(this.messages, this.tools, this.outputSchema, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostModelRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "messages", value.messages(), Json.listOf(ChatMessage::encode));

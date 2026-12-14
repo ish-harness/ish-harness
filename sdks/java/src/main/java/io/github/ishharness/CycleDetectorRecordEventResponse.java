@@ -27,6 +27,24 @@ public record CycleDetectorRecordEventResponse(Boolean cycle, Long repeatedCalls
     this(cycle, repeatedCalls, Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this CycleDetectorRecordEventResponse with record set. Present only when a cycle was detected.
+   * @param value the new record
+   * @return the copy
+   */
+  public CycleDetectorRecordEventResponse withRecord(CycleDetectorRecordEventResponseRecord value) {
+    return new CycleDetectorRecordEventResponse(this.cycle, this.repeatedCalls, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this CycleDetectorRecordEventResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public CycleDetectorRecordEventResponse withExtra(Map<String, JsonNode> value) {
+    return new CycleDetectorRecordEventResponse(this.cycle, this.repeatedCalls, this.record, value);
+  }
+
   static JsonNode encode(CycleDetectorRecordEventResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "cycle", value.cycle(), Json::bool);

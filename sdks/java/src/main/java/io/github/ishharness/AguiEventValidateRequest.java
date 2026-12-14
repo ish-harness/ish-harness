@@ -23,6 +23,33 @@ public record AguiEventValidateRequest(Optional<AguiEventValidateRequestEventTyp
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AguiEventValidateRequest with eventType set.
+   * @param value the new eventType
+   * @return the copy
+   */
+  public AguiEventValidateRequest withEventType(AguiEventValidateRequestEventType value) {
+    return new AguiEventValidateRequest(Optional.ofNullable(value), this.data, this.timestamp);
+  }
+
+  /**
+   * A copy of this AguiEventValidateRequest with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public AguiEventValidateRequest withData(JsonNode value) {
+    return new AguiEventValidateRequest(this.eventType, Optional.ofNullable(value), this.timestamp);
+  }
+
+  /**
+   * A copy of this AguiEventValidateRequest with timestamp set. defaults to now
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public AguiEventValidateRequest withTimestamp(Double value) {
+    return new AguiEventValidateRequest(this.eventType, this.data, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AguiEventValidateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "event_type", value.eventType(), AguiEventValidateRequestEventType::encode);

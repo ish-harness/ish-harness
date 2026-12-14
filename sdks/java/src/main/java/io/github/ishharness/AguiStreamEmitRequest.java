@@ -23,6 +23,42 @@ public record AguiStreamEmitRequest(Optional<String> handle, Optional<AguiStream
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AguiStreamEmitRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AguiStreamEmitRequest withHandle(String value) {
+    return new AguiStreamEmitRequest(Optional.ofNullable(value), this.eventType, this.data, this.timestamp);
+  }
+
+  /**
+   * A copy of this AguiStreamEmitRequest with eventType set.
+   * @param value the new eventType
+   * @return the copy
+   */
+  public AguiStreamEmitRequest withEventType(AguiStreamEmitRequestEventType value) {
+    return new AguiStreamEmitRequest(this.handle, Optional.ofNullable(value), this.data, this.timestamp);
+  }
+
+  /**
+   * A copy of this AguiStreamEmitRequest with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public AguiStreamEmitRequest withData(JsonNode value) {
+    return new AguiStreamEmitRequest(this.handle, this.eventType, Optional.ofNullable(value), this.timestamp);
+  }
+
+  /**
+   * A copy of this AguiStreamEmitRequest with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public AguiStreamEmitRequest withTimestamp(Double value) {
+    return new AguiStreamEmitRequest(this.handle, this.eventType, this.data, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AguiStreamEmitRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

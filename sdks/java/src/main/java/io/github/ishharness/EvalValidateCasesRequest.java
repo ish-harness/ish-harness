@@ -20,6 +20,15 @@ public record EvalValidateCasesRequest(Optional<List<Map<String, JsonNode>>> cas
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EvalValidateCasesRequest with cases set.
+   * @param value the new cases
+   * @return the copy
+   */
+  public EvalValidateCasesRequest withCases(List<Map<String, JsonNode>> value) {
+    return new EvalValidateCasesRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalValidateCasesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "cases", value.cases(), Json.listOf(Json.mapOf(Json::same)));

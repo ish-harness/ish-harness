@@ -29,6 +29,69 @@ public record OtelLifecycleSpanRequest(Optional<String> serviceName, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this OtelLifecycleSpanRequest with serviceName set.
+   * @param value the new serviceName
+   * @return the copy
+   */
+  public OtelLifecycleSpanRequest withServiceName(String value) {
+    return new OtelLifecycleSpanRequest(Optional.ofNullable(value), this.mode, this.context, this.genai, this.attributes, this.nowNs, this.extra);
+  }
+
+  /**
+   * A copy of this OtelLifecycleSpanRequest with mode set.
+   * @param value the new mode
+   * @return the copy
+   */
+  public OtelLifecycleSpanRequest withMode(String value) {
+    return new OtelLifecycleSpanRequest(this.serviceName, Optional.ofNullable(value), this.context, this.genai, this.attributes, this.nowNs, this.extra);
+  }
+
+  /**
+   * A copy of this OtelLifecycleSpanRequest with context set.
+   * @param value the new context
+   * @return the copy
+   */
+  public OtelLifecycleSpanRequest withContext(Map<String, JsonNode> value) {
+    return new OtelLifecycleSpanRequest(this.serviceName, this.mode, Optional.ofNullable(value), this.genai, this.attributes, this.nowNs, this.extra);
+  }
+
+  /**
+   * A copy of this OtelLifecycleSpanRequest with genai set.
+   * @param value the new genai
+   * @return the copy
+   */
+  public OtelLifecycleSpanRequest withGenai(Boolean value) {
+    return new OtelLifecycleSpanRequest(this.serviceName, this.mode, this.context, Optional.ofNullable(value), this.attributes, this.nowNs, this.extra);
+  }
+
+  /**
+   * A copy of this OtelLifecycleSpanRequest with attributes set.
+   * @param value the new attributes
+   * @return the copy
+   */
+  public OtelLifecycleSpanRequest withAttributes(Map<String, JsonNode> value) {
+    return new OtelLifecycleSpanRequest(this.serviceName, this.mode, this.context, this.genai, Optional.ofNullable(value), this.nowNs, this.extra);
+  }
+
+  /**
+   * A copy of this OtelLifecycleSpanRequest with nowNs set.
+   * @param value the new nowNs
+   * @return the copy
+   */
+  public OtelLifecycleSpanRequest withNowNs(Long value) {
+    return new OtelLifecycleSpanRequest(this.serviceName, this.mode, this.context, this.genai, this.attributes, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this OtelLifecycleSpanRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public OtelLifecycleSpanRequest withExtra(Map<String, JsonNode> value) {
+    return new OtelLifecycleSpanRequest(this.serviceName, this.mode, this.context, this.genai, this.attributes, this.nowNs, value);
+  }
+
   static JsonNode encode(OtelLifecycleSpanRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "service_name", value.serviceName(), Json::str);

@@ -21,6 +21,24 @@ public record AgentRunRequestGuardrailsInputItem(Optional<List<String>> deniedCo
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRunRequestGuardrailsInputItem with deniedCommands set.
+   * @param value the new deniedCommands
+   * @return the copy
+   */
+  public AgentRunRequestGuardrailsInputItem withDeniedCommands(List<String> value) {
+    return new AgentRunRequestGuardrailsInputItem(Optional.ofNullable(value), this.blockedKeywords);
+  }
+
+  /**
+   * A copy of this AgentRunRequestGuardrailsInputItem with blockedKeywords set.
+   * @param value the new blockedKeywords
+   * @return the copy
+   */
+  public AgentRunRequestGuardrailsInputItem withBlockedKeywords(List<String> value) {
+    return new AgentRunRequestGuardrailsInputItem(this.deniedCommands, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRunRequestGuardrailsInputItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "denied_commands", value.deniedCommands(), Json.listOf(Json::str));

@@ -29,6 +29,24 @@ public record EventsDurableMailboxOpenResponse(Optional<String> sqliteSynchronou
     this(Optional.empty(), handle, quota, Map.of());
   }
 
+  /**
+   * A copy of this EventsDurableMailboxOpenResponse with sqliteSynchronous set. SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store.
+   * @param value the new sqliteSynchronous
+   * @return the copy
+   */
+  public EventsDurableMailboxOpenResponse withSqliteSynchronous(String value) {
+    return new EventsDurableMailboxOpenResponse(Optional.ofNullable(value), this.handle, this.quota, this.extra);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxOpenResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EventsDurableMailboxOpenResponse withExtra(Map<String, JsonNode> value) {
+    return new EventsDurableMailboxOpenResponse(this.sqliteSynchronous, this.handle, this.quota, value);
+  }
+
   static JsonNode encode(EventsDurableMailboxOpenResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "sqlite_synchronous", value.sqliteSynchronous(), Json::str);

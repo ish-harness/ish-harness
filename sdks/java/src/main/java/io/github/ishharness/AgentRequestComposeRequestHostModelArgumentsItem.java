@@ -22,6 +22,33 @@ public record AgentRequestComposeRequestHostModelArgumentsItem(Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRequestComposeRequestHostModelArgumentsItem with field set.
+   * @param value the new field
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostModelArgumentsItem withField(String value) {
+    return new AgentRequestComposeRequestHostModelArgumentsItem(Optional.ofNullable(value), this.hostProvider, this.config);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostModelArgumentsItem with hostProvider set.
+   * @param value the new hostProvider
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostModelArgumentsItem withHostProvider(Boolean value) {
+    return new AgentRequestComposeRequestHostModelArgumentsItem(this.field, Optional.ofNullable(value), this.config);
+  }
+
+  /**
+   * A copy of this AgentRequestComposeRequestHostModelArgumentsItem with config set.
+   * @param value the new config
+   * @return the copy
+   */
+  public AgentRequestComposeRequestHostModelArgumentsItem withConfig(Boolean value) {
+    return new AgentRequestComposeRequestHostModelArgumentsItem(this.field, this.hostProvider, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRequestComposeRequestHostModelArgumentsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "field", value.field(), Json::str);

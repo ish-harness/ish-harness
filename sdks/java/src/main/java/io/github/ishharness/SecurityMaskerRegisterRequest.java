@@ -22,6 +22,33 @@ public record SecurityMaskerRegisterRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityMaskerRegisterRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SecurityMaskerRegisterRequest withHandle(String value) {
+    return new SecurityMaskerRegisterRequest(Optional.ofNullable(value), this.secret, this.provenance);
+  }
+
+  /**
+   * A copy of this SecurityMaskerRegisterRequest with secret set.
+   * @param value the new secret
+   * @return the copy
+   */
+  public SecurityMaskerRegisterRequest withSecret(String value) {
+    return new SecurityMaskerRegisterRequest(this.handle, Optional.ofNullable(value), this.provenance);
+  }
+
+  /**
+   * A copy of this SecurityMaskerRegisterRequest with provenance set.
+   * @param value the new provenance
+   * @return the copy
+   */
+  public SecurityMaskerRegisterRequest withProvenance(String value) {
+    return new SecurityMaskerRegisterRequest(this.handle, this.secret, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityMaskerRegisterRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

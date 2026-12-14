@@ -20,6 +20,15 @@ public record PlanAgentToolsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PlanAgentToolsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PlanAgentToolsRequest withHandle(String value) {
+    return new PlanAgentToolsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PlanAgentToolsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

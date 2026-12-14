@@ -26,6 +26,60 @@ public record EventsMailboxCreateRequest(Optional<Long> maxQueueMessages, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMailboxCreateRequest with maxQueueMessages set.
+   * @param value the new maxQueueMessages
+   * @return the copy
+   */
+  public EventsMailboxCreateRequest withMaxQueueMessages(Long value) {
+    return new EventsMailboxCreateRequest(Optional.ofNullable(value), this.maxQueueBytes, this.maxMessageBytes, this.maxTenantBacklogBytes, this.overflowPolicy, this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsMailboxCreateRequest with maxQueueBytes set.
+   * @param value the new maxQueueBytes
+   * @return the copy
+   */
+  public EventsMailboxCreateRequest withMaxQueueBytes(Long value) {
+    return new EventsMailboxCreateRequest(this.maxQueueMessages, Optional.ofNullable(value), this.maxMessageBytes, this.maxTenantBacklogBytes, this.overflowPolicy, this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsMailboxCreateRequest with maxMessageBytes set.
+   * @param value the new maxMessageBytes
+   * @return the copy
+   */
+  public EventsMailboxCreateRequest withMaxMessageBytes(Long value) {
+    return new EventsMailboxCreateRequest(this.maxQueueMessages, this.maxQueueBytes, Optional.ofNullable(value), this.maxTenantBacklogBytes, this.overflowPolicy, this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsMailboxCreateRequest with maxTenantBacklogBytes set.
+   * @param value the new maxTenantBacklogBytes
+   * @return the copy
+   */
+  public EventsMailboxCreateRequest withMaxTenantBacklogBytes(Long value) {
+    return new EventsMailboxCreateRequest(this.maxQueueMessages, this.maxQueueBytes, this.maxMessageBytes, Optional.ofNullable(value), this.overflowPolicy, this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsMailboxCreateRequest with overflowPolicy set.
+   * @param value the new overflowPolicy
+   * @return the copy
+   */
+  public EventsMailboxCreateRequest withOverflowPolicy(EventsMailboxCreateRequestOverflowPolicy value) {
+    return new EventsMailboxCreateRequest(this.maxQueueMessages, this.maxQueueBytes, this.maxMessageBytes, this.maxTenantBacklogBytes, Optional.ofNullable(value), this.tenantId);
+  }
+
+  /**
+   * A copy of this EventsMailboxCreateRequest with tenantId set. Optional in-process quota aggregation key. Omission isolates this mailbox.
+   * @param value the new tenantId
+   * @return the copy
+   */
+  public EventsMailboxCreateRequest withTenantId(String value) {
+    return new EventsMailboxCreateRequest(this.maxQueueMessages, this.maxQueueBytes, this.maxMessageBytes, this.maxTenantBacklogBytes, this.overflowPolicy, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMailboxCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_queue_messages", value.maxQueueMessages(), Json::integer);

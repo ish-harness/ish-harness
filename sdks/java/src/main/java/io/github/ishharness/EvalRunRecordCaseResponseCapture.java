@@ -25,6 +25,15 @@ public record EvalRunRecordCaseResponseCapture(String id, Map<String, JsonNode> 
     this(id, observed, Map.of());
   }
 
+  /**
+   * A copy of this EvalRunRecordCaseResponseCapture with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalRunRecordCaseResponseCapture withExtra(Map<String, JsonNode> value) {
+    return new EvalRunRecordCaseResponseCapture(this.id, this.observed, value);
+  }
+
   static JsonNode encode(EvalRunRecordCaseResponseCapture value) {
     ObjectNode object = Json.object();
     Json.put(object, "id", value.id(), Json::str);

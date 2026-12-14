@@ -24,6 +24,51 @@ public record DocumentIndexReadRequest(Optional<String> handle, Optional<Long> s
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DocumentIndexReadRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DocumentIndexReadRequest withHandle(String value) {
+    return new DocumentIndexReadRequest(Optional.ofNullable(value), this.startLine, this.endLine, this.path, this.full);
+  }
+
+  /**
+   * A copy of this DocumentIndexReadRequest with startLine set.
+   * @param value the new startLine
+   * @return the copy
+   */
+  public DocumentIndexReadRequest withStartLine(Long value) {
+    return new DocumentIndexReadRequest(this.handle, Optional.ofNullable(value), this.endLine, this.path, this.full);
+  }
+
+  /**
+   * A copy of this DocumentIndexReadRequest with endLine set.
+   * @param value the new endLine
+   * @return the copy
+   */
+  public DocumentIndexReadRequest withEndLine(JsonNode value) {
+    return new DocumentIndexReadRequest(this.handle, this.startLine, Optional.ofNullable(value), this.path, this.full);
+  }
+
+  /**
+   * A copy of this DocumentIndexReadRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public DocumentIndexReadRequest withPath(String value) {
+    return new DocumentIndexReadRequest(this.handle, this.startLine, this.endLine, Optional.ofNullable(value), this.full);
+  }
+
+  /**
+   * A copy of this DocumentIndexReadRequest with full set.
+   * @param value the new full
+   * @return the copy
+   */
+  public DocumentIndexReadRequest withFull(Boolean value) {
+    return new DocumentIndexReadRequest(this.handle, this.startLine, this.endLine, this.path, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DocumentIndexReadRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -22,6 +22,15 @@ public record ControlPlaneStatusRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ControlPlaneStatusRequest with handle set. Handle returned by control_plane.start.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ControlPlaneStatusRequest withHandle(String value) {
+    return new ControlPlaneStatusRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ControlPlaneStatusRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

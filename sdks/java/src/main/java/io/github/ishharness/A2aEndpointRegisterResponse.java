@@ -24,6 +24,24 @@ public record A2aEndpointRegisterResponse(Optional<Boolean> registered, Map<Stri
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this A2aEndpointRegisterResponse with registered set.
+   * @param value the new registered
+   * @return the copy
+   */
+  public A2aEndpointRegisterResponse withRegistered(Boolean value) {
+    return new A2aEndpointRegisterResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this A2aEndpointRegisterResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public A2aEndpointRegisterResponse withExtra(Map<String, JsonNode> value) {
+    return new A2aEndpointRegisterResponse(this.registered, value);
+  }
+
   static JsonNode encode(A2aEndpointRegisterResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "registered", value.registered(), Json::bool);

@@ -20,6 +20,15 @@ public record DataPolicyDescribeRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicyDescribeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataPolicyDescribeRequest withHandle(String value) {
+    return new DataPolicyDescribeRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicyDescribeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

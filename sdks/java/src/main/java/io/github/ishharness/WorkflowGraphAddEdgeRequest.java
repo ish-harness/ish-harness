@@ -25,6 +25,33 @@ public record WorkflowGraphAddEdgeRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphAddEdgeRequest with handle set. workflow_graph handle of workflow.graph.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowGraphAddEdgeRequest withHandle(String value) {
+    return new WorkflowGraphAddEdgeRequest(Optional.ofNullable(value), this.from, this.to);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddEdgeRequest with from set. Source node id.
+   * @param value the new from
+   * @return the copy
+   */
+  public WorkflowGraphAddEdgeRequest withFrom(String value) {
+    return new WorkflowGraphAddEdgeRequest(this.handle, Optional.ofNullable(value), this.to);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddEdgeRequest with to set. Target node id or END.
+   * @param value the new to
+   * @return the copy
+   */
+  public WorkflowGraphAddEdgeRequest withTo(String value) {
+    return new WorkflowGraphAddEdgeRequest(this.handle, this.from, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphAddEdgeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

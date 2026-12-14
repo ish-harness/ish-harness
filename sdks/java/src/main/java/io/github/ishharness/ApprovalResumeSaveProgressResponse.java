@@ -23,6 +23,24 @@ public record ApprovalResumeSaveProgressResponse(Boolean saved, Optional<Long> r
     this(saved, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeSaveProgressResponse with revision set.
+   * @param value the new revision
+   * @return the copy
+   */
+  public ApprovalResumeSaveProgressResponse withRevision(Long value) {
+    return new ApprovalResumeSaveProgressResponse(this.saved, Optional.ofNullable(value), this.snapshot);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSaveProgressResponse with snapshot set. The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+   * @param value the new snapshot
+   * @return the copy
+   */
+  public ApprovalResumeSaveProgressResponse withSnapshot(Map<String, JsonNode> value) {
+    return new ApprovalResumeSaveProgressResponse(this.saved, this.revision, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeSaveProgressResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "saved", value.saved(), Json::bool);

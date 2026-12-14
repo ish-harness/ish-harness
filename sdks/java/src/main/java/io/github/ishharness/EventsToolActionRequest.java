@@ -23,6 +23,42 @@ public record EventsToolActionRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsToolActionRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsToolActionRequest withHandle(String value) {
+    return new EventsToolActionRequest(Optional.ofNullable(value), this.name, this.arguments, this.agentName);
+  }
+
+  /**
+   * A copy of this EventsToolActionRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public EventsToolActionRequest withName(String value) {
+    return new EventsToolActionRequest(this.handle, Optional.ofNullable(value), this.arguments, this.agentName);
+  }
+
+  /**
+   * A copy of this EventsToolActionRequest with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public EventsToolActionRequest withArguments(Map<String, JsonNode> value) {
+    return new EventsToolActionRequest(this.handle, this.name, Optional.ofNullable(value), this.agentName);
+  }
+
+  /**
+   * A copy of this EventsToolActionRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public EventsToolActionRequest withAgentName(String value) {
+    return new EventsToolActionRequest(this.handle, this.name, this.arguments, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsToolActionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

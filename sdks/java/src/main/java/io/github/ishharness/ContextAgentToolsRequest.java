@@ -27,6 +27,60 @@ public record ContextAgentToolsRequest(Optional<String> handle, Optional<String>
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextAgentToolsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextAgentToolsRequest withHandle(String value) {
+    return new ContextAgentToolsRequest(Optional.ofNullable(value), this.agentName, this.defaultKey, this.blackboardOnly, this.storageDir, this.specsOnlyWithArtifacts);
+  }
+
+  /**
+   * A copy of this ContextAgentToolsRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public ContextAgentToolsRequest withAgentName(String value) {
+    return new ContextAgentToolsRequest(this.handle, Optional.ofNullable(value), this.defaultKey, this.blackboardOnly, this.storageDir, this.specsOnlyWithArtifacts);
+  }
+
+  /**
+   * A copy of this ContextAgentToolsRequest with defaultKey set.
+   * @param value the new defaultKey
+   * @return the copy
+   */
+  public ContextAgentToolsRequest withDefaultKey(String value) {
+    return new ContextAgentToolsRequest(this.handle, this.agentName, Optional.ofNullable(value), this.blackboardOnly, this.storageDir, this.specsOnlyWithArtifacts);
+  }
+
+  /**
+   * A copy of this ContextAgentToolsRequest with blackboardOnly set.
+   * @param value the new blackboardOnly
+   * @return the copy
+   */
+  public ContextAgentToolsRequest withBlackboardOnly(Boolean value) {
+    return new ContextAgentToolsRequest(this.handle, this.agentName, this.defaultKey, Optional.ofNullable(value), this.storageDir, this.specsOnlyWithArtifacts);
+  }
+
+  /**
+   * A copy of this ContextAgentToolsRequest with storageDir set. Defaults to the directory the handle was created with.
+   * @param value the new storageDir
+   * @return the copy
+   */
+  public ContextAgentToolsRequest withStorageDir(String value) {
+    return new ContextAgentToolsRequest(this.handle, this.agentName, this.defaultKey, this.blackboardOnly, Optional.ofNullable(value), this.specsOnlyWithArtifacts);
+  }
+
+  /**
+   * A copy of this ContextAgentToolsRequest with specsOnlyWithArtifacts set. When set, only the context tools' own specs (no operation bindings), with the artifact tools when true
+   * @param value the new specsOnlyWithArtifacts
+   * @return the copy
+   */
+  public ContextAgentToolsRequest withSpecsOnlyWithArtifacts(Boolean value) {
+    return new ContextAgentToolsRequest(this.handle, this.agentName, this.defaultKey, this.blackboardOnly, this.storageDir, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextAgentToolsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

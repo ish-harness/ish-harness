@@ -23,6 +23,15 @@ public record PermissionsCheckToolCallResponse(Map<String, JsonNode> extra) {
     this(Map.of());
   }
 
+  /**
+   * A copy of this PermissionsCheckToolCallResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PermissionsCheckToolCallResponse withExtra(Map<String, JsonNode> value) {
+    return new PermissionsCheckToolCallResponse(value);
+  }
+
   static JsonNode encode(PermissionsCheckToolCallResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

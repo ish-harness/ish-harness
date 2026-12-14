@@ -29,6 +29,42 @@ public record EvalDiffResponse(Long diffVersion, Optional<String> beforeInputSha
     this(diffVersion, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), added, removed, changed, unchanged, aggregateDelta);
   }
 
+  /**
+   * A copy of this EvalDiffResponse with beforeInputSha256 set.
+   * @param value the new beforeInputSha256
+   * @return the copy
+   */
+  public EvalDiffResponse withBeforeInputSha256(String value) {
+    return new EvalDiffResponse(this.diffVersion, Optional.ofNullable(value), this.afterInputSha256, this.beforeReportSha256, this.afterReportSha256, this.added, this.removed, this.changed, this.unchanged, this.aggregateDelta);
+  }
+
+  /**
+   * A copy of this EvalDiffResponse with afterInputSha256 set.
+   * @param value the new afterInputSha256
+   * @return the copy
+   */
+  public EvalDiffResponse withAfterInputSha256(String value) {
+    return new EvalDiffResponse(this.diffVersion, this.beforeInputSha256, Optional.ofNullable(value), this.beforeReportSha256, this.afterReportSha256, this.added, this.removed, this.changed, this.unchanged, this.aggregateDelta);
+  }
+
+  /**
+   * A copy of this EvalDiffResponse with beforeReportSha256 set.
+   * @param value the new beforeReportSha256
+   * @return the copy
+   */
+  public EvalDiffResponse withBeforeReportSha256(String value) {
+    return new EvalDiffResponse(this.diffVersion, this.beforeInputSha256, this.afterInputSha256, Optional.ofNullable(value), this.afterReportSha256, this.added, this.removed, this.changed, this.unchanged, this.aggregateDelta);
+  }
+
+  /**
+   * A copy of this EvalDiffResponse with afterReportSha256 set.
+   * @param value the new afterReportSha256
+   * @return the copy
+   */
+  public EvalDiffResponse withAfterReportSha256(String value) {
+    return new EvalDiffResponse(this.diffVersion, this.beforeInputSha256, this.afterInputSha256, this.beforeReportSha256, Optional.ofNullable(value), this.added, this.removed, this.changed, this.unchanged, this.aggregateDelta);
+  }
+
   static JsonNode encode(EvalDiffResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "diff_version", value.diffVersion(), Json::integer);

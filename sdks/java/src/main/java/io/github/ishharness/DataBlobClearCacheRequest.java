@@ -20,6 +20,15 @@ public record DataBlobClearCacheRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobClearCacheRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobClearCacheRequest withHandle(String value) {
+    return new DataBlobClearCacheRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobClearCacheRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

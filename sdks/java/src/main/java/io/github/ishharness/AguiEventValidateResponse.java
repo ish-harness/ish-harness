@@ -21,6 +21,15 @@ public record AguiEventValidateResponse(Boolean valid, Optional<Double> timestam
     this(valid, Optional.empty());
   }
 
+  /**
+   * A copy of this AguiEventValidateResponse with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public AguiEventValidateResponse withTimestamp(Double value) {
+    return new AguiEventValidateResponse(this.valid, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AguiEventValidateResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "valid", value.valid(), Json::bool);

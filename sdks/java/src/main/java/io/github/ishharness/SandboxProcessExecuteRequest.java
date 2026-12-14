@@ -37,6 +37,114 @@ public record SandboxProcessExecuteRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxProcessExecuteRequest with handle set. Sandbox handle from sandbox.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withHandle(String value) {
+    return new SandboxProcessExecuteRequest(Optional.ofNullable(value), this.command, this.timeoutMs, this.cpuTimeSeconds, this.memoryBytes, this.processSandbox, this.disableCpuLimit, this.disableMemoryLimit, this.kernelIsolation, this.network, this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with command set.
+   * @param value the new command
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withCommand(String value) {
+    return new SandboxProcessExecuteRequest(this.handle, Optional.ofNullable(value), this.timeoutMs, this.cpuTimeSeconds, this.memoryBytes, this.processSandbox, this.disableCpuLimit, this.disableMemoryLimit, this.kernelIsolation, this.network, this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with timeoutMs set.
+   * @param value the new timeoutMs
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withTimeoutMs(Long value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, Optional.ofNullable(value), this.cpuTimeSeconds, this.memoryBytes, this.processSandbox, this.disableCpuLimit, this.disableMemoryLimit, this.kernelIsolation, this.network, this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with cpuTimeSeconds set.
+   * @param value the new cpuTimeSeconds
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withCpuTimeSeconds(Long value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, this.timeoutMs, Optional.ofNullable(value), this.memoryBytes, this.processSandbox, this.disableCpuLimit, this.disableMemoryLimit, this.kernelIsolation, this.network, this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with memoryBytes set.
+   * @param value the new memoryBytes
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withMemoryBytes(Long value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, this.timeoutMs, this.cpuTimeSeconds, Optional.ofNullable(value), this.processSandbox, this.disableCpuLimit, this.disableMemoryLimit, this.kernelIsolation, this.network, this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with processSandbox set.
+   * @param value the new processSandbox
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withProcessSandbox(Boolean value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, this.timeoutMs, this.cpuTimeSeconds, this.memoryBytes, Optional.ofNullable(value), this.disableCpuLimit, this.disableMemoryLimit, this.kernelIsolation, this.network, this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with disableCpuLimit set. Only used with process_sandbox
+   * @param value the new disableCpuLimit
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withDisableCpuLimit(Boolean value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, this.timeoutMs, this.cpuTimeSeconds, this.memoryBytes, this.processSandbox, Optional.ofNullable(value), this.disableMemoryLimit, this.kernelIsolation, this.network, this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with disableMemoryLimit set. Only used with process_sandbox
+   * @param value the new disableMemoryLimit
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withDisableMemoryLimit(Boolean value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, this.timeoutMs, this.cpuTimeSeconds, this.memoryBytes, this.processSandbox, this.disableCpuLimit, Optional.ofNullable(value), this.kernelIsolation, this.network, this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with kernelIsolation set.
+   * @param value the new kernelIsolation
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withKernelIsolation(Boolean value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, this.timeoutMs, this.cpuTimeSeconds, this.memoryBytes, this.processSandbox, this.disableCpuLimit, this.disableMemoryLimit, Optional.ofNullable(value), this.network, this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with network set. Only used with kernel_isolation
+   * @param value the new network
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withNetwork(Boolean value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, this.timeoutMs, this.cpuTimeSeconds, this.memoryBytes, this.processSandbox, this.disableCpuLimit, this.disableMemoryLimit, this.kernelIsolation, Optional.ofNullable(value), this.strictCpu, this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with strictCpu set. true fails the command when cpu_time_seconds cannot be enforced; false applies it best-effort. Default: strict when cpu_time_seconds is given
+   * @param value the new strictCpu
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withStrictCpu(Boolean value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, this.timeoutMs, this.cpuTimeSeconds, this.memoryBytes, this.processSandbox, this.disableCpuLimit, this.disableMemoryLimit, this.kernelIsolation, this.network, Optional.ofNullable(value), this.strictMemory);
+  }
+
+  /**
+   * A copy of this SandboxProcessExecuteRequest with strictMemory set. true fails the command when memory_bytes cannot be enforced (macOS cannot); false applies it best-effort. Default: strict when memory_bytes is given
+   * @param value the new strictMemory
+   * @return the copy
+   */
+  public SandboxProcessExecuteRequest withStrictMemory(Boolean value) {
+    return new SandboxProcessExecuteRequest(this.handle, this.command, this.timeoutMs, this.cpuTimeSeconds, this.memoryBytes, this.processSandbox, this.disableCpuLimit, this.disableMemoryLimit, this.kernelIsolation, this.network, this.strictCpu, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxProcessExecuteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -21,6 +21,24 @@ public record ContextFormatHostEntriesRequestEntriesItem(Optional<String> key, O
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextFormatHostEntriesRequestEntriesItem with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextFormatHostEntriesRequestEntriesItem withKey(String value) {
+    return new ContextFormatHostEntriesRequestEntriesItem(Optional.ofNullable(value), this.text);
+  }
+
+  /**
+   * A copy of this ContextFormatHostEntriesRequestEntriesItem with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public ContextFormatHostEntriesRequestEntriesItem withText(String value) {
+    return new ContextFormatHostEntriesRequestEntriesItem(this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextFormatHostEntriesRequestEntriesItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "key", value.key(), Json::str);

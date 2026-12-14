@@ -24,6 +24,15 @@ public record EventsClearHistoryResponse(Boolean cleared, Map<String, JsonNode> 
     this(cleared, Map.of());
   }
 
+  /**
+   * A copy of this EventsClearHistoryResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EventsClearHistoryResponse withExtra(Map<String, JsonNode> value) {
+    return new EventsClearHistoryResponse(this.cleared, value);
+  }
+
   static JsonNode encode(EventsClearHistoryResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "cleared", value.cleared(), Json::bool);

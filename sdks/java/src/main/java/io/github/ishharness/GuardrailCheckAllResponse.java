@@ -20,6 +20,15 @@ public record GuardrailCheckAllResponse(Optional<GuardrailCheckAllResponseViolat
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this GuardrailCheckAllResponse with violation set.
+   * @param value the new violation
+   * @return the copy
+   */
+  public GuardrailCheckAllResponse withViolation(GuardrailCheckAllResponseViolation value) {
+    return new GuardrailCheckAllResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(GuardrailCheckAllResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "violation", value.violation(), GuardrailCheckAllResponseViolation::encode);

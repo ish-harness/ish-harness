@@ -29,6 +29,69 @@ public record OtelResolveExporterRequest(Optional<String> preset, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this OtelResolveExporterRequest with preset set.
+   * @param value the new preset
+   * @return the copy
+   */
+  public OtelResolveExporterRequest withPreset(String value) {
+    return new OtelResolveExporterRequest(Optional.ofNullable(value), this.endpoint, this.headers, this.apiKey, this.secretKey, this.langfuseHost, this.extra);
+  }
+
+  /**
+   * A copy of this OtelResolveExporterRequest with endpoint set.
+   * @param value the new endpoint
+   * @return the copy
+   */
+  public OtelResolveExporterRequest withEndpoint(String value) {
+    return new OtelResolveExporterRequest(this.preset, Optional.ofNullable(value), this.headers, this.apiKey, this.secretKey, this.langfuseHost, this.extra);
+  }
+
+  /**
+   * A copy of this OtelResolveExporterRequest with headers set.
+   * @param value the new headers
+   * @return the copy
+   */
+  public OtelResolveExporterRequest withHeaders(Map<String, String> value) {
+    return new OtelResolveExporterRequest(this.preset, this.endpoint, Optional.ofNullable(value), this.apiKey, this.secretKey, this.langfuseHost, this.extra);
+  }
+
+  /**
+   * A copy of this OtelResolveExporterRequest with apiKey set.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public OtelResolveExporterRequest withApiKey(String value) {
+    return new OtelResolveExporterRequest(this.preset, this.endpoint, this.headers, Optional.ofNullable(value), this.secretKey, this.langfuseHost, this.extra);
+  }
+
+  /**
+   * A copy of this OtelResolveExporterRequest with secretKey set.
+   * @param value the new secretKey
+   * @return the copy
+   */
+  public OtelResolveExporterRequest withSecretKey(String value) {
+    return new OtelResolveExporterRequest(this.preset, this.endpoint, this.headers, this.apiKey, Optional.ofNullable(value), this.langfuseHost, this.extra);
+  }
+
+  /**
+   * A copy of this OtelResolveExporterRequest with langfuseHost set.
+   * @param value the new langfuseHost
+   * @return the copy
+   */
+  public OtelResolveExporterRequest withLangfuseHost(String value) {
+    return new OtelResolveExporterRequest(this.preset, this.endpoint, this.headers, this.apiKey, this.secretKey, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this OtelResolveExporterRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public OtelResolveExporterRequest withExtra(Map<String, JsonNode> value) {
+    return new OtelResolveExporterRequest(this.preset, this.endpoint, this.headers, this.apiKey, this.secretKey, this.langfuseHost, value);
+  }
+
   static JsonNode encode(OtelResolveExporterRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "preset", value.preset(), Json::str);

@@ -22,6 +22,24 @@ public record PersistentStateOptions(Optional<String> persistenceHandle, Optiona
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistentStateOptions with persistenceHandle set.
+   * @param value the new persistenceHandle
+   * @return the copy
+   */
+  public PersistentStateOptions withPersistenceHandle(String value) {
+    return new PersistentStateOptions(Optional.ofNullable(value), this.namespace);
+  }
+
+  /**
+   * A copy of this PersistentStateOptions with namespace set.
+   * @param value the new namespace
+   * @return the copy
+   */
+  public PersistentStateOptions withNamespace(String value) {
+    return new PersistentStateOptions(this.persistenceHandle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistentStateOptions value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "persistence_handle", value.persistenceHandle(), Json::str);

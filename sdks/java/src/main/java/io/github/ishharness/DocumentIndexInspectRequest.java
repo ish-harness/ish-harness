@@ -20,6 +20,15 @@ public record DocumentIndexInspectRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this DocumentIndexInspectRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DocumentIndexInspectRequest withHandle(String value) {
+    return new DocumentIndexInspectRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DocumentIndexInspectRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

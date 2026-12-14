@@ -20,6 +20,15 @@ public record EvalParseJsonlRequest(Optional<String> text) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EvalParseJsonlRequest with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public EvalParseJsonlRequest withText(String value) {
+    return new EvalParseJsonlRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalParseJsonlRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "text", value.text(), Json::str);

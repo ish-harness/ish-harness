@@ -22,6 +22,24 @@ public record AguiStreamReceiveResponse(AguiStreamReceiveResponseStatus status, 
     this(status, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AguiStreamReceiveResponse with event set.
+   * @param value the new event
+   * @return the copy
+   */
+  public AguiStreamReceiveResponse withEvent(AguiStreamReceiveResponseEvent value) {
+    return new AguiStreamReceiveResponse(this.status, Optional.ofNullable(value), this.sse);
+  }
+
+  /**
+   * A copy of this AguiStreamReceiveResponse with sse set.
+   * @param value the new sse
+   * @return the copy
+   */
+  public AguiStreamReceiveResponse withSse(String value) {
+    return new AguiStreamReceiveResponse(this.status, this.event, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AguiStreamReceiveResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "status", value.status(), AguiStreamReceiveResponseStatus::encode);

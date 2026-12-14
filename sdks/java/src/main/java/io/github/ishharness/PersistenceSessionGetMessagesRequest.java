@@ -22,6 +22,24 @@ public record PersistenceSessionGetMessagesRequest(Optional<String> handle, Opti
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSessionGetMessagesRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSessionGetMessagesRequest withHandle(String value) {
+    return new PersistenceSessionGetMessagesRequest(Optional.ofNullable(value), this.sessionId);
+  }
+
+  /**
+   * A copy of this PersistenceSessionGetMessagesRequest with sessionId set.
+   * @param value the new sessionId
+   * @return the copy
+   */
+  public PersistenceSessionGetMessagesRequest withSessionId(String value) {
+    return new PersistenceSessionGetMessagesRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSessionGetMessagesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

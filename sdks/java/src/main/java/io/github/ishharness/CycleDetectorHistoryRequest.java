@@ -20,6 +20,15 @@ public record CycleDetectorHistoryRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this CycleDetectorHistoryRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public CycleDetectorHistoryRequest withHandle(String value) {
+    return new CycleDetectorHistoryRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(CycleDetectorHistoryRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

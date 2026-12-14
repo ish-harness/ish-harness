@@ -28,6 +28,15 @@ public record AcpHandleRpcResponse(Boolean needsAgentPrompt, JsonNode response, 
     this(needsAgentPrompt, response, id, Optional.empty(), prompt);
   }
 
+  /**
+   * A copy of this AcpHandleRpcResponse with sessionId set.
+   * @param value the new sessionId
+   * @return the copy
+   */
+  public AcpHandleRpcResponse withSessionId(String value) {
+    return new AcpHandleRpcResponse(this.needsAgentPrompt, this.response, this.id, Optional.ofNullable(value), this.prompt);
+  }
+
   static JsonNode encode(AcpHandleRpcResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "needs_agent_prompt", value.needsAgentPrompt(), Json::bool);

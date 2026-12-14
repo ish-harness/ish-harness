@@ -26,6 +26,33 @@ public record ConditionCompare(Optional<ConditionCompareOp> op, Optional<String>
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ConditionCompare with op set.
+   * @param value the new op
+   * @return the copy
+   */
+  public ConditionCompare withOp(ConditionCompareOp value) {
+    return new ConditionCompare(Optional.ofNullable(value), this.path, this.value);
+  }
+
+  /**
+   * A copy of this ConditionCompare with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public ConditionCompare withPath(String value) {
+    return new ConditionCompare(this.op, Optional.ofNullable(value), this.value);
+  }
+
+  /**
+   * A copy of this ConditionCompare with value set. Literal to compare with; an absent value is the same as null.
+   * @param value the new value
+   * @return the copy
+   */
+  public ConditionCompare withValue(JsonNode value) {
+    return new ConditionCompare(this.op, this.path, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ConditionCompare value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), ConditionCompareOp::encode);

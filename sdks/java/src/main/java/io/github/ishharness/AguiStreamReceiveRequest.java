@@ -22,6 +22,24 @@ public record AguiStreamReceiveRequest(Optional<String> handle, Optional<Long> t
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AguiStreamReceiveRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AguiStreamReceiveRequest withHandle(String value) {
+    return new AguiStreamReceiveRequest(Optional.ofNullable(value), this.timeoutMs);
+  }
+
+  /**
+   * A copy of this AguiStreamReceiveRequest with timeoutMs set. How long Rust waits for an event (0..60000 ms); 0 or null returns at once.
+   * @param value the new timeoutMs
+   * @return the copy
+   */
+  public AguiStreamReceiveRequest withTimeoutMs(Long value) {
+    return new AguiStreamReceiveRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AguiStreamReceiveRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -31,6 +31,87 @@ public record SandboxProcessFormatRequest(Optional<Long> exitCode, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this SandboxProcessFormatRequest with exitCode set.
+   * @param value the new exitCode
+   * @return the copy
+   */
+  public SandboxProcessFormatRequest withExitCode(Long value) {
+    return new SandboxProcessFormatRequest(Optional.ofNullable(value), this.stderr, this.stdout, this.style, this.timedOut, this.timeoutSeconds, this.errorType, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessFormatRequest with stderr set.
+   * @param value the new stderr
+   * @return the copy
+   */
+  public SandboxProcessFormatRequest withStderr(String value) {
+    return new SandboxProcessFormatRequest(this.exitCode, Optional.ofNullable(value), this.stdout, this.style, this.timedOut, this.timeoutSeconds, this.errorType, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessFormatRequest with stdout set.
+   * @param value the new stdout
+   * @return the copy
+   */
+  public SandboxProcessFormatRequest withStdout(String value) {
+    return new SandboxProcessFormatRequest(this.exitCode, this.stderr, Optional.ofNullable(value), this.style, this.timedOut, this.timeoutSeconds, this.errorType, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessFormatRequest with style set.
+   * @param value the new style
+   * @return the copy
+   */
+  public SandboxProcessFormatRequest withStyle(String value) {
+    return new SandboxProcessFormatRequest(this.exitCode, this.stderr, this.stdout, Optional.ofNullable(value), this.timedOut, this.timeoutSeconds, this.errorType, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessFormatRequest with timedOut set.
+   * @param value the new timedOut
+   * @return the copy
+   */
+  public SandboxProcessFormatRequest withTimedOut(Boolean value) {
+    return new SandboxProcessFormatRequest(this.exitCode, this.stderr, this.stdout, this.style, Optional.ofNullable(value), this.timeoutSeconds, this.errorType, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessFormatRequest with timeoutSeconds set.
+   * @param value the new timeoutSeconds
+   * @return the copy
+   */
+  public SandboxProcessFormatRequest withTimeoutSeconds(Double value) {
+    return new SandboxProcessFormatRequest(this.exitCode, this.stderr, this.stdout, this.style, this.timedOut, Optional.ofNullable(value), this.errorType, this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessFormatRequest with errorType set.
+   * @param value the new errorType
+   * @return the copy
+   */
+  public SandboxProcessFormatRequest withErrorType(String value) {
+    return new SandboxProcessFormatRequest(this.exitCode, this.stderr, this.stdout, this.style, this.timedOut, this.timeoutSeconds, Optional.ofNullable(value), this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessFormatRequest with errorMessage set.
+   * @param value the new errorMessage
+   * @return the copy
+   */
+  public SandboxProcessFormatRequest withErrorMessage(String value) {
+    return new SandboxProcessFormatRequest(this.exitCode, this.stderr, this.stdout, this.style, this.timedOut, this.timeoutSeconds, this.errorType, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessFormatRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SandboxProcessFormatRequest withExtra(Map<String, JsonNode> value) {
+    return new SandboxProcessFormatRequest(this.exitCode, this.stderr, this.stdout, this.style, this.timedOut, this.timeoutSeconds, this.errorType, this.errorMessage, value);
+  }
+
   static JsonNode encode(SandboxProcessFormatRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "exit_code", value.exitCode(), Json::integer);

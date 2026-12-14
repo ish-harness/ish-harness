@@ -24,6 +24,33 @@ public record MetricsObserverRequest(Optional<String> handle, Optional<List<Metr
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this MetricsObserverRequest with handle set. A metrics accumulator handle.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MetricsObserverRequest withHandle(String value) {
+    return new MetricsObserverRequest(Optional.ofNullable(value), this.events, this.entityTypes);
+  }
+
+  /**
+   * A copy of this MetricsObserverRequest with events set.
+   * @param value the new events
+   * @return the copy
+   */
+  public MetricsObserverRequest withEvents(List<MetricsObserverRequestEventsItem> value) {
+    return new MetricsObserverRequest(this.handle, Optional.ofNullable(value), this.entityTypes);
+  }
+
+  /**
+   * A copy of this MetricsObserverRequest with entityTypes set.
+   * @param value the new entityTypes
+   * @return the copy
+   */
+  public MetricsObserverRequest withEntityTypes(List<MetricsObserverRequestEntityTypesItem> value) {
+    return new MetricsObserverRequest(this.handle, this.events, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MetricsObserverRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

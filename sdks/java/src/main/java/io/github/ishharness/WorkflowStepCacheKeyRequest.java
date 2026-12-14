@@ -22,6 +22,33 @@ public record WorkflowStepCacheKeyRequest(Optional<String> name, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowStepCacheKeyRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public WorkflowStepCacheKeyRequest withName(String value) {
+    return new WorkflowStepCacheKeyRequest(Optional.ofNullable(value), this.stepKey, this.inputJson);
+  }
+
+  /**
+   * A copy of this WorkflowStepCacheKeyRequest with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public WorkflowStepCacheKeyRequest withStepKey(String value) {
+    return new WorkflowStepCacheKeyRequest(this.name, Optional.ofNullable(value), this.inputJson);
+  }
+
+  /**
+   * A copy of this WorkflowStepCacheKeyRequest with inputJson set.
+   * @param value the new inputJson
+   * @return the copy
+   */
+  public WorkflowStepCacheKeyRequest withInputJson(String value) {
+    return new WorkflowStepCacheKeyRequest(this.name, this.stepKey, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowStepCacheKeyRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

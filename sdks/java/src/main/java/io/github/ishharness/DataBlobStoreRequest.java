@@ -26,6 +26,51 @@ public record DataBlobStoreRequest(Optional<String> handle, Optional<List<Long>>
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobStoreRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobStoreRequest withHandle(String value) {
+    return new DataBlobStoreRequest(Optional.ofNullable(value), this.bytes, this.text, this.mimeType, this.filename);
+  }
+
+  /**
+   * A copy of this DataBlobStoreRequest with bytes set. Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
+   * @param value the new bytes
+   * @return the copy
+   */
+  public DataBlobStoreRequest withBytes(List<Long> value) {
+    return new DataBlobStoreRequest(this.handle, Optional.ofNullable(value), this.text, this.mimeType, this.filename);
+  }
+
+  /**
+   * A copy of this DataBlobStoreRequest with text set. UTF-8 text stored when bytes is absent (default empty).
+   * @param value the new text
+   * @return the copy
+   */
+  public DataBlobStoreRequest withText(String value) {
+    return new DataBlobStoreRequest(this.handle, this.bytes, Optional.ofNullable(value), this.mimeType, this.filename);
+  }
+
+  /**
+   * A copy of this DataBlobStoreRequest with mimeType set.
+   * @param value the new mimeType
+   * @return the copy
+   */
+  public DataBlobStoreRequest withMimeType(String value) {
+    return new DataBlobStoreRequest(this.handle, this.bytes, this.text, Optional.ofNullable(value), this.filename);
+  }
+
+  /**
+   * A copy of this DataBlobStoreRequest with filename set.
+   * @param value the new filename
+   * @return the copy
+   */
+  public DataBlobStoreRequest withFilename(String value) {
+    return new DataBlobStoreRequest(this.handle, this.bytes, this.text, this.mimeType, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobStoreRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

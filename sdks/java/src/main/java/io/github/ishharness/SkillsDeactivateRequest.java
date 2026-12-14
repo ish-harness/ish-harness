@@ -21,6 +21,24 @@ public record SkillsDeactivateRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsDeactivateRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsDeactivateRequest withHandle(String value) {
+    return new SkillsDeactivateRequest(Optional.ofNullable(value), this.name);
+  }
+
+  /**
+   * A copy of this SkillsDeactivateRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public SkillsDeactivateRequest withName(String value) {
+    return new SkillsDeactivateRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsDeactivateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -26,6 +26,42 @@ public record PersistenceSessionGetMessagesResponseMessagesItem(String role, Opt
     this(role, Optional.empty(), toolCalls, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSessionGetMessagesResponseMessagesItem with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public PersistenceSessionGetMessagesResponseMessagesItem withContent(String value) {
+    return new PersistenceSessionGetMessagesResponseMessagesItem(this.role, Optional.ofNullable(value), this.toolCalls, this.toolCallId, this.name, this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionGetMessagesResponseMessagesItem with toolCallId set.
+   * @param value the new toolCallId
+   * @return the copy
+   */
+  public PersistenceSessionGetMessagesResponseMessagesItem withToolCallId(String value) {
+    return new PersistenceSessionGetMessagesResponseMessagesItem(this.role, this.content, this.toolCalls, Optional.ofNullable(value), this.name, this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionGetMessagesResponseMessagesItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public PersistenceSessionGetMessagesResponseMessagesItem withName(String value) {
+    return new PersistenceSessionGetMessagesResponseMessagesItem(this.role, this.content, this.toolCalls, this.toolCallId, Optional.ofNullable(value), this.toolCallsText);
+  }
+
+  /**
+   * A copy of this PersistenceSessionGetMessagesResponseMessagesItem with toolCallsText set. The stored tool_calls text verbatim
+   * @param value the new toolCallsText
+   * @return the copy
+   */
+  public PersistenceSessionGetMessagesResponseMessagesItem withToolCallsText(String value) {
+    return new PersistenceSessionGetMessagesResponseMessagesItem(this.role, this.content, this.toolCalls, this.toolCallId, this.name, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSessionGetMessagesResponseMessagesItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "role", value.role(), Json::str);

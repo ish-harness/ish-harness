@@ -25,6 +25,24 @@ public record SqliteDsnParseResponse(String scheme, Optional<String> path, Map<S
     this(scheme, Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this SqliteDsnParseResponse with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SqliteDsnParseResponse withPath(String value) {
+    return new SqliteDsnParseResponse(this.scheme, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this SqliteDsnParseResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SqliteDsnParseResponse withExtra(Map<String, JsonNode> value) {
+    return new SqliteDsnParseResponse(this.scheme, this.path, value);
+  }
+
   static JsonNode encode(SqliteDsnParseResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "scheme", value.scheme(), Json::str);

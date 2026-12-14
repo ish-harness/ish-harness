@@ -28,6 +28,60 @@ public record ChatMessage(Optional<String> role, Optional<String> content, Optio
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ChatMessage with role set.
+   * @param value the new role
+   * @return the copy
+   */
+  public ChatMessage withRole(String value) {
+    return new ChatMessage(Optional.ofNullable(value), this.content, this.name, this.toolCallId, this.toolCalls, this.extra);
+  }
+
+  /**
+   * A copy of this ChatMessage with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public ChatMessage withContent(String value) {
+    return new ChatMessage(this.role, Optional.ofNullable(value), this.name, this.toolCallId, this.toolCalls, this.extra);
+  }
+
+  /**
+   * A copy of this ChatMessage with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ChatMessage withName(String value) {
+    return new ChatMessage(this.role, this.content, Optional.ofNullable(value), this.toolCallId, this.toolCalls, this.extra);
+  }
+
+  /**
+   * A copy of this ChatMessage with toolCallId set.
+   * @param value the new toolCallId
+   * @return the copy
+   */
+  public ChatMessage withToolCallId(String value) {
+    return new ChatMessage(this.role, this.content, this.name, Optional.ofNullable(value), this.toolCalls, this.extra);
+  }
+
+  /**
+   * A copy of this ChatMessage with toolCalls set.
+   * @param value the new toolCalls
+   * @return the copy
+   */
+  public ChatMessage withToolCalls(List<ToolCall> value) {
+    return new ChatMessage(this.role, this.content, this.name, this.toolCallId, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ChatMessage with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ChatMessage withExtra(Map<String, JsonNode> value) {
+    return new ChatMessage(this.role, this.content, this.name, this.toolCallId, this.toolCalls, value);
+  }
+
   static JsonNode encode(ChatMessage value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "role", value.role(), Json::str);

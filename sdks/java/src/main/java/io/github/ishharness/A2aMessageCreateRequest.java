@@ -26,6 +26,60 @@ public record A2aMessageCreateRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this A2aMessageCreateRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public A2aMessageCreateRequest withHandle(String value) {
+    return new A2aMessageCreateRequest(Optional.ofNullable(value), this.sender, this.recipient, this.action, this.payload, this.correlationId);
+  }
+
+  /**
+   * A copy of this A2aMessageCreateRequest with sender set.
+   * @param value the new sender
+   * @return the copy
+   */
+  public A2aMessageCreateRequest withSender(String value) {
+    return new A2aMessageCreateRequest(this.handle, Optional.ofNullable(value), this.recipient, this.action, this.payload, this.correlationId);
+  }
+
+  /**
+   * A copy of this A2aMessageCreateRequest with recipient set.
+   * @param value the new recipient
+   * @return the copy
+   */
+  public A2aMessageCreateRequest withRecipient(String value) {
+    return new A2aMessageCreateRequest(this.handle, this.sender, Optional.ofNullable(value), this.action, this.payload, this.correlationId);
+  }
+
+  /**
+   * A copy of this A2aMessageCreateRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public A2aMessageCreateRequest withAction(String value) {
+    return new A2aMessageCreateRequest(this.handle, this.sender, this.recipient, Optional.ofNullable(value), this.payload, this.correlationId);
+  }
+
+  /**
+   * A copy of this A2aMessageCreateRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public A2aMessageCreateRequest withPayload(JsonNode value) {
+    return new A2aMessageCreateRequest(this.handle, this.sender, this.recipient, this.action, Optional.ofNullable(value), this.correlationId);
+  }
+
+  /**
+   * A copy of this A2aMessageCreateRequest with correlationId set. Empty string generates a corr_ id; null stays null
+   * @param value the new correlationId
+   * @return the copy
+   */
+  public A2aMessageCreateRequest withCorrelationId(String value) {
+    return new A2aMessageCreateRequest(this.handle, this.sender, this.recipient, this.action, this.payload, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(A2aMessageCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

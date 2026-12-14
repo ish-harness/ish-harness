@@ -20,6 +20,15 @@ public record ContextClearRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ContextClearRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextClearRequest withHandle(String value) {
+    return new ContextClearRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextClearRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

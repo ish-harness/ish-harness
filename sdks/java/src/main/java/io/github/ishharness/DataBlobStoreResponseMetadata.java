@@ -23,6 +23,15 @@ public record DataBlobStoreResponseMetadata(String sha256, Long sizeBytes, Strin
     this(sha256, sizeBytes, mimeType, Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobStoreResponseMetadata with filename set.
+   * @param value the new filename
+   * @return the copy
+   */
+  public DataBlobStoreResponseMetadata withFilename(String value) {
+    return new DataBlobStoreResponseMetadata(this.sha256, this.sizeBytes, this.mimeType, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobStoreResponseMetadata value) {
     ObjectNode object = Json.object();
     Json.put(object, "sha256", value.sha256(), Json::str);

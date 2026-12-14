@@ -21,6 +21,24 @@ public record ContextHasRequest(Optional<String> handle, Optional<String> key) {
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextHasRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextHasRequest withHandle(String value) {
+    return new ContextHasRequest(Optional.ofNullable(value), this.key);
+  }
+
+  /**
+   * A copy of this ContextHasRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextHasRequest withKey(String value) {
+    return new ContextHasRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextHasRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

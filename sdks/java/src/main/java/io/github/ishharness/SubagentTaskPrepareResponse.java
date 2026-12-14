@@ -26,6 +26,42 @@ public record SubagentTaskPrepareResponse(String prompt, Map<String, String> sou
     this(prompt, sourceData, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentTaskPrepareResponse with contextKeys set.
+   * @param value the new contextKeys
+   * @return the copy
+   */
+  public SubagentTaskPrepareResponse withContextKeys(List<String> value) {
+    return new SubagentTaskPrepareResponse(this.prompt, this.sourceData, Optional.ofNullable(value), this.run, this.passContext, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareResponse with run set.
+   * @param value the new run
+   * @return the copy
+   */
+  public SubagentTaskPrepareResponse withRun(SubagentTaskPrepareResponseRun value) {
+    return new SubagentTaskPrepareResponse(this.prompt, this.sourceData, this.contextKeys, Optional.ofNullable(value), this.passContext, this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareResponse with passContext set.
+   * @param value the new passContext
+   * @return the copy
+   */
+  public SubagentTaskPrepareResponse withPassContext(Boolean value) {
+    return new SubagentTaskPrepareResponse(this.prompt, this.sourceData, this.contextKeys, this.run, Optional.ofNullable(value), this.inheritedSourceData);
+  }
+
+  /**
+   * A copy of this SubagentTaskPrepareResponse with inheritedSourceData set.
+   * @param value the new inheritedSourceData
+   * @return the copy
+   */
+  public SubagentTaskPrepareResponse withInheritedSourceData(Map<String, String> value) {
+    return new SubagentTaskPrepareResponse(this.prompt, this.sourceData, this.contextKeys, this.run, this.passContext, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentTaskPrepareResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "prompt", value.prompt(), Json::str);

@@ -28,6 +28,42 @@ public record ToolSchemaFromSignatureRequestFunction(Optional<String> name, Opti
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunction with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunction withName(String value) {
+    return new ToolSchemaFromSignatureRequestFunction(Optional.ofNullable(value), this.doc, this.parameters, this.extra);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunction with doc set.
+   * @param value the new doc
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunction withDoc(String value) {
+    return new ToolSchemaFromSignatureRequestFunction(this.name, Optional.ofNullable(value), this.parameters, this.extra);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunction with parameters set. null when the signature could not be read (no properties).
+   * @param value the new parameters
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunction withParameters(List<ToolSchemaFromSignatureRequestFunctionParametersItem> value) {
+    return new ToolSchemaFromSignatureRequestFunction(this.name, this.doc, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequestFunction with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequestFunction withExtra(Map<String, JsonNode> value) {
+    return new ToolSchemaFromSignatureRequestFunction(this.name, this.doc, this.parameters, value);
+  }
+
   static JsonNode encode(ToolSchemaFromSignatureRequestFunction value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

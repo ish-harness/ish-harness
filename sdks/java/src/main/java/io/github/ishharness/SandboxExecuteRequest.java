@@ -26,6 +26,42 @@ public record SandboxExecuteRequest(Optional<String> handle, Optional<String> co
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxExecuteRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxExecuteRequest withHandle(String value) {
+    return new SandboxExecuteRequest(Optional.ofNullable(value), this.command, this.timeout, this.network);
+  }
+
+  /**
+   * A copy of this SandboxExecuteRequest with command set.
+   * @param value the new command
+   * @return the copy
+   */
+  public SandboxExecuteRequest withCommand(String value) {
+    return new SandboxExecuteRequest(this.handle, Optional.ofNullable(value), this.timeout, this.network);
+  }
+
+  /**
+   * A copy of this SandboxExecuteRequest with timeout set. Seconds to wait for the command; omitted: the sandbox's default_timeout (sandbox.create).
+   * @param value the new timeout
+   * @return the copy
+   */
+  public SandboxExecuteRequest withTimeout(Double value) {
+    return new SandboxExecuteRequest(this.handle, this.command, Optional.ofNullable(value), this.network);
+  }
+
+  /**
+   * A copy of this SandboxExecuteRequest with network set. Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).
+   * @param value the new network
+   * @return the copy
+   */
+  public SandboxExecuteRequest withNetwork(Boolean value) {
+    return new SandboxExecuteRequest(this.handle, this.command, this.timeout, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxExecuteRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

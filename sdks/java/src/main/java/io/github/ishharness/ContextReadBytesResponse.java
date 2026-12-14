@@ -21,6 +21,15 @@ public record ContextReadBytesResponse(Optional<ContextReadBytesResponseSlice> s
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ContextReadBytesResponse with slice set. null when key is missing or offset is out of range
+   * @param value the new slice
+   * @return the copy
+   */
+  public ContextReadBytesResponse withSlice(ContextReadBytesResponseSlice value) {
+    return new ContextReadBytesResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextReadBytesResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "slice", value.slice(), ContextReadBytesResponseSlice::encode);

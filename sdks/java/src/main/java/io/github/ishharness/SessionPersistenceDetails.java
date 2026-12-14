@@ -24,6 +24,24 @@ public record SessionPersistenceDetails(Optional<String> kind, Optional<String> 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SessionPersistenceDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public SessionPersistenceDetails withKind(String value) {
+    return new SessionPersistenceDetails(Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this SessionPersistenceDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public SessionPersistenceDetails withMessage(String value) {
+    return new SessionPersistenceDetails(this.kind, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SessionPersistenceDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

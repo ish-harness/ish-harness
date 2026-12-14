@@ -46,6 +46,123 @@ public record HttpServerOptions(Optional<String> host, Optional<Long> port, Opti
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HttpServerOptions with host set. Interface to bind; default 127.0.0.1. Binding beyond loopback needs auth_token.
+   * @param value the new host
+   * @return the copy
+   */
+  public HttpServerOptions withHost(String value) {
+    return new HttpServerOptions(Optional.ofNullable(value), this.port, this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with port set. Port to bind; default 8000, 0 picks a free port (see http_server.start).
+   * @param value the new port
+   * @return the copy
+   */
+  public HttpServerOptions withPort(Long value) {
+    return new HttpServerOptions(this.host, Optional.ofNullable(value), this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with authToken set. Bearer token every request must carry; null: no authentication (loopback only).
+   * @param value the new authToken
+   * @return the copy
+   */
+  public HttpServerOptions withAuthToken(String value) {
+    return new HttpServerOptions(this.host, this.port, Optional.ofNullable(value), this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with maxBodyBytes set. Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body.
+   * @param value the new maxBodyBytes
+   * @return the copy
+   */
+  public HttpServerOptions withMaxBodyBytes(Long value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, Optional.ofNullable(value), this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with requestTimeoutSeconds set. How long a connection may stay silent before a request and how long one request may take to arrive once it started; default 15, at least 0.1. A partial request head or body still missing then is answered 408; it is also the default handler deadline.
+   * @param value the new requestTimeoutSeconds
+   * @return the copy
+   */
+  public HttpServerOptions withRequestTimeoutSeconds(Double value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, this.maxBodyBytes, Optional.ofNullable(value), this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with handlerTimeoutMs set. Hard per-request handler timeout in milliseconds, answered 504 handler_timeout; 0 disables every handler bound. Null or omitted: the default handler deadline (the request timeout) applies instead.
+   * @param value the new handlerTimeoutMs
+   * @return the copy
+   */
+  public HttpServerOptions withHandlerTimeoutMs(Long value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, Optional.ofNullable(value), this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with keepaliveSeconds set. SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event); null or 0 selects 15.
+   * @param value the new keepaliveSeconds
+   * @return the copy
+   */
+  public HttpServerOptions withKeepaliveSeconds(Double value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, Optional.ofNullable(value), this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with publicBaseUrl set. Base URL of the resume_url in approval responses and webhooks; empty is the same as null.
+   * @param value the new publicBaseUrl
+   * @return the copy
+   */
+  public HttpServerOptions withPublicBaseUrl(String value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, Optional.ofNullable(value), this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with webhookUrl set. URL Rust posts the approval notification to; empty is the same as null.
+   * @param value the new webhookUrl
+   * @return the copy
+   */
+  public HttpServerOptions withWebhookUrl(String value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, Optional.ofNullable(value), this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with webhookTimeoutSeconds set. Timeout of the approval webhook request.
+   * @param value the new webhookTimeoutSeconds
+   * @return the copy
+   */
+  public HttpServerOptions withWebhookTimeoutSeconds(Double value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, Optional.ofNullable(value), this.webhookMaxRedirects, this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with webhookMaxRedirects set. Redirects the approval webhook may follow (each target checked again); default and maximum 5, 0 follows none.
+   * @param value the new webhookMaxRedirects
+   * @return the copy
+   */
+  public HttpServerOptions withWebhookMaxRedirects(Long value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, Optional.ofNullable(value), this.streamEvents, this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with streamEvents set. The stream producer yields agent StreamEvent records: Rust frames SSE items in the StreamEvent shape instead of using their event_type as the event name.
+   * @param value the new streamEvents
+   * @return the copy
+   */
+  public HttpServerOptions withStreamEvents(Boolean value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, Optional.ofNullable(value), this.allowPrivateWebhooks);
+  }
+
+  /**
+   * A copy of this HttpServerOptions with allowPrivateWebhooks set. Test only: let the approval webhook reach loopback and private addresses.
+   * @param value the new allowPrivateWebhooks
+   * @return the copy
+   */
+  public HttpServerOptions withAllowPrivateWebhooks(Boolean value) {
+    return new HttpServerOptions(this.host, this.port, this.authToken, this.maxBodyBytes, this.requestTimeoutSeconds, this.handlerTimeoutMs, this.keepaliveSeconds, this.publicBaseUrl, this.webhookUrl, this.webhookTimeoutSeconds, this.webhookMaxRedirects, this.streamEvents, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HttpServerOptions value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "host", value.host(), Json::str);

@@ -27,6 +27,69 @@ public record McpTransportStartStdioRequest(Optional<Long> maxCatalogPages, Opti
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportStartStdioRequest with maxCatalogPages set. Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+   * @param value the new maxCatalogPages
+   * @return the copy
+   */
+  public McpTransportStartStdioRequest withMaxCatalogPages(Long value) {
+    return new McpTransportStartStdioRequest(Optional.ofNullable(value), this.command, this.cwd, this.env, this.timeout, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartStdioRequest with command set.
+   * @param value the new command
+   * @return the copy
+   */
+  public McpTransportStartStdioRequest withCommand(List<String> value) {
+    return new McpTransportStartStdioRequest(this.maxCatalogPages, Optional.ofNullable(value), this.cwd, this.env, this.timeout, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartStdioRequest with cwd set.
+   * @param value the new cwd
+   * @return the copy
+   */
+  public McpTransportStartStdioRequest withCwd(String value) {
+    return new McpTransportStartStdioRequest(this.maxCatalogPages, this.command, Optional.ofNullable(value), this.env, this.timeout, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartStdioRequest with env set.
+   * @param value the new env
+   * @return the copy
+   */
+  public McpTransportStartStdioRequest withEnv(Map<String, String> value) {
+    return new McpTransportStartStdioRequest(this.maxCatalogPages, this.command, this.cwd, Optional.ofNullable(value), this.timeout, this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartStdioRequest with timeout set.
+   * @param value the new timeout
+   * @return the copy
+   */
+  public McpTransportStartStdioRequest withTimeout(Double value) {
+    return new McpTransportStartStdioRequest(this.maxCatalogPages, this.command, this.cwd, this.env, Optional.ofNullable(value), this.clientName, this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartStdioRequest with clientName set.
+   * @param value the new clientName
+   * @return the copy
+   */
+  public McpTransportStartStdioRequest withClientName(String value) {
+    return new McpTransportStartStdioRequest(this.maxCatalogPages, this.command, this.cwd, this.env, this.timeout, Optional.ofNullable(value), this.clientVersion);
+  }
+
+  /**
+   * A copy of this McpTransportStartStdioRequest with clientVersion set.
+   * @param value the new clientVersion
+   * @return the copy
+   */
+  public McpTransportStartStdioRequest withClientVersion(String value) {
+    return new McpTransportStartStdioRequest(this.maxCatalogPages, this.command, this.cwd, this.env, this.timeout, this.clientName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportStartStdioRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_catalog_pages", value.maxCatalogPages(), Json::integer);

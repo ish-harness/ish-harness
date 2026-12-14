@@ -21,6 +21,15 @@ public record PermissionsExplainFileToolResponse(Optional<Map<String, JsonNode>>
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PermissionsExplainFileToolResponse with decision set. The shared permission decision, or null when the tool has no built-in file-operation mapping.
+   * @param value the new decision
+   * @return the copy
+   */
+  public PermissionsExplainFileToolResponse withDecision(Map<String, JsonNode> value) {
+    return new PermissionsExplainFileToolResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PermissionsExplainFileToolResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "decision", value.decision(), Json.mapOf(Json::same));

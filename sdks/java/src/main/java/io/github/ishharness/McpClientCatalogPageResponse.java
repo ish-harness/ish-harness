@@ -21,6 +21,15 @@ public record McpClientCatalogPageResponse(List<JsonNode> items, Optional<String
     this(items, Optional.empty());
   }
 
+  /**
+   * A copy of this McpClientCatalogPageResponse with nextCursor set.
+   * @param value the new nextCursor
+   * @return the copy
+   */
+  public McpClientCatalogPageResponse withNextCursor(String value) {
+    return new McpClientCatalogPageResponse(this.items, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpClientCatalogPageResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "items", value.items(), Json.listOf(Json::same));

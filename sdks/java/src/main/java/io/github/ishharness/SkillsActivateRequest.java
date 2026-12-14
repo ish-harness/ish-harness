@@ -22,6 +22,33 @@ public record SkillsActivateRequest(Optional<String> handle, Optional<String> na
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsActivateRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsActivateRequest withHandle(String value) {
+    return new SkillsActivateRequest(Optional.ofNullable(value), this.name, this.maxActive);
+  }
+
+  /**
+   * A copy of this SkillsActivateRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public SkillsActivateRequest withName(String value) {
+    return new SkillsActivateRequest(this.handle, Optional.ofNullable(value), this.maxActive);
+  }
+
+  /**
+   * A copy of this SkillsActivateRequest with maxActive set.
+   * @param value the new maxActive
+   * @return the copy
+   */
+  public SkillsActivateRequest withMaxActive(Long value) {
+    return new SkillsActivateRequest(this.handle, this.name, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsActivateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

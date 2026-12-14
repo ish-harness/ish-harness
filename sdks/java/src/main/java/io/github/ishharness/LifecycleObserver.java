@@ -24,6 +24,42 @@ public record LifecycleObserver(Optional<LifecycleObserverKind> kind, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this LifecycleObserver with kind set.
+   * @param value the new kind
+   * @return the copy
+   */
+  public LifecycleObserver withKind(LifecycleObserverKind value) {
+    return new LifecycleObserver(Optional.ofNullable(value), this.handle, this.events, this.entityTypes);
+  }
+
+  /**
+   * A copy of this LifecycleObserver with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public LifecycleObserver withHandle(String value) {
+    return new LifecycleObserver(this.kind, Optional.ofNullable(value), this.events, this.entityTypes);
+  }
+
+  /**
+   * A copy of this LifecycleObserver with events set.
+   * @param value the new events
+   * @return the copy
+   */
+  public LifecycleObserver withEvents(List<LifecycleObserverEventsItem> value) {
+    return new LifecycleObserver(this.kind, this.handle, Optional.ofNullable(value), this.entityTypes);
+  }
+
+  /**
+   * A copy of this LifecycleObserver with entityTypes set.
+   * @param value the new entityTypes
+   * @return the copy
+   */
+  public LifecycleObserver withEntityTypes(List<LifecycleObserverEntityTypesItem> value) {
+    return new LifecycleObserver(this.kind, this.handle, this.events, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(LifecycleObserver value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), LifecycleObserverKind::encode);

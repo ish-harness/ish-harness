@@ -56,6 +56,231 @@ public record ModelConfig(Optional<Double> connectTimeout, Optional<Double> retr
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ModelConfig with connectTimeout set. TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+   * @param value the new connectTimeout
+   * @return the copy
+   */
+  public ModelConfig withConnectTimeout(Double value) {
+    return new ModelConfig(Optional.ofNullable(value), this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with retryBackoffBase set. First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+   * @param value the new retryBackoffBase
+   * @return the copy
+   */
+  public ModelConfig withRetryBackoffBase(Double value) {
+    return new ModelConfig(this.connectTimeout, Optional.ofNullable(value), this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with retryBackoffMax set. Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+   * @param value the new retryBackoffMax
+   * @return the copy
+   */
+  public ModelConfig withRetryBackoffMax(Double value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, Optional.ofNullable(value), this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with sseMaxLineBytes set. Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+   * @param value the new sseMaxLineBytes
+   * @return the copy
+   */
+  public ModelConfig withSseMaxLineBytes(Long value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, Optional.ofNullable(value), this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with provider set.
+   * @param value the new provider
+   * @return the copy
+   */
+  public ModelConfig withProvider(ModelConfigProvider value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, Optional.ofNullable(value), this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ModelConfig withName(String value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, Optional.ofNullable(value), this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with baseUrl set.
+   * @param value the new baseUrl
+   * @return the copy
+   */
+  public ModelConfig withBaseUrl(String value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, Optional.ofNullable(value), this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with apiKey set.
+   * @param value the new apiKey
+   * @return the copy
+   */
+  public ModelConfig withApiKey(String value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, Optional.ofNullable(value), this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with temperature set.
+   * @param value the new temperature
+   * @return the copy
+   */
+  public ModelConfig withTemperature(Double value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, Optional.ofNullable(value), this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with retryAttempts set.
+   * @param value the new retryAttempts
+   * @return the copy
+   */
+  public ModelConfig withRetryAttempts(Long value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, Optional.ofNullable(value), this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with promptCostPerMillionTokens set.
+   * @param value the new promptCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelConfig withPromptCostPerMillionTokens(Double value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, Optional.ofNullable(value), this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with completionCostPerMillionTokens set.
+   * @param value the new completionCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelConfig withCompletionCostPerMillionTokens(Double value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, Optional.ofNullable(value), this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with cachedPromptCostPerMillionTokens set.
+   * @param value the new cachedPromptCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelConfig withCachedPromptCostPerMillionTokens(Double value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, Optional.ofNullable(value), this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with cacheWriteCostPerMillionTokens set.
+   * @param value the new cacheWriteCostPerMillionTokens
+   * @return the copy
+   */
+  public ModelConfig withCacheWriteCostPerMillionTokens(Double value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, Optional.ofNullable(value), this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with anthropicPromptCaching set.
+   * @param value the new anthropicPromptCaching
+   * @return the copy
+   */
+  public ModelConfig withAnthropicPromptCaching(Boolean value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, Optional.ofNullable(value), this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with extraHeaders set.
+   * @param value the new extraHeaders
+   * @return the copy
+   */
+  public ModelConfig withExtraHeaders(Map<String, JsonNode> value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, Optional.ofNullable(value), this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with extraBody set.
+   * @param value the new extraBody
+   * @return the copy
+   */
+  public ModelConfig withExtraBody(Map<String, JsonNode> value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, Optional.ofNullable(value), this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with streamOptionsIncludeUsage set.
+   * @param value the new streamOptionsIncludeUsage
+   * @return the copy
+   */
+  public ModelConfig withStreamOptionsIncludeUsage(Boolean value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, Optional.ofNullable(value), this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with costRateProvenance set.
+   * @param value the new costRateProvenance
+   * @return the copy
+   */
+  public ModelConfig withCostRateProvenance(ModelConfigCostRateProvenance value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, Optional.ofNullable(value), this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with providers set.
+   * @param value the new providers
+   * @return the copy
+   */
+  public ModelConfig withProviders(List<ModelConfigProvidersItem> value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, Optional.ofNullable(value), this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with maxOutputTokens set. Output token limit sent to the provider.
+   * @param value the new maxOutputTokens
+   * @return the copy
+   */
+  public ModelConfig withMaxOutputTokens(Long value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, Optional.ofNullable(value), this.reasoningEffort, this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with reasoningEffort set. Provider reasoning effort (for example low, medium, high).
+   * @param value the new reasoningEffort
+   * @return the copy
+   */
+  public ModelConfig withReasoningEffort(String value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, Optional.ofNullable(value), this.timeout, this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with timeout set. Provider request timeout in seconds; the top-level timeout overrides it. Rust default 120.
+   * @param value the new timeout
+   * @return the copy
+   */
+  public ModelConfig withTimeout(Double value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, Optional.ofNullable(value), this.store, this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with store set. Ask the provider to store the response (Responses API).
+   * @param value the new store
+   * @return the copy
+   */
+  public ModelConfig withStore(Boolean value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ModelConfig with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ModelConfig withExtra(Map<String, JsonNode> value) {
+    return new ModelConfig(this.connectTimeout, this.retryBackoffBase, this.retryBackoffMax, this.sseMaxLineBytes, this.provider, this.name, this.baseUrl, this.apiKey, this.temperature, this.retryAttempts, this.promptCostPerMillionTokens, this.completionCostPerMillionTokens, this.cachedPromptCostPerMillionTokens, this.cacheWriteCostPerMillionTokens, this.anthropicPromptCaching, this.extraHeaders, this.extraBody, this.streamOptionsIncludeUsage, this.costRateProvenance, this.providers, this.maxOutputTokens, this.reasoningEffort, this.timeout, this.store, value);
+  }
+
   /** The value naming only its `name` (the schema's string shorthand): Rust resolves the rest. */
   public static ModelConfig fromName(String value) {
     return new ModelConfig(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.ofNullable(value), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());

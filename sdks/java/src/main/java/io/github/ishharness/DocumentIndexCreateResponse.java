@@ -27,6 +27,42 @@ public record DocumentIndexCreateResponse(Optional<Long> maxOutputChars, Optiona
     this(Optional.empty(), Optional.empty(), Optional.empty(), handle, Map.of());
   }
 
+  /**
+   * A copy of this DocumentIndexCreateResponse with maxOutputChars set.
+   * @param value the new maxOutputChars
+   * @return the copy
+   */
+  public DocumentIndexCreateResponse withMaxOutputChars(Long value) {
+    return new DocumentIndexCreateResponse(Optional.ofNullable(value), this.maxReadLines, this.fullReadChars, this.handle, this.extra);
+  }
+
+  /**
+   * A copy of this DocumentIndexCreateResponse with maxReadLines set.
+   * @param value the new maxReadLines
+   * @return the copy
+   */
+  public DocumentIndexCreateResponse withMaxReadLines(Long value) {
+    return new DocumentIndexCreateResponse(this.maxOutputChars, Optional.ofNullable(value), this.fullReadChars, this.handle, this.extra);
+  }
+
+  /**
+   * A copy of this DocumentIndexCreateResponse with fullReadChars set.
+   * @param value the new fullReadChars
+   * @return the copy
+   */
+  public DocumentIndexCreateResponse withFullReadChars(Long value) {
+    return new DocumentIndexCreateResponse(this.maxOutputChars, this.maxReadLines, Optional.ofNullable(value), this.handle, this.extra);
+  }
+
+  /**
+   * A copy of this DocumentIndexCreateResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DocumentIndexCreateResponse withExtra(Map<String, JsonNode> value) {
+    return new DocumentIndexCreateResponse(this.maxOutputChars, this.maxReadLines, this.fullReadChars, this.handle, value);
+  }
+
   static JsonNode encode(DocumentIndexCreateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_output_chars", value.maxOutputChars(), Json::integer);

@@ -22,6 +22,24 @@ public record SandboxToolsRequest(Optional<String> tool, Optional<String> handle
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxToolsRequest with tool set.
+   * @param value the new tool
+   * @return the copy
+   */
+  public SandboxToolsRequest withTool(String value) {
+    return new SandboxToolsRequest(Optional.ofNullable(value), this.handle);
+  }
+
+  /**
+   * A copy of this SandboxToolsRequest with handle set. Sandbox handle to bind each tool to (written into the tool's base_payload).
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxToolsRequest withHandle(String value) {
+    return new SandboxToolsRequest(this.tool, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxToolsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "tool", value.tool(), Json::str);

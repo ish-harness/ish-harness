@@ -23,6 +23,42 @@ public record EventsMailboxSendRequest(Optional<String> handle, Optional<String>
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMailboxSendRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsMailboxSendRequest withHandle(String value) {
+    return new EventsMailboxSendRequest(Optional.ofNullable(value), this.topic, this.payload, this.messageClass);
+  }
+
+  /**
+   * A copy of this EventsMailboxSendRequest with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsMailboxSendRequest withTopic(String value) {
+    return new EventsMailboxSendRequest(this.handle, Optional.ofNullable(value), this.payload, this.messageClass);
+  }
+
+  /**
+   * A copy of this EventsMailboxSendRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public EventsMailboxSendRequest withPayload(JsonNode value) {
+    return new EventsMailboxSendRequest(this.handle, this.topic, Optional.ofNullable(value), this.messageClass);
+  }
+
+  /**
+   * A copy of this EventsMailboxSendRequest with messageClass set.
+   * @param value the new messageClass
+   * @return the copy
+   */
+  public EventsMailboxSendRequest withMessageClass(MessageClass value) {
+    return new EventsMailboxSendRequest(this.handle, this.topic, this.payload, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMailboxSendRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

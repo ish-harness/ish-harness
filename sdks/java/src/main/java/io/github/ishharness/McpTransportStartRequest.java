@@ -36,6 +36,87 @@ public record McpTransportStartRequest(Optional<List<String>> command, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportStartRequest with command set. The server command line: starts a stdio transport. Exactly one of command and url.
+   * @param value the new command
+   * @return the copy
+   */
+  public McpTransportStartRequest withCommand(List<String> value) {
+    return new McpTransportStartRequest(Optional.ofNullable(value), this.url, this.cwd, this.env, this.headers, this.timeout, this.clientName, this.clientVersion, this.maxCatalogPages);
+  }
+
+  /**
+   * A copy of this McpTransportStartRequest with url set. The server URL: starts a streamable HTTP transport. Exactly one of command and url.
+   * @param value the new url
+   * @return the copy
+   */
+  public McpTransportStartRequest withUrl(String value) {
+    return new McpTransportStartRequest(this.command, Optional.ofNullable(value), this.cwd, this.env, this.headers, this.timeout, this.clientName, this.clientVersion, this.maxCatalogPages);
+  }
+
+  /**
+   * A copy of this McpTransportStartRequest with cwd set. Working directory of a stdio server (stdio only).
+   * @param value the new cwd
+   * @return the copy
+   */
+  public McpTransportStartRequest withCwd(String value) {
+    return new McpTransportStartRequest(this.command, this.url, Optional.ofNullable(value), this.env, this.headers, this.timeout, this.clientName, this.clientVersion, this.maxCatalogPages);
+  }
+
+  /**
+   * A copy of this McpTransportStartRequest with env set. Environment of a stdio server (stdio only).
+   * @param value the new env
+   * @return the copy
+   */
+  public McpTransportStartRequest withEnv(Map<String, String> value) {
+    return new McpTransportStartRequest(this.command, this.url, this.cwd, Optional.ofNullable(value), this.headers, this.timeout, this.clientName, this.clientVersion, this.maxCatalogPages);
+  }
+
+  /**
+   * A copy of this McpTransportStartRequest with headers set. HTTP headers (HTTP only).
+   * @param value the new headers
+   * @return the copy
+   */
+  public McpTransportStartRequest withHeaders(Map<String, String> value) {
+    return new McpTransportStartRequest(this.command, this.url, this.cwd, this.env, Optional.ofNullable(value), this.timeout, this.clientName, this.clientVersion, this.maxCatalogPages);
+  }
+
+  /**
+   * A copy of this McpTransportStartRequest with timeout set. Request timeout in seconds. Omitted: Rust's default, 30 s.
+   * @param value the new timeout
+   * @return the copy
+   */
+  public McpTransportStartRequest withTimeout(Double value) {
+    return new McpTransportStartRequest(this.command, this.url, this.cwd, this.env, this.headers, Optional.ofNullable(value), this.clientName, this.clientVersion, this.maxCatalogPages);
+  }
+
+  /**
+   * A copy of this McpTransportStartRequest with clientName set.
+   * @param value the new clientName
+   * @return the copy
+   */
+  public McpTransportStartRequest withClientName(String value) {
+    return new McpTransportStartRequest(this.command, this.url, this.cwd, this.env, this.headers, this.timeout, Optional.ofNullable(value), this.clientVersion, this.maxCatalogPages);
+  }
+
+  /**
+   * A copy of this McpTransportStartRequest with clientVersion set.
+   * @param value the new clientVersion
+   * @return the copy
+   */
+  public McpTransportStartRequest withClientVersion(String value) {
+    return new McpTransportStartRequest(this.command, this.url, this.cwd, this.env, this.headers, this.timeout, this.clientName, Optional.ofNullable(value), this.maxCatalogPages);
+  }
+
+  /**
+   * A copy of this McpTransportStartRequest with maxCatalogPages set. Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+   * @param value the new maxCatalogPages
+   * @return the copy
+   */
+  public McpTransportStartRequest withMaxCatalogPages(Long value) {
+    return new McpTransportStartRequest(this.command, this.url, this.cwd, this.env, this.headers, this.timeout, this.clientName, this.clientVersion, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportStartRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "command", value.command(), Json.listOf(Json::str));

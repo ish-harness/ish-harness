@@ -21,6 +21,15 @@ public record ContextReadLinesResponse(Optional<ContextReadLinesResponseSlice> s
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ContextReadLinesResponse with slice set. null when key is missing or start_line is out of range; entries under 300 lines are returned whole
+   * @param value the new slice
+   * @return the copy
+   */
+  public ContextReadLinesResponse withSlice(ContextReadLinesResponseSlice value) {
+    return new ContextReadLinesResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextReadLinesResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "slice", value.slice(), ContextReadLinesResponseSlice::encode);

@@ -21,6 +21,24 @@ public record OtelExportPayloadRequest(Optional<String> serviceName, Optional<Li
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this OtelExportPayloadRequest with serviceName set.
+   * @param value the new serviceName
+   * @return the copy
+   */
+  public OtelExportPayloadRequest withServiceName(String value) {
+    return new OtelExportPayloadRequest(Optional.ofNullable(value), this.spans);
+  }
+
+  /**
+   * A copy of this OtelExportPayloadRequest with spans set.
+   * @param value the new spans
+   * @return the copy
+   */
+  public OtelExportPayloadRequest withSpans(List<Map<String, JsonNode>> value) {
+    return new OtelExportPayloadRequest(this.serviceName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OtelExportPayloadRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "service_name", value.serviceName(), Json::str);

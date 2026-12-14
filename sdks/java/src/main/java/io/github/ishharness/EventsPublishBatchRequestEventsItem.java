@@ -23,6 +23,33 @@ public record EventsPublishBatchRequestEventsItem(Optional<String> topic, Option
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EventsPublishBatchRequestEventsItem with topic set.
+   * @param value the new topic
+   * @return the copy
+   */
+  public EventsPublishBatchRequestEventsItem withTopic(String value) {
+    return new EventsPublishBatchRequestEventsItem(Optional.ofNullable(value), this.payload, this.payloadText);
+  }
+
+  /**
+   * A copy of this EventsPublishBatchRequestEventsItem with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public EventsPublishBatchRequestEventsItem withPayload(JsonNode value) {
+    return new EventsPublishBatchRequestEventsItem(this.topic, Optional.ofNullable(value), this.payloadText);
+  }
+
+  /**
+   * A copy of this EventsPublishBatchRequestEventsItem with payloadText set. Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
+   * @param value the new payloadText
+   * @return the copy
+   */
+  public EventsPublishBatchRequestEventsItem withPayloadText(String value) {
+    return new EventsPublishBatchRequestEventsItem(this.topic, this.payload, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsPublishBatchRequestEventsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "topic", value.topic(), Json::str);

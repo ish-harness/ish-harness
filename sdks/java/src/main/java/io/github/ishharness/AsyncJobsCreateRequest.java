@@ -23,6 +23,24 @@ public record AsyncJobsCreateRequest(Optional<String> sqliteSynchronous, Optiona
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsCreateRequest with sqliteSynchronous set. SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+   * @param value the new sqliteSynchronous
+   * @return the copy
+   */
+  public AsyncJobsCreateRequest withSqliteSynchronous(String value) {
+    return new AsyncJobsCreateRequest(Optional.ofNullable(value), this.dbPath);
+  }
+
+  /**
+   * A copy of this AsyncJobsCreateRequest with dbPath set. File path for durable SQLite state; omitted for in-memory storage.
+   * @param value the new dbPath
+   * @return the copy
+   */
+  public AsyncJobsCreateRequest withDbPath(String value) {
+    return new AsyncJobsCreateRequest(this.sqliteSynchronous, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "sqlite_synchronous", value.sqliteSynchronous(), Json::str);

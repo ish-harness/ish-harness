@@ -22,6 +22,33 @@ public record PermissionsCheckFileToolRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PermissionsCheckFileToolRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PermissionsCheckFileToolRequest withHandle(String value) {
+    return new PermissionsCheckFileToolRequest(Optional.ofNullable(value), this.toolName, this.path);
+  }
+
+  /**
+   * A copy of this PermissionsCheckFileToolRequest with toolName set.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public PermissionsCheckFileToolRequest withToolName(String value) {
+    return new PermissionsCheckFileToolRequest(this.handle, Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this PermissionsCheckFileToolRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public PermissionsCheckFileToolRequest withPath(String value) {
+    return new PermissionsCheckFileToolRequest(this.handle, this.toolName, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PermissionsCheckFileToolRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

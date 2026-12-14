@@ -28,6 +28,42 @@ public record OtelLifecycleSpanResponse(String traceId, String spanId, Optional<
     this(traceId, spanId, Optional.empty(), name, Optional.empty(), Optional.empty(), Optional.empty(), attributes, status);
   }
 
+  /**
+   * A copy of this OtelLifecycleSpanResponse with parentSpanId set.
+   * @param value the new parentSpanId
+   * @return the copy
+   */
+  public OtelLifecycleSpanResponse withParentSpanId(String value) {
+    return new OtelLifecycleSpanResponse(this.traceId, this.spanId, Optional.ofNullable(value), this.name, this.kind, this.startTimeUnixNano, this.endTimeUnixNano, this.attributes, this.status);
+  }
+
+  /**
+   * A copy of this OtelLifecycleSpanResponse with kind set.
+   * @param value the new kind
+   * @return the copy
+   */
+  public OtelLifecycleSpanResponse withKind(Long value) {
+    return new OtelLifecycleSpanResponse(this.traceId, this.spanId, this.parentSpanId, this.name, Optional.ofNullable(value), this.startTimeUnixNano, this.endTimeUnixNano, this.attributes, this.status);
+  }
+
+  /**
+   * A copy of this OtelLifecycleSpanResponse with startTimeUnixNano set.
+   * @param value the new startTimeUnixNano
+   * @return the copy
+   */
+  public OtelLifecycleSpanResponse withStartTimeUnixNano(String value) {
+    return new OtelLifecycleSpanResponse(this.traceId, this.spanId, this.parentSpanId, this.name, this.kind, Optional.ofNullable(value), this.endTimeUnixNano, this.attributes, this.status);
+  }
+
+  /**
+   * A copy of this OtelLifecycleSpanResponse with endTimeUnixNano set.
+   * @param value the new endTimeUnixNano
+   * @return the copy
+   */
+  public OtelLifecycleSpanResponse withEndTimeUnixNano(String value) {
+    return new OtelLifecycleSpanResponse(this.traceId, this.spanId, this.parentSpanId, this.name, this.kind, this.startTimeUnixNano, Optional.ofNullable(value), this.attributes, this.status);
+  }
+
   static JsonNode encode(OtelLifecycleSpanResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "traceId", value.traceId(), Json::str);

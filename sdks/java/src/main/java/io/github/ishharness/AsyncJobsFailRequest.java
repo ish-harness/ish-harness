@@ -22,6 +22,33 @@ public record AsyncJobsFailRequest(Optional<String> handle, Optional<String> job
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsFailRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsFailRequest withHandle(String value) {
+    return new AsyncJobsFailRequest(Optional.ofNullable(value), this.jobId, this.error);
+  }
+
+  /**
+   * A copy of this AsyncJobsFailRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncJobsFailRequest withJobId(String value) {
+    return new AsyncJobsFailRequest(this.handle, Optional.ofNullable(value), this.error);
+  }
+
+  /**
+   * A copy of this AsyncJobsFailRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public AsyncJobsFailRequest withError(String value) {
+    return new AsyncJobsFailRequest(this.handle, this.jobId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsFailRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

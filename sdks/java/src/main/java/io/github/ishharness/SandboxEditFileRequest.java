@@ -25,6 +25,42 @@ public record SandboxEditFileRequest(Optional<String> handle, Optional<String> p
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxEditFileRequest with handle set. Sandbox handle from sandbox.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxEditFileRequest withHandle(String value) {
+    return new SandboxEditFileRequest(Optional.ofNullable(value), this.path, this.target, this.replacement);
+  }
+
+  /**
+   * A copy of this SandboxEditFileRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SandboxEditFileRequest withPath(String value) {
+    return new SandboxEditFileRequest(this.handle, Optional.ofNullable(value), this.target, this.replacement);
+  }
+
+  /**
+   * A copy of this SandboxEditFileRequest with target set. Text to replace
+   * @param value the new target
+   * @return the copy
+   */
+  public SandboxEditFileRequest withTarget(String value) {
+    return new SandboxEditFileRequest(this.handle, this.path, Optional.ofNullable(value), this.replacement);
+  }
+
+  /**
+   * A copy of this SandboxEditFileRequest with replacement set.
+   * @param value the new replacement
+   * @return the copy
+   */
+  public SandboxEditFileRequest withReplacement(String value) {
+    return new SandboxEditFileRequest(this.handle, this.path, this.target, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxEditFileRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

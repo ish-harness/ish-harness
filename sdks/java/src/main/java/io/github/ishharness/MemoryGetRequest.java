@@ -22,6 +22,33 @@ public record MemoryGetRequest(Optional<String> handle, Optional<String> key, Op
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this MemoryGetRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MemoryGetRequest withHandle(String value) {
+    return new MemoryGetRequest(Optional.ofNullable(value), this.key, this.scope);
+  }
+
+  /**
+   * A copy of this MemoryGetRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public MemoryGetRequest withKey(String value) {
+    return new MemoryGetRequest(this.handle, Optional.ofNullable(value), this.scope);
+  }
+
+  /**
+   * A copy of this MemoryGetRequest with scope set.
+   * @param value the new scope
+   * @return the copy
+   */
+  public MemoryGetRequest withScope(String value) {
+    return new MemoryGetRequest(this.handle, this.key, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MemoryGetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -22,6 +22,24 @@ public record WorkflowGraphAddNodeRequest(Optional<String> handle, Optional<Work
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphAddNodeRequest with handle set. workflow_graph handle of workflow.graph.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequest withHandle(String value) {
+    return new WorkflowGraphAddNodeRequest(Optional.ofNullable(value), this.node);
+  }
+
+  /**
+   * A copy of this WorkflowGraphAddNodeRequest with node set.
+   * @param value the new node
+   * @return the copy
+   */
+  public WorkflowGraphAddNodeRequest withNode(WorkflowGraphAddNodeRequestNode value) {
+    return new WorkflowGraphAddNodeRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphAddNodeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -31,6 +31,60 @@ public record HostSubagentRequest(Optional<String> subagentName, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostSubagentRequest with subagentName set. Always one of the declared host_subagents names.
+   * @param value the new subagentName
+   * @return the copy
+   */
+  public HostSubagentRequest withSubagentName(String value) {
+    return new HostSubagentRequest(Optional.ofNullable(value), this.prompt, this.context, this.preparedPrompt, this.sourceData, this.delegation);
+  }
+
+  /**
+   * A copy of this HostSubagentRequest with prompt set. The task exactly as the model wrote it, after alias normalisation.
+   * @param value the new prompt
+   * @return the copy
+   */
+  public HostSubagentRequest withPrompt(String value) {
+    return new HostSubagentRequest(this.subagentName, Optional.ofNullable(value), this.context, this.preparedPrompt, this.sourceData, this.delegation);
+  }
+
+  /**
+   * A copy of this HostSubagentRequest with context set. The model's optional `context` argument; null when absent or empty.
+   * @param value the new context
+   * @return the copy
+   */
+  public HostSubagentRequest withContext(String value) {
+    return new HostSubagentRequest(this.subagentName, this.prompt, Optional.ofNullable(value), this.preparedPrompt, this.sourceData, this.delegation);
+  }
+
+  /**
+   * A copy of this HostSubagentRequest with preparedPrompt set. `prompt` with the parent run's relevant source data attached (or referenced when pass_by_reference is set). It does not include `context`.
+   * @param value the new preparedPrompt
+   * @return the copy
+   */
+  public HostSubagentRequest withPreparedPrompt(String value) {
+    return new HostSubagentRequest(this.subagentName, this.prompt, this.context, Optional.ofNullable(value), this.sourceData, this.delegation);
+  }
+
+  /**
+   * A copy of this HostSubagentRequest with sourceData set. The source-data projection selected for prepared_prompt.
+   * @param value the new sourceData
+   * @return the copy
+   */
+  public HostSubagentRequest withSourceData(Map<String, String> value) {
+    return new HostSubagentRequest(this.subagentName, this.prompt, this.context, this.preparedPrompt, Optional.ofNullable(value), this.delegation);
+  }
+
+  /**
+   * A copy of this HostSubagentRequest with delegation set. State of the delegating run. Pass it unchanged as `delegation` on a nested agent run.
+   * @param value the new delegation
+   * @return the copy
+   */
+  public HostSubagentRequest withDelegation(HostSubagentRequestDelegation value) {
+    return new HostSubagentRequest(this.subagentName, this.prompt, this.context, this.preparedPrompt, this.sourceData, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostSubagentRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "subagent_name", value.subagentName(), Json::str);

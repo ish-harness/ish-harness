@@ -23,6 +23,24 @@ public record SkillsListRequest(Optional<String> handle, Optional<Boolean> recor
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsListRequest with handle set. Handle returned by the matching create operation.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsListRequest withHandle(String value) {
+    return new SkillsListRequest(Optional.ofNullable(value), this.records);
+  }
+
+  /**
+   * A copy of this SkillsListRequest with records set. Also return `records`: the listed skills as {name, description, content, directory} records.
+   * @param value the new records
+   * @return the copy
+   */
+  public SkillsListRequest withRecords(Boolean value) {
+    return new SkillsListRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsListRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

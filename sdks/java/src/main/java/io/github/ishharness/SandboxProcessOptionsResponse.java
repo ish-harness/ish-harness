@@ -31,6 +31,87 @@ public record SandboxProcessOptionsResponse(Optional<Long> maxMemoryBytes, Optio
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this SandboxProcessOptionsResponse with maxMemoryBytes set.
+   * @param value the new maxMemoryBytes
+   * @return the copy
+   */
+  public SandboxProcessOptionsResponse withMaxMemoryBytes(Long value) {
+    return new SandboxProcessOptionsResponse(Optional.ofNullable(value), this.maxCpuSeconds, this.applyMemoryLimit, this.applyCpuLimit, this.disableMemoryLimit, this.disableCpuLimit, this.defaultTimeout, this.timeoutMs, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsResponse with maxCpuSeconds set.
+   * @param value the new maxCpuSeconds
+   * @return the copy
+   */
+  public SandboxProcessOptionsResponse withMaxCpuSeconds(Long value) {
+    return new SandboxProcessOptionsResponse(this.maxMemoryBytes, Optional.ofNullable(value), this.applyMemoryLimit, this.applyCpuLimit, this.disableMemoryLimit, this.disableCpuLimit, this.defaultTimeout, this.timeoutMs, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsResponse with applyMemoryLimit set.
+   * @param value the new applyMemoryLimit
+   * @return the copy
+   */
+  public SandboxProcessOptionsResponse withApplyMemoryLimit(Boolean value) {
+    return new SandboxProcessOptionsResponse(this.maxMemoryBytes, this.maxCpuSeconds, Optional.ofNullable(value), this.applyCpuLimit, this.disableMemoryLimit, this.disableCpuLimit, this.defaultTimeout, this.timeoutMs, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsResponse with applyCpuLimit set.
+   * @param value the new applyCpuLimit
+   * @return the copy
+   */
+  public SandboxProcessOptionsResponse withApplyCpuLimit(Boolean value) {
+    return new SandboxProcessOptionsResponse(this.maxMemoryBytes, this.maxCpuSeconds, this.applyMemoryLimit, Optional.ofNullable(value), this.disableMemoryLimit, this.disableCpuLimit, this.defaultTimeout, this.timeoutMs, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsResponse with disableMemoryLimit set.
+   * @param value the new disableMemoryLimit
+   * @return the copy
+   */
+  public SandboxProcessOptionsResponse withDisableMemoryLimit(Boolean value) {
+    return new SandboxProcessOptionsResponse(this.maxMemoryBytes, this.maxCpuSeconds, this.applyMemoryLimit, this.applyCpuLimit, Optional.ofNullable(value), this.disableCpuLimit, this.defaultTimeout, this.timeoutMs, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsResponse with disableCpuLimit set.
+   * @param value the new disableCpuLimit
+   * @return the copy
+   */
+  public SandboxProcessOptionsResponse withDisableCpuLimit(Boolean value) {
+    return new SandboxProcessOptionsResponse(this.maxMemoryBytes, this.maxCpuSeconds, this.applyMemoryLimit, this.applyCpuLimit, this.disableMemoryLimit, Optional.ofNullable(value), this.defaultTimeout, this.timeoutMs, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsResponse with defaultTimeout set.
+   * @param value the new defaultTimeout
+   * @return the copy
+   */
+  public SandboxProcessOptionsResponse withDefaultTimeout(Double value) {
+    return new SandboxProcessOptionsResponse(this.maxMemoryBytes, this.maxCpuSeconds, this.applyMemoryLimit, this.applyCpuLimit, this.disableMemoryLimit, this.disableCpuLimit, Optional.ofNullable(value), this.timeoutMs, this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsResponse with timeoutMs set.
+   * @param value the new timeoutMs
+   * @return the copy
+   */
+  public SandboxProcessOptionsResponse withTimeoutMs(Long value) {
+    return new SandboxProcessOptionsResponse(this.maxMemoryBytes, this.maxCpuSeconds, this.applyMemoryLimit, this.applyCpuLimit, this.disableMemoryLimit, this.disableCpuLimit, this.defaultTimeout, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this SandboxProcessOptionsResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SandboxProcessOptionsResponse withExtra(Map<String, JsonNode> value) {
+    return new SandboxProcessOptionsResponse(this.maxMemoryBytes, this.maxCpuSeconds, this.applyMemoryLimit, this.applyCpuLimit, this.disableMemoryLimit, this.disableCpuLimit, this.defaultTimeout, this.timeoutMs, value);
+  }
+
   static JsonNode encode(SandboxProcessOptionsResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_memory_bytes", value.maxMemoryBytes(), Json::integer);

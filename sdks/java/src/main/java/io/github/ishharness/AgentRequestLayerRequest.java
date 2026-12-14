@@ -21,6 +21,15 @@ public record AgentRequestLayerRequest(Optional<List<Map<String, JsonNode>>> lay
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRequestLayerRequest with layers set.
+   * @param value the new layers
+   * @return the copy
+   */
+  public AgentRequestLayerRequest withLayers(List<Map<String, JsonNode>> value) {
+    return new AgentRequestLayerRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRequestLayerRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "layers", value.layers(), Json.listOf(Json.mapOf(Json::same)));

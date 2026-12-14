@@ -27,6 +27,51 @@ public record ScratchpadSetRequest(Optional<String> handle, Optional<String> key
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ScratchpadSetRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ScratchpadSetRequest withHandle(String value) {
+    return new ScratchpadSetRequest(Optional.ofNullable(value), this.key, this.value, this.timestamp, this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadSetRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ScratchpadSetRequest withKey(String value) {
+    return new ScratchpadSetRequest(this.handle, Optional.ofNullable(value), this.value, this.timestamp, this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadSetRequest with value set.
+   * @param value the new value
+   * @return the copy
+   */
+  public ScratchpadSetRequest withValue(JsonNode value) {
+    return new ScratchpadSetRequest(this.handle, this.key, Optional.ofNullable(value), this.timestamp, this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadSetRequest with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public ScratchpadSetRequest withTimestamp(Double value) {
+    return new ScratchpadSetRequest(this.handle, this.key, this.value, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ScratchpadSetRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ScratchpadSetRequest withExtra(Map<String, JsonNode> value) {
+    return new ScratchpadSetRequest(this.handle, this.key, this.value, this.timestamp, value);
+  }
+
   static JsonNode encode(ScratchpadSetRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

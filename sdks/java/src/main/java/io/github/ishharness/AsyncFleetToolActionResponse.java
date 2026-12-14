@@ -33,6 +33,33 @@ public record AsyncFleetToolActionResponse(AsyncFleetToolActionResponseAction ac
     this(action, text, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AsyncFleetToolActionResponse with job set. The affected job, when there is one.
+   * @param value the new job
+   * @return the copy
+   */
+  public AsyncFleetToolActionResponse withJob(Map<String, JsonNode> value) {
+    return new AsyncFleetToolActionResponse(this.action, this.text, Optional.ofNullable(value), this.cancelCallback, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncFleetToolActionResponse with cancelCallback set. True when the job was running and the host handler was asked to stop.
+   * @param value the new cancelCallback
+   * @return the copy
+   */
+  public AsyncFleetToolActionResponse withCancelCallback(Boolean value) {
+    return new AsyncFleetToolActionResponse(this.action, this.text, this.job, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AsyncFleetToolActionResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncFleetToolActionResponse withExtra(Map<String, JsonNode> value) {
+    return new AsyncFleetToolActionResponse(this.action, this.text, this.job, this.cancelCallback, value);
+  }
+
   static JsonNode encode(AsyncFleetToolActionResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "action", value.action(), AsyncFleetToolActionResponseAction::encode);

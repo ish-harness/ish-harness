@@ -23,6 +23,33 @@ public record AgentsMdAppendPitfallRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentsMdAppendPitfallRequest with handle set. Handle returned by the matching create operation.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AgentsMdAppendPitfallRequest withHandle(String value) {
+    return new AgentsMdAppendPitfallRequest(Optional.ofNullable(value), this.pitfall, this.context);
+  }
+
+  /**
+   * A copy of this AgentsMdAppendPitfallRequest with pitfall set.
+   * @param value the new pitfall
+   * @return the copy
+   */
+  public AgentsMdAppendPitfallRequest withPitfall(String value) {
+    return new AgentsMdAppendPitfallRequest(this.handle, Optional.ofNullable(value), this.context);
+  }
+
+  /**
+   * A copy of this AgentsMdAppendPitfallRequest with context set.
+   * @param value the new context
+   * @return the copy
+   */
+  public AgentsMdAppendPitfallRequest withContext(String value) {
+    return new AgentsMdAppendPitfallRequest(this.handle, this.pitfall, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentsMdAppendPitfallRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

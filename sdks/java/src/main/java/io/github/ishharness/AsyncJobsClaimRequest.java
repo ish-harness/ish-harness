@@ -22,6 +22,33 @@ public record AsyncJobsClaimRequest(Optional<String> handle, Optional<String> wo
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobsClaimRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncJobsClaimRequest withHandle(String value) {
+    return new AsyncJobsClaimRequest(Optional.ofNullable(value), this.workerId, this.leaseSeconds);
+  }
+
+  /**
+   * A copy of this AsyncJobsClaimRequest with workerId set.
+   * @param value the new workerId
+   * @return the copy
+   */
+  public AsyncJobsClaimRequest withWorkerId(String value) {
+    return new AsyncJobsClaimRequest(this.handle, Optional.ofNullable(value), this.leaseSeconds);
+  }
+
+  /**
+   * A copy of this AsyncJobsClaimRequest with leaseSeconds set.
+   * @param value the new leaseSeconds
+   * @return the copy
+   */
+  public AsyncJobsClaimRequest withLeaseSeconds(Double value) {
+    return new AsyncJobsClaimRequest(this.handle, this.workerId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobsClaimRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

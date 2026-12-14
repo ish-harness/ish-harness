@@ -24,6 +24,24 @@ public record A2aEndpointUnregisterResponse(Optional<Boolean> removed, Map<Strin
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this A2aEndpointUnregisterResponse with removed set.
+   * @param value the new removed
+   * @return the copy
+   */
+  public A2aEndpointUnregisterResponse withRemoved(Boolean value) {
+    return new A2aEndpointUnregisterResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this A2aEndpointUnregisterResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public A2aEndpointUnregisterResponse withExtra(Map<String, JsonNode> value) {
+    return new A2aEndpointUnregisterResponse(this.removed, value);
+  }
+
   static JsonNode encode(A2aEndpointUnregisterResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "removed", value.removed(), Json::bool);

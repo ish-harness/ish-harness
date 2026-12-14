@@ -36,6 +36,33 @@ public record PersistenceIntentGetResponseIntent(String intentId, String stepId,
     this(intentId, stepId, idempotencyKey, toolName, argumentsJson, capabilityTier, status, createdAt, updatedAt, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PersistenceIntentGetResponseIntent with resultJson set.
+   * @param value the new resultJson
+   * @return the copy
+   */
+  public PersistenceIntentGetResponseIntent withResultJson(String value) {
+    return new PersistenceIntentGetResponseIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, Optional.ofNullable(value), this.errorMessage, this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentGetResponseIntent with errorMessage set.
+   * @param value the new errorMessage
+   * @return the copy
+   */
+  public PersistenceIntentGetResponseIntent withErrorMessage(String value) {
+    return new PersistenceIntentGetResponseIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PersistenceIntentGetResponseIntent with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PersistenceIntentGetResponseIntent withExtra(Map<String, JsonNode> value) {
+    return new PersistenceIntentGetResponseIntent(this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.argumentsJson, this.capabilityTier, this.status, this.createdAt, this.updatedAt, this.resultJson, this.errorMessage, value);
+  }
+
   static JsonNode encode(PersistenceIntentGetResponseIntent value) {
     ObjectNode object = Json.object();
     Json.put(object, "intent_id", value.intentId(), Json::str);

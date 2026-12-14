@@ -24,6 +24,51 @@ public record ContextAppendRequest(Optional<String> handle, Optional<String> key
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextAppendRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextAppendRequest withHandle(String value) {
+    return new ContextAppendRequest(Optional.ofNullable(value), this.key, this.content, this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextAppendRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextAppendRequest withKey(String value) {
+    return new ContextAppendRequest(this.handle, Optional.ofNullable(value), this.content, this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextAppendRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public ContextAppendRequest withContent(String value) {
+    return new ContextAppendRequest(this.handle, this.key, Optional.ofNullable(value), this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextAppendRequest with author set.
+   * @param value the new author
+   * @return the copy
+   */
+  public ContextAppendRequest withAuthor(String value) {
+    return new ContextAppendRequest(this.handle, this.key, this.content, Optional.ofNullable(value), this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextAppendRequest with expectedRev set.
+   * @param value the new expectedRev
+   * @return the copy
+   */
+  public ContextAppendRequest withExpectedRev(Long value) {
+    return new ContextAppendRequest(this.handle, this.key, this.content, this.author, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextAppendRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

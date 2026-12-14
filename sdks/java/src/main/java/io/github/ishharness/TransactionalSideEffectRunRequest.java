@@ -32,6 +32,78 @@ public record TransactionalSideEffectRunRequest(Optional<String> handle, Optiona
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this TransactionalSideEffectRunRequest with handle set. Persistence handle that stores the intent.
+   * @param value the new handle
+   * @return the copy
+   */
+  public TransactionalSideEffectRunRequest withHandle(String value) {
+    return new TransactionalSideEffectRunRequest(Optional.ofNullable(value), this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.capabilityTier, this.arguments, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this TransactionalSideEffectRunRequest with intentId set.
+   * @param value the new intentId
+   * @return the copy
+   */
+  public TransactionalSideEffectRunRequest withIntentId(String value) {
+    return new TransactionalSideEffectRunRequest(this.handle, Optional.ofNullable(value), this.stepId, this.idempotencyKey, this.toolName, this.capabilityTier, this.arguments, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this TransactionalSideEffectRunRequest with stepId set.
+   * @param value the new stepId
+   * @return the copy
+   */
+  public TransactionalSideEffectRunRequest withStepId(String value) {
+    return new TransactionalSideEffectRunRequest(this.handle, this.intentId, Optional.ofNullable(value), this.idempotencyKey, this.toolName, this.capabilityTier, this.arguments, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this TransactionalSideEffectRunRequest with idempotencyKey set.
+   * @param value the new idempotencyKey
+   * @return the copy
+   */
+  public TransactionalSideEffectRunRequest withIdempotencyKey(String value) {
+    return new TransactionalSideEffectRunRequest(this.handle, this.intentId, this.stepId, Optional.ofNullable(value), this.toolName, this.capabilityTier, this.arguments, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this TransactionalSideEffectRunRequest with toolName set. Name passed to the callback.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public TransactionalSideEffectRunRequest withToolName(String value) {
+    return new TransactionalSideEffectRunRequest(this.handle, this.intentId, this.stepId, this.idempotencyKey, Optional.ofNullable(value), this.capabilityTier, this.arguments, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this TransactionalSideEffectRunRequest with capabilityTier set. What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted.
+   * @param value the new capabilityTier
+   * @return the copy
+   */
+  public TransactionalSideEffectRunRequest withCapabilityTier(TransactionalSideEffectRunRequestCapabilityTier value) {
+    return new TransactionalSideEffectRunRequest(this.handle, this.intentId, this.stepId, this.idempotencyKey, this.toolName, Optional.ofNullable(value), this.arguments, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this TransactionalSideEffectRunRequest with arguments set. Arguments passed to the callback as JSON. Defaults to null.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public TransactionalSideEffectRunRequest withArguments(JsonNode value) {
+    return new TransactionalSideEffectRunRequest(this.handle, this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.capabilityTier, Optional.ofNullable(value), this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this TransactionalSideEffectRunRequest with registeredHandlers set. Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present, Rust fails with "no callback registered for tool '&lt;name&gt;'" before any persistence change if tool_name is not listed. Omit it when the host answers every name.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public TransactionalSideEffectRunRequest withRegisteredHandlers(List<String> value) {
+    return new TransactionalSideEffectRunRequest(this.handle, this.intentId, this.stepId, this.idempotencyKey, this.toolName, this.capabilityTier, this.arguments, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(TransactionalSideEffectRunRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

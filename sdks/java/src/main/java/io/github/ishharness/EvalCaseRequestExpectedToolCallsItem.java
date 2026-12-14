@@ -21,6 +21,24 @@ public record EvalCaseRequestExpectedToolCallsItem(Optional<String> name, Option
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalCaseRequestExpectedToolCallsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public EvalCaseRequestExpectedToolCallsItem withName(String value) {
+    return new EvalCaseRequestExpectedToolCallsItem(Optional.ofNullable(value), this.arguments);
+  }
+
+  /**
+   * A copy of this EvalCaseRequestExpectedToolCallsItem with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public EvalCaseRequestExpectedToolCallsItem withArguments(Map<String, JsonNode> value) {
+    return new EvalCaseRequestExpectedToolCallsItem(this.name, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalCaseRequestExpectedToolCallsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

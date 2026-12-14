@@ -39,6 +39,24 @@ public record OtelExporterCreateResponse(String handle, String endpoint, Map<Str
     this(handle, endpoint, headers, serviceName, traceExportData, exportTimeout, exportToMemory, disabled, genai, Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this OtelExporterCreateResponse with preset set.
+   * @param value the new preset
+   * @return the copy
+   */
+  public OtelExporterCreateResponse withPreset(String value) {
+    return new OtelExporterCreateResponse(this.handle, this.endpoint, this.headers, this.serviceName, this.traceExportData, this.exportTimeout, this.exportToMemory, this.disabled, this.genai, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this OtelExporterCreateResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public OtelExporterCreateResponse withExtra(Map<String, JsonNode> value) {
+    return new OtelExporterCreateResponse(this.handle, this.endpoint, this.headers, this.serviceName, this.traceExportData, this.exportTimeout, this.exportToMemory, this.disabled, this.genai, this.preset, value);
+  }
+
   static JsonNode encode(OtelExporterCreateResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "handle", value.handle(), Json::str);

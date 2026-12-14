@@ -24,6 +24,24 @@ public record DataBlobPathResponse(Optional<String> path, Map<String, JsonNode> 
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataBlobPathResponse with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public DataBlobPathResponse withPath(String value) {
+    return new DataBlobPathResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobPathResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobPathResponse withExtra(Map<String, JsonNode> value) {
+    return new DataBlobPathResponse(this.path, value);
+  }
+
   static JsonNode encode(DataBlobPathResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "path", value.path(), Json::str);

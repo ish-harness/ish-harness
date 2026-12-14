@@ -25,6 +25,42 @@ public record CryptoSha256Response(String sha256, Optional<String> backend, Opti
     this(sha256, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this CryptoSha256Response with backend set.
+   * @param value the new backend
+   * @return the copy
+   */
+  public CryptoSha256Response withBackend(String value) {
+    return new CryptoSha256Response(this.sha256, Optional.ofNullable(value), this.cpuFeatures, this.payloadBytes, this.hashAlgorithm);
+  }
+
+  /**
+   * A copy of this CryptoSha256Response with cpuFeatures set.
+   * @param value the new cpuFeatures
+   * @return the copy
+   */
+  public CryptoSha256Response withCpuFeatures(List<String> value) {
+    return new CryptoSha256Response(this.sha256, this.backend, Optional.ofNullable(value), this.payloadBytes, this.hashAlgorithm);
+  }
+
+  /**
+   * A copy of this CryptoSha256Response with payloadBytes set.
+   * @param value the new payloadBytes
+   * @return the copy
+   */
+  public CryptoSha256Response withPayloadBytes(Long value) {
+    return new CryptoSha256Response(this.sha256, this.backend, this.cpuFeatures, Optional.ofNullable(value), this.hashAlgorithm);
+  }
+
+  /**
+   * A copy of this CryptoSha256Response with hashAlgorithm set. Present with backend details
+   * @param value the new hashAlgorithm
+   * @return the copy
+   */
+  public CryptoSha256Response withHashAlgorithm(String value) {
+    return new CryptoSha256Response(this.sha256, this.backend, this.cpuFeatures, this.payloadBytes, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(CryptoSha256Response value) {
     ObjectNode object = Json.object();
     Json.put(object, "sha256", value.sha256(), Json::str);

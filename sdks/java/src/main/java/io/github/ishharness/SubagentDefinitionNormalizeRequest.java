@@ -22,6 +22,15 @@ public record SubagentDefinitionNormalizeRequest(Optional<Map<String, JsonNode>>
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this SubagentDefinitionNormalizeRequest with definition set. A portable subagent definition: name, description, instructions, tools, max_turns, max_depth, pass_by_reference, model, return_direct, subagents (child definitions); null members are unset.
+   * @param value the new definition
+   * @return the copy
+   */
+  public SubagentDefinitionNormalizeRequest withDefinition(Map<String, JsonNode> value) {
+    return new SubagentDefinitionNormalizeRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SubagentDefinitionNormalizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "definition", value.definition(), Json.mapOf(Json::same));

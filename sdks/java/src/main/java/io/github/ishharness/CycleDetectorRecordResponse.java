@@ -25,6 +25,15 @@ public record CycleDetectorRecordResponse(Boolean cycle, Long repeatedCalls, Map
     this(cycle, repeatedCalls, Map.of());
   }
 
+  /**
+   * A copy of this CycleDetectorRecordResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public CycleDetectorRecordResponse withExtra(Map<String, JsonNode> value) {
+    return new CycleDetectorRecordResponse(this.cycle, this.repeatedCalls, value);
+  }
+
   static JsonNode encode(CycleDetectorRecordResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "cycle", value.cycle(), Json::bool);

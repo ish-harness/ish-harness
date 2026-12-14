@@ -27,6 +27,78 @@ public record WorkflowReconcileClaimRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowReconcileClaimRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowReconcileClaimRequest withHandle(String value) {
+    return new WorkflowReconcileClaimRequest(Optional.ofNullable(value), this.workflowId, this.stepName, this.stepKey, this.resolution, this.output, this.processStopped, this.safeToRetry);
+  }
+
+  /**
+   * A copy of this WorkflowReconcileClaimRequest with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public WorkflowReconcileClaimRequest withWorkflowId(String value) {
+    return new WorkflowReconcileClaimRequest(this.handle, Optional.ofNullable(value), this.stepName, this.stepKey, this.resolution, this.output, this.processStopped, this.safeToRetry);
+  }
+
+  /**
+   * A copy of this WorkflowReconcileClaimRequest with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public WorkflowReconcileClaimRequest withStepName(String value) {
+    return new WorkflowReconcileClaimRequest(this.handle, this.workflowId, Optional.ofNullable(value), this.stepKey, this.resolution, this.output, this.processStopped, this.safeToRetry);
+  }
+
+  /**
+   * A copy of this WorkflowReconcileClaimRequest with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public WorkflowReconcileClaimRequest withStepKey(String value) {
+    return new WorkflowReconcileClaimRequest(this.handle, this.workflowId, this.stepName, Optional.ofNullable(value), this.resolution, this.output, this.processStopped, this.safeToRetry);
+  }
+
+  /**
+   * A copy of this WorkflowReconcileClaimRequest with resolution set.
+   * @param value the new resolution
+   * @return the copy
+   */
+  public WorkflowReconcileClaimRequest withResolution(WorkflowReconcileClaimRequestResolution value) {
+    return new WorkflowReconcileClaimRequest(this.handle, this.workflowId, this.stepName, this.stepKey, Optional.ofNullable(value), this.output, this.processStopped, this.safeToRetry);
+  }
+
+  /**
+   * A copy of this WorkflowReconcileClaimRequest with output set.
+   * @param value the new output
+   * @return the copy
+   */
+  public WorkflowReconcileClaimRequest withOutput(JsonNode value) {
+    return new WorkflowReconcileClaimRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.resolution, Optional.ofNullable(value), this.processStopped, this.safeToRetry);
+  }
+
+  /**
+   * A copy of this WorkflowReconcileClaimRequest with processStopped set.
+   * @param value the new processStopped
+   * @return the copy
+   */
+  public WorkflowReconcileClaimRequest withProcessStopped(Boolean value) {
+    return new WorkflowReconcileClaimRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.resolution, this.output, Optional.ofNullable(value), this.safeToRetry);
+  }
+
+  /**
+   * A copy of this WorkflowReconcileClaimRequest with safeToRetry set.
+   * @param value the new safeToRetry
+   * @return the copy
+   */
+  public WorkflowReconcileClaimRequest withSafeToRetry(Boolean value) {
+    return new WorkflowReconcileClaimRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.resolution, this.output, this.processStopped, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowReconcileClaimRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

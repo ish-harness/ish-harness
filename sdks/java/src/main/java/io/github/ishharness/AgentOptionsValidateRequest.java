@@ -21,6 +21,15 @@ public record AgentOptionsValidateRequest(Optional<Map<String, JsonNode>> option
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AgentOptionsValidateRequest with options set. Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded, max_turns, output limits, ...).
+   * @param value the new options
+   * @return the copy
+   */
+  public AgentOptionsValidateRequest withOptions(Map<String, JsonNode> value) {
+    return new AgentOptionsValidateRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentOptionsValidateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "options", value.options(), Json.mapOf(Json::same));

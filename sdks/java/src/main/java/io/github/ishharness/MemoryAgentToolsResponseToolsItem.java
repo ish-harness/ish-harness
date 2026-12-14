@@ -28,6 +28,15 @@ public record MemoryAgentToolsResponseToolsItem(String name, String operation, S
     this(name, operation, description, parameters, basePayload, readOnly, parallelSafe, mutates, Optional.empty());
   }
 
+  /**
+   * A copy of this MemoryAgentToolsResponseToolsItem with resultTextField set.
+   * @param value the new resultTextField
+   * @return the copy
+   */
+  public MemoryAgentToolsResponseToolsItem withResultTextField(String value) {
+    return new MemoryAgentToolsResponseToolsItem(this.name, this.operation, this.description, this.parameters, this.basePayload, this.readOnly, this.parallelSafe, this.mutates, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MemoryAgentToolsResponseToolsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

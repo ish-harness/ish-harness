@@ -23,6 +23,33 @@ public record LifecycleRequest(Optional<LifecycleEvent> event, Optional<Lifecycl
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this LifecycleRequest with event set.
+   * @param value the new event
+   * @return the copy
+   */
+  public LifecycleRequest withEvent(LifecycleEvent value) {
+    return new LifecycleRequest(Optional.ofNullable(value), this.context, this.chunk);
+  }
+
+  /**
+   * A copy of this LifecycleRequest with context set.
+   * @param value the new context
+   * @return the copy
+   */
+  public LifecycleRequest withContext(LifecycleContext value) {
+    return new LifecycleRequest(this.event, Optional.ofNullable(value), this.chunk);
+  }
+
+  /**
+   * A copy of this LifecycleRequest with chunk set.
+   * @param value the new chunk
+   * @return the copy
+   */
+  public LifecycleRequest withChunk(String value) {
+    return new LifecycleRequest(this.event, this.context, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(LifecycleRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "event", value.event(), LifecycleEvent::encode);

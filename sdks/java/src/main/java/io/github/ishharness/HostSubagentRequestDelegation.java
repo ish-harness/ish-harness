@@ -23,6 +23,33 @@ public record HostSubagentRequestDelegation(Optional<Long> depth, Optional<Long>
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostSubagentRequestDelegation with depth set.
+   * @param value the new depth
+   * @return the copy
+   */
+  public HostSubagentRequestDelegation withDepth(Long value) {
+    return new HostSubagentRequestDelegation(Optional.ofNullable(value), this.maxDepth, this.chain);
+  }
+
+  /**
+   * A copy of this HostSubagentRequestDelegation with maxDepth set.
+   * @param value the new maxDepth
+   * @return the copy
+   */
+  public HostSubagentRequestDelegation withMaxDepth(Long value) {
+    return new HostSubagentRequestDelegation(this.depth, Optional.ofNullable(value), this.chain);
+  }
+
+  /**
+   * A copy of this HostSubagentRequestDelegation with chain set.
+   * @param value the new chain
+   * @return the copy
+   */
+  public HostSubagentRequestDelegation withChain(List<String> value) {
+    return new HostSubagentRequestDelegation(this.depth, this.maxDepth, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostSubagentRequestDelegation value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "depth", value.depth(), Json::integer);

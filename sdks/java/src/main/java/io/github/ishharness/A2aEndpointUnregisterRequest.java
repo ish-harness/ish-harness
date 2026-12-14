@@ -25,6 +25,33 @@ public record A2aEndpointUnregisterRequest(Optional<String> handle, Optional<Str
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this A2aEndpointUnregisterRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public A2aEndpointUnregisterRequest withHandle(String value) {
+    return new A2aEndpointUnregisterRequest(Optional.ofNullable(value), this.name, this.extra);
+  }
+
+  /**
+   * A copy of this A2aEndpointUnregisterRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public A2aEndpointUnregisterRequest withName(String value) {
+    return new A2aEndpointUnregisterRequest(this.handle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this A2aEndpointUnregisterRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public A2aEndpointUnregisterRequest withExtra(Map<String, JsonNode> value) {
+    return new A2aEndpointUnregisterRequest(this.handle, this.name, value);
+  }
+
   static JsonNode encode(A2aEndpointUnregisterRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

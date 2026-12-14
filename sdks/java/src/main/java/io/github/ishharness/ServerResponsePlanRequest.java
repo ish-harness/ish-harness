@@ -33,6 +33,96 @@ public record ServerResponsePlanRequest(Optional<ServerResponsePlanRequestOutcom
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ServerResponsePlanRequest with outcome set. Provide this for semantic outcomes; mutually exclusive with status. internal_error answers 500 with the fixed body {"error":"internal server error"}, cancelled 503 and handler_timeout 504; none echo an error text.
+   * @param value the new outcome
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withOutcome(ServerResponsePlanRequestOutcome value) {
+    return new ServerResponsePlanRequest(Optional.ofNullable(value), this.data, this.error, this.path, this.snapshotId, this.reason, this.action, this.resumeUrl, this.publicBaseUrl, this.status);
+  }
+
+  /**
+   * A copy of this ServerResponsePlanRequest with data set. Response data used with status; for status 202, fields are normalized as approval-required data.
+   * @param value the new data
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withData(JsonNode value) {
+    return new ServerResponsePlanRequest(this.outcome, Optional.ofNullable(value), this.error, this.path, this.snapshotId, this.reason, this.action, this.resumeUrl, this.publicBaseUrl, this.status);
+  }
+
+  /**
+   * A copy of this ServerResponsePlanRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withError(String value) {
+    return new ServerResponsePlanRequest(this.outcome, this.data, Optional.ofNullable(value), this.path, this.snapshotId, this.reason, this.action, this.resumeUrl, this.publicBaseUrl, this.status);
+  }
+
+  /**
+   * A copy of this ServerResponsePlanRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withPath(String value) {
+    return new ServerResponsePlanRequest(this.outcome, this.data, this.error, Optional.ofNullable(value), this.snapshotId, this.reason, this.action, this.resumeUrl, this.publicBaseUrl, this.status);
+  }
+
+  /**
+   * A copy of this ServerResponsePlanRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withSnapshotId(String value) {
+    return new ServerResponsePlanRequest(this.outcome, this.data, this.error, this.path, Optional.ofNullable(value), this.reason, this.action, this.resumeUrl, this.publicBaseUrl, this.status);
+  }
+
+  /**
+   * A copy of this ServerResponsePlanRequest with reason set.
+   * @param value the new reason
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withReason(String value) {
+    return new ServerResponsePlanRequest(this.outcome, this.data, this.error, this.path, this.snapshotId, Optional.ofNullable(value), this.action, this.resumeUrl, this.publicBaseUrl, this.status);
+  }
+
+  /**
+   * A copy of this ServerResponsePlanRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withAction(JsonNode value) {
+    return new ServerResponsePlanRequest(this.outcome, this.data, this.error, this.path, this.snapshotId, this.reason, Optional.ofNullable(value), this.resumeUrl, this.publicBaseUrl, this.status);
+  }
+
+  /**
+   * A copy of this ServerResponsePlanRequest with resumeUrl set.
+   * @param value the new resumeUrl
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withResumeUrl(String value) {
+    return new ServerResponsePlanRequest(this.outcome, this.data, this.error, this.path, this.snapshotId, this.reason, this.action, Optional.ofNullable(value), this.publicBaseUrl, this.status);
+  }
+
+  /**
+   * A copy of this ServerResponsePlanRequest with publicBaseUrl set. Optional public origin used to construct approval resume URLs; omitted URLs default to a relative /v1/approvals/{snapshot_id} path.
+   * @param value the new publicBaseUrl
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withPublicBaseUrl(String value) {
+    return new ServerResponsePlanRequest(this.outcome, this.data, this.error, this.path, this.snapshotId, this.reason, this.action, this.resumeUrl, Optional.ofNullable(value), this.status);
+  }
+
+  /**
+   * A copy of this ServerResponsePlanRequest with status set. Provide this with data to normalize an existing Rust-selected HTTP status.
+   * @param value the new status
+   * @return the copy
+   */
+  public ServerResponsePlanRequest withStatus(Long value) {
+    return new ServerResponsePlanRequest(this.outcome, this.data, this.error, this.path, this.snapshotId, this.reason, this.action, this.resumeUrl, this.publicBaseUrl, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ServerResponsePlanRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "outcome", value.outcome(), ServerResponsePlanRequestOutcome::encode);

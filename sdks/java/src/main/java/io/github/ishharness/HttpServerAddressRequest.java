@@ -22,6 +22,15 @@ public record HttpServerAddressRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this HttpServerAddressRequest with handle set. Server handle from ish_ffi_http_server_open.
+   * @param value the new handle
+   * @return the copy
+   */
+  public HttpServerAddressRequest withHandle(String value) {
+    return new HttpServerAddressRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HttpServerAddressRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

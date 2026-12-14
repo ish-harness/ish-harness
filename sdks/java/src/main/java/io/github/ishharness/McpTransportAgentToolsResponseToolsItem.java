@@ -32,6 +32,15 @@ public record McpTransportAgentToolsResponseToolsItem(String name, String descri
     this(name, description, parameters, operation, basePayload, argumentsField, resultTextField, Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportAgentToolsResponseToolsItem with outputSchema set. The tool's outputSchema, when it declares one.
+   * @param value the new outputSchema
+   * @return the copy
+   */
+  public McpTransportAgentToolsResponseToolsItem withOutputSchema(Map<String, JsonNode> value) {
+    return new McpTransportAgentToolsResponseToolsItem(this.name, this.description, this.parameters, this.operation, this.basePayload, this.argumentsField, this.resultTextField, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportAgentToolsResponseToolsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

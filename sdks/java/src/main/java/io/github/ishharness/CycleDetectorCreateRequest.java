@@ -21,6 +21,24 @@ public record CycleDetectorCreateRequest(Optional<Long> maxRepeatedCalls, Option
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this CycleDetectorCreateRequest with maxRepeatedCalls set.
+   * @param value the new maxRepeatedCalls
+   * @return the copy
+   */
+  public CycleDetectorCreateRequest withMaxRepeatedCalls(Long value) {
+    return new CycleDetectorCreateRequest(Optional.ofNullable(value), this.windowSize);
+  }
+
+  /**
+   * A copy of this CycleDetectorCreateRequest with windowSize set.
+   * @param value the new windowSize
+   * @return the copy
+   */
+  public CycleDetectorCreateRequest withWindowSize(Long value) {
+    return new CycleDetectorCreateRequest(this.maxRepeatedCalls, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(CycleDetectorCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_repeated_calls", value.maxRepeatedCalls(), Json::integer);

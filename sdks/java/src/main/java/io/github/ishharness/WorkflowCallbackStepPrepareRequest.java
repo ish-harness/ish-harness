@@ -25,6 +25,60 @@ public record WorkflowCallbackStepPrepareRequest(Optional<String> handle, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowCallbackStepPrepareRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowCallbackStepPrepareRequest withHandle(String value) {
+    return new WorkflowCallbackStepPrepareRequest(Optional.ofNullable(value), this.workflowId, this.stepName, this.stepKey, this.input, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepPrepareRequest with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public WorkflowCallbackStepPrepareRequest withWorkflowId(String value) {
+    return new WorkflowCallbackStepPrepareRequest(this.handle, Optional.ofNullable(value), this.stepName, this.stepKey, this.input, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepPrepareRequest with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public WorkflowCallbackStepPrepareRequest withStepName(String value) {
+    return new WorkflowCallbackStepPrepareRequest(this.handle, this.workflowId, Optional.ofNullable(value), this.stepKey, this.input, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepPrepareRequest with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public WorkflowCallbackStepPrepareRequest withStepKey(String value) {
+    return new WorkflowCallbackStepPrepareRequest(this.handle, this.workflowId, this.stepName, Optional.ofNullable(value), this.input, this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepPrepareRequest with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public WorkflowCallbackStepPrepareRequest withInput(JsonNode value) {
+    return new WorkflowCallbackStepPrepareRequest(this.handle, this.workflowId, this.stepName, this.stepKey, Optional.ofNullable(value), this.requiresApproval);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepPrepareRequest with requiresApproval set.
+   * @param value the new requiresApproval
+   * @return the copy
+   */
+  public WorkflowCallbackStepPrepareRequest withRequiresApproval(Boolean value) {
+    return new WorkflowCallbackStepPrepareRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.input, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowCallbackStepPrepareRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

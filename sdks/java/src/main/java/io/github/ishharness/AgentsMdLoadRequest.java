@@ -21,6 +21,15 @@ public record AgentsMdLoadRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this AgentsMdLoadRequest with handle set. Handle returned by the matching create operation.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AgentsMdLoadRequest withHandle(String value) {
+    return new AgentsMdLoadRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentsMdLoadRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

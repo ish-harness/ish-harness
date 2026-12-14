@@ -24,6 +24,15 @@ public record ScratchpadSetResponse(JsonNode stored, Map<String, JsonNode> extra
     this(stored, Map.of());
   }
 
+  /**
+   * A copy of this ScratchpadSetResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ScratchpadSetResponse withExtra(Map<String, JsonNode> value) {
+    return new ScratchpadSetResponse(this.stored, value);
+  }
+
   static JsonNode encode(ScratchpadSetResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "stored", value.stored(), Json::same);

@@ -26,6 +26,69 @@ public record SecurityMaskerRegisterCapabilityRequest(Optional<String> handle, O
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityMaskerRegisterCapabilityRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SecurityMaskerRegisterCapabilityRequest withHandle(String value) {
+    return new SecurityMaskerRegisterCapabilityRequest(Optional.ofNullable(value), this.secret, this.provenance, this.callingPrincipal, this.allowedTargets, this.allowedArgumentPaths, this.ttlSecs);
+  }
+
+  /**
+   * A copy of this SecurityMaskerRegisterCapabilityRequest with secret set.
+   * @param value the new secret
+   * @return the copy
+   */
+  public SecurityMaskerRegisterCapabilityRequest withSecret(String value) {
+    return new SecurityMaskerRegisterCapabilityRequest(this.handle, Optional.ofNullable(value), this.provenance, this.callingPrincipal, this.allowedTargets, this.allowedArgumentPaths, this.ttlSecs);
+  }
+
+  /**
+   * A copy of this SecurityMaskerRegisterCapabilityRequest with provenance set.
+   * @param value the new provenance
+   * @return the copy
+   */
+  public SecurityMaskerRegisterCapabilityRequest withProvenance(String value) {
+    return new SecurityMaskerRegisterCapabilityRequest(this.handle, this.secret, Optional.ofNullable(value), this.callingPrincipal, this.allowedTargets, this.allowedArgumentPaths, this.ttlSecs);
+  }
+
+  /**
+   * A copy of this SecurityMaskerRegisterCapabilityRequest with callingPrincipal set.
+   * @param value the new callingPrincipal
+   * @return the copy
+   */
+  public SecurityMaskerRegisterCapabilityRequest withCallingPrincipal(String value) {
+    return new SecurityMaskerRegisterCapabilityRequest(this.handle, this.secret, this.provenance, Optional.ofNullable(value), this.allowedTargets, this.allowedArgumentPaths, this.ttlSecs);
+  }
+
+  /**
+   * A copy of this SecurityMaskerRegisterCapabilityRequest with allowedTargets set.
+   * @param value the new allowedTargets
+   * @return the copy
+   */
+  public SecurityMaskerRegisterCapabilityRequest withAllowedTargets(List<String> value) {
+    return new SecurityMaskerRegisterCapabilityRequest(this.handle, this.secret, this.provenance, this.callingPrincipal, Optional.ofNullable(value), this.allowedArgumentPaths, this.ttlSecs);
+  }
+
+  /**
+   * A copy of this SecurityMaskerRegisterCapabilityRequest with allowedArgumentPaths set.
+   * @param value the new allowedArgumentPaths
+   * @return the copy
+   */
+  public SecurityMaskerRegisterCapabilityRequest withAllowedArgumentPaths(List<String> value) {
+    return new SecurityMaskerRegisterCapabilityRequest(this.handle, this.secret, this.provenance, this.callingPrincipal, this.allowedTargets, Optional.ofNullable(value), this.ttlSecs);
+  }
+
+  /**
+   * A copy of this SecurityMaskerRegisterCapabilityRequest with ttlSecs set.
+   * @param value the new ttlSecs
+   * @return the copy
+   */
+  public SecurityMaskerRegisterCapabilityRequest withTtlSecs(Double value) {
+    return new SecurityMaskerRegisterCapabilityRequest(this.handle, this.secret, this.provenance, this.callingPrincipal, this.allowedTargets, this.allowedArgumentPaths, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityMaskerRegisterCapabilityRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

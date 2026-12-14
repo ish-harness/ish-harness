@@ -26,6 +26,42 @@ public record SandboxReadFileRequest(Optional<String> handle, Optional<String> p
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxReadFileRequest with handle set. Sandbox handle from sandbox.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxReadFileRequest withHandle(String value) {
+    return new SandboxReadFileRequest(Optional.ofNullable(value), this.path, this.offset, this.limit);
+  }
+
+  /**
+   * A copy of this SandboxReadFileRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SandboxReadFileRequest withPath(String value) {
+    return new SandboxReadFileRequest(this.handle, Optional.ofNullable(value), this.offset, this.limit);
+  }
+
+  /**
+   * A copy of this SandboxReadFileRequest with offset set. 1-based first line
+   * @param value the new offset
+   * @return the copy
+   */
+  public SandboxReadFileRequest withOffset(Long value) {
+    return new SandboxReadFileRequest(this.handle, this.path, Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this SandboxReadFileRequest with limit set. Maximum number of lines
+   * @param value the new limit
+   * @return the copy
+   */
+  public SandboxReadFileRequest withLimit(Long value) {
+    return new SandboxReadFileRequest(this.handle, this.path, this.offset, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxReadFileRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -24,6 +24,15 @@ public record MetricsCreateResponse(String handle, Map<String, JsonNode> extra) 
     this(handle, Map.of());
   }
 
+  /**
+   * A copy of this MetricsCreateResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public MetricsCreateResponse withExtra(Map<String, JsonNode> value) {
+    return new MetricsCreateResponse(this.handle, value);
+  }
+
   static JsonNode encode(MetricsCreateResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "handle", value.handle(), Json::str);

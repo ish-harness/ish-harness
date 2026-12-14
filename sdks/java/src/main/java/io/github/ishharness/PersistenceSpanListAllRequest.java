@@ -20,6 +20,15 @@ public record PersistenceSpanListAllRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSpanListAllRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSpanListAllRequest withHandle(String value) {
+    return new PersistenceSpanListAllRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSpanListAllRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

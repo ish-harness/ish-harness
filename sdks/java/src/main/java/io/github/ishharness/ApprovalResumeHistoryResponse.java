@@ -24,6 +24,15 @@ public record ApprovalResumeHistoryResponse(List<JsonNode> history, Map<String, 
     this(history, Map.of());
   }
 
+  /**
+   * A copy of this ApprovalResumeHistoryResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ApprovalResumeHistoryResponse withExtra(Map<String, JsonNode> value) {
+    return new ApprovalResumeHistoryResponse(this.history, value);
+  }
+
   static JsonNode encode(ApprovalResumeHistoryResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "history", value.history(), Json.listOf(Json::same));

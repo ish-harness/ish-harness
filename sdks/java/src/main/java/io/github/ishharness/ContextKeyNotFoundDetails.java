@@ -22,6 +22,15 @@ public record ContextKeyNotFoundDetails(Optional<String> message) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ContextKeyNotFoundDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public ContextKeyNotFoundDetails withMessage(String value) {
+    return new ContextKeyNotFoundDetails(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextKeyNotFoundDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "message", value.message(), Json::str);

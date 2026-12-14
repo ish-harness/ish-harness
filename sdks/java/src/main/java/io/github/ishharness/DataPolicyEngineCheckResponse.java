@@ -21,6 +21,15 @@ public record DataPolicyEngineCheckResponse(Boolean allowed, Optional<String> re
     this(allowed, Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicyEngineCheckResponse with reason set.
+   * @param value the new reason
+   * @return the copy
+   */
+  public DataPolicyEngineCheckResponse withReason(String value) {
+    return new DataPolicyEngineCheckResponse(this.allowed, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicyEngineCheckResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "allowed", value.allowed(), Json::bool);

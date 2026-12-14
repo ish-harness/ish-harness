@@ -24,6 +24,33 @@ public record DataPolicySanitizeNestedRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicySanitizeNestedRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataPolicySanitizeNestedRequest withHandle(String value) {
+    return new DataPolicySanitizeNestedRequest(Optional.ofNullable(value), this.value, this.opaquePaths);
+  }
+
+  /**
+   * A copy of this DataPolicySanitizeNestedRequest with value set. Any JSON value; every string is sanitized with the policy (absent = null)
+   * @param value the new value
+   * @return the copy
+   */
+  public DataPolicySanitizeNestedRequest withValue(JsonNode value) {
+    return new DataPolicySanitizeNestedRequest(this.handle, Optional.ofNullable(value), this.opaquePaths);
+  }
+
+  /**
+   * A copy of this DataPolicySanitizeNestedRequest with opaquePaths set. Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+   * @param value the new opaquePaths
+   * @return the copy
+   */
+  public DataPolicySanitizeNestedRequest withOpaquePaths(List<List<JsonNode>> value) {
+    return new DataPolicySanitizeNestedRequest(this.handle, this.value, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicySanitizeNestedRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

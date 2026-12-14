@@ -23,6 +23,33 @@ public record AguiEventSseRequest(Optional<AguiEventSseRequestEventType> eventTy
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AguiEventSseRequest with eventType set.
+   * @param value the new eventType
+   * @return the copy
+   */
+  public AguiEventSseRequest withEventType(AguiEventSseRequestEventType value) {
+    return new AguiEventSseRequest(Optional.ofNullable(value), this.data, this.timestamp);
+  }
+
+  /**
+   * A copy of this AguiEventSseRequest with data set.
+   * @param value the new data
+   * @return the copy
+   */
+  public AguiEventSseRequest withData(JsonNode value) {
+    return new AguiEventSseRequest(this.eventType, Optional.ofNullable(value), this.timestamp);
+  }
+
+  /**
+   * A copy of this AguiEventSseRequest with timestamp set. defaults to now
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public AguiEventSseRequest withTimestamp(Double value) {
+    return new AguiEventSseRequest(this.eventType, this.data, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AguiEventSseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "event_type", value.eventType(), AguiEventSseRequestEventType::encode);

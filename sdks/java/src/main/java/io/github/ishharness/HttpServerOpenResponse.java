@@ -41,6 +41,24 @@ public record HttpServerOpenResponse(String handle, String host, Long port, Long
     this(handle, host, port, maxBodyBytes, Optional.empty(), Optional.empty(), handlerTimeoutMs, handlerDeadlineMs, requestTimeoutSeconds, keepaliveSeconds);
   }
 
+  /**
+   * A copy of this HttpServerOpenResponse with publicBaseUrl set.
+   * @param value the new publicBaseUrl
+   * @return the copy
+   */
+  public HttpServerOpenResponse withPublicBaseUrl(String value) {
+    return new HttpServerOpenResponse(this.handle, this.host, this.port, this.maxBodyBytes, Optional.ofNullable(value), this.webhookUrl, this.handlerTimeoutMs, this.handlerDeadlineMs, this.requestTimeoutSeconds, this.keepaliveSeconds);
+  }
+
+  /**
+   * A copy of this HttpServerOpenResponse with webhookUrl set.
+   * @param value the new webhookUrl
+   * @return the copy
+   */
+  public HttpServerOpenResponse withWebhookUrl(String value) {
+    return new HttpServerOpenResponse(this.handle, this.host, this.port, this.maxBodyBytes, this.publicBaseUrl, Optional.ofNullable(value), this.handlerTimeoutMs, this.handlerDeadlineMs, this.requestTimeoutSeconds, this.keepaliveSeconds);
+  }
+
   static JsonNode encode(HttpServerOpenResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "handle", value.handle(), Json::str);

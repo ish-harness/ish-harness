@@ -21,6 +21,15 @@ public record McpClientToolsRequest(Optional<JsonNode> result) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this McpClientToolsRequest with result set. tools/list result containing a tools array
+   * @param value the new result
+   * @return the copy
+   */
+  public McpClientToolsRequest withResult(JsonNode value) {
+    return new McpClientToolsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpClientToolsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "result", value.result(), Json::same);

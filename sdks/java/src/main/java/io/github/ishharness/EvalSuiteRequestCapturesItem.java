@@ -21,6 +21,24 @@ public record EvalSuiteRequestCapturesItem(Optional<String> id, Optional<Map<Str
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalSuiteRequestCapturesItem with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public EvalSuiteRequestCapturesItem withId(String value) {
+    return new EvalSuiteRequestCapturesItem(Optional.ofNullable(value), this.observed);
+  }
+
+  /**
+   * A copy of this EvalSuiteRequestCapturesItem with observed set.
+   * @param value the new observed
+   * @return the copy
+   */
+  public EvalSuiteRequestCapturesItem withObserved(Map<String, JsonNode> value) {
+    return new EvalSuiteRequestCapturesItem(this.id, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalSuiteRequestCapturesItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

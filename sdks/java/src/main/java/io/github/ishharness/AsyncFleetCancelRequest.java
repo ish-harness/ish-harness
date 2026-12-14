@@ -22,6 +22,24 @@ public record AsyncFleetCancelRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncFleetCancelRequest with handle set. Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncFleetCancelRequest withHandle(String value) {
+    return new AsyncFleetCancelRequest(Optional.ofNullable(value), this.jobId);
+  }
+
+  /**
+   * A copy of this AsyncFleetCancelRequest with jobId set.
+   * @param value the new jobId
+   * @return the copy
+   */
+  public AsyncFleetCancelRequest withJobId(String value) {
+    return new AsyncFleetCancelRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncFleetCancelRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

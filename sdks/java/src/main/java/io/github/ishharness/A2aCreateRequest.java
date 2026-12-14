@@ -23,6 +23,24 @@ public record A2aCreateRequest(Optional<Long> maxMessages, Optional<Long> maxByt
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this A2aCreateRequest with maxMessages set. Message log capacity; null/absent = default
+   * @param value the new maxMessages
+   * @return the copy
+   */
+  public A2aCreateRequest withMaxMessages(Long value) {
+    return new A2aCreateRequest(Optional.ofNullable(value), this.maxBytes);
+  }
+
+  /**
+   * A copy of this A2aCreateRequest with maxBytes set. Byte budget; null/absent = default
+   * @param value the new maxBytes
+   * @return the copy
+   */
+  public A2aCreateRequest withMaxBytes(Long value) {
+    return new A2aCreateRequest(this.maxMessages, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(A2aCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "max_messages", value.maxMessages(), Json::integer);

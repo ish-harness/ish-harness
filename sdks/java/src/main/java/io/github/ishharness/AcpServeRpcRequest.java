@@ -25,6 +25,33 @@ public record AcpServeRpcRequest(Optional<String> handle, Optional<String> reque
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AcpServeRpcRequest with handle set. ACP session manager handle.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AcpServeRpcRequest withHandle(String value) {
+    return new AcpServeRpcRequest(Optional.ofNullable(value), this.request, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this AcpServeRpcRequest with request set. JSON-RPC 2.0 request line.
+   * @param value the new request
+   * @return the copy
+   */
+  public AcpServeRpcRequest withRequest(String value) {
+    return new AcpServeRpcRequest(this.handle, Optional.ofNullable(value), this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this AcpServeRpcRequest with registeredHandlers set. Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public AcpServeRpcRequest withRegisteredHandlers(List<String> value) {
+    return new AcpServeRpcRequest(this.handle, this.request, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AcpServeRpcRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

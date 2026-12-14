@@ -22,6 +22,33 @@ public record PersistenceAwaitDurableAckRequest(Optional<String> handle, Optiona
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceAwaitDurableAckRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceAwaitDurableAckRequest withHandle(String value) {
+    return new PersistenceAwaitDurableAckRequest(Optional.ofNullable(value), this.seq, this.timeoutMs);
+  }
+
+  /**
+   * A copy of this PersistenceAwaitDurableAckRequest with seq set.
+   * @param value the new seq
+   * @return the copy
+   */
+  public PersistenceAwaitDurableAckRequest withSeq(Long value) {
+    return new PersistenceAwaitDurableAckRequest(this.handle, Optional.ofNullable(value), this.timeoutMs);
+  }
+
+  /**
+   * A copy of this PersistenceAwaitDurableAckRequest with timeoutMs set.
+   * @param value the new timeoutMs
+   * @return the copy
+   */
+  public PersistenceAwaitDurableAckRequest withTimeoutMs(Double value) {
+    return new PersistenceAwaitDurableAckRequest(this.handle, this.seq, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceAwaitDurableAckRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -31,6 +31,87 @@ public record EvalRunPrepareRequest(Optional<List<Map<String, JsonNode>>> cases,
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalRunPrepareRequest with cases set.
+   * @param value the new cases
+   * @return the copy
+   */
+  public EvalRunPrepareRequest withCases(List<Map<String, JsonNode>> value) {
+    return new EvalRunPrepareRequest(Optional.ofNullable(value), this.concurrency, this.handle, this.runId, this.claimedAt, this.captureArtifact, this.captureInputs, this.scheduler, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareRequest with concurrency set.
+   * @param value the new concurrency
+   * @return the copy
+   */
+  public EvalRunPrepareRequest withConcurrency(Long value) {
+    return new EvalRunPrepareRequest(this.cases, Optional.ofNullable(value), this.handle, this.runId, this.claimedAt, this.captureArtifact, this.captureInputs, this.scheduler, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EvalRunPrepareRequest withHandle(String value) {
+    return new EvalRunPrepareRequest(this.cases, this.concurrency, Optional.ofNullable(value), this.runId, this.claimedAt, this.captureArtifact, this.captureInputs, this.scheduler, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareRequest with runId set.
+   * @param value the new runId
+   * @return the copy
+   */
+  public EvalRunPrepareRequest withRunId(String value) {
+    return new EvalRunPrepareRequest(this.cases, this.concurrency, this.handle, Optional.ofNullable(value), this.claimedAt, this.captureArtifact, this.captureInputs, this.scheduler, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareRequest with claimedAt set.
+   * @param value the new claimedAt
+   * @return the copy
+   */
+  public EvalRunPrepareRequest withClaimedAt(Double value) {
+    return new EvalRunPrepareRequest(this.cases, this.concurrency, this.handle, this.runId, Optional.ofNullable(value), this.captureArtifact, this.captureInputs, this.scheduler, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareRequest with captureArtifact set.
+   * @param value the new captureArtifact
+   * @return the copy
+   */
+  public EvalRunPrepareRequest withCaptureArtifact(Boolean value) {
+    return new EvalRunPrepareRequest(this.cases, this.concurrency, this.handle, this.runId, this.claimedAt, Optional.ofNullable(value), this.captureInputs, this.scheduler, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareRequest with captureInputs set.
+   * @param value the new captureInputs
+   * @return the copy
+   */
+  public EvalRunPrepareRequest withCaptureInputs(Boolean value) {
+    return new EvalRunPrepareRequest(this.cases, this.concurrency, this.handle, this.runId, this.claimedAt, this.captureArtifact, Optional.ofNullable(value), this.scheduler, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareRequest with scheduler set.
+   * @param value the new scheduler
+   * @return the copy
+   */
+  public EvalRunPrepareRequest withScheduler(Boolean value) {
+    return new EvalRunPrepareRequest(this.cases, this.concurrency, this.handle, this.runId, this.claimedAt, this.captureArtifact, this.captureInputs, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunPrepareRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalRunPrepareRequest withExtra(Map<String, JsonNode> value) {
+    return new EvalRunPrepareRequest(this.cases, this.concurrency, this.handle, this.runId, this.claimedAt, this.captureArtifact, this.captureInputs, this.scheduler, value);
+  }
+
   static JsonNode encode(EvalRunPrepareRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "cases", value.cases(), Json.listOf(Json.mapOf(Json::same)));

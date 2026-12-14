@@ -27,6 +27,78 @@ public record PersistenceTelemetryRequest(Optional<String> handle, Optional<Pers
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceTelemetryRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceTelemetryRequest withHandle(String value) {
+    return new PersistenceTelemetryRequest(Optional.ofNullable(value), this.action, this.diagnosticCapacity, this.operation, this.errorType, this.message, this.timestamp, this.elapsedMs);
+  }
+
+  /**
+   * A copy of this PersistenceTelemetryRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public PersistenceTelemetryRequest withAction(PersistenceTelemetryRequestAction value) {
+    return new PersistenceTelemetryRequest(this.handle, Optional.ofNullable(value), this.diagnosticCapacity, this.operation, this.errorType, this.message, this.timestamp, this.elapsedMs);
+  }
+
+  /**
+   * A copy of this PersistenceTelemetryRequest with diagnosticCapacity set.
+   * @param value the new diagnosticCapacity
+   * @return the copy
+   */
+  public PersistenceTelemetryRequest withDiagnosticCapacity(Long value) {
+    return new PersistenceTelemetryRequest(this.handle, this.action, Optional.ofNullable(value), this.operation, this.errorType, this.message, this.timestamp, this.elapsedMs);
+  }
+
+  /**
+   * A copy of this PersistenceTelemetryRequest with operation set.
+   * @param value the new operation
+   * @return the copy
+   */
+  public PersistenceTelemetryRequest withOperation(String value) {
+    return new PersistenceTelemetryRequest(this.handle, this.action, this.diagnosticCapacity, Optional.ofNullable(value), this.errorType, this.message, this.timestamp, this.elapsedMs);
+  }
+
+  /**
+   * A copy of this PersistenceTelemetryRequest with errorType set.
+   * @param value the new errorType
+   * @return the copy
+   */
+  public PersistenceTelemetryRequest withErrorType(String value) {
+    return new PersistenceTelemetryRequest(this.handle, this.action, this.diagnosticCapacity, this.operation, Optional.ofNullable(value), this.message, this.timestamp, this.elapsedMs);
+  }
+
+  /**
+   * A copy of this PersistenceTelemetryRequest with message set.
+   * @param value the new message
+   * @return the copy
+   */
+  public PersistenceTelemetryRequest withMessage(String value) {
+    return new PersistenceTelemetryRequest(this.handle, this.action, this.diagnosticCapacity, this.operation, this.errorType, Optional.ofNullable(value), this.timestamp, this.elapsedMs);
+  }
+
+  /**
+   * A copy of this PersistenceTelemetryRequest with timestamp set.
+   * @param value the new timestamp
+   * @return the copy
+   */
+  public PersistenceTelemetryRequest withTimestamp(Double value) {
+    return new PersistenceTelemetryRequest(this.handle, this.action, this.diagnosticCapacity, this.operation, this.errorType, this.message, Optional.ofNullable(value), this.elapsedMs);
+  }
+
+  /**
+   * A copy of this PersistenceTelemetryRequest with elapsedMs set.
+   * @param value the new elapsedMs
+   * @return the copy
+   */
+  public PersistenceTelemetryRequest withElapsedMs(Double value) {
+    return new PersistenceTelemetryRequest(this.handle, this.action, this.diagnosticCapacity, this.operation, this.errorType, this.message, this.timestamp, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceTelemetryRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

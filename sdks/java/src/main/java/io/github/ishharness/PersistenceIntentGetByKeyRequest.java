@@ -22,6 +22,24 @@ public record PersistenceIntentGetByKeyRequest(Optional<String> handle, Optional
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceIntentGetByKeyRequest with handle set. Persistence (WAL) handle from persistence.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceIntentGetByKeyRequest withHandle(String value) {
+    return new PersistenceIntentGetByKeyRequest(Optional.ofNullable(value), this.idempotencyKey);
+  }
+
+  /**
+   * A copy of this PersistenceIntentGetByKeyRequest with idempotencyKey set.
+   * @param value the new idempotencyKey
+   * @return the copy
+   */
+  public PersistenceIntentGetByKeyRequest withIdempotencyKey(String value) {
+    return new PersistenceIntentGetByKeyRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceIntentGetByKeyRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

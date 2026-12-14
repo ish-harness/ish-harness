@@ -24,6 +24,24 @@ public record WorkflowPositionsCreateResponse(Optional<String> handle, Map<Strin
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this WorkflowPositionsCreateResponse with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowPositionsCreateResponse withHandle(String value) {
+    return new WorkflowPositionsCreateResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this WorkflowPositionsCreateResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public WorkflowPositionsCreateResponse withExtra(Map<String, JsonNode> value) {
+    return new WorkflowPositionsCreateResponse(this.handle, value);
+  }
+
   static JsonNode encode(WorkflowPositionsCreateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

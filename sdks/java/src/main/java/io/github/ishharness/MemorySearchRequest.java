@@ -22,6 +22,33 @@ public record MemorySearchRequest(Optional<String> handle, Optional<String> quer
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this MemorySearchRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MemorySearchRequest withHandle(String value) {
+    return new MemorySearchRequest(Optional.ofNullable(value), this.query, this.scope);
+  }
+
+  /**
+   * A copy of this MemorySearchRequest with query set.
+   * @param value the new query
+   * @return the copy
+   */
+  public MemorySearchRequest withQuery(String value) {
+    return new MemorySearchRequest(this.handle, Optional.ofNullable(value), this.scope);
+  }
+
+  /**
+   * A copy of this MemorySearchRequest with scope set.
+   * @param value the new scope
+   * @return the copy
+   */
+  public MemorySearchRequest withScope(String value) {
+    return new MemorySearchRequest(this.handle, this.query, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MemorySearchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -40,6 +40,132 @@ public record EvalCaseResponse(Optional<Boolean> passed, Optional<Long> turns, O
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalCaseResponse with passed set.
+   * @param value the new passed
+   * @return the copy
+   */
+  public EvalCaseResponse withPassed(Boolean value) {
+    return new EvalCaseResponse(Optional.ofNullable(value), this.turns, this.durationMs, this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, this.output, this.caseId, this.executionError, this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with turns set.
+   * @param value the new turns
+   * @return the copy
+   */
+  public EvalCaseResponse withTurns(Long value) {
+    return new EvalCaseResponse(this.passed, Optional.ofNullable(value), this.durationMs, this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, this.output, this.caseId, this.executionError, this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with durationMs set.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public EvalCaseResponse withDurationMs(Double value) {
+    return new EvalCaseResponse(this.passed, this.turns, Optional.ofNullable(value), this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, this.output, this.caseId, this.executionError, this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with tokens set.
+   * @param value the new tokens
+   * @return the copy
+   */
+  public EvalCaseResponse withTokens(Long value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, Optional.ofNullable(value), this.costUsd, this.toolsCalled, this.failureReasons, this.output, this.caseId, this.executionError, this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with costUsd set.
+   * @param value the new costUsd
+   * @return the copy
+   */
+  public EvalCaseResponse withCostUsd(Double value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, Optional.ofNullable(value), this.toolsCalled, this.failureReasons, this.output, this.caseId, this.executionError, this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with toolsCalled set.
+   * @param value the new toolsCalled
+   * @return the copy
+   */
+  public EvalCaseResponse withToolsCalled(List<String> value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, this.costUsd, Optional.ofNullable(value), this.failureReasons, this.output, this.caseId, this.executionError, this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with failureReasons set.
+   * @param value the new failureReasons
+   * @return the copy
+   */
+  public EvalCaseResponse withFailureReasons(List<String> value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, this.costUsd, this.toolsCalled, Optional.ofNullable(value), this.output, this.caseId, this.executionError, this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with output set.
+   * @param value the new output
+   * @return the copy
+   */
+  public EvalCaseResponse withOutput(String value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, Optional.ofNullable(value), this.caseId, this.executionError, this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with caseId set.
+   * @param value the new caseId
+   * @return the copy
+   */
+  public EvalCaseResponse withCaseId(String value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, this.output, Optional.ofNullable(value), this.executionError, this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with executionError set. Bounded error message for an execution-failure result.
+   * @param value the new executionError
+   * @return the copy
+   */
+  public EvalCaseResponse withExecutionError(String value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, this.output, this.caseId, Optional.ofNullable(value), this.result, this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with result set. Canonical scored case result for raw AgentResult input.
+   * @param value the new result
+   * @return the copy
+   */
+  public EvalCaseResponse withResult(Map<String, JsonNode> value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, this.output, this.caseId, this.executionError, Optional.ofNullable(value), this.observed, this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with observed set. Canonical observed AgentResult envelope.
+   * @param value the new observed
+   * @return the copy
+   */
+  public EvalCaseResponse withObserved(Map<String, JsonNode> value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, this.output, this.caseId, this.executionError, this.result, Optional.ofNullable(value), this.expected, this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with expected set. Canonical expected assertions derived from the evaluation case.
+   * @param value the new expected
+   * @return the copy
+   */
+  public EvalCaseResponse withExpected(Map<String, JsonNode> value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, this.output, this.caseId, this.executionError, this.result, this.observed, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalCaseResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalCaseResponse withExtra(Map<String, JsonNode> value) {
+    return new EvalCaseResponse(this.passed, this.turns, this.durationMs, this.tokens, this.costUsd, this.toolsCalled, this.failureReasons, this.output, this.caseId, this.executionError, this.result, this.observed, this.expected, value);
+  }
+
   static JsonNode encode(EvalCaseResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "passed", value.passed(), Json::bool);

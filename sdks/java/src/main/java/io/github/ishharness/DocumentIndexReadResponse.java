@@ -24,6 +24,15 @@ public record DocumentIndexReadResponse(String output, Map<String, JsonNode> ext
     this(output, Map.of());
   }
 
+  /**
+   * A copy of this DocumentIndexReadResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DocumentIndexReadResponse withExtra(Map<String, JsonNode> value) {
+    return new DocumentIndexReadResponse(this.output, value);
+  }
+
   static JsonNode encode(DocumentIndexReadResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "output", value.output(), Json::str);

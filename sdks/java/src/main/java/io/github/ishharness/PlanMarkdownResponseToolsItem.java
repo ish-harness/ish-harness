@@ -32,6 +32,60 @@ public record PlanMarkdownResponseToolsItem(String name, String operation, Optio
     this(name, operation, Optional.empty(), Optional.empty(), parameters, basePayload, Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this PlanMarkdownResponseToolsItem with resultTextField set.
+   * @param value the new resultTextField
+   * @return the copy
+   */
+  public PlanMarkdownResponseToolsItem withResultTextField(String value) {
+    return new PlanMarkdownResponseToolsItem(this.name, this.operation, Optional.ofNullable(value), this.description, this.parameters, this.basePayload, this.readOnly, this.parallelSafe, this.mutates, this.extra);
+  }
+
+  /**
+   * A copy of this PlanMarkdownResponseToolsItem with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public PlanMarkdownResponseToolsItem withDescription(String value) {
+    return new PlanMarkdownResponseToolsItem(this.name, this.operation, this.resultTextField, Optional.ofNullable(value), this.parameters, this.basePayload, this.readOnly, this.parallelSafe, this.mutates, this.extra);
+  }
+
+  /**
+   * A copy of this PlanMarkdownResponseToolsItem with readOnly set.
+   * @param value the new readOnly
+   * @return the copy
+   */
+  public PlanMarkdownResponseToolsItem withReadOnly(Boolean value) {
+    return new PlanMarkdownResponseToolsItem(this.name, this.operation, this.resultTextField, this.description, this.parameters, this.basePayload, Optional.ofNullable(value), this.parallelSafe, this.mutates, this.extra);
+  }
+
+  /**
+   * A copy of this PlanMarkdownResponseToolsItem with parallelSafe set.
+   * @param value the new parallelSafe
+   * @return the copy
+   */
+  public PlanMarkdownResponseToolsItem withParallelSafe(Boolean value) {
+    return new PlanMarkdownResponseToolsItem(this.name, this.operation, this.resultTextField, this.description, this.parameters, this.basePayload, this.readOnly, Optional.ofNullable(value), this.mutates, this.extra);
+  }
+
+  /**
+   * A copy of this PlanMarkdownResponseToolsItem with mutates set.
+   * @param value the new mutates
+   * @return the copy
+   */
+  public PlanMarkdownResponseToolsItem withMutates(Boolean value) {
+    return new PlanMarkdownResponseToolsItem(this.name, this.operation, this.resultTextField, this.description, this.parameters, this.basePayload, this.readOnly, this.parallelSafe, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this PlanMarkdownResponseToolsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public PlanMarkdownResponseToolsItem withExtra(Map<String, JsonNode> value) {
+    return new PlanMarkdownResponseToolsItem(this.name, this.operation, this.resultTextField, this.description, this.parameters, this.basePayload, this.readOnly, this.parallelSafe, this.mutates, value);
+  }
+
   static JsonNode encode(PlanMarkdownResponseToolsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

@@ -21,6 +21,15 @@ public record PermissionsCheckFileToolResponse(Optional<Boolean> allowed) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PermissionsCheckFileToolResponse with allowed set. Null means the tool name has no built-in file-operation mapping.
+   * @param value the new allowed
+   * @return the copy
+   */
+  public PermissionsCheckFileToolResponse withAllowed(Boolean value) {
+    return new PermissionsCheckFileToolResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PermissionsCheckFileToolResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "allowed", value.allowed(), Json::bool);

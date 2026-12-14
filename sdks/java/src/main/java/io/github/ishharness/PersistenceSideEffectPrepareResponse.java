@@ -22,6 +22,15 @@ public record PersistenceSideEffectPrepareResponse(PersistenceSideEffectPrepareR
     this(action, intentId, Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSideEffectPrepareResponse with resultJson set.
+   * @param value the new resultJson
+   * @return the copy
+   */
+  public PersistenceSideEffectPrepareResponse withResultJson(String value) {
+    return new PersistenceSideEffectPrepareResponse(this.action, this.intentId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSideEffectPrepareResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "action", value.action(), PersistenceSideEffectPrepareResponseAction::encode);

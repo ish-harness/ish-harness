@@ -27,6 +27,60 @@ public record DataPolicyEngineSanitizeRequest(Optional<String> handle, Optional<
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPolicyEngineSanitizeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataPolicyEngineSanitizeRequest withHandle(String value) {
+    return new DataPolicyEngineSanitizeRequest(Optional.ofNullable(value), this.payload, this.agentName, this.sourceTool, this.targetTool, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineSanitizeRequest with payload set.
+   * @param value the new payload
+   * @return the copy
+   */
+  public DataPolicyEngineSanitizeRequest withPayload(String value) {
+    return new DataPolicyEngineSanitizeRequest(this.handle, Optional.ofNullable(value), this.agentName, this.sourceTool, this.targetTool, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineSanitizeRequest with agentName set.
+   * @param value the new agentName
+   * @return the copy
+   */
+  public DataPolicyEngineSanitizeRequest withAgentName(String value) {
+    return new DataPolicyEngineSanitizeRequest(this.handle, this.payload, Optional.ofNullable(value), this.sourceTool, this.targetTool, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineSanitizeRequest with sourceTool set.
+   * @param value the new sourceTool
+   * @return the copy
+   */
+  public DataPolicyEngineSanitizeRequest withSourceTool(String value) {
+    return new DataPolicyEngineSanitizeRequest(this.handle, this.payload, this.agentName, Optional.ofNullable(value), this.targetTool, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineSanitizeRequest with targetTool set.
+   * @param value the new targetTool
+   * @return the copy
+   */
+  public DataPolicyEngineSanitizeRequest withTargetTool(String value) {
+    return new DataPolicyEngineSanitizeRequest(this.handle, this.payload, this.agentName, this.sourceTool, Optional.ofNullable(value), this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this DataPolicyEngineSanitizeRequest with registeredHandlers set. Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public DataPolicyEngineSanitizeRequest withRegisteredHandlers(List<String> value) {
+    return new DataPolicyEngineSanitizeRequest(this.handle, this.payload, this.agentName, this.sourceTool, this.targetTool, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPolicyEngineSanitizeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -20,6 +20,15 @@ public record A2aClearRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this A2aClearRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public A2aClearRequest withHandle(String value) {
+    return new A2aClearRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(A2aClearRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

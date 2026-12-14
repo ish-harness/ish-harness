@@ -24,6 +24,24 @@ public record DataBlobClearRequest(Optional<String> handle, Map<String, JsonNode
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataBlobClearRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobClearRequest withHandle(String value) {
+    return new DataBlobClearRequest(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataBlobClearRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataBlobClearRequest withExtra(Map<String, JsonNode> value) {
+    return new DataBlobClearRequest(this.handle, value);
+  }
+
   static JsonNode encode(DataBlobClearRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -20,6 +20,15 @@ public record PersistenceRingBufferStatsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceRingBufferStatsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceRingBufferStatsRequest withHandle(String value) {
+    return new PersistenceRingBufferStatsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceRingBufferStatsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

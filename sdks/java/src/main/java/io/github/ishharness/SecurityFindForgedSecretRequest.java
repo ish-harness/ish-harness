@@ -23,6 +23,24 @@ public record SecurityFindForgedSecretRequest(Optional<JsonNode> value, Optional
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SecurityFindForgedSecretRequest with value set. Any JSON value to scan (absent = null)
+   * @param value the new value
+   * @return the copy
+   */
+  public SecurityFindForgedSecretRequest withValue(JsonNode value) {
+    return new SecurityFindForgedSecretRequest(Optional.ofNullable(value), this.opaquePaths);
+  }
+
+  /**
+   * A copy of this SecurityFindForgedSecretRequest with opaquePaths set. Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+   * @param value the new opaquePaths
+   * @return the copy
+   */
+  public SecurityFindForgedSecretRequest withOpaquePaths(List<List<JsonNode>> value) {
+    return new SecurityFindForgedSecretRequest(this.value, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SecurityFindForgedSecretRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "value", value.value(), Json::same);

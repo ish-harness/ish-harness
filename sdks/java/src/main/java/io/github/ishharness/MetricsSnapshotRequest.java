@@ -20,6 +20,15 @@ public record MetricsSnapshotRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this MetricsSnapshotRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MetricsSnapshotRequest withHandle(String value) {
+    return new MetricsSnapshotRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MetricsSnapshotRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -24,6 +24,15 @@ public record DataObjectContainsResponse(Boolean contains, Map<String, JsonNode>
     this(contains, Map.of());
   }
 
+  /**
+   * A copy of this DataObjectContainsResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataObjectContainsResponse withExtra(Map<String, JsonNode> value) {
+    return new DataObjectContainsResponse(this.contains, value);
+  }
+
   static JsonNode encode(DataObjectContainsResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "contains", value.contains(), Json::bool);

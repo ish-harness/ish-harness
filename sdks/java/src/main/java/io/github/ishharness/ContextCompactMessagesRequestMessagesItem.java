@@ -24,6 +24,51 @@ public record ContextCompactMessagesRequestMessagesItem(Optional<String> role, O
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextCompactMessagesRequestMessagesItem with role set.
+   * @param value the new role
+   * @return the copy
+   */
+  public ContextCompactMessagesRequestMessagesItem withRole(String value) {
+    return new ContextCompactMessagesRequestMessagesItem(Optional.ofNullable(value), this.content, this.name, this.toolCallId, this.toolCalls);
+  }
+
+  /**
+   * A copy of this ContextCompactMessagesRequestMessagesItem with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public ContextCompactMessagesRequestMessagesItem withContent(String value) {
+    return new ContextCompactMessagesRequestMessagesItem(this.role, Optional.ofNullable(value), this.name, this.toolCallId, this.toolCalls);
+  }
+
+  /**
+   * A copy of this ContextCompactMessagesRequestMessagesItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ContextCompactMessagesRequestMessagesItem withName(String value) {
+    return new ContextCompactMessagesRequestMessagesItem(this.role, this.content, Optional.ofNullable(value), this.toolCallId, this.toolCalls);
+  }
+
+  /**
+   * A copy of this ContextCompactMessagesRequestMessagesItem with toolCallId set.
+   * @param value the new toolCallId
+   * @return the copy
+   */
+  public ContextCompactMessagesRequestMessagesItem withToolCallId(String value) {
+    return new ContextCompactMessagesRequestMessagesItem(this.role, this.content, this.name, Optional.ofNullable(value), this.toolCalls);
+  }
+
+  /**
+   * A copy of this ContextCompactMessagesRequestMessagesItem with toolCalls set.
+   * @param value the new toolCalls
+   * @return the copy
+   */
+  public ContextCompactMessagesRequestMessagesItem withToolCalls(List<ContextCompactMessagesRequestMessagesItemToolCallsItem> value) {
+    return new ContextCompactMessagesRequestMessagesItem(this.role, this.content, this.name, this.toolCallId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextCompactMessagesRequestMessagesItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "role", value.role(), Json::str);

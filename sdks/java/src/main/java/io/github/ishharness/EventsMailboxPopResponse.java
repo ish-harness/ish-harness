@@ -20,6 +20,15 @@ public record EventsMailboxPopResponse(Optional<EventsMailboxPopResponseMessage>
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EventsMailboxPopResponse with message set.
+   * @param value the new message
+   * @return the copy
+   */
+  public EventsMailboxPopResponse withMessage(EventsMailboxPopResponseMessage value) {
+    return new EventsMailboxPopResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsMailboxPopResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "message", value.message(), EventsMailboxPopResponseMessage::encode);

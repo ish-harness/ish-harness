@@ -21,6 +21,15 @@ public record PersistenceSnapshotSaveClaimedResponse(Boolean saved, Optional<Lon
     this(saved, Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSnapshotSaveClaimedResponse with revision set.
+   * @param value the new revision
+   * @return the copy
+   */
+  public PersistenceSnapshotSaveClaimedResponse withRevision(Long value) {
+    return new PersistenceSnapshotSaveClaimedResponse(this.saved, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSnapshotSaveClaimedResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "saved", value.saved(), Json::bool);

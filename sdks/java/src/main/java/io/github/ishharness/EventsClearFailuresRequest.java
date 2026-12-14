@@ -20,6 +20,15 @@ public record EventsClearFailuresRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EventsClearFailuresRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EventsClearFailuresRequest withHandle(String value) {
+    return new EventsClearFailuresRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsClearFailuresRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

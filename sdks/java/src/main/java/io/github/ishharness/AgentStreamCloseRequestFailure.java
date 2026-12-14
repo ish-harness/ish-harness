@@ -27,6 +27,33 @@ public record AgentStreamCloseRequestFailure(Optional<String> type, Optional<Str
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AgentStreamCloseRequestFailure with type set. The host's error class name; informational, never read or shown.
+   * @param value the new type
+   * @return the copy
+   */
+  public AgentStreamCloseRequestFailure withType(String value) {
+    return new AgentStreamCloseRequestFailure(Optional.ofNullable(value), this.message, this.extra);
+  }
+
+  /**
+   * A copy of this AgentStreamCloseRequestFailure with message set.
+   * @param value the new message
+   * @return the copy
+   */
+  public AgentStreamCloseRequestFailure withMessage(String value) {
+    return new AgentStreamCloseRequestFailure(this.type, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AgentStreamCloseRequestFailure with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AgentStreamCloseRequestFailure withExtra(Map<String, JsonNode> value) {
+    return new AgentStreamCloseRequestFailure(this.type, this.message, value);
+  }
+
   static JsonNode encode(AgentStreamCloseRequestFailure value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "type", value.type(), Json::str);

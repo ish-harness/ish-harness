@@ -25,6 +25,24 @@ public record AcpCompleteTurnResponse(String jsonrpc, JsonNode id, Optional<AcpC
     this(jsonrpc, id, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AcpCompleteTurnResponse with result set. The completed turn; absent when the turn failed.
+   * @param value the new result
+   * @return the copy
+   */
+  public AcpCompleteTurnResponse withResult(AcpCompleteTurnResponseResult value) {
+    return new AcpCompleteTurnResponse(this.jsonrpc, this.id, Optional.ofNullable(value), this.error);
+  }
+
+  /**
+   * A copy of this AcpCompleteTurnResponse with error set. JSON-RPC error for a failed agent turn (code -32603; data carries sessionId).
+   * @param value the new error
+   * @return the copy
+   */
+  public AcpCompleteTurnResponse withError(AcpCompleteTurnResponseError value) {
+    return new AcpCompleteTurnResponse(this.jsonrpc, this.id, this.result, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AcpCompleteTurnResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "jsonrpc", value.jsonrpc(), Json::str);

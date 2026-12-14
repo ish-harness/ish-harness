@@ -27,6 +27,33 @@ public record PersistenceCreateResponse(Optional<String> sqliteSynchronous, Opti
     this(Optional.empty(), Optional.empty(), handle, walMode, Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceCreateResponse with sqliteSynchronous set. SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
+   * @param value the new sqliteSynchronous
+   * @return the copy
+   */
+  public PersistenceCreateResponse withSqliteSynchronous(String value) {
+    return new PersistenceCreateResponse(Optional.ofNullable(value), this.sqliteBusyTimeoutMs, this.handle, this.walMode, this.dbPath);
+  }
+
+  /**
+   * A copy of this PersistenceCreateResponse with sqliteBusyTimeoutMs set. SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
+   * @param value the new sqliteBusyTimeoutMs
+   * @return the copy
+   */
+  public PersistenceCreateResponse withSqliteBusyTimeoutMs(Long value) {
+    return new PersistenceCreateResponse(this.sqliteSynchronous, Optional.ofNullable(value), this.handle, this.walMode, this.dbPath);
+  }
+
+  /**
+   * A copy of this PersistenceCreateResponse with dbPath set. The SQLite file path with ~ expanded; null for an in-memory store.
+   * @param value the new dbPath
+   * @return the copy
+   */
+  public PersistenceCreateResponse withDbPath(String value) {
+    return new PersistenceCreateResponse(this.sqliteSynchronous, this.sqliteBusyTimeoutMs, this.handle, this.walMode, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceCreateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "sqlite_synchronous", value.sqliteSynchronous(), Json::str);

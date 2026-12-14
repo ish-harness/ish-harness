@@ -29,6 +29,51 @@ public record WorkflowConditionBuildRequest(Optional<WorkflowConditionBuildReque
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowConditionBuildRequest with op set. A comparison, a unary test (no value) or a combinator.
+   * @param value the new op
+   * @return the copy
+   */
+  public WorkflowConditionBuildRequest withOp(WorkflowConditionBuildRequestOp value) {
+    return new WorkflowConditionBuildRequest(Optional.ofNullable(value), this.path, this.value, this.conditions, this.condition);
+  }
+
+  /**
+   * A copy of this WorkflowConditionBuildRequest with path set. Dotted state path (comparisons and unary tests).
+   * @param value the new path
+   * @return the copy
+   */
+  public WorkflowConditionBuildRequest withPath(String value) {
+    return new WorkflowConditionBuildRequest(this.op, Optional.ofNullable(value), this.value, this.conditions, this.condition);
+  }
+
+  /**
+   * A copy of this WorkflowConditionBuildRequest with value set. The literal of a comparison; a present value is kept, null included; absent means null.
+   * @param value the new value
+   * @return the copy
+   */
+  public WorkflowConditionBuildRequest withValue(JsonNode value) {
+    return new WorkflowConditionBuildRequest(this.op, this.path, Optional.ofNullable(value), this.conditions, this.condition);
+  }
+
+  /**
+   * A copy of this WorkflowConditionBuildRequest with conditions set. all and any: the conditions.
+   * @param value the new conditions
+   * @return the copy
+   */
+  public WorkflowConditionBuildRequest withConditions(List<Map<String, JsonNode>> value) {
+    return new WorkflowConditionBuildRequest(this.op, this.path, this.value, Optional.ofNullable(value), this.condition);
+  }
+
+  /**
+   * A copy of this WorkflowConditionBuildRequest with condition set. not: the condition.
+   * @param value the new condition
+   * @return the copy
+   */
+  public WorkflowConditionBuildRequest withCondition(Map<String, JsonNode> value) {
+    return new WorkflowConditionBuildRequest(this.op, this.path, this.value, this.conditions, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowConditionBuildRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "op", value.op(), WorkflowConditionBuildRequestOp::encode);

@@ -21,6 +21,24 @@ public record ContextDocumentInspectRequest(Optional<String> handle, Optional<St
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextDocumentInspectRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextDocumentInspectRequest withHandle(String value) {
+    return new ContextDocumentInspectRequest(Optional.ofNullable(value), this.key);
+  }
+
+  /**
+   * A copy of this ContextDocumentInspectRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextDocumentInspectRequest withKey(String value) {
+    return new ContextDocumentInspectRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextDocumentInspectRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

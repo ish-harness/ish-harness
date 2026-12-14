@@ -24,6 +24,33 @@ public record ContextCheckStoragePathRequest(Optional<String> handle, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextCheckStoragePathRequest with handle set. Context handle; supplies storage_dir when the request omits it.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextCheckStoragePathRequest withHandle(String value) {
+    return new ContextCheckStoragePathRequest(Optional.ofNullable(value), this.storageDir, this.filename);
+  }
+
+  /**
+   * A copy of this ContextCheckStoragePathRequest with storageDir set. Overrides the handle's storage directory.
+   * @param value the new storageDir
+   * @return the copy
+   */
+  public ContextCheckStoragePathRequest withStorageDir(String value) {
+    return new ContextCheckStoragePathRequest(this.handle, Optional.ofNullable(value), this.filename);
+  }
+
+  /**
+   * A copy of this ContextCheckStoragePathRequest with filename set.
+   * @param value the new filename
+   * @return the copy
+   */
+  public ContextCheckStoragePathRequest withFilename(String value) {
+    return new ContextCheckStoragePathRequest(this.handle, this.storageDir, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextCheckStoragePathRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

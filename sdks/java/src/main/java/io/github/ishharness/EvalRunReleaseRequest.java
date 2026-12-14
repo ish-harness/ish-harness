@@ -21,6 +21,24 @@ public record EvalRunReleaseRequest(Optional<String> handle, Optional<String> ru
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalRunReleaseRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EvalRunReleaseRequest withHandle(String value) {
+    return new EvalRunReleaseRequest(Optional.ofNullable(value), this.runId);
+  }
+
+  /**
+   * A copy of this EvalRunReleaseRequest with runId set.
+   * @param value the new runId
+   * @return the copy
+   */
+  public EvalRunReleaseRequest withRunId(String value) {
+    return new EvalRunReleaseRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalRunReleaseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -22,6 +22,33 @@ public record TraceContextChildRequest(Optional<String> traceparent, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this TraceContextChildRequest with traceparent set.
+   * @param value the new traceparent
+   * @return the copy
+   */
+  public TraceContextChildRequest withTraceparent(String value) {
+    return new TraceContextChildRequest(Optional.ofNullable(value), this.tracestate, this.childSpanId);
+  }
+
+  /**
+   * A copy of this TraceContextChildRequest with tracestate set.
+   * @param value the new tracestate
+   * @return the copy
+   */
+  public TraceContextChildRequest withTracestate(String value) {
+    return new TraceContextChildRequest(this.traceparent, Optional.ofNullable(value), this.childSpanId);
+  }
+
+  /**
+   * A copy of this TraceContextChildRequest with childSpanId set.
+   * @param value the new childSpanId
+   * @return the copy
+   */
+  public TraceContextChildRequest withChildSpanId(String value) {
+    return new TraceContextChildRequest(this.traceparent, this.tracestate, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(TraceContextChildRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "traceparent", value.traceparent(), Json::str);

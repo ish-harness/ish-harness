@@ -33,6 +33,105 @@ public record OtelBuildSpanRequest(Optional<String> serviceName, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this OtelBuildSpanRequest with serviceName set.
+   * @param value the new serviceName
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withServiceName(String value) {
+    return new OtelBuildSpanRequest(Optional.ofNullable(value), this.mode, this.traceId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.durationMs, this.error, this.nowNs, this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with mode set. Trace export-data mode (e.g. digest, full) controlling attribute projection.
+   * @param value the new mode
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withMode(String value) {
+    return new OtelBuildSpanRequest(this.serviceName, Optional.ofNullable(value), this.traceId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.durationMs, this.error, this.nowNs, this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with traceId set.
+   * @param value the new traceId
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withTraceId(String value) {
+    return new OtelBuildSpanRequest(this.serviceName, this.mode, Optional.ofNullable(value), this.spanId, this.parentSpanId, this.entityType, this.entityName, this.durationMs, this.error, this.nowNs, this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with spanId set.
+   * @param value the new spanId
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withSpanId(String value) {
+    return new OtelBuildSpanRequest(this.serviceName, this.mode, this.traceId, Optional.ofNullable(value), this.parentSpanId, this.entityType, this.entityName, this.durationMs, this.error, this.nowNs, this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with parentSpanId set.
+   * @param value the new parentSpanId
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withParentSpanId(String value) {
+    return new OtelBuildSpanRequest(this.serviceName, this.mode, this.traceId, this.spanId, Optional.ofNullable(value), this.entityType, this.entityName, this.durationMs, this.error, this.nowNs, this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with entityType set.
+   * @param value the new entityType
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withEntityType(String value) {
+    return new OtelBuildSpanRequest(this.serviceName, this.mode, this.traceId, this.spanId, this.parentSpanId, Optional.ofNullable(value), this.entityName, this.durationMs, this.error, this.nowNs, this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with entityName set.
+   * @param value the new entityName
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withEntityName(String value) {
+    return new OtelBuildSpanRequest(this.serviceName, this.mode, this.traceId, this.spanId, this.parentSpanId, this.entityType, Optional.ofNullable(value), this.durationMs, this.error, this.nowNs, this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with durationMs set. Defaults to 50 when absent.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withDurationMs(Double value) {
+    return new OtelBuildSpanRequest(this.serviceName, this.mode, this.traceId, this.spanId, this.parentSpanId, this.entityType, this.entityName, Optional.ofNullable(value), this.error, this.nowNs, this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with error set. When present status.code is 2, otherwise 1.
+   * @param value the new error
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withError(String value) {
+    return new OtelBuildSpanRequest(this.serviceName, this.mode, this.traceId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.durationMs, Optional.ofNullable(value), this.nowNs, this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with nowNs set.
+   * @param value the new nowNs
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withNowNs(Long value) {
+    return new OtelBuildSpanRequest(this.serviceName, this.mode, this.traceId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.durationMs, this.error, Optional.ofNullable(value), this.attributes);
+  }
+
+  /**
+   * A copy of this OtelBuildSpanRequest with attributes set.
+   * @param value the new attributes
+   * @return the copy
+   */
+  public OtelBuildSpanRequest withAttributes(Map<String, JsonNode> value) {
+    return new OtelBuildSpanRequest(this.serviceName, this.mode, this.traceId, this.spanId, this.parentSpanId, this.entityType, this.entityName, this.durationMs, this.error, this.nowNs, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OtelBuildSpanRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "service_name", value.serviceName(), Json::str);

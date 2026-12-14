@@ -24,6 +24,24 @@ public record EvalAggregateRequest(Optional<List<Map<String, JsonNode>>> results
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalAggregateRequest with results set.
+   * @param value the new results
+   * @return the copy
+   */
+  public EvalAggregateRequest withResults(List<Map<String, JsonNode>> value) {
+    return new EvalAggregateRequest(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalAggregateRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalAggregateRequest withExtra(Map<String, JsonNode> value) {
+    return new EvalAggregateRequest(this.results, value);
+  }
+
   static JsonNode encode(EvalAggregateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "results", value.results(), Json.listOf(Json.mapOf(Json::same)));

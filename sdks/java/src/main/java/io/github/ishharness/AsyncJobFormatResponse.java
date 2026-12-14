@@ -21,6 +21,24 @@ public record AsyncJobFormatResponse(Optional<String> text, Optional<Boolean> va
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncJobFormatResponse with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public AsyncJobFormatResponse withText(String value) {
+    return new AsyncJobFormatResponse(Optional.ofNullable(value), this.valid);
+  }
+
+  /**
+   * A copy of this AsyncJobFormatResponse with valid set.
+   * @param value the new valid
+   * @return the copy
+   */
+  public AsyncJobFormatResponse withValid(Boolean value) {
+    return new AsyncJobFormatResponse(this.text, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncJobFormatResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "text", value.text(), Json::str);

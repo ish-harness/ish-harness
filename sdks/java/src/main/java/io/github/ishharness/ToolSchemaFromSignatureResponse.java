@@ -22,6 +22,33 @@ public record ToolSchemaFromSignatureResponse(Optional<String> name, Optional<St
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ToolSchemaFromSignatureResponse with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureResponse withName(String value) {
+    return new ToolSchemaFromSignatureResponse(Optional.ofNullable(value), this.description, this.parametersSchema);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureResponse with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureResponse withDescription(String value) {
+    return new ToolSchemaFromSignatureResponse(this.name, Optional.ofNullable(value), this.parametersSchema);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureResponse with parametersSchema set.
+   * @param value the new parametersSchema
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureResponse withParametersSchema(Map<String, JsonNode> value) {
+    return new ToolSchemaFromSignatureResponse(this.name, this.description, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolSchemaFromSignatureResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "name", value.name(), Json::str);

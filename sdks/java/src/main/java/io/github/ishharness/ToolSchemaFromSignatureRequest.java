@@ -30,6 +30,51 @@ public record ToolSchemaFromSignatureRequest(Optional<String> name, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ToolSchemaFromSignatureRequest with name set. Explicit tool name.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequest withName(String value) {
+    return new ToolSchemaFromSignatureRequest(Optional.ofNullable(value), this.description, this.parametersSchema, this.entityType, this.function);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequest with description set. Explicit description.
+   * @param value the new description
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequest withDescription(String value) {
+    return new ToolSchemaFromSignatureRequest(this.name, Optional.ofNullable(value), this.parametersSchema, this.entityType, this.function);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequest with parametersSchema set. Explicit parameters schema (returned unchanged).
+   * @param value the new parametersSchema
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequest withParametersSchema(Map<String, JsonNode> value) {
+    return new ToolSchemaFromSignatureRequest(this.name, this.description, Optional.ofNullable(value), this.entityType, this.function);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequest with entityType set. Entity type used in the default description.
+   * @param value the new entityType
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequest withEntityType(String value) {
+    return new ToolSchemaFromSignatureRequest(this.name, this.description, this.parametersSchema, Optional.ofNullable(value), this.function);
+  }
+
+  /**
+   * A copy of this ToolSchemaFromSignatureRequest with function set. The function facts; null when there is no function (only the explicit values are returned).
+   * @param value the new function
+   * @return the copy
+   */
+  public ToolSchemaFromSignatureRequest withFunction(ToolSchemaFromSignatureRequestFunction value) {
+    return new ToolSchemaFromSignatureRequest(this.name, this.description, this.parametersSchema, this.entityType, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ToolSchemaFromSignatureRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

@@ -22,6 +22,24 @@ public record PermissionsCreateRequest(Optional<String> defaultMode, Optional<Li
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PermissionsCreateRequest with defaultMode set. Blank also means allow
+   * @param value the new defaultMode
+   * @return the copy
+   */
+  public PermissionsCreateRequest withDefaultMode(String value) {
+    return new PermissionsCreateRequest(Optional.ofNullable(value), this.rules);
+  }
+
+  /**
+   * A copy of this PermissionsCreateRequest with rules set.
+   * @param value the new rules
+   * @return the copy
+   */
+  public PermissionsCreateRequest withRules(List<PermissionRule> value) {
+    return new PermissionsCreateRequest(this.defaultMode, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PermissionsCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "default_mode", value.defaultMode(), Json::str);

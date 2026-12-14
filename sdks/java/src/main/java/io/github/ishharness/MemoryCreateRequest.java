@@ -24,6 +24,33 @@ public record MemoryCreateRequest(Optional<String> defaultScope, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this MemoryCreateRequest with defaultScope set.
+   * @param value the new defaultScope
+   * @return the copy
+   */
+  public MemoryCreateRequest withDefaultScope(String value) {
+    return new MemoryCreateRequest(Optional.ofNullable(value), this.persistenceHandle, this.namespace);
+  }
+
+  /**
+   * A copy of this MemoryCreateRequest with persistenceHandle set. Optional persistence handle for durable state.
+   * @param value the new persistenceHandle
+   * @return the copy
+   */
+  public MemoryCreateRequest withPersistenceHandle(String value) {
+    return new MemoryCreateRequest(this.defaultScope, Optional.ofNullable(value), this.namespace);
+  }
+
+  /**
+   * A copy of this MemoryCreateRequest with namespace set. Required with persistence_handle; isolates durable state.
+   * @param value the new namespace
+   * @return the copy
+   */
+  public MemoryCreateRequest withNamespace(String value) {
+    return new MemoryCreateRequest(this.defaultScope, this.persistenceHandle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MemoryCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "default_scope", value.defaultScope(), Json::str);

@@ -23,6 +23,15 @@ public record McpClientCatalogResponse(Map<String, JsonNode> extra) {
     this(Map.of());
   }
 
+  /**
+   * A copy of this McpClientCatalogResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public McpClientCatalogResponse withExtra(Map<String, JsonNode> value) {
+    return new McpClientCatalogResponse(value);
+  }
+
   static JsonNode encode(McpClientCatalogResponse value) {
     ObjectNode object = Json.object();
     Json.putAll(object, value.extra());

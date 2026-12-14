@@ -25,6 +25,33 @@ public record A2aMessageSendRequest(Optional<String> handle, Optional<Map<String
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this A2aMessageSendRequest with handle set. A2A message log handle.
+   * @param value the new handle
+   * @return the copy
+   */
+  public A2aMessageSendRequest withHandle(String value) {
+    return new A2aMessageSendRequest(Optional.ofNullable(value), this.message, this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this A2aMessageSendRequest with message set. Message from a2a.message.create. Its recipient names the host handler.
+   * @param value the new message
+   * @return the copy
+   */
+  public A2aMessageSendRequest withMessage(Map<String, JsonNode> value) {
+    return new A2aMessageSendRequest(this.handle, Optional.ofNullable(value), this.registeredHandlers);
+  }
+
+  /**
+   * A copy of this A2aMessageSendRequest with registeredHandlers set. Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.
+   * @param value the new registeredHandlers
+   * @return the copy
+   */
+  public A2aMessageSendRequest withRegisteredHandlers(List<String> value) {
+    return new A2aMessageSendRequest(this.handle, this.message, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(A2aMessageSendRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -23,6 +23,24 @@ public record WorkflowCallbackStepFinishResponse(JsonNode status, JsonNode outpu
     this(status, output, Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowCallbackStepFinishResponse with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishResponse withSnapshotId(String value) {
+    return new WorkflowCallbackStepFinishResponse(this.status, this.output, Optional.ofNullable(value), this.error);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepFinishResponse with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishResponse withError(String value) {
+    return new WorkflowCallbackStepFinishResponse(this.status, this.output, this.snapshotId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowCallbackStepFinishResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "status", value.status(), Json::same);

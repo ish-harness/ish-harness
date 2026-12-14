@@ -24,6 +24,42 @@ public record RegisterAccessRule(Optional<String> agentPattern, Optional<String>
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RegisterAccessRule with agentPattern set.
+   * @param value the new agentPattern
+   * @return the copy
+   */
+  public RegisterAccessRule withAgentPattern(String value) {
+    return new RegisterAccessRule(Optional.ofNullable(value), this.sourceToolPattern, this.targetToolPattern, this.mode);
+  }
+
+  /**
+   * A copy of this RegisterAccessRule with sourceToolPattern set.
+   * @param value the new sourceToolPattern
+   * @return the copy
+   */
+  public RegisterAccessRule withSourceToolPattern(String value) {
+    return new RegisterAccessRule(this.agentPattern, Optional.ofNullable(value), this.targetToolPattern, this.mode);
+  }
+
+  /**
+   * A copy of this RegisterAccessRule with targetToolPattern set. Optional; absent means any target
+   * @param value the new targetToolPattern
+   * @return the copy
+   */
+  public RegisterAccessRule withTargetToolPattern(String value) {
+    return new RegisterAccessRule(this.agentPattern, this.sourceToolPattern, Optional.ofNullable(value), this.mode);
+  }
+
+  /**
+   * A copy of this RegisterAccessRule with mode set.
+   * @param value the new mode
+   * @return the copy
+   */
+  public RegisterAccessRule withMode(String value) {
+    return new RegisterAccessRule(this.agentPattern, this.sourceToolPattern, this.targetToolPattern, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RegisterAccessRule value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "agent_pattern", value.agentPattern(), Json::str);

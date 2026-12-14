@@ -25,6 +25,51 @@ public record ContextSectionRequest(Optional<String> handle, Optional<String> ke
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextSectionRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextSectionRequest withHandle(String value) {
+    return new ContextSectionRequest(Optional.ofNullable(value), this.key, this.heading, this.maxDepth, this.index);
+  }
+
+  /**
+   * A copy of this ContextSectionRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextSectionRequest withKey(String value) {
+    return new ContextSectionRequest(this.handle, Optional.ofNullable(value), this.heading, this.maxDepth, this.index);
+  }
+
+  /**
+   * A copy of this ContextSectionRequest with heading set. empty/absent returns the outline
+   * @param value the new heading
+   * @return the copy
+   */
+  public ContextSectionRequest withHeading(String value) {
+    return new ContextSectionRequest(this.handle, this.key, Optional.ofNullable(value), this.maxDepth, this.index);
+  }
+
+  /**
+   * A copy of this ContextSectionRequest with maxDepth set.
+   * @param value the new maxDepth
+   * @return the copy
+   */
+  public ContextSectionRequest withMaxDepth(Long value) {
+    return new ContextSectionRequest(this.handle, this.key, this.heading, Optional.ofNullable(value), this.index);
+  }
+
+  /**
+   * A copy of this ContextSectionRequest with index set.
+   * @param value the new index
+   * @return the copy
+   */
+  public ContextSectionRequest withIndex(Long value) {
+    return new ContextSectionRequest(this.handle, this.key, this.heading, this.maxDepth, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextSectionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

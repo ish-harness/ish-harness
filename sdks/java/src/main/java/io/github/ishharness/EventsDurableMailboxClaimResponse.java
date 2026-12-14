@@ -20,6 +20,15 @@ public record EventsDurableMailboxClaimResponse(Optional<EventsDurableMailboxCla
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this EventsDurableMailboxClaimResponse with claim set.
+   * @param value the new claim
+   * @return the copy
+   */
+  public EventsDurableMailboxClaimResponse withClaim(EventsDurableMailboxClaimResponseClaim value) {
+    return new EventsDurableMailboxClaimResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsDurableMailboxClaimResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "claim", value.claim(), EventsDurableMailboxClaimResponseClaim::encode);

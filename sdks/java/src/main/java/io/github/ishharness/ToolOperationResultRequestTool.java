@@ -28,6 +28,51 @@ public record ToolOperationResultRequestTool(Optional<String> name, Optional<Str
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ToolOperationResultRequestTool with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ToolOperationResultRequestTool withName(String value) {
+    return new ToolOperationResultRequestTool(Optional.ofNullable(value), this.operation, this.basePayload, this.resultTextField, this.extra);
+  }
+
+  /**
+   * A copy of this ToolOperationResultRequestTool with operation set.
+   * @param value the new operation
+   * @return the copy
+   */
+  public ToolOperationResultRequestTool withOperation(String value) {
+    return new ToolOperationResultRequestTool(this.name, Optional.ofNullable(value), this.basePayload, this.resultTextField, this.extra);
+  }
+
+  /**
+   * A copy of this ToolOperationResultRequestTool with basePayload set.
+   * @param value the new basePayload
+   * @return the copy
+   */
+  public ToolOperationResultRequestTool withBasePayload(Map<String, JsonNode> value) {
+    return new ToolOperationResultRequestTool(this.name, this.operation, Optional.ofNullable(value), this.resultTextField, this.extra);
+  }
+
+  /**
+   * A copy of this ToolOperationResultRequestTool with resultTextField set.
+   * @param value the new resultTextField
+   * @return the copy
+   */
+  public ToolOperationResultRequestTool withResultTextField(String value) {
+    return new ToolOperationResultRequestTool(this.name, this.operation, this.basePayload, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ToolOperationResultRequestTool with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ToolOperationResultRequestTool withExtra(Map<String, JsonNode> value) {
+    return new ToolOperationResultRequestTool(this.name, this.operation, this.basePayload, this.resultTextField, value);
+  }
+
   static JsonNode encode(ToolOperationResultRequestTool value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

@@ -23,6 +23,24 @@ public record AgentStreamCloseRequest(Optional<String> stream, Optional<AgentStr
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentStreamCloseRequest with stream set.
+   * @param value the new stream
+   * @return the copy
+   */
+  public AgentStreamCloseRequest withStream(String value) {
+    return new AgentStreamCloseRequest(Optional.ofNullable(value), this.failure);
+  }
+
+  /**
+   * A copy of this AgentStreamCloseRequest with failure set. A consumer failure: the run then ends with code stream_handler_failed instead of stream_cancelled.
+   * @param value the new failure
+   * @return the copy
+   */
+  public AgentStreamCloseRequest withFailure(AgentStreamCloseRequestFailure value) {
+    return new AgentStreamCloseRequest(this.stream, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentStreamCloseRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "stream", value.stream(), Json::str);

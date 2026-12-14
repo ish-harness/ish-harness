@@ -26,6 +26,69 @@ public record EvalAggregateResponse(Optional<Long> total, Optional<Long> passed,
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalAggregateResponse with total set.
+   * @param value the new total
+   * @return the copy
+   */
+  public EvalAggregateResponse withTotal(Long value) {
+    return new EvalAggregateResponse(Optional.ofNullable(value), this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd);
+  }
+
+  /**
+   * A copy of this EvalAggregateResponse with passed set.
+   * @param value the new passed
+   * @return the copy
+   */
+  public EvalAggregateResponse withPassed(Long value) {
+    return new EvalAggregateResponse(this.total, Optional.ofNullable(value), this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd);
+  }
+
+  /**
+   * A copy of this EvalAggregateResponse with failed set.
+   * @param value the new failed
+   * @return the copy
+   */
+  public EvalAggregateResponse withFailed(Long value) {
+    return new EvalAggregateResponse(this.total, this.passed, Optional.ofNullable(value), this.accuracyPct, this.avgDurationMs, this.totalTokens, this.totalCostUsd);
+  }
+
+  /**
+   * A copy of this EvalAggregateResponse with accuracyPct set.
+   * @param value the new accuracyPct
+   * @return the copy
+   */
+  public EvalAggregateResponse withAccuracyPct(Double value) {
+    return new EvalAggregateResponse(this.total, this.passed, this.failed, Optional.ofNullable(value), this.avgDurationMs, this.totalTokens, this.totalCostUsd);
+  }
+
+  /**
+   * A copy of this EvalAggregateResponse with avgDurationMs set.
+   * @param value the new avgDurationMs
+   * @return the copy
+   */
+  public EvalAggregateResponse withAvgDurationMs(Double value) {
+    return new EvalAggregateResponse(this.total, this.passed, this.failed, this.accuracyPct, Optional.ofNullable(value), this.totalTokens, this.totalCostUsd);
+  }
+
+  /**
+   * A copy of this EvalAggregateResponse with totalTokens set.
+   * @param value the new totalTokens
+   * @return the copy
+   */
+  public EvalAggregateResponse withTotalTokens(Long value) {
+    return new EvalAggregateResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, Optional.ofNullable(value), this.totalCostUsd);
+  }
+
+  /**
+   * A copy of this EvalAggregateResponse with totalCostUsd set.
+   * @param value the new totalCostUsd
+   * @return the copy
+   */
+  public EvalAggregateResponse withTotalCostUsd(Double value) {
+    return new EvalAggregateResponse(this.total, this.passed, this.failed, this.accuracyPct, this.avgDurationMs, this.totalTokens, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalAggregateResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "total", value.total(), Json::integer);

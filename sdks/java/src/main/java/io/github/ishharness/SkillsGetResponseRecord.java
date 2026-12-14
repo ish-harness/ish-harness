@@ -24,6 +24,15 @@ public record SkillsGetResponseRecord(String name, String description, String co
     this(name, description, content, Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsGetResponseRecord with directory set.
+   * @param value the new directory
+   * @return the copy
+   */
+  public SkillsGetResponseRecord withDirectory(String value) {
+    return new SkillsGetResponseRecord(this.name, this.description, this.content, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsGetResponseRecord value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

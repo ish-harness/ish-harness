@@ -24,6 +24,15 @@ public record AsyncJobsReconcileResponse(AsyncJobsReconcileResponseJob job, Map<
     this(job, Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobsReconcileResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobsReconcileResponse withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobsReconcileResponse(this.job, value);
+  }
+
   static JsonNode encode(AsyncJobsReconcileResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "job", value.job(), AsyncJobsReconcileResponseJob::encode);

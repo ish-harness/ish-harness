@@ -22,6 +22,33 @@ public record RunnerTranscriptNewRunMessagesRequest(Optional<List<Map<String, Js
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerTranscriptNewRunMessagesRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public RunnerTranscriptNewRunMessagesRequest withHistory(List<Map<String, JsonNode>> value) {
+    return new RunnerTranscriptNewRunMessagesRequest(Optional.ofNullable(value), this.previousHistory, this.userPrompt);
+  }
+
+  /**
+   * A copy of this RunnerTranscriptNewRunMessagesRequest with previousHistory set.
+   * @param value the new previousHistory
+   * @return the copy
+   */
+  public RunnerTranscriptNewRunMessagesRequest withPreviousHistory(List<Map<String, JsonNode>> value) {
+    return new RunnerTranscriptNewRunMessagesRequest(this.history, Optional.ofNullable(value), this.userPrompt);
+  }
+
+  /**
+   * A copy of this RunnerTranscriptNewRunMessagesRequest with userPrompt set.
+   * @param value the new userPrompt
+   * @return the copy
+   */
+  public RunnerTranscriptNewRunMessagesRequest withUserPrompt(String value) {
+    return new RunnerTranscriptNewRunMessagesRequest(this.history, this.previousHistory, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerTranscriptNewRunMessagesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "history", value.history(), Json.listOf(Json.mapOf(Json::same)));

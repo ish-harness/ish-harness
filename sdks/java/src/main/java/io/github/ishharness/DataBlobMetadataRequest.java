@@ -21,6 +21,24 @@ public record DataBlobMetadataRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataBlobMetadataRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataBlobMetadataRequest withHandle(String value) {
+    return new DataBlobMetadataRequest(Optional.ofNullable(value), this.reference);
+  }
+
+  /**
+   * A copy of this DataBlobMetadataRequest with reference set.
+   * @param value the new reference
+   * @return the copy
+   */
+  public DataBlobMetadataRequest withReference(String value) {
+    return new DataBlobMetadataRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataBlobMetadataRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

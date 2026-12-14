@@ -29,6 +29,42 @@ public record AsyncFleetToolActionRequest(Optional<String> handle, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AsyncFleetToolActionRequest with handle set. Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncFleetToolActionRequest withHandle(String value) {
+    return new AsyncFleetToolActionRequest(Optional.ofNullable(value), this.toolName, this.arguments, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncFleetToolActionRequest with toolName set. launch_subagent, check_subagent, update_subagent, cancel_subagent, list_subagents or reconcile_subagent.
+   * @param value the new toolName
+   * @return the copy
+   */
+  public AsyncFleetToolActionRequest withToolName(String value) {
+    return new AsyncFleetToolActionRequest(this.handle, Optional.ofNullable(value), this.arguments, this.extra);
+  }
+
+  /**
+   * A copy of this AsyncFleetToolActionRequest with arguments set. The tool arguments. When omitted, every other top-level member is the arguments: the form agent.run uses for the descriptors of async_fleet.tool_definitions.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public AsyncFleetToolActionRequest withArguments(Map<String, JsonNode> value) {
+    return new AsyncFleetToolActionRequest(this.handle, this.toolName, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AsyncFleetToolActionRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncFleetToolActionRequest withExtra(Map<String, JsonNode> value) {
+    return new AsyncFleetToolActionRequest(this.handle, this.toolName, this.arguments, value);
+  }
+
   static JsonNode encode(AsyncFleetToolActionRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

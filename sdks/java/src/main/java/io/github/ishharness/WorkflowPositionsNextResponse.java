@@ -24,6 +24,24 @@ public record WorkflowPositionsNextResponse(Optional<Long> position, Map<String,
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this WorkflowPositionsNextResponse with position set.
+   * @param value the new position
+   * @return the copy
+   */
+  public WorkflowPositionsNextResponse withPosition(Long value) {
+    return new WorkflowPositionsNextResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this WorkflowPositionsNextResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public WorkflowPositionsNextResponse withExtra(Map<String, JsonNode> value) {
+    return new WorkflowPositionsNextResponse(this.position, value);
+  }
+
   static JsonNode encode(WorkflowPositionsNextResponse value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "position", value.position(), Json::integer);

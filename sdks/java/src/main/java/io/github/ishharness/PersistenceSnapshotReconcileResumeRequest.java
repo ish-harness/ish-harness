@@ -24,6 +24,51 @@ public record PersistenceSnapshotReconcileResumeRequest(Optional<String> handle,
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSnapshotReconcileResumeRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSnapshotReconcileResumeRequest withHandle(String value) {
+    return new PersistenceSnapshotReconcileResumeRequest(Optional.ofNullable(value), this.snapshotId, this.resolution, this.processStopped, this.safeToRetry);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotReconcileResumeRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public PersistenceSnapshotReconcileResumeRequest withSnapshotId(String value) {
+    return new PersistenceSnapshotReconcileResumeRequest(this.handle, Optional.ofNullable(value), this.resolution, this.processStopped, this.safeToRetry);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotReconcileResumeRequest with resolution set.
+   * @param value the new resolution
+   * @return the copy
+   */
+  public PersistenceSnapshotReconcileResumeRequest withResolution(PersistenceSnapshotReconcileResumeRequestResolution value) {
+    return new PersistenceSnapshotReconcileResumeRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.processStopped, this.safeToRetry);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotReconcileResumeRequest with processStopped set.
+   * @param value the new processStopped
+   * @return the copy
+   */
+  public PersistenceSnapshotReconcileResumeRequest withProcessStopped(Boolean value) {
+    return new PersistenceSnapshotReconcileResumeRequest(this.handle, this.snapshotId, this.resolution, Optional.ofNullable(value), this.safeToRetry);
+  }
+
+  /**
+   * A copy of this PersistenceSnapshotReconcileResumeRequest with safeToRetry set.
+   * @param value the new safeToRetry
+   * @return the copy
+   */
+  public PersistenceSnapshotReconcileResumeRequest withSafeToRetry(Boolean value) {
+    return new PersistenceSnapshotReconcileResumeRequest(this.handle, this.snapshotId, this.resolution, this.processStopped, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSnapshotReconcileResumeRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

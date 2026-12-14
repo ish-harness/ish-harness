@@ -26,6 +26,24 @@ public record WorkflowRetryPolicyResponse(Long maxAttempts, Optional<Double> del
     this(maxAttempts, Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this WorkflowRetryPolicyResponse with delayAfterFailure set. Seconds (clamped to 0..60); null when no further retry or failed_attempt absent
+   * @param value the new delayAfterFailure
+   * @return the copy
+   */
+  public WorkflowRetryPolicyResponse withDelayAfterFailure(Double value) {
+    return new WorkflowRetryPolicyResponse(this.maxAttempts, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this WorkflowRetryPolicyResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public WorkflowRetryPolicyResponse withExtra(Map<String, JsonNode> value) {
+    return new WorkflowRetryPolicyResponse(this.maxAttempts, this.delayAfterFailure, value);
+  }
+
   static JsonNode encode(WorkflowRetryPolicyResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "max_attempts", value.maxAttempts(), Json::integer);

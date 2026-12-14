@@ -24,6 +24,15 @@ public record EventsMatchesTopicResponse(Boolean matches, Map<String, JsonNode> 
     this(matches, Map.of());
   }
 
+  /**
+   * A copy of this EventsMatchesTopicResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EventsMatchesTopicResponse withExtra(Map<String, JsonNode> value) {
+    return new EventsMatchesTopicResponse(this.matches, value);
+  }
+
   static JsonNode encode(EventsMatchesTopicResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "matches", value.matches(), Json::bool);

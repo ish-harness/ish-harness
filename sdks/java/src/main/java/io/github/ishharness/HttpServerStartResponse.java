@@ -28,6 +28,33 @@ public record HttpServerStartResponse(Boolean listening, Optional<String> host, 
     this(listening, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HttpServerStartResponse with host set. The bound IP address.
+   * @param value the new host
+   * @return the copy
+   */
+  public HttpServerStartResponse withHost(String value) {
+    return new HttpServerStartResponse(this.listening, Optional.ofNullable(value), this.port, this.url);
+  }
+
+  /**
+   * A copy of this HttpServerStartResponse with port set. The bound port (the actual one when 0 was asked for).
+   * @param value the new port
+   * @return the copy
+   */
+  public HttpServerStartResponse withPort(Long value) {
+    return new HttpServerStartResponse(this.listening, this.host, Optional.ofNullable(value), this.url);
+  }
+
+  /**
+   * A copy of this HttpServerStartResponse with url set. http://host:port of the bound socket.
+   * @param value the new url
+   * @return the copy
+   */
+  public HttpServerStartResponse withUrl(String value) {
+    return new HttpServerStartResponse(this.listening, this.host, this.port, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HttpServerStartResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "listening", value.listening(), Json::bool);

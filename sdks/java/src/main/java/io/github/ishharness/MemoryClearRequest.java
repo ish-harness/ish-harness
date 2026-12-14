@@ -20,6 +20,15 @@ public record MemoryClearRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this MemoryClearRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public MemoryClearRequest withHandle(String value) {
+    return new MemoryClearRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(MemoryClearRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

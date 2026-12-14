@@ -24,6 +24,15 @@ public record AsyncJobsRenewResponse(Map<String, JsonNode> job, Map<String, Json
     this(job, Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobsRenewResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobsRenewResponse withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobsRenewResponse(this.job, value);
+  }
+
   static JsonNode encode(AsyncJobsRenewResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "job", value.job(), Json.mapOf(Json::same));

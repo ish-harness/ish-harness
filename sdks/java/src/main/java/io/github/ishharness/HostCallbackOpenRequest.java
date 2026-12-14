@@ -23,6 +23,24 @@ public record HostCallbackOpenRequest(Optional<String> owner, Optional<String> h
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostCallbackOpenRequest with owner set. The handle that keeps the callback: a data policy handle of data_policy.create.
+   * @param value the new owner
+   * @return the copy
+   */
+  public HostCallbackOpenRequest withOwner(String value) {
+    return new HostCallbackOpenRequest(Optional.ofNullable(value), this.handler);
+  }
+
+  /**
+   * A copy of this HostCallbackOpenRequest with handler set. The handler name the owner's operations call: policy_engine for a data policy.
+   * @param value the new handler
+   * @return the copy
+   */
+  public HostCallbackOpenRequest withHandler(String value) {
+    return new HostCallbackOpenRequest(this.owner, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostCallbackOpenRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "owner", value.owner(), Json::str);

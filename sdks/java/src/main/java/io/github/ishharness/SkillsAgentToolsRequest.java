@@ -21,6 +21,24 @@ public record SkillsAgentToolsRequest(Optional<String> handle, Optional<Long> ma
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsAgentToolsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsAgentToolsRequest withHandle(String value) {
+    return new SkillsAgentToolsRequest(Optional.ofNullable(value), this.maxActive);
+  }
+
+  /**
+   * A copy of this SkillsAgentToolsRequest with maxActive set.
+   * @param value the new maxActive
+   * @return the copy
+   */
+  public SkillsAgentToolsRequest withMaxActive(Long value) {
+    return new SkillsAgentToolsRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsAgentToolsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

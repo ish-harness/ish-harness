@@ -20,6 +20,15 @@ public record SkillsActiveRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsActiveRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public SkillsActiveRequest withHandle(String value) {
+    return new SkillsActiveRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsActiveRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

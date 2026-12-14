@@ -24,6 +24,51 @@ public record RunnerCheckpointReconcileRequest(Optional<String> handle, Optional
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this RunnerCheckpointReconcileRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public RunnerCheckpointReconcileRequest withHandle(String value) {
+    return new RunnerCheckpointReconcileRequest(Optional.ofNullable(value), this.runId, this.expectedRevision, this.sequence, this.state);
+  }
+
+  /**
+   * A copy of this RunnerCheckpointReconcileRequest with runId set.
+   * @param value the new runId
+   * @return the copy
+   */
+  public RunnerCheckpointReconcileRequest withRunId(String value) {
+    return new RunnerCheckpointReconcileRequest(this.handle, Optional.ofNullable(value), this.expectedRevision, this.sequence, this.state);
+  }
+
+  /**
+   * A copy of this RunnerCheckpointReconcileRequest with expectedRevision set.
+   * @param value the new expectedRevision
+   * @return the copy
+   */
+  public RunnerCheckpointReconcileRequest withExpectedRevision(Long value) {
+    return new RunnerCheckpointReconcileRequest(this.handle, this.runId, Optional.ofNullable(value), this.sequence, this.state);
+  }
+
+  /**
+   * A copy of this RunnerCheckpointReconcileRequest with sequence set.
+   * @param value the new sequence
+   * @return the copy
+   */
+  public RunnerCheckpointReconcileRequest withSequence(Long value) {
+    return new RunnerCheckpointReconcileRequest(this.handle, this.runId, this.expectedRevision, Optional.ofNullable(value), this.state);
+  }
+
+  /**
+   * A copy of this RunnerCheckpointReconcileRequest with state set.
+   * @param value the new state
+   * @return the copy
+   */
+  public RunnerCheckpointReconcileRequest withState(Map<String, JsonNode> value) {
+    return new RunnerCheckpointReconcileRequest(this.handle, this.runId, this.expectedRevision, this.sequence, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(RunnerCheckpointReconcileRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

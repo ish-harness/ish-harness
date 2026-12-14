@@ -28,6 +28,60 @@ public record SkillsActivationFormatRequest(Optional<String> name, Optional<Stri
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsActivationFormatRequest with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public SkillsActivationFormatRequest withName(String value) {
+    return new SkillsActivationFormatRequest(Optional.ofNullable(value), this.content, this.includeContent, this.tools, this.subagents, this.memory);
+  }
+
+  /**
+   * A copy of this SkillsActivationFormatRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public SkillsActivationFormatRequest withContent(String value) {
+    return new SkillsActivationFormatRequest(this.name, Optional.ofNullable(value), this.includeContent, this.tools, this.subagents, this.memory);
+  }
+
+  /**
+   * A copy of this SkillsActivationFormatRequest with includeContent set. When false (or content empty) prompt_block is empty.
+   * @param value the new includeContent
+   * @return the copy
+   */
+  public SkillsActivationFormatRequest withIncludeContent(Boolean value) {
+    return new SkillsActivationFormatRequest(this.name, this.content, Optional.ofNullable(value), this.tools, this.subagents, this.memory);
+  }
+
+  /**
+   * A copy of this SkillsActivationFormatRequest with tools set. Tool names; non-strings are silently dropped.
+   * @param value the new tools
+   * @return the copy
+   */
+  public SkillsActivationFormatRequest withTools(List<String> value) {
+    return new SkillsActivationFormatRequest(this.name, this.content, this.includeContent, Optional.ofNullable(value), this.subagents, this.memory);
+  }
+
+  /**
+   * A copy of this SkillsActivationFormatRequest with subagents set. Subagent names; non-strings are silently dropped.
+   * @param value the new subagents
+   * @return the copy
+   */
+  public SkillsActivationFormatRequest withSubagents(List<String> value) {
+    return new SkillsActivationFormatRequest(this.name, this.content, this.includeContent, this.tools, Optional.ofNullable(value), this.memory);
+  }
+
+  /**
+   * A copy of this SkillsActivationFormatRequest with memory set.
+   * @param value the new memory
+   * @return the copy
+   */
+  public SkillsActivationFormatRequest withMemory(Boolean value) {
+    return new SkillsActivationFormatRequest(this.name, this.content, this.includeContent, this.tools, this.subagents, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsActivationFormatRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

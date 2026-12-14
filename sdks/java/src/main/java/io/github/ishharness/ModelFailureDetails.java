@@ -24,6 +24,24 @@ public record ModelFailureDetails(Optional<String> kind, Optional<String> messag
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ModelFailureDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public ModelFailureDetails withKind(String value) {
+    return new ModelFailureDetails(Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this ModelFailureDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public ModelFailureDetails withMessage(String value) {
+    return new ModelFailureDetails(this.kind, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelFailureDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

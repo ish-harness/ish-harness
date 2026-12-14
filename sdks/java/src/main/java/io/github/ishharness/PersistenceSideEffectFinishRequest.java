@@ -23,6 +23,42 @@ public record PersistenceSideEffectFinishRequest(Optional<String> handle, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PersistenceSideEffectFinishRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PersistenceSideEffectFinishRequest withHandle(String value) {
+    return new PersistenceSideEffectFinishRequest(Optional.ofNullable(value), this.intentId, this.resultJson, this.error);
+  }
+
+  /**
+   * A copy of this PersistenceSideEffectFinishRequest with intentId set.
+   * @param value the new intentId
+   * @return the copy
+   */
+  public PersistenceSideEffectFinishRequest withIntentId(String value) {
+    return new PersistenceSideEffectFinishRequest(this.handle, Optional.ofNullable(value), this.resultJson, this.error);
+  }
+
+  /**
+   * A copy of this PersistenceSideEffectFinishRequest with resultJson set.
+   * @param value the new resultJson
+   * @return the copy
+   */
+  public PersistenceSideEffectFinishRequest withResultJson(String value) {
+    return new PersistenceSideEffectFinishRequest(this.handle, this.intentId, Optional.ofNullable(value), this.error);
+  }
+
+  /**
+   * A copy of this PersistenceSideEffectFinishRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public PersistenceSideEffectFinishRequest withError(String value) {
+    return new PersistenceSideEffectFinishRequest(this.handle, this.intentId, this.resultJson, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PersistenceSideEffectFinishRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

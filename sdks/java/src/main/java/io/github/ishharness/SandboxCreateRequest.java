@@ -37,6 +37,87 @@ public record SandboxCreateRequest(Optional<Double> defaultTimeout, Optional<Lon
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxCreateRequest with defaultTimeout set. Timeout, in seconds, of a command this sandbox runs (sandbox.execute and the sandbox's agent tools) without its own timeout; omitted/null keeps the Rust default (30).
+   * @param value the new defaultTimeout
+   * @return the copy
+   */
+  public SandboxCreateRequest withDefaultTimeout(Double value) {
+    return new SandboxCreateRequest(Optional.ofNullable(value), this.maxCpuSeconds, this.maxMemoryBytes, this.rootDir, this.processSandbox, this.strictCpu, this.strictMemory, this.kernelIsolation, this.network);
+  }
+
+  /**
+   * A copy of this SandboxCreateRequest with maxCpuSeconds set. CPU-time limit of each command this sandbox runs without its own limit. A positive value applies (in sandbox.execute strict unless strict_cpu is false); 0 or omitted/null applies none, the Rust default (see process_sandbox).
+   * @param value the new maxCpuSeconds
+   * @return the copy
+   */
+  public SandboxCreateRequest withMaxCpuSeconds(Long value) {
+    return new SandboxCreateRequest(this.defaultTimeout, Optional.ofNullable(value), this.maxMemoryBytes, this.rootDir, this.processSandbox, this.strictCpu, this.strictMemory, this.kernelIsolation, this.network);
+  }
+
+  /**
+   * A copy of this SandboxCreateRequest with maxMemoryBytes set. Memory limit of each command this sandbox runs without its own limit. A positive value applies (in sandbox.execute strict unless strict_memory is false; macOS cannot enforce it); 0 or omitted/null applies none, the Rust default (see process_sandbox).
+   * @param value the new maxMemoryBytes
+   * @return the copy
+   */
+  public SandboxCreateRequest withMaxMemoryBytes(Long value) {
+    return new SandboxCreateRequest(this.defaultTimeout, this.maxCpuSeconds, Optional.ofNullable(value), this.rootDir, this.processSandbox, this.strictCpu, this.strictMemory, this.kernelIsolation, this.network);
+  }
+
+  /**
+   * A copy of this SandboxCreateRequest with rootDir set. Directory the sandbox is rooted at (created if missing)
+   * @param value the new rootDir
+   * @return the copy
+   */
+  public SandboxCreateRequest withRootDir(String value) {
+    return new SandboxCreateRequest(this.defaultTimeout, this.maxCpuSeconds, this.maxMemoryBytes, Optional.ofNullable(value), this.processSandbox, this.strictCpu, this.strictMemory, this.kernelIsolation, this.network);
+  }
+
+  /**
+   * A copy of this SandboxCreateRequest with processSandbox set. Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit.
+   * @param value the new processSandbox
+   * @return the copy
+   */
+  public SandboxCreateRequest withProcessSandbox(Boolean value) {
+    return new SandboxCreateRequest(this.defaultTimeout, this.maxCpuSeconds, this.maxMemoryBytes, this.rootDir, Optional.ofNullable(value), this.strictCpu, this.strictMemory, this.kernelIsolation, this.network);
+  }
+
+  /**
+   * A copy of this SandboxCreateRequest with strictCpu set. true fails a command whose CPU limit cannot be enforced; false applies it best effort. Default: strict when max_cpu_seconds is positive.
+   * @param value the new strictCpu
+   * @return the copy
+   */
+  public SandboxCreateRequest withStrictCpu(Boolean value) {
+    return new SandboxCreateRequest(this.defaultTimeout, this.maxCpuSeconds, this.maxMemoryBytes, this.rootDir, this.processSandbox, Optional.ofNullable(value), this.strictMemory, this.kernelIsolation, this.network);
+  }
+
+  /**
+   * A copy of this SandboxCreateRequest with strictMemory set. true fails a command whose memory limit cannot be enforced; false applies it best effort. Default: strict when max_memory_bytes is positive.
+   * @param value the new strictMemory
+   * @return the copy
+   */
+  public SandboxCreateRequest withStrictMemory(Boolean value) {
+    return new SandboxCreateRequest(this.defaultTimeout, this.maxCpuSeconds, this.maxMemoryBytes, this.rootDir, this.processSandbox, this.strictCpu, Optional.ofNullable(value), this.kernelIsolation, this.network);
+  }
+
+  /**
+   * A copy of this SandboxCreateRequest with kernelIsolation set. Run sandbox.execute commands under OS kernel isolation (kernel_isolation_backend); a command fails closed when no backend is available.
+   * @param value the new kernelIsolation
+   * @return the copy
+   */
+  public SandboxCreateRequest withKernelIsolation(Boolean value) {
+    return new SandboxCreateRequest(this.defaultTimeout, this.maxCpuSeconds, this.maxMemoryBytes, this.rootDir, this.processSandbox, this.strictCpu, this.strictMemory, Optional.ofNullable(value), this.network);
+  }
+
+  /**
+   * A copy of this SandboxCreateRequest with network set. Network access of kernel-isolated commands (sandbox.execute's network overrides it).
+   * @param value the new network
+   * @return the copy
+   */
+  public SandboxCreateRequest withNetwork(Boolean value) {
+    return new SandboxCreateRequest(this.defaultTimeout, this.maxCpuSeconds, this.maxMemoryBytes, this.rootDir, this.processSandbox, this.strictCpu, this.strictMemory, this.kernelIsolation, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "default_timeout", value.defaultTimeout(), Json::real);

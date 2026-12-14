@@ -24,6 +24,24 @@ public record ContextOffloadOutputResponse(Optional<String> offloaded, Map<Strin
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ContextOffloadOutputResponse with offloaded set.
+   * @param value the new offloaded
+   * @return the copy
+   */
+  public ContextOffloadOutputResponse withOffloaded(String value) {
+    return new ContextOffloadOutputResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ContextOffloadOutputResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ContextOffloadOutputResponse withExtra(Map<String, JsonNode> value) {
+    return new ContextOffloadOutputResponse(this.offloaded, value);
+  }
+
   static JsonNode encode(ContextOffloadOutputResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "offloaded", value.offloaded(), Json::str);

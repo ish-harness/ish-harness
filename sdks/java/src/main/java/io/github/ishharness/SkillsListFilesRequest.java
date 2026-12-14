@@ -21,6 +21,24 @@ public record SkillsListFilesRequest(Optional<String> skillDir, Optional<String>
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsListFilesRequest with skillDir set.
+   * @param value the new skillDir
+   * @return the copy
+   */
+  public SkillsListFilesRequest withSkillDir(String value) {
+    return new SkillsListFilesRequest(Optional.ofNullable(value), this.subdir);
+  }
+
+  /**
+   * A copy of this SkillsListFilesRequest with subdir set.
+   * @param value the new subdir
+   * @return the copy
+   */
+  public SkillsListFilesRequest withSubdir(String value) {
+    return new SkillsListFilesRequest(this.skillDir, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsListFilesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "skill_dir", value.skillDir(), Json::str);

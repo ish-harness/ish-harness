@@ -22,6 +22,33 @@ public record McpTransportNotifyRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this McpTransportNotifyRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public McpTransportNotifyRequest withHandle(String value) {
+    return new McpTransportNotifyRequest(Optional.ofNullable(value), this.method, this.params);
+  }
+
+  /**
+   * A copy of this McpTransportNotifyRequest with method set.
+   * @param value the new method
+   * @return the copy
+   */
+  public McpTransportNotifyRequest withMethod(String value) {
+    return new McpTransportNotifyRequest(this.handle, Optional.ofNullable(value), this.params);
+  }
+
+  /**
+   * A copy of this McpTransportNotifyRequest with params set.
+   * @param value the new params
+   * @return the copy
+   */
+  public McpTransportNotifyRequest withParams(Map<String, JsonNode> value) {
+    return new McpTransportNotifyRequest(this.handle, this.method, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpTransportNotifyRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

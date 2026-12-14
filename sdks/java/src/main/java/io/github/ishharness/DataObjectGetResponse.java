@@ -25,6 +25,33 @@ public record DataObjectGetResponse(Optional<List<Long>> bytes, Optional<String>
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataObjectGetResponse with bytes set.
+   * @param value the new bytes
+   * @return the copy
+   */
+  public DataObjectGetResponse withBytes(List<Long> value) {
+    return new DataObjectGetResponse(Optional.ofNullable(value), this.text, this.extra);
+  }
+
+  /**
+   * A copy of this DataObjectGetResponse with text set.
+   * @param value the new text
+   * @return the copy
+   */
+  public DataObjectGetResponse withText(String value) {
+    return new DataObjectGetResponse(this.bytes, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataObjectGetResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataObjectGetResponse withExtra(Map<String, JsonNode> value) {
+    return new DataObjectGetResponse(this.bytes, this.text, value);
+  }
+
   static JsonNode encode(DataObjectGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "bytes", value.bytes(), Json.listOf(Json::integer));

@@ -27,6 +27,15 @@ public record ScratchpadMergeResponse(Long merged, Map<String, Boolean> applied,
     this(merged, applied, Map.of());
   }
 
+  /**
+   * A copy of this ScratchpadMergeResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ScratchpadMergeResponse withExtra(Map<String, JsonNode> value) {
+    return new ScratchpadMergeResponse(this.merged, this.applied, value);
+  }
+
   static JsonNode encode(ScratchpadMergeResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "merged", value.merged(), Json::integer);

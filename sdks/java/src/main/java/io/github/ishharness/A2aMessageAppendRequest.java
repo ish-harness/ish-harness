@@ -21,6 +21,24 @@ public record A2aMessageAppendRequest(Optional<String> handle, Optional<JsonNode
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this A2aMessageAppendRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public A2aMessageAppendRequest withHandle(String value) {
+    return new A2aMessageAppendRequest(Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this A2aMessageAppendRequest with message set.
+   * @param value the new message
+   * @return the copy
+   */
+  public A2aMessageAppendRequest withMessage(JsonNode value) {
+    return new A2aMessageAppendRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(A2aMessageAppendRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

@@ -25,6 +25,33 @@ public record PermissionRule(Optional<List<String>> paths, Optional<List<String>
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PermissionRule with paths set. Path glob patterns; default []
+   * @param value the new paths
+   * @return the copy
+   */
+  public PermissionRule withPaths(List<String> value) {
+    return new PermissionRule(Optional.ofNullable(value), this.operations, this.mode);
+  }
+
+  /**
+   * A copy of this PermissionRule with operations set. Defaults to ["*"] when absent or empty
+   * @param value the new operations
+   * @return the copy
+   */
+  public PermissionRule withOperations(List<String> value) {
+    return new PermissionRule(this.paths, Optional.ofNullable(value), this.mode);
+  }
+
+  /**
+   * A copy of this PermissionRule with mode set. allow or deny; blank defaults to allow
+   * @param value the new mode
+   * @return the copy
+   */
+  public PermissionRule withMode(String value) {
+    return new PermissionRule(this.paths, this.operations, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PermissionRule value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "paths", value.paths(), Json.listOf(Json::str));

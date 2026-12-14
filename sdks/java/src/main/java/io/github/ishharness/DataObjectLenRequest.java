@@ -24,6 +24,24 @@ public record DataObjectLenRequest(Optional<String> handle, Map<String, JsonNode
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataObjectLenRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataObjectLenRequest withHandle(String value) {
+    return new DataObjectLenRequest(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataObjectLenRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataObjectLenRequest withExtra(Map<String, JsonNode> value) {
+    return new DataObjectLenRequest(this.handle, value);
+  }
+
   static JsonNode encode(DataObjectLenRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

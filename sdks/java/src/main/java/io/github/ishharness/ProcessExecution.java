@@ -25,6 +25,24 @@ public record ProcessExecution(String stdout, String stderr, Optional<Long> exit
     this(stdout, stderr, Optional.empty(), timedOut, Optional.empty());
   }
 
+  /**
+   * A copy of this ProcessExecution with exitCode set.
+   * @param value the new exitCode
+   * @return the copy
+   */
+  public ProcessExecution withExitCode(Long value) {
+    return new ProcessExecution(this.stdout, this.stderr, Optional.ofNullable(value), this.timedOut, this.isolationBackend);
+  }
+
+  /**
+   * A copy of this ProcessExecution with isolationBackend set. Present only for kernel-isolated runs
+   * @param value the new isolationBackend
+   * @return the copy
+   */
+  public ProcessExecution withIsolationBackend(String value) {
+    return new ProcessExecution(this.stdout, this.stderr, this.exitCode, this.timedOut, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ProcessExecution value) {
     ObjectNode object = Json.object();
     Json.put(object, "stdout", value.stdout(), Json::str);

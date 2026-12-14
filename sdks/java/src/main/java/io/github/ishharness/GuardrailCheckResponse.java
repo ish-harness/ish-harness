@@ -25,6 +25,24 @@ public record GuardrailCheckResponse(Optional<GuardrailCheckResponseViolation> v
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this GuardrailCheckResponse with violation set. null when no policy is violated.
+   * @param value the new violation
+   * @return the copy
+   */
+  public GuardrailCheckResponse withViolation(GuardrailCheckResponseViolation value) {
+    return new GuardrailCheckResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this GuardrailCheckResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public GuardrailCheckResponse withExtra(Map<String, JsonNode> value) {
+    return new GuardrailCheckResponse(this.violation, value);
+  }
+
   static JsonNode encode(GuardrailCheckResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "violation", value.violation(), GuardrailCheckResponseViolation::encode);

@@ -20,6 +20,15 @@ public record PlanStepsRequest(Optional<String> handle) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this PlanStepsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PlanStepsRequest withHandle(String value) {
+    return new PlanStepsRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PlanStepsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

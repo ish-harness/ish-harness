@@ -22,6 +22,15 @@ public record FileNotFoundDetails(Optional<String> message) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this FileNotFoundDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public FileNotFoundDetails withMessage(String value) {
+    return new FileNotFoundDetails(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(FileNotFoundDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "message", value.message(), Json::str);

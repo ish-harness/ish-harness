@@ -24,6 +24,15 @@ public record SkillsSearchResponse(List<String> skills, Optional<List<SkillsSear
     this(skills, Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsSearchResponse with records set. With `records: true`: each listed skill the catalog holds, in list order.
+   * @param value the new records
+   * @return the copy
+   */
+  public SkillsSearchResponse withRecords(List<SkillsSearchResponseRecordsItem> value) {
+    return new SkillsSearchResponse(this.skills, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsSearchResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "skills", value.skills(), Json.listOf(Json::str));

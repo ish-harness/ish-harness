@@ -23,6 +23,33 @@ public record ContextPromptRequest(Optional<String> handle, Optional<Boolean> in
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextPromptRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextPromptRequest withHandle(String value) {
+    return new ContextPromptRequest(Optional.ofNullable(value), this.includeContext, this.storageDir);
+  }
+
+  /**
+   * A copy of this ContextPromptRequest with includeContext set.
+   * @param value the new includeContext
+   * @return the copy
+   */
+  public ContextPromptRequest withIncludeContext(Boolean value) {
+    return new ContextPromptRequest(this.handle, Optional.ofNullable(value), this.storageDir);
+  }
+
+  /**
+   * A copy of this ContextPromptRequest with storageDir set. If set, appends a [Context Files: ...] line listing up to 10 files Defaults to the directory the handle was created with.
+   * @param value the new storageDir
+   * @return the copy
+   */
+  public ContextPromptRequest withStorageDir(String value) {
+    return new ContextPromptRequest(this.handle, this.includeContext, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextPromptRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

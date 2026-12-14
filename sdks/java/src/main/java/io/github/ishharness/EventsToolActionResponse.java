@@ -21,6 +21,15 @@ public record EventsToolActionResponse(String text, Optional<Map<String, JsonNod
     this(text, Optional.empty());
   }
 
+  /**
+   * A copy of this EventsToolActionResponse with event set.
+   * @param value the new event
+   * @return the copy
+   */
+  public EventsToolActionResponse withEvent(Map<String, JsonNode> value) {
+    return new EventsToolActionResponse(this.text, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EventsToolActionResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "text", value.text(), Json::str);

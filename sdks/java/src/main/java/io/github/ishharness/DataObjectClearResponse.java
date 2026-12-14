@@ -24,6 +24,15 @@ public record DataObjectClearResponse(Boolean cleared, Map<String, JsonNode> ext
     this(cleared, Map.of());
   }
 
+  /**
+   * A copy of this DataObjectClearResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataObjectClearResponse withExtra(Map<String, JsonNode> value) {
+    return new DataObjectClearResponse(this.cleared, value);
+  }
+
   static JsonNode encode(DataObjectClearResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "cleared", value.cleared(), Json::bool);

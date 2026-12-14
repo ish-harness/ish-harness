@@ -23,6 +23,24 @@ public record EnvVerifyRequest(Optional<String> baseDir, Optional<Map<String, Js
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EnvVerifyRequest with baseDir set. Directory the hashed files are relative to.
+   * @param value the new baseDir
+   * @return the copy
+   */
+  public EnvVerifyRequest withBaseDir(String value) {
+    return new EnvVerifyRequest(Optional.ofNullable(value), this.fileHashes);
+  }
+
+  /**
+   * A copy of this EnvVerifyRequest with fileHashes set. Map of relative path to expected sha256 hex digest; non-string values are ignored.
+   * @param value the new fileHashes
+   * @return the copy
+   */
+  public EnvVerifyRequest withFileHashes(Map<String, JsonNode> value) {
+    return new EnvVerifyRequest(this.baseDir, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EnvVerifyRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "base_dir", value.baseDir(), Json::str);

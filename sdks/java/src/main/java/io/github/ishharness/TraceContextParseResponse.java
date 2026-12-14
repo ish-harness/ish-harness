@@ -21,6 +21,15 @@ public record TraceContextParseResponse(TraceContextParseResponseTraceparent tra
     this(traceparent, Optional.empty());
   }
 
+  /**
+   * A copy of this TraceContextParseResponse with tracestate set.
+   * @param value the new tracestate
+   * @return the copy
+   */
+  public TraceContextParseResponse withTracestate(String value) {
+    return new TraceContextParseResponse(this.traceparent, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(TraceContextParseResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "traceparent", value.traceparent(), TraceContextParseResponseTraceparent::encode);

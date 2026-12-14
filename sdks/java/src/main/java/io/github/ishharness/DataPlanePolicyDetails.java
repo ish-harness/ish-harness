@@ -26,6 +26,33 @@ public record DataPlanePolicyDetails(Optional<String> kind, Optional<String> res
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DataPlanePolicyDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public DataPlanePolicyDetails withKind(String value) {
+    return new DataPlanePolicyDetails(Optional.ofNullable(value), this.resolution, this.message);
+  }
+
+  /**
+   * A copy of this DataPlanePolicyDetails with resolution set. The `resolution` detail.
+   * @param value the new resolution
+   * @return the copy
+   */
+  public DataPlanePolicyDetails withResolution(String value) {
+    return new DataPlanePolicyDetails(this.kind, Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this DataPlanePolicyDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public DataPlanePolicyDetails withMessage(String value) {
+    return new DataPlanePolicyDetails(this.kind, this.resolution, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DataPlanePolicyDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

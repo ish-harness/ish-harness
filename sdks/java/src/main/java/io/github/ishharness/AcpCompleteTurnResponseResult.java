@@ -26,6 +26,24 @@ public record AcpCompleteTurnResponseResult(JsonNode response, Optional<String> 
     this(response, Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AcpCompleteTurnResponseResult with sessionId set.
+   * @param value the new sessionId
+   * @return the copy
+   */
+  public AcpCompleteTurnResponseResult withSessionId(String value) {
+    return new AcpCompleteTurnResponseResult(this.response, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AcpCompleteTurnResponseResult with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AcpCompleteTurnResponseResult withExtra(Map<String, JsonNode> value) {
+    return new AcpCompleteTurnResponseResult(this.response, this.sessionId, value);
+  }
+
   static JsonNode encode(AcpCompleteTurnResponseResult value) {
     ObjectNode object = Json.object();
     Json.put(object, "response", value.response(), Json::same);

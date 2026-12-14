@@ -23,6 +23,15 @@ public record SkillsSearchResponseRecordsItem(String name, String description, S
     this(name, description, content, Optional.empty());
   }
 
+  /**
+   * A copy of this SkillsSearchResponseRecordsItem with directory set.
+   * @param value the new directory
+   * @return the copy
+   */
+  public SkillsSearchResponseRecordsItem withDirectory(String value) {
+    return new SkillsSearchResponseRecordsItem(this.name, this.description, this.content, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SkillsSearchResponseRecordsItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "name", value.name(), Json::str);

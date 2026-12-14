@@ -24,6 +24,15 @@ public record AsyncJobsCompleteClaimedResponse(Map<String, JsonNode> job, Map<St
     this(job, Map.of());
   }
 
+  /**
+   * A copy of this AsyncJobsCompleteClaimedResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AsyncJobsCompleteClaimedResponse withExtra(Map<String, JsonNode> value) {
+    return new AsyncJobsCompleteClaimedResponse(this.job, value);
+  }
+
   static JsonNode encode(AsyncJobsCompleteClaimedResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "job", value.job(), Json.mapOf(Json::same));

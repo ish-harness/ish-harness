@@ -26,6 +26,33 @@ public record CheckpointDetails(Optional<String> kind, Optional<String> reason, 
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this CheckpointDetails with kind set. The `kind` detail.
+   * @param value the new kind
+   * @return the copy
+   */
+  public CheckpointDetails withKind(String value) {
+    return new CheckpointDetails(Optional.ofNullable(value), this.reason, this.message);
+  }
+
+  /**
+   * A copy of this CheckpointDetails with reason set. The `reason` detail.
+   * @param value the new reason
+   * @return the copy
+   */
+  public CheckpointDetails withReason(String value) {
+    return new CheckpointDetails(this.kind, Optional.ofNullable(value), this.message);
+  }
+
+  /**
+   * A copy of this CheckpointDetails with message set. The `message` detail.
+   * @param value the new message
+   * @return the copy
+   */
+  public CheckpointDetails withMessage(String value) {
+    return new CheckpointDetails(this.kind, this.reason, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(CheckpointDetails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), Json::str);

@@ -26,6 +26,15 @@ public record SkillsBindToolResponseTool(String requiresSkill, String skillCatal
     this(requiresSkill, skillCatalogHandle, Map.of());
   }
 
+  /**
+   * A copy of this SkillsBindToolResponseTool with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public SkillsBindToolResponseTool withExtra(Map<String, JsonNode> value) {
+    return new SkillsBindToolResponseTool(this.requiresSkill, this.skillCatalogHandle, value);
+  }
+
   static JsonNode encode(SkillsBindToolResponseTool value) {
     ObjectNode object = Json.object();
     Json.put(object, "requires_skill", value.requiresSkill(), Json::str);

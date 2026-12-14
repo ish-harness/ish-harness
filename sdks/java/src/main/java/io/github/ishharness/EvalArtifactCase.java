@@ -24,6 +24,51 @@ public record EvalArtifactCase(Optional<String> id, Optional<String> input, Opti
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalArtifactCase with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public EvalArtifactCase withId(String value) {
+    return new EvalArtifactCase(Optional.ofNullable(value), this.input, this.observed, this.expected, this.tags);
+  }
+
+  /**
+   * A copy of this EvalArtifactCase with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public EvalArtifactCase withInput(String value) {
+    return new EvalArtifactCase(this.id, Optional.ofNullable(value), this.observed, this.expected, this.tags);
+  }
+
+  /**
+   * A copy of this EvalArtifactCase with observed set.
+   * @param value the new observed
+   * @return the copy
+   */
+  public EvalArtifactCase withObserved(Map<String, JsonNode> value) {
+    return new EvalArtifactCase(this.id, this.input, Optional.ofNullable(value), this.expected, this.tags);
+  }
+
+  /**
+   * A copy of this EvalArtifactCase with expected set.
+   * @param value the new expected
+   * @return the copy
+   */
+  public EvalArtifactCase withExpected(Map<String, JsonNode> value) {
+    return new EvalArtifactCase(this.id, this.input, this.observed, Optional.ofNullable(value), this.tags);
+  }
+
+  /**
+   * A copy of this EvalArtifactCase with tags set.
+   * @param value the new tags
+   * @return the copy
+   */
+  public EvalArtifactCase withTags(List<String> value) {
+    return new EvalArtifactCase(this.id, this.input, this.observed, this.expected, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalArtifactCase value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

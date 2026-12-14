@@ -31,6 +31,96 @@ public record AgentRunRequestSubagentsItem(Optional<String> name, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withName(String value) {
+    return new AgentRunRequestSubagentsItem(Optional.ofNullable(value), this.description, this.instructions, this.model, this.tools, this.maxTurns, this.maxDepth, this.passByReference, this.returnDirect, this.subagents);
+  }
+
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with description set.
+   * @param value the new description
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withDescription(String value) {
+    return new AgentRunRequestSubagentsItem(this.name, Optional.ofNullable(value), this.instructions, this.model, this.tools, this.maxTurns, this.maxDepth, this.passByReference, this.returnDirect, this.subagents);
+  }
+
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with instructions set.
+   * @param value the new instructions
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withInstructions(String value) {
+    return new AgentRunRequestSubagentsItem(this.name, this.description, Optional.ofNullable(value), this.model, this.tools, this.maxTurns, this.maxDepth, this.passByReference, this.returnDirect, this.subagents);
+  }
+
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with model set. Optional child provider/model configuration; omitted children inherit the parent model.
+   * @param value the new model
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withModel(Map<String, JsonNode> value) {
+    return new AgentRunRequestSubagentsItem(this.name, this.description, this.instructions, Optional.ofNullable(value), this.tools, this.maxTurns, this.maxDepth, this.passByReference, this.returnDirect, this.subagents);
+  }
+
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with tools set.
+   * @param value the new tools
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withTools(List<String> value) {
+    return new AgentRunRequestSubagentsItem(this.name, this.description, this.instructions, this.model, Optional.ofNullable(value), this.maxTurns, this.maxDepth, this.passByReference, this.returnDirect, this.subagents);
+  }
+
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with maxTurns set.
+   * @param value the new maxTurns
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withMaxTurns(Long value) {
+    return new AgentRunRequestSubagentsItem(this.name, this.description, this.instructions, this.model, this.tools, Optional.ofNullable(value), this.maxDepth, this.passByReference, this.returnDirect, this.subagents);
+  }
+
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with maxDepth set.
+   * @param value the new maxDepth
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withMaxDepth(Long value) {
+    return new AgentRunRequestSubagentsItem(this.name, this.description, this.instructions, this.model, this.tools, this.maxTurns, Optional.ofNullable(value), this.passByReference, this.returnDirect, this.subagents);
+  }
+
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with passByReference set.
+   * @param value the new passByReference
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withPassByReference(Boolean value) {
+    return new AgentRunRequestSubagentsItem(this.name, this.description, this.instructions, this.model, this.tools, this.maxTurns, this.maxDepth, Optional.ofNullable(value), this.returnDirect, this.subagents);
+  }
+
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with returnDirect set. Return this child result directly when it is the only configured child.
+   * @param value the new returnDirect
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withReturnDirect(Boolean value) {
+    return new AgentRunRequestSubagentsItem(this.name, this.description, this.instructions, this.model, this.tools, this.maxTurns, this.maxDepth, this.passByReference, Optional.ofNullable(value), this.subagents);
+  }
+
+  /**
+   * A copy of this AgentRunRequestSubagentsItem with subagents set.
+   * @param value the new subagents
+   * @return the copy
+   */
+  public AgentRunRequestSubagentsItem withSubagents(List<Map<String, JsonNode>> value) {
+    return new AgentRunRequestSubagentsItem(this.name, this.description, this.instructions, this.model, this.tools, this.maxTurns, this.maxDepth, this.passByReference, this.returnDirect, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRunRequestSubagentsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

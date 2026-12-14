@@ -22,6 +22,33 @@ public record DocumentIndexSearchRequest(Optional<String> handle, Optional<Strin
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this DocumentIndexSearchRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DocumentIndexSearchRequest withHandle(String value) {
+    return new DocumentIndexSearchRequest(Optional.ofNullable(value), this.query, this.limit);
+  }
+
+  /**
+   * A copy of this DocumentIndexSearchRequest with query set.
+   * @param value the new query
+   * @return the copy
+   */
+  public DocumentIndexSearchRequest withQuery(String value) {
+    return new DocumentIndexSearchRequest(this.handle, Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this DocumentIndexSearchRequest with limit set.
+   * @param value the new limit
+   * @return the copy
+   */
+  public DocumentIndexSearchRequest withLimit(Long value) {
+    return new DocumentIndexSearchRequest(this.handle, this.query, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(DocumentIndexSearchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

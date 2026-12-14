@@ -24,6 +24,15 @@ public record GuardrailCreateResponse(String handle, Map<String, JsonNode> extra
     this(handle, Map.of());
   }
 
+  /**
+   * A copy of this GuardrailCreateResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public GuardrailCreateResponse withExtra(Map<String, JsonNode> value) {
+    return new GuardrailCreateResponse(this.handle, value);
+  }
+
   static JsonNode encode(GuardrailCreateResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "handle", value.handle(), Json::str);

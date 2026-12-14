@@ -31,6 +31,78 @@ public record AbiSchemaResponse(String abiVersion, Optional<String> operation, O
     this(abiVersion, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AbiSchemaResponse with operation set.
+   * @param value the new operation
+   * @return the copy
+   */
+  public AbiSchemaResponse withOperation(String value) {
+    return new AbiSchemaResponse(this.abiVersion, Optional.ofNullable(value), this.schema, this.schemaDialect, this.coverage, this.enforcement, this.coveredOperationCount, this.operations, this.extra);
+  }
+
+  /**
+   * A copy of this AbiSchemaResponse with schema set.
+   * @param value the new schema
+   * @return the copy
+   */
+  public AbiSchemaResponse withSchema(Map<String, JsonNode> value) {
+    return new AbiSchemaResponse(this.abiVersion, this.operation, Optional.ofNullable(value), this.schemaDialect, this.coverage, this.enforcement, this.coveredOperationCount, this.operations, this.extra);
+  }
+
+  /**
+   * A copy of this AbiSchemaResponse with schemaDialect set.
+   * @param value the new schemaDialect
+   * @return the copy
+   */
+  public AbiSchemaResponse withSchemaDialect(String value) {
+    return new AbiSchemaResponse(this.abiVersion, this.operation, this.schema, Optional.ofNullable(value), this.coverage, this.enforcement, this.coveredOperationCount, this.operations, this.extra);
+  }
+
+  /**
+   * A copy of this AbiSchemaResponse with coverage set.
+   * @param value the new coverage
+   * @return the copy
+   */
+  public AbiSchemaResponse withCoverage(String value) {
+    return new AbiSchemaResponse(this.abiVersion, this.operation, this.schema, this.schemaDialect, Optional.ofNullable(value), this.enforcement, this.coveredOperationCount, this.operations, this.extra);
+  }
+
+  /**
+   * A copy of this AbiSchemaResponse with enforcement set.
+   * @param value the new enforcement
+   * @return the copy
+   */
+  public AbiSchemaResponse withEnforcement(String value) {
+    return new AbiSchemaResponse(this.abiVersion, this.operation, this.schema, this.schemaDialect, this.coverage, Optional.ofNullable(value), this.coveredOperationCount, this.operations, this.extra);
+  }
+
+  /**
+   * A copy of this AbiSchemaResponse with coveredOperationCount set.
+   * @param value the new coveredOperationCount
+   * @return the copy
+   */
+  public AbiSchemaResponse withCoveredOperationCount(Long value) {
+    return new AbiSchemaResponse(this.abiVersion, this.operation, this.schema, this.schemaDialect, this.coverage, this.enforcement, Optional.ofNullable(value), this.operations, this.extra);
+  }
+
+  /**
+   * A copy of this AbiSchemaResponse with operations set.
+   * @param value the new operations
+   * @return the copy
+   */
+  public AbiSchemaResponse withOperations(Map<String, JsonNode> value) {
+    return new AbiSchemaResponse(this.abiVersion, this.operation, this.schema, this.schemaDialect, this.coverage, this.enforcement, this.coveredOperationCount, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AbiSchemaResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AbiSchemaResponse withExtra(Map<String, JsonNode> value) {
+    return new AbiSchemaResponse(this.abiVersion, this.operation, this.schema, this.schemaDialect, this.coverage, this.enforcement, this.coveredOperationCount, this.operations, value);
+  }
+
   static JsonNode encode(AbiSchemaResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "abi_version", value.abiVersion(), Json::str);

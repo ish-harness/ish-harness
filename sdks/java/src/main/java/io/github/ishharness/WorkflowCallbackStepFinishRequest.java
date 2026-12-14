@@ -28,6 +28,87 @@ public record WorkflowCallbackStepFinishRequest(Optional<String> handle, Optiona
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowCallbackStepFinishRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishRequest withHandle(String value) {
+    return new WorkflowCallbackStepFinishRequest(Optional.ofNullable(value), this.workflowId, this.stepName, this.stepKey, this.input, this.status, this.output, this.error, this.durationMs);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepFinishRequest with workflowId set.
+   * @param value the new workflowId
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishRequest withWorkflowId(String value) {
+    return new WorkflowCallbackStepFinishRequest(this.handle, Optional.ofNullable(value), this.stepName, this.stepKey, this.input, this.status, this.output, this.error, this.durationMs);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepFinishRequest with stepName set.
+   * @param value the new stepName
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishRequest withStepName(String value) {
+    return new WorkflowCallbackStepFinishRequest(this.handle, this.workflowId, Optional.ofNullable(value), this.stepKey, this.input, this.status, this.output, this.error, this.durationMs);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepFinishRequest with stepKey set.
+   * @param value the new stepKey
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishRequest withStepKey(String value) {
+    return new WorkflowCallbackStepFinishRequest(this.handle, this.workflowId, this.stepName, Optional.ofNullable(value), this.input, this.status, this.output, this.error, this.durationMs);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepFinishRequest with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishRequest withInput(JsonNode value) {
+    return new WorkflowCallbackStepFinishRequest(this.handle, this.workflowId, this.stepName, this.stepKey, Optional.ofNullable(value), this.status, this.output, this.error, this.durationMs);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepFinishRequest with status set.
+   * @param value the new status
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishRequest withStatus(JsonNode value) {
+    return new WorkflowCallbackStepFinishRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.input, Optional.ofNullable(value), this.output, this.error, this.durationMs);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepFinishRequest with output set.
+   * @param value the new output
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishRequest withOutput(JsonNode value) {
+    return new WorkflowCallbackStepFinishRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.input, this.status, Optional.ofNullable(value), this.error, this.durationMs);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepFinishRequest with error set.
+   * @param value the new error
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishRequest withError(String value) {
+    return new WorkflowCallbackStepFinishRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.input, this.status, this.output, Optional.ofNullable(value), this.durationMs);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepFinishRequest with durationMs set.
+   * @param value the new durationMs
+   * @return the copy
+   */
+  public WorkflowCallbackStepFinishRequest withDurationMs(Double value) {
+    return new WorkflowCallbackStepFinishRequest(this.handle, this.workflowId, this.stepName, this.stepKey, this.input, this.status, this.output, this.error, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowCallbackStepFinishRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

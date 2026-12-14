@@ -39,6 +39,141 @@ public record EvalAssertRequest(Optional<String> content, Optional<Long> turns, 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalAssertRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public EvalAssertRequest withContent(String value) {
+    return new EvalAssertRequest(Optional.ofNullable(value), this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with turns set.
+   * @param value the new turns
+   * @return the copy
+   */
+  public EvalAssertRequest withTurns(Long value) {
+    return new EvalAssertRequest(this.content, Optional.ofNullable(value), this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with totalTokens set.
+   * @param value the new totalTokens
+   * @return the copy
+   */
+  public EvalAssertRequest withTotalTokens(Long value) {
+    return new EvalAssertRequest(this.content, this.turns, Optional.ofNullable(value), this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with toolsCalled set.
+   * @param value the new toolsCalled
+   * @return the copy
+   */
+  public EvalAssertRequest withToolsCalled(List<String> value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, Optional.ofNullable(value), this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with expectedTools set.
+   * @param value the new expectedTools
+   * @return the copy
+   */
+  public EvalAssertRequest withExpectedTools(List<String> value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, Optional.ofNullable(value), this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with expectedToolSequence set. Exact ordered sequence of tool calls expected in the run.
+   * @param value the new expectedToolSequence
+   * @return the copy
+   */
+  public EvalAssertRequest withExpectedToolSequence(List<String> value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, Optional.ofNullable(value), this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with expectedToolCalls set.
+   * @param value the new expectedToolCalls
+   * @return the copy
+   */
+  public EvalAssertRequest withExpectedToolCalls(List<EvalAssertRequestExpectedToolCallsItem> value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, Optional.ofNullable(value), this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with observedToolCalls set.
+   * @param value the new observedToolCalls
+   * @return the copy
+   */
+  public EvalAssertRequest withObservedToolCalls(List<EvalAssertRequestObservedToolCallsItem> value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, Optional.ofNullable(value), this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with forbiddenTools set.
+   * @param value the new forbiddenTools
+   * @return the copy
+   */
+  public EvalAssertRequest withForbiddenTools(List<String> value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, Optional.ofNullable(value), this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with expectedOutputContains set.
+   * @param value the new expectedOutputContains
+   * @return the copy
+   */
+  public EvalAssertRequest withExpectedOutputContains(String value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, Optional.ofNullable(value), this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with expectedRegex set.
+   * @param value the new expectedRegex
+   * @return the copy
+   */
+  public EvalAssertRequest withExpectedRegex(String value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, Optional.ofNullable(value), this.expectedOutputSchema, this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with expectedOutputSchema set. JSON Schema subset checked against the output parsed as JSON.
+   * @param value the new expectedOutputSchema
+   * @return the copy
+   */
+  public EvalAssertRequest withExpectedOutputSchema(Map<String, JsonNode> value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, Optional.ofNullable(value), this.maxTurns, this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with maxTurns set.
+   * @param value the new maxTurns
+   * @return the copy
+   */
+  public EvalAssertRequest withMaxTurns(Long value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, Optional.ofNullable(value), this.maxTokens, this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with maxTokens set.
+   * @param value the new maxTokens
+   * @return the copy
+   */
+  public EvalAssertRequest withMaxTokens(Long value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalAssertRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalAssertRequest withExtra(Map<String, JsonNode> value) {
+    return new EvalAssertRequest(this.content, this.turns, this.totalTokens, this.toolsCalled, this.expectedTools, this.expectedToolSequence, this.expectedToolCalls, this.observedToolCalls, this.forbiddenTools, this.expectedOutputContains, this.expectedRegex, this.expectedOutputSchema, this.maxTurns, this.maxTokens, value);
+  }
+
   static JsonNode encode(EvalAssertRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "content", value.content(), Json::str);

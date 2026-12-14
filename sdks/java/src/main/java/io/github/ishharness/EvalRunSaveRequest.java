@@ -23,6 +23,42 @@ public record EvalRunSaveRequest(Optional<String> handle, Optional<String> runId
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalRunSaveRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EvalRunSaveRequest withHandle(String value) {
+    return new EvalRunSaveRequest(Optional.ofNullable(value), this.runId, this.artifactJson, this.createdAt);
+  }
+
+  /**
+   * A copy of this EvalRunSaveRequest with runId set.
+   * @param value the new runId
+   * @return the copy
+   */
+  public EvalRunSaveRequest withRunId(String value) {
+    return new EvalRunSaveRequest(this.handle, Optional.ofNullable(value), this.artifactJson, this.createdAt);
+  }
+
+  /**
+   * A copy of this EvalRunSaveRequest with artifactJson set.
+   * @param value the new artifactJson
+   * @return the copy
+   */
+  public EvalRunSaveRequest withArtifactJson(String value) {
+    return new EvalRunSaveRequest(this.handle, this.runId, Optional.ofNullable(value), this.createdAt);
+  }
+
+  /**
+   * A copy of this EvalRunSaveRequest with createdAt set.
+   * @param value the new createdAt
+   * @return the copy
+   */
+  public EvalRunSaveRequest withCreatedAt(Double value) {
+    return new EvalRunSaveRequest(this.handle, this.runId, this.artifactJson, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalRunSaveRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

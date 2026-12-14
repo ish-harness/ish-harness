@@ -22,6 +22,24 @@ public record SandboxLsRequest(Optional<String> handle, Optional<String> path) {
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this SandboxLsRequest with handle set. Sandbox handle from sandbox.create
+   * @param value the new handle
+   * @return the copy
+   */
+  public SandboxLsRequest withHandle(String value) {
+    return new SandboxLsRequest(Optional.ofNullable(value), this.path);
+  }
+
+  /**
+   * A copy of this SandboxLsRequest with path set.
+   * @param value the new path
+   * @return the copy
+   */
+  public SandboxLsRequest withPath(String value) {
+    return new SandboxLsRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(SandboxLsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

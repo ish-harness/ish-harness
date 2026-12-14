@@ -23,6 +23,24 @@ public record AgentStreamAdvanceRequest(Optional<String> stream, Optional<Boolea
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentStreamAdvanceRequest with stream set.
+   * @param value the new stream
+   * @return the copy
+   */
+  public AgentStreamAdvanceRequest withStream(String value) {
+    return new AgentStreamAdvanceRequest(Optional.ofNullable(value), this.demanded);
+  }
+
+  /**
+   * A copy of this AgentStreamAdvanceRequest with demanded set. Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.
+   * @param value the new demanded
+   * @return the copy
+   */
+  public AgentStreamAdvanceRequest withDemanded(Boolean value) {
+    return new AgentStreamAdvanceRequest(this.stream, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentStreamAdvanceRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "stream", value.stream(), Json::str);

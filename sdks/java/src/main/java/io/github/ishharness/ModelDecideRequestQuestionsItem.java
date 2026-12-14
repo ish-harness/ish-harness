@@ -26,6 +26,51 @@ public record ModelDecideRequestQuestionsItem(Optional<ModelDecideRequestQuestio
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ModelDecideRequestQuestionsItem with type set.
+   * @param value the new type
+   * @return the copy
+   */
+  public ModelDecideRequestQuestionsItem withType(ModelDecideRequestQuestionsItemType value) {
+    return new ModelDecideRequestQuestionsItem(Optional.ofNullable(value), this.name, this.instructions, this.choices, this.levels);
+  }
+
+  /**
+   * A copy of this ModelDecideRequestQuestionsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ModelDecideRequestQuestionsItem withName(String value) {
+    return new ModelDecideRequestQuestionsItem(this.type, Optional.ofNullable(value), this.instructions, this.choices, this.levels);
+  }
+
+  /**
+   * A copy of this ModelDecideRequestQuestionsItem with instructions set.
+   * @param value the new instructions
+   * @return the copy
+   */
+  public ModelDecideRequestQuestionsItem withInstructions(String value) {
+    return new ModelDecideRequestQuestionsItem(this.type, this.name, Optional.ofNullable(value), this.choices, this.levels);
+  }
+
+  /**
+   * A copy of this ModelDecideRequestQuestionsItem with choices set. Required for type=choice.
+   * @param value the new choices
+   * @return the copy
+   */
+  public ModelDecideRequestQuestionsItem withChoices(List<String> value) {
+    return new ModelDecideRequestQuestionsItem(this.type, this.name, this.instructions, Optional.ofNullable(value), this.levels);
+  }
+
+  /**
+   * A copy of this ModelDecideRequestQuestionsItem with levels set. Required for type=score.
+   * @param value the new levels
+   * @return the copy
+   */
+  public ModelDecideRequestQuestionsItem withLevels(List<String> value) {
+    return new ModelDecideRequestQuestionsItem(this.type, this.name, this.instructions, this.choices, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ModelDecideRequestQuestionsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "type", value.type(), ModelDecideRequestQuestionsItemType::encode);

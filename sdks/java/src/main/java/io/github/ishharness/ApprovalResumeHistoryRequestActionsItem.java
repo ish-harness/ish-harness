@@ -25,6 +25,33 @@ public record ApprovalResumeHistoryRequestActionsItem(Optional<String> id, Optio
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ApprovalResumeHistoryRequestActionsItem with id set.
+   * @param value the new id
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequestActionsItem withId(String value) {
+    return new ApprovalResumeHistoryRequestActionsItem(Optional.ofNullable(value), this.name, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeHistoryRequestActionsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequestActionsItem withName(String value) {
+    return new ApprovalResumeHistoryRequestActionsItem(this.id, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalResumeHistoryRequestActionsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ApprovalResumeHistoryRequestActionsItem withExtra(Map<String, JsonNode> value) {
+    return new ApprovalResumeHistoryRequestActionsItem(this.id, this.name, value);
+  }
+
   static JsonNode encode(ApprovalResumeHistoryRequestActionsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "id", value.id(), Json::str);

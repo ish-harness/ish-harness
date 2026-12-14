@@ -20,6 +20,15 @@ public record OutputExtractStructuredJsonRequest(Optional<String> content) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this OutputExtractStructuredJsonRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public OutputExtractStructuredJsonRequest withContent(String value) {
+    return new OutputExtractStructuredJsonRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(OutputExtractStructuredJsonRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "content", value.content(), Json::str);

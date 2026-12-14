@@ -24,6 +24,24 @@ public record EventsDurableMailboxPopResponse(Optional<Map<String, JsonNode>> me
     this(Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EventsDurableMailboxPopResponse with message set.
+   * @param value the new message
+   * @return the copy
+   */
+  public EventsDurableMailboxPopResponse withMessage(Map<String, JsonNode> value) {
+    return new EventsDurableMailboxPopResponse(Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EventsDurableMailboxPopResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EventsDurableMailboxPopResponse withExtra(Map<String, JsonNode> value) {
+    return new EventsDurableMailboxPopResponse(this.message, value);
+  }
+
   static JsonNode encode(EventsDurableMailboxPopResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "message", value.message(), Json.mapOf(Json::same));

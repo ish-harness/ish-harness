@@ -24,6 +24,24 @@ public record HostOptionsValidateRequest(Optional<HostOptionsValidateRequestKind
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this HostOptionsValidateRequest with kind set. The primitive the options are for.
+   * @param value the new kind
+   * @return the copy
+   */
+  public HostOptionsValidateRequest withKind(HostOptionsValidateRequestKind value) {
+    return new HostOptionsValidateRequest(Optional.ofNullable(value), this.options);
+  }
+
+  /**
+   * A copy of this HostOptionsValidateRequest with options set. The option names the host was given.
+   * @param value the new options
+   * @return the copy
+   */
+  public HostOptionsValidateRequest withOptions(List<String> value) {
+    return new HostOptionsValidateRequest(this.kind, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(HostOptionsValidateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "kind", value.kind(), HostOptionsValidateRequestKind::encode);

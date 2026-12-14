@@ -23,6 +23,42 @@ public record AgentRunRequestGuardrails(Optional<List<AgentRunRequestGuardrailsI
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AgentRunRequestGuardrails with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public AgentRunRequestGuardrails withInput(List<AgentRunRequestGuardrailsInputItem> value) {
+    return new AgentRunRequestGuardrails(Optional.ofNullable(value), this.toolInput, this.toolOutput, this.output);
+  }
+
+  /**
+   * A copy of this AgentRunRequestGuardrails with toolInput set.
+   * @param value the new toolInput
+   * @return the copy
+   */
+  public AgentRunRequestGuardrails withToolInput(List<AgentRunRequestGuardrailsToolInputItem> value) {
+    return new AgentRunRequestGuardrails(this.input, Optional.ofNullable(value), this.toolOutput, this.output);
+  }
+
+  /**
+   * A copy of this AgentRunRequestGuardrails with toolOutput set.
+   * @param value the new toolOutput
+   * @return the copy
+   */
+  public AgentRunRequestGuardrails withToolOutput(List<AgentRunRequestGuardrailsToolOutputItem> value) {
+    return new AgentRunRequestGuardrails(this.input, this.toolInput, Optional.ofNullable(value), this.output);
+  }
+
+  /**
+   * A copy of this AgentRunRequestGuardrails with output set.
+   * @param value the new output
+   * @return the copy
+   */
+  public AgentRunRequestGuardrails withOutput(List<AgentRunRequestGuardrailsOutputItem> value) {
+    return new AgentRunRequestGuardrails(this.input, this.toolInput, this.toolOutput, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AgentRunRequestGuardrails value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "input", value.input(), Json.listOf(AgentRunRequestGuardrailsInputItem::encode));

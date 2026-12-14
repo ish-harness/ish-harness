@@ -26,6 +26,42 @@ public record ApprovalSnapshotPrepareRequest(Optional<String> snapshotId, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this ApprovalSnapshotPrepareRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalSnapshotPrepareRequest withSnapshotId(String value) {
+    return new ApprovalSnapshotPrepareRequest(Optional.ofNullable(value), this.action, this.history, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalSnapshotPrepareRequest with action set.
+   * @param value the new action
+   * @return the copy
+   */
+  public ApprovalSnapshotPrepareRequest withAction(Map<String, JsonNode> value) {
+    return new ApprovalSnapshotPrepareRequest(this.snapshotId, Optional.ofNullable(value), this.history, this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalSnapshotPrepareRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public ApprovalSnapshotPrepareRequest withHistory(List<Map<String, JsonNode>> value) {
+    return new ApprovalSnapshotPrepareRequest(this.snapshotId, this.action, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this ApprovalSnapshotPrepareRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ApprovalSnapshotPrepareRequest withExtra(Map<String, JsonNode> value) {
+    return new ApprovalSnapshotPrepareRequest(this.snapshotId, this.action, this.history, value);
+  }
+
   static JsonNode encode(ApprovalSnapshotPrepareRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "snapshot_id", value.snapshotId(), Json::str);

@@ -23,6 +23,42 @@ public record ContextReadBytesRequest(Optional<String> handle, Optional<String> 
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextReadBytesRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextReadBytesRequest withHandle(String value) {
+    return new ContextReadBytesRequest(Optional.ofNullable(value), this.key, this.offset, this.limit);
+  }
+
+  /**
+   * A copy of this ContextReadBytesRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextReadBytesRequest withKey(String value) {
+    return new ContextReadBytesRequest(this.handle, Optional.ofNullable(value), this.offset, this.limit);
+  }
+
+  /**
+   * A copy of this ContextReadBytesRequest with offset set.
+   * @param value the new offset
+   * @return the copy
+   */
+  public ContextReadBytesRequest withOffset(Long value) {
+    return new ContextReadBytesRequest(this.handle, this.key, Optional.ofNullable(value), this.limit);
+  }
+
+  /**
+   * A copy of this ContextReadBytesRequest with limit set.
+   * @param value the new limit
+   * @return the copy
+   */
+  public ContextReadBytesRequest withLimit(Long value) {
+    return new ContextReadBytesRequest(this.handle, this.key, this.offset, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextReadBytesRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

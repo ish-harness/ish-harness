@@ -22,6 +22,33 @@ public record EvalRunClaimRequest(Optional<String> handle, Optional<String> runI
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this EvalRunClaimRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public EvalRunClaimRequest withHandle(String value) {
+    return new EvalRunClaimRequest(Optional.ofNullable(value), this.runId, this.claimedAt);
+  }
+
+  /**
+   * A copy of this EvalRunClaimRequest with runId set.
+   * @param value the new runId
+   * @return the copy
+   */
+  public EvalRunClaimRequest withRunId(String value) {
+    return new EvalRunClaimRequest(this.handle, Optional.ofNullable(value), this.claimedAt);
+  }
+
+  /**
+   * A copy of this EvalRunClaimRequest with claimedAt set.
+   * @param value the new claimedAt
+   * @return the copy
+   */
+  public EvalRunClaimRequest withClaimedAt(Double value) {
+    return new EvalRunClaimRequest(this.handle, this.runId, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(EvalRunClaimRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

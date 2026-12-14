@@ -20,6 +20,15 @@ public record ContextGetResponse(Optional<ContextEntry> entry) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this ContextGetResponse with entry set.
+   * @param value the new entry
+   * @return the copy
+   */
+  public ContextGetResponse withEntry(ContextEntry value) {
+    return new ContextGetResponse(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextGetResponse value) {
     ObjectNode object = Json.object();
     Json.putNullable(object, "entry", value.entry(), ContextEntry::encode);

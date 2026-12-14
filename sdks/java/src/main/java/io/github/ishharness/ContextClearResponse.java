@@ -24,6 +24,15 @@ public record ContextClearResponse(JsonNode cleared, Map<String, JsonNode> extra
     this(cleared, Map.of());
   }
 
+  /**
+   * A copy of this ContextClearResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public ContextClearResponse withExtra(Map<String, JsonNode> value) {
+    return new ContextClearResponse(this.cleared, value);
+  }
+
   static JsonNode encode(ContextClearResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "cleared", value.cleared(), Json::same);

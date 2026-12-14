@@ -25,6 +25,33 @@ public record AgentRunRequestApprovedActionsItem(Optional<String> name, Optional
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this AgentRunRequestApprovedActionsItem with name set.
+   * @param value the new name
+   * @return the copy
+   */
+  public AgentRunRequestApprovedActionsItem withName(String value) {
+    return new AgentRunRequestApprovedActionsItem(Optional.ofNullable(value), this.arguments, this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestApprovedActionsItem with arguments set.
+   * @param value the new arguments
+   * @return the copy
+   */
+  public AgentRunRequestApprovedActionsItem withArguments(Map<String, JsonNode> value) {
+    return new AgentRunRequestApprovedActionsItem(this.name, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this AgentRunRequestApprovedActionsItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public AgentRunRequestApprovedActionsItem withExtra(Map<String, JsonNode> value) {
+    return new AgentRunRequestApprovedActionsItem(this.name, this.arguments, value);
+  }
+
   static JsonNode encode(AgentRunRequestApprovedActionsItem value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "name", value.name(), Json::str);

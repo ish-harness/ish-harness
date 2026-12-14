@@ -24,6 +24,33 @@ public record WorkflowGraphSetReducerRequest(Optional<String> handle, Optional<S
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphSetReducerRequest with handle set. workflow_graph handle of workflow.graph.create.
+   * @param value the new handle
+   * @return the copy
+   */
+  public WorkflowGraphSetReducerRequest withHandle(String value) {
+    return new WorkflowGraphSetReducerRequest(Optional.ofNullable(value), this.field, this.reducer);
+  }
+
+  /**
+   * A copy of this WorkflowGraphSetReducerRequest with field set. The state field.
+   * @param value the new field
+   * @return the copy
+   */
+  public WorkflowGraphSetReducerRequest withField(String value) {
+    return new WorkflowGraphSetReducerRequest(this.handle, Optional.ofNullable(value), this.reducer);
+  }
+
+  /**
+   * A copy of this WorkflowGraphSetReducerRequest with reducer set.
+   * @param value the new reducer
+   * @return the copy
+   */
+  public WorkflowGraphSetReducerRequest withReducer(WorkflowGraphSetReducerRequestReducer value) {
+    return new WorkflowGraphSetReducerRequest(this.handle, this.field, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphSetReducerRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

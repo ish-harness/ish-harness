@@ -23,6 +23,33 @@ public record WorkflowGraphCreateRequest(Optional<String> entry, Optional<Long> 
     this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowGraphCreateRequest with entry set. The entry node id.
+   * @param value the new entry
+   * @return the copy
+   */
+  public WorkflowGraphCreateRequest withEntry(String value) {
+    return new WorkflowGraphCreateRequest(Optional.ofNullable(value), this.maxSteps, this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraphCreateRequest with maxSteps set.
+   * @param value the new maxSteps
+   * @return the copy
+   */
+  public WorkflowGraphCreateRequest withMaxSteps(Long value) {
+    return new WorkflowGraphCreateRequest(this.entry, Optional.ofNullable(value), this.compensateOnFailure);
+  }
+
+  /**
+   * A copy of this WorkflowGraphCreateRequest with compensateOnFailure set.
+   * @param value the new compensateOnFailure
+   * @return the copy
+   */
+  public WorkflowGraphCreateRequest withCompensateOnFailure(Boolean value) {
+    return new WorkflowGraphCreateRequest(this.entry, this.maxSteps, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowGraphCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "entry", value.entry(), Json::str);

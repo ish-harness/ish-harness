@@ -23,6 +23,33 @@ public record WorkflowCallbackStepPrepareResponse(JsonNode status, Optional<Json
     this(status, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this WorkflowCallbackStepPrepareResponse with input set.
+   * @param value the new input
+   * @return the copy
+   */
+  public WorkflowCallbackStepPrepareResponse withInput(JsonNode value) {
+    return new WorkflowCallbackStepPrepareResponse(this.status, Optional.ofNullable(value), this.output, this.snapshotId);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepPrepareResponse with output set.
+   * @param value the new output
+   * @return the copy
+   */
+  public WorkflowCallbackStepPrepareResponse withOutput(JsonNode value) {
+    return new WorkflowCallbackStepPrepareResponse(this.status, this.input, Optional.ofNullable(value), this.snapshotId);
+  }
+
+  /**
+   * A copy of this WorkflowCallbackStepPrepareResponse with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public WorkflowCallbackStepPrepareResponse withSnapshotId(String value) {
+    return new WorkflowCallbackStepPrepareResponse(this.status, this.input, this.output, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(WorkflowCallbackStepPrepareResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "status", value.status(), Json::same);

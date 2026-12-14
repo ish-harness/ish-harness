@@ -25,6 +25,33 @@ public record DataObjectContainsRequest(Optional<String> handle, Optional<String
     this(Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this DataObjectContainsRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public DataObjectContainsRequest withHandle(String value) {
+    return new DataObjectContainsRequest(Optional.ofNullable(value), this.reference, this.extra);
+  }
+
+  /**
+   * A copy of this DataObjectContainsRequest with reference set.
+   * @param value the new reference
+   * @return the copy
+   */
+  public DataObjectContainsRequest withReference(String value) {
+    return new DataObjectContainsRequest(this.handle, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this DataObjectContainsRequest with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public DataObjectContainsRequest withExtra(Map<String, JsonNode> value) {
+    return new DataObjectContainsRequest(this.handle, this.reference, value);
+  }
+
   static JsonNode encode(DataObjectContainsRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

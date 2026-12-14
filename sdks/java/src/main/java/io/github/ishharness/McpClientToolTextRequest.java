@@ -20,6 +20,15 @@ public record McpClientToolTextRequest(Optional<JsonNode> result) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this McpClientToolTextRequest with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public McpClientToolTextRequest withResult(JsonNode value) {
+    return new McpClientToolTextRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(McpClientToolTextRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "result", value.result(), Json::same);

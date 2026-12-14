@@ -27,6 +27,33 @@ public record EvalRunFinishResponse(Boolean finished, EvalRunFinishResponseStatu
     this(finished, status, Optional.empty(), Optional.empty(), Map.of());
   }
 
+  /**
+   * A copy of this EvalRunFinishResponse with released set.
+   * @param value the new released
+   * @return the copy
+   */
+  public EvalRunFinishResponse withReleased(Boolean value) {
+    return new EvalRunFinishResponse(this.finished, this.status, Optional.ofNullable(value), this.result, this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishResponse with result set.
+   * @param value the new result
+   * @return the copy
+   */
+  public EvalRunFinishResponse withResult(Map<String, JsonNode> value) {
+    return new EvalRunFinishResponse(this.finished, this.status, this.released, Optional.ofNullable(value), this.extra);
+  }
+
+  /**
+   * A copy of this EvalRunFinishResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public EvalRunFinishResponse withExtra(Map<String, JsonNode> value) {
+    return new EvalRunFinishResponse(this.finished, this.status, this.released, this.result, value);
+  }
+
   static JsonNode encode(EvalRunFinishResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "finished", value.finished(), Json::bool);

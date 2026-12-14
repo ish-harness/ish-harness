@@ -23,6 +23,24 @@ public record AsyncFleetDrainRequest(Optional<String> handle, Optional<Double> t
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncFleetDrainRequest with handle set. Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncFleetDrainRequest withHandle(String value) {
+    return new AsyncFleetDrainRequest(Optional.ofNullable(value), this.timeoutSeconds);
+  }
+
+  /**
+   * A copy of this AsyncFleetDrainRequest with timeoutSeconds set. How long to wait for running jobs to finish. Omitted or null waits the default 30 seconds; 0 only checks without waiting; negative or non-numeric values are rejected; values above 86400 are clamped.
+   * @param value the new timeoutSeconds
+   * @return the copy
+   */
+  public AsyncFleetDrainRequest withTimeoutSeconds(Double value) {
+    return new AsyncFleetDrainRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncFleetDrainRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

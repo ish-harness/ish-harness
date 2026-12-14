@@ -26,6 +26,60 @@ public record ContextPatchRequest(Optional<String> handle, Optional<String> key,
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextPatchRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ContextPatchRequest withHandle(String value) {
+    return new ContextPatchRequest(Optional.ofNullable(value), this.key, this.path, this.content, this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextPatchRequest with key set.
+   * @param value the new key
+   * @return the copy
+   */
+  public ContextPatchRequest withKey(String value) {
+    return new ContextPatchRequest(this.handle, Optional.ofNullable(value), this.path, this.content, this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextPatchRequest with path set. JSON path into the entry value (dot/bracket notation)
+   * @param value the new path
+   * @return the copy
+   */
+  public ContextPatchRequest withPath(String value) {
+    return new ContextPatchRequest(this.handle, this.key, Optional.ofNullable(value), this.content, this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextPatchRequest with content set.
+   * @param value the new content
+   * @return the copy
+   */
+  public ContextPatchRequest withContent(JsonNode value) {
+    return new ContextPatchRequest(this.handle, this.key, this.path, Optional.ofNullable(value), this.author, this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextPatchRequest with author set.
+   * @param value the new author
+   * @return the copy
+   */
+  public ContextPatchRequest withAuthor(String value) {
+    return new ContextPatchRequest(this.handle, this.key, this.path, this.content, Optional.ofNullable(value), this.expectedRev);
+  }
+
+  /**
+   * A copy of this ContextPatchRequest with expectedRev set.
+   * @param value the new expectedRev
+   * @return the copy
+   */
+  public ContextPatchRequest withExpectedRev(Long value) {
+    return new ContextPatchRequest(this.handle, this.key, this.path, this.content, this.author, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextPatchRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

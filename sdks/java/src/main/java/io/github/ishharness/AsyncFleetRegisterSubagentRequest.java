@@ -23,6 +23,24 @@ public record AsyncFleetRegisterSubagentRequest(Optional<String> handle, Optiona
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this AsyncFleetRegisterSubagentRequest with handle set. Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param value the new handle
+   * @return the copy
+   */
+  public AsyncFleetRegisterSubagentRequest withHandle(String value) {
+    return new AsyncFleetRegisterSubagentRequest(Optional.ofNullable(value), this.name);
+  }
+
+  /**
+   * A copy of this AsyncFleetRegisterSubagentRequest with name set. Subagent name to add to the running fleet; validated like the names given at open. The host callback must serve it.
+   * @param value the new name
+   * @return the copy
+   */
+  public AsyncFleetRegisterSubagentRequest withName(String value) {
+    return new AsyncFleetRegisterSubagentRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(AsyncFleetRegisterSubagentRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

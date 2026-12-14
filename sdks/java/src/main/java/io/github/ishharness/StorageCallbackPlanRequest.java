@@ -21,6 +21,15 @@ public record StorageCallbackPlanRequest(Optional<JsonNode> request) {
     this(Optional.empty());
   }
 
+  /**
+   * A copy of this StorageCallbackPlanRequest with request set. The request Rust sent the host storage callback (an object or its JSON text).
+   * @param value the new request
+   * @return the copy
+   */
+  public StorageCallbackPlanRequest withRequest(JsonNode value) {
+    return new StorageCallbackPlanRequest(Optional.ofNullable(value));
+  }
+
   static JsonNode encode(StorageCallbackPlanRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "request", value.request(), Json::same);

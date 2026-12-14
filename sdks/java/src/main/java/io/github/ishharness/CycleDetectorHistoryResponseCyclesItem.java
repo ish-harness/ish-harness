@@ -27,6 +27,15 @@ public record CycleDetectorHistoryResponseCyclesItem(String toolName, Long count
     this(toolName, count, payload, timestamp, Map.of());
   }
 
+  /**
+   * A copy of this CycleDetectorHistoryResponseCyclesItem with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public CycleDetectorHistoryResponseCyclesItem withExtra(Map<String, JsonNode> value) {
+    return new CycleDetectorHistoryResponseCyclesItem(this.toolName, this.count, this.payload, this.timestamp, value);
+  }
+
   static JsonNode encode(CycleDetectorHistoryResponseCyclesItem value) {
     ObjectNode object = Json.object();
     Json.put(object, "tool_name", value.toolName(), Json::str);

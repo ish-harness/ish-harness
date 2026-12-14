@@ -33,6 +33,69 @@ public record ContextCreateRequest(Optional<Long> documentMaxOutputChars, Option
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ContextCreateRequest with documentMaxOutputChars set. Longest document tool output in characters; omitted/null keeps the Rust default (9000).
+   * @param value the new documentMaxOutputChars
+   * @return the copy
+   */
+  public ContextCreateRequest withDocumentMaxOutputChars(Long value) {
+    return new ContextCreateRequest(Optional.ofNullable(value), this.documentMaxReadLines, this.documentFullReadChars, this.persistenceHandle, this.namespace, this.storageDir, this.blackboardOnly);
+  }
+
+  /**
+   * A copy of this ContextCreateRequest with documentMaxReadLines set. Most lines one document read returns; omitted/null keeps the Rust default (80).
+   * @param value the new documentMaxReadLines
+   * @return the copy
+   */
+  public ContextCreateRequest withDocumentMaxReadLines(Long value) {
+    return new ContextCreateRequest(this.documentMaxOutputChars, Optional.ofNullable(value), this.documentFullReadChars, this.persistenceHandle, this.namespace, this.storageDir, this.blackboardOnly);
+  }
+
+  /**
+   * A copy of this ContextCreateRequest with documentFullReadChars set. Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+   * @param value the new documentFullReadChars
+   * @return the copy
+   */
+  public ContextCreateRequest withDocumentFullReadChars(Long value) {
+    return new ContextCreateRequest(this.documentMaxOutputChars, this.documentMaxReadLines, Optional.ofNullable(value), this.persistenceHandle, this.namespace, this.storageDir, this.blackboardOnly);
+  }
+
+  /**
+   * A copy of this ContextCreateRequest with persistenceHandle set. Optional persistence handle for durable state.
+   * @param value the new persistenceHandle
+   * @return the copy
+   */
+  public ContextCreateRequest withPersistenceHandle(String value) {
+    return new ContextCreateRequest(this.documentMaxOutputChars, this.documentMaxReadLines, this.documentFullReadChars, Optional.ofNullable(value), this.namespace, this.storageDir, this.blackboardOnly);
+  }
+
+  /**
+   * A copy of this ContextCreateRequest with namespace set. Required with persistence_handle; isolates durable state.
+   * @param value the new namespace
+   * @return the copy
+   */
+  public ContextCreateRequest withNamespace(String value) {
+    return new ContextCreateRequest(this.documentMaxOutputChars, this.documentMaxReadLines, this.documentFullReadChars, this.persistenceHandle, Optional.ofNullable(value), this.storageDir, this.blackboardOnly);
+  }
+
+  /**
+   * A copy of this ContextCreateRequest with storageDir set. Storage directory bound to the handle. context.prompt, context.agent_tools, context.file.read, context.file.write and context.check_storage_path use it when their own storage_dir is absent.
+   * @param value the new storageDir
+   * @return the copy
+   */
+  public ContextCreateRequest withStorageDir(String value) {
+    return new ContextCreateRequest(this.documentMaxOutputChars, this.documentMaxReadLines, this.documentFullReadChars, this.persistenceHandle, this.namespace, Optional.ofNullable(value), this.blackboardOnly);
+  }
+
+  /**
+   * A copy of this ContextCreateRequest with blackboardOnly set. A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool (not write_context, read_context, list_context, grep_context or read_context_slice).
+   * @param value the new blackboardOnly
+   * @return the copy
+   */
+  public ContextCreateRequest withBlackboardOnly(Boolean value) {
+    return new ContextCreateRequest(this.documentMaxOutputChars, this.documentMaxReadLines, this.documentFullReadChars, this.persistenceHandle, this.namespace, this.storageDir, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ContextCreateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "document_max_output_chars", value.documentMaxOutputChars(), Json::integer);

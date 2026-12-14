@@ -21,6 +21,24 @@ public record PlanUpdateRequest(Optional<String> handle, Optional<List<PlanUpdat
     this(Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this PlanUpdateRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public PlanUpdateRequest withHandle(String value) {
+    return new PlanUpdateRequest(Optional.ofNullable(value), this.steps);
+  }
+
+  /**
+   * A copy of this PlanUpdateRequest with steps set.
+   * @param value the new steps
+   * @return the copy
+   */
+  public PlanUpdateRequest withSteps(List<PlanUpdateRequestStepsItem> value) {
+    return new PlanUpdateRequest(this.handle, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(PlanUpdateRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

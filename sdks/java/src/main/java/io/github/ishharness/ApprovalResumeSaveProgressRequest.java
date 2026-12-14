@@ -25,6 +25,60 @@ public record ApprovalResumeSaveProgressRequest(Optional<String> handle, Optiona
     this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
+  /**
+   * A copy of this ApprovalResumeSaveProgressRequest with handle set.
+   * @param value the new handle
+   * @return the copy
+   */
+  public ApprovalResumeSaveProgressRequest withHandle(String value) {
+    return new ApprovalResumeSaveProgressRequest(Optional.ofNullable(value), this.snapshotId, this.expectedRevision, this.claimToken, this.approved, this.history);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSaveProgressRequest with snapshotId set.
+   * @param value the new snapshotId
+   * @return the copy
+   */
+  public ApprovalResumeSaveProgressRequest withSnapshotId(String value) {
+    return new ApprovalResumeSaveProgressRequest(this.handle, Optional.ofNullable(value), this.expectedRevision, this.claimToken, this.approved, this.history);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSaveProgressRequest with expectedRevision set.
+   * @param value the new expectedRevision
+   * @return the copy
+   */
+  public ApprovalResumeSaveProgressRequest withExpectedRevision(Long value) {
+    return new ApprovalResumeSaveProgressRequest(this.handle, this.snapshotId, Optional.ofNullable(value), this.claimToken, this.approved, this.history);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSaveProgressRequest with claimToken set.
+   * @param value the new claimToken
+   * @return the copy
+   */
+  public ApprovalResumeSaveProgressRequest withClaimToken(String value) {
+    return new ApprovalResumeSaveProgressRequest(this.handle, this.snapshotId, this.expectedRevision, Optional.ofNullable(value), this.approved, this.history);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSaveProgressRequest with approved set.
+   * @param value the new approved
+   * @return the copy
+   */
+  public ApprovalResumeSaveProgressRequest withApproved(Boolean value) {
+    return new ApprovalResumeSaveProgressRequest(this.handle, this.snapshotId, this.expectedRevision, this.claimToken, Optional.ofNullable(value), this.history);
+  }
+
+  /**
+   * A copy of this ApprovalResumeSaveProgressRequest with history set.
+   * @param value the new history
+   * @return the copy
+   */
+  public ApprovalResumeSaveProgressRequest withHistory(List<Map<String, JsonNode>> value) {
+    return new ApprovalResumeSaveProgressRequest(this.handle, this.snapshotId, this.expectedRevision, this.claimToken, this.approved, Optional.ofNullable(value));
+  }
+
   static JsonNode encode(ApprovalResumeSaveProgressRequest value) {
     ObjectNode object = Json.object();
     Json.putOpt(object, "handle", value.handle(), Json::str);

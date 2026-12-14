@@ -24,6 +24,15 @@ public record CycleDetectorCreateResponse(String handle, Map<String, JsonNode> e
     this(handle, Map.of());
   }
 
+  /**
+   * A copy of this CycleDetectorCreateResponse with extra set. Members this SDK version does not know, kept as given.
+   * @param value the new extra
+   * @return the copy
+   */
+  public CycleDetectorCreateResponse withExtra(Map<String, JsonNode> value) {
+    return new CycleDetectorCreateResponse(this.handle, value);
+  }
+
   static JsonNode encode(CycleDetectorCreateResponse value) {
     ObjectNode object = Json.object();
     Json.put(object, "handle", value.handle(), Json::str);
