@@ -13,7 +13,7 @@ pub extern "C" fn ish_ffi_abi_version() -> u32 {
     // Every host calls this first. From here on Rust threads may run at any time, so the library
     // stays mapped even if the host unloads it (see `pin`).
     super::pin::pin_library();
-    0x0003_0000
+    0x0004_0000
 }
 
 /// Pass operation and payload as UTF-8, NUL-terminated strings. The return
@@ -3432,7 +3432,8 @@ unsafe fn ffi_agent_completion_v2(
 /// stages, each requested as ("__ish_tool_stage", {"stage": "prepare" |
 /// "normalize" | "before" | "invoke" | "after" | "discard" | "finish", "tool",
 /// "token", "arguments", "output" (after only), "publish" (finish only)}).
-/// prepare completes {"arguments": <normalized>, "token": <string|null>};
+/// Rust mints the invocation "token" (`ish-inv-<n>`) and sends it with prepare; every later stage of
+/// that invocation carries it. prepare completes {"arguments": <normalized>};
 /// invoke and after complete {"output": "<text>"}; the others complete null.
 /// A "staged" tool without bit 8 is an error. Bit 16: agent.run
 /// "speculative_draft_model": {"host": true} is served through
@@ -5679,7 +5680,7 @@ mod c_host_handler_tests {
 
     #[test]
     fn abi_minor_version_is_116() {
-        assert_eq!(ish_ffi_abi_version(), 0x0003_0000);
+        assert_eq!(ish_ffi_abi_version(), 0x0004_0000);
         // The standalone ish-server binary reports the same version without linking ish-core.
         assert_eq!(ish_ffi_abi_version(), ish_data_plane::abi::C_ABI_VERSION);
     }

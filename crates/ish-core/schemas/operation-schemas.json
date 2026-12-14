@@ -1,5 +1,5 @@
 {
-  "abi_version": "3.0",
+  "abi_version": "4.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
   "covered_operation_count": 473,
@@ -919,7 +919,7 @@
             "items": {
               "type": "object"
             },
-            "description": "Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged"
+            "description": "Host tools in order, as read off the tool objects: name, description, openai_tool (to_openai_tool() when it returned an object), parameters_schema, requires_approval, raw_handles, exposed_to_model, return_direct, read_only, mutates, parallel_safe, secret_inputs, unfoldable, unfold_strategy, staged The host's tools are sorted by name (stable)."
           },
           "config_text": {
             "type": [
@@ -927,6 +927,11 @@
               "null"
             ],
             "description": "Raw configuration text used instead of config; text that is not a JSON object configures nothing (0.1.2 NativeRunner config_json)"
+          },
+          "has_policy_engine": {
+            "type": "boolean",
+            "default": false,
+            "description": "The run is given a policy engine: it answers the data policy, so a data_policy_handle in handles is not sent."
           }
         },
         "additionalProperties": false,
@@ -939,7 +944,8 @@
         "required": [
           "request",
           "host_model",
-          "tool_names"
+          "tool_names",
+          "warnings"
         ],
         "properties": {
           "request": {
@@ -959,7 +965,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Present when config_text was ignored: it parsed as a JSON object, but a field has a JSON type the agent.run request schema does not allow (0.1.2 dropped such a configuration silently)"
+            "description": "Always present (empty when none): the host passes them in its run request as host_warnings and Rust returns them as warnings on the run result."
           }
         },
         "additionalProperties": false
@@ -1033,8 +1039,160 @@
               "object",
               "null"
             ],
-            "description": "Host-adapter metadata accepted by agent.request.plan. These fields override request fields for planning only.",
+            "description": "Host-adapter metadata (for example prompt previews) used for planning only. These fields override request fields for planning only.",
             "additionalProperties": true
+          },
+          "host": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The facts the host reports about what it was given; Rust decides from them. primitives: [{kind: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context, function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name, else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field, host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset context_handle and context_storage_dir. handles {<handle field>: handle} fill unset handle fields. system_prompt wins over its alias instructions.",
+            "properties": {
+              "primitives": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "tool",
+                        "workflow",
+                        "subagent_definition",
+                        "host_subagent",
+                        "other"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "has_executor": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "has_agent": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "accepts_context": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "function_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "agent_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "descriptor": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "model_arguments": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string"
+                    },
+                    "host_provider": {
+                      "type": "boolean"
+                    },
+                    "config": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "host_provider",
+                    "config"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "model_provider_options": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "persistence_hooks": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "ambient_delegation": {},
+              "context": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "handle": {
+                    "type": "string"
+                  },
+                  "storage_dir": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "handle"
+                ],
+                "additionalProperties": false
+              },
+              "handles": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false
@@ -1046,7 +1204,9 @@
         "required": [
           "request",
           "host_subagent_names",
-          "context_tool_names"
+          "context_tool_names",
+          "primitive_order",
+          "subagent_runs"
         ],
         "properties": {
           "request": {
@@ -1065,176 +1225,41 @@
             "items": {
               "type": "string"
             }
-          }
-        },
-        "additionalProperties": false
-      }
-    },
-    "agent.request.plan": {
-      "request_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH agent.request.plan request payload",
-        "type": "object",
-        "properties": {
-          "agent_name": {
-            "type": "string"
           },
-          "instructions": {
-            "type": "string"
-          },
-          "system_prompt": {
-            "type": "string"
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Host tool descriptors. An entry may carry `entity_type`; entries of type `subagent` are host primitives that are not model tools (they only take part in `host_tool_order`)."
-          },
-          "workflows": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "object"
-            },
-            "description": "Agent-callable workflows (host tool descriptors): planned after `tools` as model tools that keep `entity_type: \"workflow\"`, so the run reports their lifecycle as workflow events."
-          },
-          "subagents": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "host_subagents": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "context_handle": {
-            "type": "string"
-          },
-          "context_keys": {
+          "primitive_order": {
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "The names of every primitive the host sent (subagents included) in Rust's order: the order of the host's table of callables."
           },
-          "context_host_entries": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "context_projections": {
+          "subagent_runs": {
             "type": "array",
             "items": {
               "type": "object",
-              "required": [
-                "key",
-                "value"
-              ],
               "properties": {
-                "key": {
+                "name": {
                   "type": "string"
                 },
-                "value": {
-                  "type": "string"
+                "run": {
+                  "type": "string",
+                  "enum": [
+                    "execute",
+                    "agent"
+                  ]
+                },
+                "accepts_context": {
+                  "type": "boolean"
                 }
               },
+              "required": [
+                "name",
+                "run",
+                "accepts_context"
+              ],
               "additionalProperties": false
-            }
-          },
-          "context_tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "context_prompt": {
-            "type": "string"
-          },
-          "skill_prompt": {
-            "type": "string"
-          },
-          "context_default_key": {
-            "type": "string"
-          },
-          "context_storage_dir": {
-            "type": "string"
-          },
-          "skill_catalog_handle": {
-            "type": "string"
-          },
-          "max_active_skills": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          },
-          "max_skill_prompt_items": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "catalog_format": {
-            "type": "string"
-          },
-          "order_host_tools": {
-            "type": "boolean",
-            "description": "Return `host_tool_order`: the order a host keeps its tool callbacks in."
-          }
-        },
-        "additionalProperties": false
-      },
-      "response_schema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "ISH agent.request.plan response data",
-        "type": "object",
-        "required": [
-          "system_prompt",
-          "tools",
-          "subagents",
-          "host_subagent_names",
-          "context_tool_names"
-        ],
-        "properties": {
-          "system_prompt": {
-            "type": "string"
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "subagents": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            }
-          },
-          "host_subagent_names": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "context_tool_names": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "host_tool_order": {
-            "type": "array",
-            "items": {
-              "type": "string"
             },
-            "description": "With `order_host_tools: true`: the names of the sent tools (every entity type) in Rust's precedence order, followed by the other sent names in request order."
+            "description": "How each host subagent runs: through its execute handler or its agent instance."
           }
         },
         "additionalProperties": false
@@ -2299,6 +2324,16 @@
           },
           "skill_prompt": {
             "type": "string"
+          },
+          "host_warnings": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Warnings a host runner collected (agent.host_runner.prepare warnings); returned as warnings on the result."
           }
         },
         "additionalProperties": true,
@@ -2697,7 +2732,14 @@
               }
             }
           },
-          "data": {}
+          "data": {},
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The request's host_warnings (an empty array when none)."
+          }
         },
         "additionalProperties": true
       }
@@ -24369,6 +24411,36 @@
           "subagent_instructions": {
             "type": "string",
             "default": ""
+          },
+          "executor": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins.",
+            "properties": {
+              "execute": {
+                "type": "boolean"
+              },
+              "agent": {
+                "type": "boolean"
+              },
+              "accepts_context": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "execute",
+              "agent"
+            ],
+            "additionalProperties": false
+          },
+          "context": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The context string of the task (with executor)."
           }
         },
         "additionalProperties": false
@@ -24396,9 +24468,26 @@
             "items": {
               "type": "string"
             }
+          },
+          "run": {
+            "type": "string",
+            "enum": [
+              "execute",
+              "agent"
+            ]
+          },
+          "pass_context": {
+            "type": "boolean"
+          },
+          "inherited_source_data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "With request executor facts also run (execute|agent), pass_context (an execute handler that accepts context and a non-empty context) and inherited_source_data (the source data a nested agent inherits; empty for a handler)."
       }
     },
     "subagent.task.schema": {
@@ -24999,7 +25088,13 @@
                         "string",
                         "null"
                       ],
-                      "description": "POSITIONAL_ONLY, POSITIONAL_OR_KEYWORD, VAR_POSITIONAL, KEYWORD_ONLY or VAR_KEYWORD"
+                      "enum": [
+                        "positional",
+                        "named",
+                        "variadic",
+                        null
+                      ],
+                      "description": "Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused."
                     },
                     "annotation": {
                       "$ref": "#/$defs/annotation"
@@ -25011,7 +25106,14 @@
                       ],
                       "default": false
                     },
-                    "default": {}
+                    "default": {},
+                    "default_repr": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given."
+                    }
                   },
                   "required": [
                     "name"
@@ -26976,7 +27078,7 @@
               "string",
               "null"
             ],
-            "description": "Omitted from the tool when absent."
+            "description": "Omitted from the tool when absent or empty."
           },
           "parameters_schema": {
             "type": [
@@ -28260,7 +28362,7 @@
         "properties": {
           "rule": {
             "type": "string",
-            "description": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table or blob_table; Rust rejects any other rule."
+            "description": "What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule."
           },
           "kind": {
             "type": "string",
@@ -28268,11 +28370,11 @@
           },
           "name": {
             "type": "string",
-            "description": "The argument or registered primitive the message names; required by the present, callable, string and runner_primitive rules."
+            "description": "The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules."
           },
           "matches": {
             "type": "boolean",
-            "description": "The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table rules): whether the value is one the rule accepts."
+            "description": "The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts."
           }
         },
         "additionalProperties": false
@@ -28291,6 +28393,44 @@
           },
           "kind": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "agent.request.layer": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.request.layer request payload",
+        "type": "object",
+        "required": [
+          "layers"
+        ],
+        "description": "Layers a host carries (a facade's constructor defaults, a runner's configuration, the run's own fields), lowest first. A member absent from a layer keeps the lower layers' value; a present member overrides it whatever its value (null, '', 0, false, empty array or object); arrays and objects replace as a whole. A null layer is empty.",
+        "properties": {
+          "layers": {
+            "type": "array",
+            "items": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH agent.request.layer response data",
+        "type": "object",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "object",
+            "additionalProperties": true
           }
         },
         "additionalProperties": false

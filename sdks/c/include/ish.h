@@ -6,7 +6,7 @@
 
 /* ABI version of this header: a library is compatible when its major equals ISH_ABI_VERSION_MAJOR and its
  * minor is at least ISH_ABI_VERSION_MINOR (ish_ffi_abi_version() returns major << 16 | minor). */
-#define ISH_ABI_VERSION_MAJOR 3u
+#define ISH_ABI_VERSION_MAJOR 4u
 #define ISH_ABI_VERSION_MINOR 0u
 
 #ifdef __cplusplus
@@ -133,7 +133,7 @@ typedef void (*ish_completion_callback)(
 /* Opaque, thread-safe cancellation handle for a Rust-owned agent stream. */
 typedef struct IshCancellationToken IshCancellationToken;
 
-/* Returns ABI version 3.0 as 0x00030000.
+/* Returns ABI version 4.0 as 0x00040000.
  *
  * Standard C-ABI entry point for P/Invoke (C#), JNA/JNI/Panama (Java), Koffi/FFI (TypeScript/Node), cgo (Go). */
 uint32_t ish_ffi_abi_version(void);
@@ -1008,7 +1008,8 @@ char *ish_ffi_agent_stream_completion(
  * stages, each requested as ("__ish_tool_stage", {"stage": "prepare" |
  * "normalize" | "before" | "invoke" | "after" | "discard" | "finish", "tool",
  * "token", "arguments", "output" (after only), "publish" (finish only)}).
- * prepare completes {"arguments": <normalized>, "token": <string|null>};
+ * Rust mints the invocation "token" (`ish-inv-<n>`) and sends it with prepare; every later stage of
+ * that invocation carries it. prepare completes {"arguments": <normalized>};
  * invoke and after complete {"output": "<text>"}; the others complete null.
  * A "staged" tool without bit 8 is an error. Bit 16: agent.run
  * "speculative_draft_model": {"host": true} is served through

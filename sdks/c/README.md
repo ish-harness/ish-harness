@@ -2,7 +2,7 @@
 
 `ish-core` is the shared Rust implementation of ISH Harness. Every language SDK binds it through this C ABI: UTF-8 JSON operations plus opaque, process-local handles.
 
-The ABI is at version 3.0 and accepts 473 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
+The ABI is at version 4.0 and accepts 473 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
 
 ## How the SDKs use the ABI
 
@@ -101,11 +101,11 @@ target/release/ish_abi_smoke target/release/libish_core.so
 
 Include `include/ish.h`. The header is generated from the Rust entry points and their doc comments by `sdks/generator/targets/c_abi.py`; do not edit it by hand.
 
-- `ish_ffi_abi_version()` returns `0x00030000` for ABI 3.0.
+- `ish_ffi_abi_version()` returns `0x00040000` for ABI 4.0.
 - The high 16 bits are the ABI major; the low 16 bits are the minor.
 - `ISH_ABI_VERSION_MAJOR` and `ISH_ABI_VERSION_MINOR` in `ish.h` are the ABI the header describes.
 - Wrappers should reject an incompatible major (one other than `ISH_ABI_VERSION_MAJOR`) and a minor below `ISH_ABI_VERSION_MINOR`.
-- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`).
+- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`; 4.0 (package 0.1.6) removed `agent.request.plan`, which `agent.request.compose` folds in (it now takes the host facts of its `host` member), added `agent.request.layer`, completes a tool callback with the JSON of the tool's value, has Rust mint the staged-tool invocation token, returns run warnings on the run result, and makes the `tool.schema_from_signature` parameter kinds `positional`, `named` and `variadic`).
 
 ### Calling an operation
 
@@ -703,7 +703,7 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 - `agent.host_runner.prepare`
 - `agent.options.validate`
 - `agent.request.compose`
-- `agent.request.plan`
+- `agent.request.layer`
 - `agent.resume.plan`
 - `agent.run`
 - `agent.stream.advance`

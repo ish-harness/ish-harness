@@ -46,16 +46,21 @@ const SECRET_PARAMETER_MARKERS: &[&str] =
 /// explicitly, which always win.
 ///
 /// `args`: `{name?, description?, parameters_schema?, entity_type?, function?}` where `function` is
-/// `{name?, doc?, parameters?: [{name, kind?, annotation?, has_default?, default?}]}` (null:
+/// `{name?, doc?, parameters?: [{name, kind?, annotation?, has_default?, default?, default_repr?}]}` (null:
 /// there is no function, and only the explicit values are returned; `parameters` null: the
 /// signature could not be read, so the schema has no properties). An annotation is a type
 /// descriptor: `{type: "str"|"int"|"float"|"bool"|"Any"|"list"|"dict"|...}`,
 /// `{origin: "Union"|"UnionType"|"list"|"List"|"Sequence"|"dict"|"Dict"|"Mapping"|..., args: [descriptor]}`
 /// or `{origin: "Literal", values: [json]}`; null is unannotated (a string).
 ///
+/// A parameter `kind` is language-neutral: `positional` (passed by position or by name; the
+/// default when absent), `named` (by name only) or `variadic` (collects the rest). Any other kind is
+/// refused. A default the host cannot write as JSON is reported as `default_repr` (its text) and
+/// becomes the property's `default` string.
+///
 /// Rules: the name defaults to the function name, else `primitive`; the description to the
-/// docstring, else `<entity_type>: <name>`; `self`, `cls` and variadic parameters
-/// (`VAR_POSITIONAL`, `VAR_KEYWORD`) are skipped; a parameter whose name contains token, secret,
+/// docstring, else `<entity_type>: <name>`; `self`, `cls` and `variadic` parameters
+/// are skipped; a parameter whose name contains token, secret,
 /// key, password, auth or credential is marked `x-ish-secret-input`; one without a default is
 /// required; a non-null default is the property's `default`; `required` is omitted when empty.
 pub fn schema_from_signature(args: &Value) -> Result<Value, String> {
@@ -105,8 +110,17 @@ fn signature_schema(parameters: Option<&Value>) -> Result<Value, String> {
             .get("name")
             .and_then(Value::as_str)
             .ok_or("every function parameter needs a name")?;
-        let kind = parameter.get("kind").and_then(Value::as_str).unwrap_or("");
-        if matches!(name, "self" | "cls") || matches!(kind, "VAR_POSITIONAL" | "VAR_KEYWORD") {
+        let kind = match parameter.get("kind") {
+            None | Some(Value::Null) => "positional",
+            Some(Value::String(kind)) => kind.as_str(),
+            Some(_) => "",
+        };
+        if !matches!(kind, "positional" | "named" | "variadic") {
+            return Err(format!(
+                "parameter '{name}' kind must be positional, named or variadic"
+            ));
+        }
+        if matches!(name, "self" | "cls") || kind == "variadic" {
             continue;
         }
         let mut schema = annotation_schema(parameter.get("annotation"));
@@ -126,7 +140,11 @@ fn signature_schema(parameters: Option<&Value>) -> Result<Value, String> {
             Some(default) if !default.is_null() => {
                 schema.insert("default".to_string(), default.clone());
             }
-            _ => {}
+            _ => {
+                if let Some(text) = parameter.get("default_repr").and_then(Value::as_str) {
+                    schema.insert("default".to_string(), Value::String(text.to_string()));
+                }
+            }
         }
         properties.insert(name.to_string(), Value::Object(schema));
     }
@@ -158,15 +176,16 @@ fn annotation_schema(annotation: Option<&Value>) -> serde_json::Map<String, Valu
         annotation.get("type").and_then(Value::as_str),
         annotation.get("origin").and_then(Value::as_str),
     ) {
-        (Some("int"), _) => typed("integer"),
-        (Some("float"), _) => typed("number"),
-        (Some("bool"), _) => typed("boolean"),
-        (Some("list" | "List"), _) => {
+        (Some("int" | "integer"), _) => typed("integer"),
+        (Some("float" | "number"), _) => typed("number"),
+        (Some("bool" | "boolean"), _) => typed("boolean"),
+        (Some("null"), _) => typed("null"),
+        (Some("list" | "List" | "array"), _) => {
             let mut schema = typed("array");
             schema.insert("items".to_string(), Value::Object(typed("string")));
             schema
         }
-        (Some("dict" | "Dict"), _) => typed("object"),
+        (Some("dict" | "Dict" | "object"), _) => typed("object"),
         (_, Some("Literal")) => {
             let values = annotation
                 .get("values")
@@ -187,7 +206,12 @@ fn annotation_schema(annotation: Option<&Value>) -> serde_json::Map<String, Valu
             schema
         }
         (_, Some("Union" | "UnionType" | "Optional")) => {
-            let is_none = |arg: &Value| arg.get("type").and_then(Value::as_str) == Some("NoneType");
+            let is_none = |arg: &Value| {
+                matches!(
+                    arg.get("type").and_then(Value::as_str),
+                    Some("NoneType" | "null")
+                )
+            };
             let mut variants: Vec<Value> = args
                 .iter()
                 .filter(|arg| !is_none(arg))
@@ -224,7 +248,7 @@ fn annotation_schema(annotation: Option<&Value>) -> serde_json::Map<String, Valu
 #[cfg(test)]
 mod tests {
     use super::{minify_json_schema, schema_from_signature};
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     #[test]
     fn minifies_recursively_through_objects_and_arrays() {
@@ -259,14 +283,14 @@ mod tests {
         let facts = json!({"function": {
         "name": "get_weather", "doc": "Get weather for a city.",
         "parameters": [
-            {"name": "self", "kind": "POSITIONAL_OR_KEYWORD", "annotation": null, "has_default": false},
-            {"name": "city", "kind": "POSITIONAL_OR_KEYWORD", "annotation": {"type": "str"}, "has_default": false},
-            {"name": "days", "kind": "POSITIONAL_OR_KEYWORD", "annotation": {"type": "int"}, "has_default": true, "default": 3},
-            {"name": "units", "kind": "KEYWORD_ONLY", "annotation": {"origin": "Literal", "values": ["c", "f"]}, "has_default": true, "default": "c"},
-            {"name": "api_key", "kind": "POSITIONAL_OR_KEYWORD", "annotation": {"origin": "Union", "args": [{"type": "str"}, {"type": "NoneType"}]}, "has_default": true, "default": null},
-            {"name": "tags", "kind": "POSITIONAL_OR_KEYWORD", "annotation": {"origin": "list", "args": [{"type": "float"}]}, "has_default": false},
-            {"name": "either", "kind": "POSITIONAL_OR_KEYWORD", "annotation": {"origin": "UnionType", "args": [{"type": "int"}, {"type": "bool"}]}, "has_default": false},
-            {"name": "kwargs", "kind": "VAR_KEYWORD", "annotation": null, "has_default": false}
+            {"name": "self", "kind": "positional", "annotation": null, "has_default": false},
+            {"name": "city", "kind": "positional", "annotation": {"type": "str"}, "has_default": false},
+            {"name": "days", "kind": "positional", "annotation": {"type": "int"}, "has_default": true, "default": 3},
+            {"name": "units", "kind": "named", "annotation": {"origin": "Literal", "values": ["c", "f"]}, "has_default": true, "default": "c"},
+            {"name": "api_key", "kind": "positional", "annotation": {"origin": "Union", "args": [{"type": "str"}, {"type": "NoneType"}]}, "has_default": true, "default": null},
+            {"name": "tags", "kind": "positional", "annotation": {"origin": "list", "args": [{"type": "float"}]}, "has_default": false},
+            {"name": "either", "kind": "positional", "annotation": {"origin": "UnionType", "args": [{"type": "int"}, {"type": "bool"}]}, "has_default": false},
+            {"name": "kwargs", "kind": "variadic", "annotation": null, "has_default": false}
         ]}});
         let out = schema_from_signature(&facts).unwrap();
         assert_eq!(out["name"], "get_weather");
@@ -308,6 +332,79 @@ mod tests {
         assert_eq!(
             optional["parameters_schema"],
             json!({"type": "object", "properties": {"x": {"anyOf": [{"type": "integer"}, {"type": "null"}]}}})
+        );
+    }
+
+    #[test]
+    fn parameter_kinds_are_language_neutral_and_refused_when_unknown() {
+        let schema = |kind: Value| {
+            schema_from_signature(&json!({"function": {"name": "f", "parameters": [
+                {"name": "a", "kind": kind, "annotation": {"type": "integer"}, "has_default": false}
+            ]}}))
+        };
+        for accepted in [json!("positional"), json!("named"), Value::Null] {
+            let schema = schema(accepted).unwrap();
+            assert_eq!(schema["parameters_schema"]["required"], json!(["a"]));
+            assert_eq!(
+                schema["parameters_schema"]["properties"]["a"],
+                json!({"type": "integer"})
+            );
+        }
+        let variadic = schema(json!("variadic")).unwrap();
+        assert_eq!(
+            variadic["parameters_schema"],
+            json!({"type": "object", "properties": {}})
+        );
+        // The old language-specific names and any other text are refused.
+        for refused in [
+            json!("VAR_KEYWORD"),
+            json!("KEYWORD_ONLY"),
+            json!(""),
+            json!(3),
+        ] {
+            let error = schema(refused).unwrap_err();
+            assert!(
+                error.contains("parameter 'a' kind must be positional, named or variadic"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_default_the_host_cannot_write_as_json_is_its_text() {
+        let schema = schema_from_signature(&json!({"function": {"name": "f", "parameters": [
+            {"name": "opts", "kind": "named", "has_default": true, "default_repr": "<Options>"},
+            {"name": "count", "has_default": true, "default": 2, "default_repr": "ignored"},
+            {"name": "empty", "has_default": true}
+        ]}}))
+        .unwrap();
+        let properties = &schema["parameters_schema"]["properties"];
+        assert_eq!(properties["opts"]["default"], "<Options>");
+        assert_eq!(properties["count"]["default"], 2);
+        assert!(properties["empty"].get("default").is_none());
+        assert!(schema["parameters_schema"].get("required").is_none());
+    }
+
+    #[test]
+    fn neutral_annotation_names_map_like_the_python_ones() {
+        let schema = schema_from_signature(&json!({"function": {"name": "f", "parameters": [
+            {"name": "a", "annotation": {"type": "integer"}, "has_default": false},
+            {"name": "b", "annotation": {"type": "number"}, "has_default": false},
+            {"name": "c", "annotation": {"type": "boolean"}, "has_default": false},
+            {"name": "d", "annotation": {"type": "array"}, "has_default": false},
+            {"name": "e", "annotation": {"type": "object"}, "has_default": false},
+            {"name": "g", "annotation": {"origin": "Union", "args": [{"type": "string"}, {"type": "null"}]}, "has_default": false}
+        ]}}))
+        .unwrap();
+        let properties = &schema["parameters_schema"]["properties"];
+        assert_eq!(properties["a"]["type"], "integer");
+        assert_eq!(properties["b"]["type"], "number");
+        assert_eq!(properties["c"]["type"], "boolean");
+        assert_eq!(properties["d"]["type"], "array");
+        assert_eq!(properties["e"]["type"], "object");
+        assert_eq!(
+            properties["g"],
+            json!({"anyOf": [{"type": "string"}, {"type": "null"}]})
         );
     }
 }

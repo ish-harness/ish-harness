@@ -142,12 +142,22 @@ const VALUE_RULES: &[(&str, Judge, &str, &str)] = &[
         "an ObjectTable",
     ),
     ("blob_table", Judge::HostType, "blob_table", "a BlobTable"),
+    // The client a facade or primitive was given (an `IshClient`); the host reports whether it is one.
+    ("client", Judge::HostType, "client", "an IshClient"),
+    // What a host tool returned: any JSON value (null included); a function, handle or other host object
+    // cannot be completed as a tool result.
+    (
+        "tool_result",
+        Judge::Kinds(&["null", "bool", "number", "string", "array", "object"]),
+        "tool '{name}' result",
+        "a JSON value",
+    ),
 ];
 
 /// `host.value.require`: the host reports the neutral kind of a value it holds (and, for a value of its own
 /// classes, whether it is one the rule accepts); Rust decides and words the error, the same in every SDK:
 /// `<subject> is required` for null, else `<subject> must be <expected>, not <kind>`.
-fn require_value(args: &Value) -> Result<Value, String> {
+pub(super) fn require_value(args: &Value) -> Result<Value, String> {
     let op = "host.value.require";
     let rule = text(args, op, "rule")?;
     let kind = text(args, op, "kind")?;
@@ -184,6 +194,35 @@ fn require_value(args: &Value) -> Result<Value, String> {
     }
 }
 
+/// The rule of a model argument: the wire arguments (`model`, `speculative_draft_model`) take a model name or
+/// configuration and refuse a host provider; the provider arguments (`model_provider`, `draft_model_provider`)
+/// take a host provider or, as a configuration, anything a wire argument takes.
+pub(super) fn check_model_argument(
+    op: &str,
+    field: &str,
+    host_provider: bool,
+    config: bool,
+) -> Result<(), String> {
+    if let Some((_, host_field)) = WIRE_MODEL_FIELDS.iter().find(|(wire, _)| *wire == field) {
+        if host_provider || !config {
+            return Err(super::invalid_argument(format!(
+                "{field} accepts a model config or name; pass host model providers via {host_field}"
+            )));
+        }
+    } else if HOST_MODEL_FIELDS.contains(&field) {
+        if !host_provider && !config {
+            return Err(super::invalid_argument(format!(
+                "{field} takes a HostModelProvider (HostModelProvider.of wraps a ModelProvider)"
+            )));
+        }
+    } else {
+        return Err(super::invalid_argument(format!(
+            "{op} does not know the model argument {field}"
+        )));
+    }
+    Ok(())
+}
+
 pub(super) fn dispatch(op: &str, args: &Value) -> Option<Result<Value, String>> {
     if !OPERATIONS.contains(&op) {
         return None;
@@ -196,26 +235,12 @@ fn run(op: &str, args: &Value) -> Result<Value, String> {
         "host.value.require" => require_value(args),
         "model.argument.check" => {
             let field = text(args, op, "field")?;
-            let host_provider = flag(args, op, "host_provider")?;
-            let config = flag(args, op, "config")?;
-            if let Some((_, host_field)) = WIRE_MODEL_FIELDS.iter().find(|(wire, _)| *wire == field)
-            {
-                if host_provider || !config {
-                    return Err(super::invalid_argument(format!(
-                        "{field} accepts a model config or name; pass host model providers via {host_field}"
-                    )));
-                }
-            } else if HOST_MODEL_FIELDS.contains(&field) {
-                if !host_provider && !config {
-                    return Err(super::invalid_argument(format!(
-                        "{field} takes a HostModelProvider (HostModelProvider.of wraps a ModelProvider)"
-                    )));
-                }
-            } else {
-                return Err(super::invalid_argument(format!(
-                    "{op} does not know the model argument {field}"
-                )));
-            }
+            check_model_argument(
+                op,
+                field,
+                flag(args, op, "host_provider")?,
+                flag(args, op, "config")?,
+            )?;
             Ok(json!({"field": field}))
         }
         "host.options.validate" => {
@@ -353,5 +378,51 @@ mod tests {
             json!({"kind": "workflow", "options": ["name", "parameters"]})
         )
         .is_ok());
+    }
+
+    #[test]
+    fn a_client_and_a_tool_result_are_judged_by_rust() {
+        let require = |rule: &str, kind: &str, matches: Option<bool>, name: Option<&str>| {
+            let mut args = json!({"rule": rule, "kind": kind});
+            if let Some(matches) = matches {
+                args["matches"] = json!(matches);
+            }
+            if let Some(name) = name {
+                args["name"] = json!(name);
+            }
+            call("host.value.require", args)
+        };
+        // client: the host reports whether the value is its client class.
+        assert!(require("client", "object", Some(true), None).is_ok());
+        assert!(require("client", "null", Some(false), None)
+            .unwrap_err()
+            .contains("client is required"));
+        let error = require("client", "string", Some(false), None).unwrap_err();
+        assert!(
+            error.contains("client must be an IshClient, not string"),
+            "{error}"
+        );
+        assert!(require("client", "object", None, None)
+            .unwrap_err()
+            .contains("boolean matches"));
+        // tool_result: every JSON value completes a tool call; a function or host object does not.
+        for kind in ["null", "bool", "number", "string", "array", "object"] {
+            assert!(
+                require("tool_result", kind, None, Some("lookup")).is_ok(),
+                "{kind}"
+            );
+        }
+        for kind in ["callable", "handle", "other"] {
+            let error = require("tool_result", kind, None, Some("lookup")).unwrap_err();
+            assert!(
+                error.contains(&format!(
+                    "tool 'lookup' result must be a JSON value, not {kind}"
+                )),
+                "{error}"
+            );
+        }
+        assert!(require("tool_result", "string", None, None)
+            .unwrap_err()
+            .contains("needs a name"));
     }
 }

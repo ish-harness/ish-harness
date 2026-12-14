@@ -1,8 +1,8 @@
 {
   "abi_version": {
-    "major": 3,
+    "major": 4,
     "minor": 0,
-    "encoded": 196608
+    "encoded": 262144
   },
   "json_max_depth": 512,
   "operation_count": 473,
@@ -28,7 +28,7 @@
     "agent.host_runner.prepare",
     "agent.options.validate",
     "agent.request.compose",
-    "agent.request.plan",
+    "agent.request.layer",
     "agent.resume.plan",
     "agent.run",
     "agent.stream.advance",

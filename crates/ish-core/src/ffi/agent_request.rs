@@ -8,8 +8,8 @@ pub(super) fn dispatch(
     registry: &UniversalHandleRegistry,
 ) -> Option<Result<Value, String>> {
     Some(match operation {
-        "agent.request.plan" => plan_agent_request(args, registry),
         "agent.request.compose" => compose_agent_request(args, registry),
+        "agent.request.layer" => layer_agent_request(args),
         _ => return None,
     })
 }
@@ -433,11 +433,12 @@ pub(super) fn plan_agent_request(
 
 /// Builds the one wire request used by every public agent call form.
 ///
-/// `request` is the canonical `agent.run` request. `planner` contains only
-/// host-adapter metadata that cannot be part of the portable request (for
-/// example host callback descriptors or prompt previews). Planner fields win
-/// when both objects contain a key. Rust applies `agent.request.plan`, folds
-/// workflow descriptors into the final tool list, and publishes the callback
+/// `request` is the canonical `agent.run` request. `host` holds the facts a host reports about what it was
+/// given (see [`super::agent_host_facts`]): Rust partitions its primitives, replaces the model by a model
+/// provider's options, orders the persistence hooks, defaults the delegation and context and decides which
+/// primitive names the host serves. `planner` contains only host-adapter metadata that cannot be part of the
+/// portable request (for example prompt previews); its fields win when both objects contain a key. Rust
+/// plans the request, folds workflow descriptors into the final tool list and publishes the callback
 /// registration order alongside the ready-to-run request.
 fn compose_agent_request(
     args: &Value,
@@ -456,10 +457,23 @@ fn compose_agent_request(
             ))
         }
     };
+    let mut request = request.clone();
+    let applied = match args.get("host") {
+        None | Some(Value::Null) => super::agent_host_facts::Applied::default(),
+        Some(host) => super::agent_host_facts::apply(&mut request, host)?,
+    };
 
     let mut planning = request.clone();
     if let Some(planner) = planner {
         planning.extend(planner.clone());
+    }
+    if !applied.planner_entries.is_empty() {
+        let tools = planning
+            .entry("tools")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| super::invalid_argument("tools must be an array"))?;
+        tools.extend(applied.planner_entries.iter().cloned());
     }
     // Every binding needs this order to build its host callback table. It is
     // a Rust result, not an SDK-specific registration policy.
@@ -468,6 +482,8 @@ fn compose_agent_request(
 
     let mut composed = request.clone();
     composed.insert("system_prompt".into(), planned["system_prompt"].clone());
+    // `system_prompt` wins over its alias `instructions`; the plan used it, so the alias is dropped.
+    composed.remove("instructions");
     // Split planned tools back into wire `tools` and wire `workflows` (stripping the
     // planner's internal `entity_type`) so handing `composed` directly to `agent.run`
     // is idempotent and preserves workflow lifecycle identity.
@@ -491,37 +507,89 @@ fn compose_agent_request(
         composed.insert("workflows".into(), Value::Array(workflow_tools));
     }
     composed.insert("subagents".into(), planned["subagents"].clone());
-    if let Some(order) = planned.get("host_tool_order").and_then(Value::as_array) {
-        if let Some(existing) = request.get("registered_tools").and_then(Value::as_array) {
-            let allowed: HashSet<&str> = existing.iter().filter_map(Value::as_str).collect();
-            let mut ordered: Vec<Value> = order
-                .iter()
-                .filter(|item| item.as_str().is_some_and(|name| allowed.contains(name)))
-                .cloned()
-                .collect();
-            let seen: HashSet<String> = ordered
+    let order: Vec<Value> = planned
+        .get("host_tool_order")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    // The names the host serves: the ones the request already lists plus the executors the host reported.
+    let existing: Option<Vec<String>> = request
+        .get("registered_tools")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
                 .iter()
                 .filter_map(Value::as_str)
                 .map(str::to_string)
-                .collect();
-            for item in existing {
-                if let Some(name) = item.as_str() {
-                    if !seen.contains(name) {
-                        ordered.push(Value::String(name.to_string()));
-                    }
-                }
+                .collect()
+        });
+    if existing.is_some() || applied.primitives_given {
+        let mut allowed: Vec<String> = existing.unwrap_or_default();
+        for executor in &applied.executors {
+            if !allowed.contains(executor) {
+                allowed.push(executor.clone());
             }
-            composed.insert("registered_tools".into(), Value::Array(ordered));
-        } else {
-            composed.insert("registered_tools".into(), Value::Array(order.clone()));
         }
+        let mut ordered: Vec<Value> = order
+            .iter()
+            .filter(|item| {
+                item.as_str()
+                    .is_some_and(|name| allowed.iter().any(|a| a == name))
+            })
+            .cloned()
+            .collect();
+        let seen: HashSet<String> = ordered
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect();
+        for name in allowed {
+            if !seen.contains(&name) {
+                ordered.push(Value::String(name));
+            }
+        }
+        composed.insert("registered_tools".into(), Value::Array(ordered));
+    } else if planned.get("host_tool_order").is_some() {
+        composed.insert("registered_tools".into(), Value::Array(order.clone()));
     }
 
     Ok(json!({
         "request": composed,
         "host_subagent_names": planned["host_subagent_names"],
         "context_tool_names": planned["context_tool_names"],
+        "primitive_order": order,
+        "subagent_runs": applied.subagent_runs,
     }))
+}
+
+/// `agent.request.layer`: the one request a run is made of, from layers of defaults a host carries (a
+/// facade's constructor values, a runner's configuration, the run's own fields), lowest layer first.
+///
+/// A member that is absent from a layer (a missing key) leaves the lower layers' value; a member that is
+/// present overrides it, whatever its value: `null`, `""`, `0`, `false`, an empty array or object. Arrays and
+/// objects replace as a whole, they are never merged. A `null` layer is an empty one.
+fn layer_agent_request(args: &Value) -> Result<Value, String> {
+    let layers = args
+        .get("layers")
+        .and_then(Value::as_array)
+        .ok_or_else(|| super::invalid_argument("agent.request.layer requires a layers array"))?;
+    let mut merged = serde_json::Map::new();
+    for (index, layer) in layers.iter().enumerate() {
+        match layer {
+            Value::Null => {}
+            Value::Object(members) => {
+                for (key, value) in members {
+                    merged.insert(key.clone(), value.clone());
+                }
+            }
+            _ => {
+                return Err(super::invalid_argument(format!(
+                    "agent.request.layer layers[{index}] must be an object or null"
+                )))
+            }
+        }
+    }
+    Ok(json!({"request": merged}))
 }
 
 #[cfg(test)]
@@ -896,5 +964,336 @@ mod tests {
         )
         .unwrap();
         assert!(unordered.get("host_tool_order").is_none());
+    }
+
+    fn compose(request: Value, host: Value) -> Result<Value, String> {
+        compose_agent_request(&json!({"request": request, "host": host}), &registry())
+    }
+
+    #[test]
+    fn host_primitives_are_partitioned_and_registered_by_rust() {
+        let composed = compose(
+            json!({"user_prompt": "go", "registered_tools": ["earlier"]}),
+            json!({"primitives": [
+                {"kind": "tool", "name": "lookup", "has_executor": true,
+                 "descriptor": {"description": "Look up", "read_only": true}},
+                {"kind": "tool", "name": "rust_op", "has_executor": false,
+                 "descriptor": {"description": "Runs in Rust", "operation": "context.get"}},
+                {"kind": "workflow", "name": "publish", "has_executor": true,
+                 "descriptor": {"description": "Publish"}},
+                {"kind": "subagent_definition",
+                 "descriptor": {"name": "researcher", "description": "Finds things"}},
+                {"kind": "host_subagent", "has_executor": true, "has_agent": false,
+                 "accepts_context": true, "function_name": "reviewer_fn",
+                 "descriptor": {}},
+                {"kind": "host_subagent", "has_executor": false, "has_agent": true,
+                 "agent_name": "writer", "descriptor": {"description": "Writes", "return_direct": true}}
+            ]}),
+        )
+        .unwrap();
+        let request = &composed["request"];
+        let names = |field: &str| -> Vec<String> {
+            request[field]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(names("tools"), ["lookup", "rust_op", "task"]);
+        assert_eq!(names("workflows"), ["publish"]);
+        assert_eq!(names("subagents"), ["researcher"]);
+        // Host subagent names and defaults come from Rust: the function name, else the agent name.
+        assert_eq!(names("host_subagents"), ["reviewer_fn", "writer"]);
+        let reviewer = &request["host_subagents"][0];
+        assert_eq!(reviewer["description"], "");
+        assert_eq!(reviewer["return_direct"], false);
+        assert_eq!(reviewer["requires_approval"], false);
+        assert_eq!(request["host_subagents"][1]["return_direct"], true);
+        // Only what the host has a callable for is registered (an earlier entry stays), in Rust's order.
+        assert_eq!(
+            request["registered_tools"],
+            json!(["lookup", "publish", "earlier"])
+        );
+        assert_eq!(
+            composed["host_subagent_names"],
+            json!(["reviewer_fn", "writer"])
+        );
+        // The host's own table follows the order of every primitive it sent, subagents included.
+        assert_eq!(
+            composed["primitive_order"],
+            json!(["lookup", "rust_op", "publish", "reviewer_fn", "writer"])
+        );
+        assert_eq!(
+            composed["subagent_runs"],
+            json!([
+                {"name": "reviewer_fn", "run": "execute", "accepts_context": true},
+                {"name": "writer", "run": "agent", "accepts_context": false}
+            ])
+        );
+        // A host subagent without a name of any kind is called `subagent`.
+        let anonymous = compose(
+            json!({}),
+            json!({"primitives": [{"kind": "host_subagent", "has_executor": true}]}),
+        )
+        .unwrap();
+        assert_eq!(anonymous["host_subagent_names"], json!(["subagent"]));
+    }
+
+    #[test]
+    fn host_primitives_that_cannot_register_are_refused_with_rusts_words() {
+        let refused = |primitives: Value| compose(json!({}), json!({"primitives": primitives}));
+        let error = refused(json!([
+            {"kind": "tool", "name": "a", "has_executor": true},
+            {"kind": "workflow", "name": "a", "has_executor": true}
+        ]))
+        .unwrap_err();
+        assert_eq!(error, "Duplicate tool name: a");
+        let error = refused(json!([
+            {"kind": "tool", "name": "task", "has_executor": true},
+            {"kind": "host_subagent", "name": "task", "has_executor": true}
+        ]))
+        .unwrap_err();
+        assert_eq!(error, "Duplicate tool name: task");
+        let error =
+            refused(json!([{"kind": "tool", "name": "", "has_executor": true}])).unwrap_err();
+        assert_eq!(error, "Each agent tool requires a non-empty 'name' field");
+        let error =
+            refused(json!([{"kind": "host_subagent", "has_executor": false, "has_agent": false}]))
+                .unwrap_err();
+        assert!(
+            error.contains("a subagent needs an execute handler or an agent instance"),
+            "{error}"
+        );
+        let error = refused(json!([{"kind": "other", "name": "p"}])).unwrap_err();
+        assert!(
+            error.contains(
+                "primitive 'p' must be a Tool, SubagentDefinition, HostSubagent or Subagent, not other"
+            ),
+            "{error}"
+        );
+        let error = refused(json!([{"kind": "robot", "name": "p"}])).unwrap_err();
+        assert!(
+            error.contains("does not know the primitive kind 'robot'"),
+            "{error}"
+        );
+        let error = refused(json!("tool")).unwrap_err();
+        assert!(error.contains("primitives must be an array"), "{error}");
+        let error = refused(json!([3])).unwrap_err();
+        assert!(
+            error.contains("primitives entry must be an object"),
+            "{error}"
+        );
+        let error =
+            refused(json!([{"kind": "tool", "name": "a", "has_executor": "yes"}])).unwrap_err();
+        assert!(error.contains("has_executor must be a boolean"), "{error}");
+        let error = refused(json!([{"kind": "tool", "name": "a", "descriptor": []}])).unwrap_err();
+        assert!(error.contains("descriptor must be an object"), "{error}");
+        // The execution metadata is validated when a tool registers.
+        let error = refused(json!([{"kind": "tool", "name": "a", "descriptor":
+            {"read_only": "yes"}}]))
+        .unwrap_err();
+        assert_eq!(error, "read_only must be a boolean or None");
+        let error = compose(json!({}), json!({"bogus": 1})).unwrap_err();
+        assert!(error.contains("host has no member 'bogus'"), "{error}");
+        let error = compose(json!({}), json!([])).unwrap_err();
+        assert!(error.contains("host must be an object"), "{error}");
+        // An absent or null host changes nothing.
+        assert!(compose_agent_request(&json!({"request": {}, "host": null}), &registry()).is_ok());
+    }
+
+    #[test]
+    fn model_facts_replace_the_model_and_the_draft_in_rust() {
+        let facts = |arguments: Value, options: Value| {
+            compose(
+                json!({"model": null, "speculative_draft_model": null}),
+                json!({"model_arguments": arguments, "model_provider_options": options}),
+            )
+        };
+        // A host model provider's options are the model; a draft provider is the host draft marker.
+        let composed = facts(
+            json!([
+                {"field": "model_provider", "host_provider": true, "config": false},
+                {"field": "draft_model_provider", "host_provider": true, "config": false}
+            ]),
+            json!({"temperature": 0.5}),
+        )
+        .unwrap();
+        assert_eq!(composed["request"]["model"], json!({"temperature": 0.5}));
+        assert_eq!(
+            composed["request"]["speculative_draft_model"],
+            json!({"host": true})
+        );
+        let composed = facts(
+            json!([{"field": "model_provider", "host_provider": true, "config": false}]),
+            Value::Null,
+        )
+        .unwrap();
+        assert_eq!(composed["request"]["model"], json!({}));
+        assert!(composed["request"].get("speculative_draft_model").is_none());
+        // Without a provider an unset model is the empty configuration and an unset draft is dropped.
+        let composed = facts(json!([]), Value::Null).unwrap();
+        assert_eq!(composed["request"]["model"], json!({}));
+        assert!(composed["request"].get("speculative_draft_model").is_none());
+        // The same refusals as model.argument.check.
+        let error = facts(
+            json!([{"field": "model", "host_provider": true, "config": false}]),
+            Value::Null,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("model accepts a model config or name"),
+            "{error}"
+        );
+        let error = facts(
+            json!([{"field": "draft_model_provider", "host_provider": false, "config": false}]),
+            Value::Null,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("draft_model_provider takes a HostModelProvider"),
+            "{error}"
+        );
+        let error = facts(
+            json!([{"field": "nope", "host_provider": false, "config": true}]),
+            Value::Null,
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("does not know the model argument nope"),
+            "{error}"
+        );
+        let error = facts(
+            json!([{"host_provider": false, "config": true}]),
+            Value::Null,
+        )
+        .unwrap_err();
+        assert!(error.contains("need a string field"), "{error}");
+        let error = facts(json!([{"field": "model", "config": true}]), Value::Null).unwrap_err();
+        assert!(error.contains("need a boolean host_provider"), "{error}");
+        let error = facts(
+            json!([{"field": "model_provider", "host_provider": true, "config": false}]),
+            json!([]),
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("model_provider_options must be an object"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn persistence_hooks_context_delegation_and_handles_are_resolved_by_rust() {
+        let registry = crate::ffi::global_registry();
+        for handle in ["ctx_facts_1", "mine"] {
+            registry
+                .contexts
+                .insert(handle.into(), crate::context::ContextStore::new());
+        }
+        let composed = compose(
+            json!({"context_storage_dir": "/own"}),
+            json!({
+                "persistence_hooks": ["save_session_message", "start_trace", "start_trace", "log_span"],
+                "ambient_delegation": {"depth": 1, "chain": ["a"]},
+                "context": {"handle": "ctx_facts_1", "storage_dir": "/ignored"},
+                "handles": {"persistence_handle": "p_1", "object_table_handle": null}
+            }),
+        )
+        .unwrap();
+        let request = &composed["request"];
+        // The hooks are Rust's: each once, in the order a run calls them.
+        assert_eq!(
+            request["host_persistence"],
+            json!({"hooks": ["start_trace", "log_span", "save_session_message"]})
+        );
+        assert_eq!(request["delegation"], json!({"depth": 1, "chain": ["a"]}));
+        assert_eq!(request["context_handle"], "ctx_facts_1");
+        assert_eq!(request["context_storage_dir"], "/own");
+        assert_eq!(request["persistence_handle"], "p_1");
+        assert!(request.get("object_table_handle").is_none());
+        // What the request already carries wins over the host's defaults and aliases.
+        let composed = compose(
+            json!({"delegation": {"depth": 0}, "context_handle": "mine", "persistence_handle": "own"}),
+            json!({
+                "ambient_delegation": {"depth": 5},
+                "context": {"handle": "ctx_facts_1", "storage_dir": "/dir"},
+                "handles": {"persistence_handle": "alias"}
+            }),
+        )
+        .unwrap();
+        let request = &composed["request"];
+        assert_eq!(request["delegation"], json!({"depth": 0}));
+        assert_eq!(request["context_handle"], "mine");
+        assert_eq!(request["context_storage_dir"], "/dir");
+        assert_eq!(request["persistence_handle"], "own");
+        for handle in ["ctx_facts_1", "mine"] {
+            registry.contexts.remove(handle);
+        }
+        let refused = |host: Value| compose(json!({}), host).unwrap_err();
+        let error = refused(json!({"persistence_hooks": []}));
+        assert!(
+            error.contains("host_persistence declares no hooks"),
+            "{error}"
+        );
+        let error = refused(json!({"persistence_hooks": ["start_trace", "flush"]}));
+        assert!(
+            error.contains("host_persistence.hooks entries must be among"),
+            "{error}"
+        );
+        let error = refused(json!({"persistence_hooks": "start_trace"}));
+        assert!(
+            error.contains("persistence_hooks must be an array"),
+            "{error}"
+        );
+        let error = refused(json!({"context": {"storage_dir": "/d"}}));
+        assert!(error.contains("context needs a string handle"), "{error}");
+        let error = refused(json!({"context": 3}));
+        assert!(error.contains("context must be an object"), "{error}");
+        let error = refused(json!({"handles": {"model_handle": "x"}}));
+        assert!(
+            error.contains("handles has no field 'model_handle'"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn the_system_prompt_beats_its_alias_instructions() {
+        let composed = compose(
+            json!({"system_prompt": "Be brief.", "instructions": "Be long."}),
+            json!({}),
+        )
+        .unwrap();
+        assert_eq!(composed["request"]["system_prompt"], "Be brief.");
+        assert!(composed["request"].get("instructions").is_none());
+        let composed = compose(json!({"instructions": "Be long."}), json!({})).unwrap();
+        assert_eq!(composed["request"]["system_prompt"], "Be long.");
+    }
+
+    #[test]
+    fn layers_override_member_by_member_and_a_present_value_always_wins() {
+        let layered = |layers: Value| layer_agent_request(&json!({"layers": layers}));
+        let merged = layered(json!([
+            {"model": "m", "max_turns": 5, "tools": [{"name": "a"}], "source_data": {"a": "1"},
+             "agent_name": "default", "temperature": 0.5, "stream": true},
+            {"agent_name": "runner", "source_data": {"b": "2"}},
+            null,
+            {"max_turns": 0, "tools": [], "temperature": null, "stream": false, "model": ""}
+        ]))
+        .unwrap();
+        assert_eq!(
+            merged["request"],
+            json!({"model": "", "max_turns": 0, "tools": [], "source_data": {"b": "2"},
+                   "agent_name": "runner", "temperature": null, "stream": false})
+        );
+        assert_eq!(layered(json!([])).unwrap()["request"], json!({}));
+        let error = layered(json!([{}, 3])).unwrap_err();
+        assert!(
+            error.contains("layers[1] must be an object or null"),
+            "{error}"
+        );
+        let error = layer_agent_request(&json!({})).unwrap_err();
+        assert!(error.contains("requires a layers array"), "{error}");
+        let error = layer_agent_request(&json!({"layers": {}})).unwrap_err();
+        assert!(error.contains("requires a layers array"), "{error}");
     }
 }
