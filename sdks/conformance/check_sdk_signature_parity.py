@@ -41,11 +41,16 @@ from sdk_signature_model import SDKS, key  # noqa: E402
 ROOT = sm.ROOT
 ERROR_CODES = ROOT / "crates/ish-core/schemas/error-codes.json"
 HOLDERS = {"csharp": "functions", "java": "functions"}  # C# and Java have no free functions: the static class `Functions`
-CLIENT = "ishclient"
+CLIENT = "client"  # the decided name of the client class (Client) in every SDK
 RAW_JSON = {"json", "map<string,json>", "list<json>", "inline-object", "void-json"}
 GLOBAL_CLIENT = re.compile(r"(?i)(default|global|current|shared|ambient)_?client|set_?default|configure(client)?$|^init$")
 STREAM_REQUIRED = ("iter", "aiter", "result", "close")
 OPEN_STRING_SHAPE = "open-string"
+# The members runtime.json itself prescribes (the client's open/close/is_closed/abi_version, the stream's next/request/result/close)
+# have their own decided shape, so the request/response rule does not apply to them and the stream may carry next and request.
+RUNTIME = json.loads((ROOT / "sdks/generator/describe/runtime.json").read_text(encoding="utf-8"))
+STREAM_MEMBERS = {m["name"] for m in RUNTIME["streams"]["methods"]}
+CLIENT_MEMBERS = {key(m) for m in RUNTIME["client"]["methods"]}
 
 
 class Findings:
@@ -193,9 +198,11 @@ def check_request_shape(models: dict, f: Findings) -> None:
             for mk, m in t.members.items():
                 if not is_call(t, mk) or m.key in ("close", "exit", "aexit", "iter", "aiter", "enter", "aenter") or t.key == "":
                     continue
+                if (t.key == CLIENT and m.key in CLIENT_MEMBERS) or ("stream" in t.key and m.key in STREAM_MEMBERS):
+                    continue
                 for sig in m.sigs:
                     label = f"{t.name}.{member_label(mk)}"
-                    ps = sig.params
+                    ps = [p for p in sig.params if not p[1].endswith(("handler", "handlers", "handler>")) and p[0] != "client"]  # the explicit client and the handlers are what the host serves, not request data
                     named = [p for p in ps if p[1] not in sm.PRIMS and not p[1].startswith(("list<", "map<", "union(", "callable"))
                              and p[1] not in ("json", "inline-object", "generic", "number")]
                     if len(ps) != 1:
@@ -226,7 +233,8 @@ def check_implicit_client(models: dict, f: Findings) -> None:
                     for p in sig.params:
                         if p[0] == "client" and p[2]:
                             f.add("implicit-client", f"{t.name}.{m.name}", f"{sdk}: parameter client is optional (an explicit client is required)", [sdk])
-                if GLOBAL_CLIENT.search(m.name) and kind != "field":
+                takes_request = any(p[1].endswith("request") for sig in m.sigs for p in sig.params)  # an operation named `configure`
+                if GLOBAL_CLIENT.search(m.name) and kind != "field" and not takes_request:
                     f.add("implicit-client", f"{t.name}.{m.name}", f"{sdk}: process-global client configuration", [sdk])
 
 
@@ -292,7 +300,7 @@ def check_streams(models: dict, f: Findings) -> None:
                 missing = [r for r in STREAM_REQUIRED if r not in members and not (r == "close" and "exit" in members)]
                 if missing:
                     f.add("stream-api", t.name, f"{sdk}: lacks {', '.join(missing)}", [sdk])
-                extra = sorted(members - set(STREAM_REQUIRED) - {"exit", "aexit", "enter", "aenter", "new"})
+                extra = sorted(members - set(STREAM_REQUIRED) - {"exit", "aexit", "enter", "aenter", "new"} - STREAM_MEMBERS)
                 if extra:
                     f.add("stream-api", t.name, f"{sdk}: extra members {', '.join(extra)}", [sdk])
 
@@ -384,7 +392,7 @@ def check_errors(models: dict, f: Findings) -> None:
             if not any(mk[2] == need and mk[0] == "field" for mk in t.members):
                 f.add("error-class", t.name, f"{s}: root error has no {need}", [s])
         det = [m for mk, m in t.members.items() if mk[2] == "details" and mk[0] == "field"]
-        if det and det[0].sigs[0].ret not in ("json",):
+        if det and det[0].sigs[0].ret not in ("json", "map<string,json>"):  # details is a JSON object
             f.add("error-class", t.name, f"{s}: details is {det[0].sigs[0].ret}, not JSON", [s])
 
 

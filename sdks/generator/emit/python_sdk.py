@@ -1,0 +1,412 @@
+"""Python emitter: the one SDK description (sdks/generator/describe/api.json) rendered as the package `ish`.
+
+Everything is generated: the typed public API (types, errors, handlers, client, facades, agent entry points), the runtime
+(codec, completion session, cancellation bridge: emit/python/runtime.py.txt, the text of the description's runtime
+section) and the native-library loader with the ctypes binding of sdks/c/include/ish.h (emit/python_native.py). No line of the
+SDK is hand-written. Python stdlib only.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+from python_classes import ClassesMixin
+from python_util import BANNER, TAKEN, comment, constant_name, docstring, ident, one_line, pascal_words, snake_words
+
+HERE = Path(__file__).resolve().parent
+
+PRIMITIVES = {"string": "str", "integer": "int", "number": "float", "boolean": "bool", "json": "Any"}
+
+
+class Emitter(ClassesMixin):
+    def __init__(self, d: dict):
+        self.d = d
+        self.T = d["types"]
+        self.ops = d["operations"]
+        names = list(self.T) + list(d["facades"]) + [c["name"] for c in d["entry_classes"]]
+        clash = sorted({n for n in names if names.count(n) > 1} | (set(names) & TAKEN))
+        if clash:
+            raise SystemExit(f"python emitter: names the SDK cannot take twice: {clash}")
+        for t in self.T.values():
+            if t["kind"] == "struct" and any(f["name"] == "extra" for f in t["fields"]) and t["open"]:
+                raise SystemExit(f"python emitter: open struct {t['name']} has a member named extra")
+
+    # ---- type expressions ----
+    def pty(self, t: dict) -> str:
+        k = t["k"]
+        if k in PRIMITIVES:
+            return PRIMITIVES[k]
+        if k == "list":
+            return f"list[{self.pty(t['of'])}]"
+        if k == "map":
+            return f"dict[str, {self.pty(t['of'])}]"
+        return t["name"]
+
+    def resp_ty(self, name: str | None) -> str:
+        return name if name else "Any"
+
+    def field_ty(self, struct: dict, f: dict) -> tuple[str, bool]:
+        base = self.pty(f["type"])
+        optional = bool(struct.get("all_optional")) or not f["required"] or f["nullable"]
+        return (f"{base} | None" if optional else base), optional
+
+    # ---- types ----
+    def types_py(self) -> str:
+        out = [BANNER, "# ruff: noqa\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass, field\nfrom typing import Any\n\n"]
+        kinds = {"enum": [], "union": [], "struct": []}
+        for name in sorted(self.T):
+            kinds[self.T[name]["kind"]].append(self.T[name])
+        out += [self.enum_py(t) for t in kinds["enum"]]
+        out += [self.union_py(t) for t in kinds["union"]]
+        bases = {v: t["name"] for t in kinds["union"] for v in t["variants"]}
+        out += [self.struct_py(t, bases.get(t["name"])) for t in kinds["struct"]]
+        return "".join(out).rstrip() + "\n"
+
+    def enum_py(self, t: dict) -> str:
+        seen: set[str] = set()
+        rows = "".join(f"    {constant_name(v['name'], seen)} = {json.dumps(v['value'])}\n" for v in t["values"])
+        return f"\n\nclass {t['name']}(str):\n{docstring(t['doc'] or 'An open string-backed value: any string is carried to Rust, which validates it.', '    ')}\n{rows}"
+
+    def union_py(self, t: dict) -> str:
+        return f"\n\nclass {t['name']}:\n{docstring(t['doc'] or 'One of its variants.', '    ')}"
+
+    def struct_py(self, t: dict, base: str | None) -> str:
+        n = t["name"]
+        lines = [f"\n\n@dataclass(kw_only=True)\nclass {n}{f'({base})' if base else ''}:\n", docstring(t["doc"] or f"The {n} value.", "    "), "\n"]
+        for f in t["fields"]:
+            ty, optional = self.field_ty(t, f)
+            name = ident(f["name"])
+            key = f["key"]
+            default = ""
+            if name != key:
+                default = f' = field(default=None, metadata={{"key": {json.dumps(key)}}})' if optional else f' = field(metadata={{"key": {json.dumps(key)}}})'
+            elif optional:
+                default = " = None"
+            lines.append(f"    {name}: {ty}{default}\n")
+            lines.append(docstring(f["doc"], "    "))
+        if t["open"] and not t.get("union_member"):
+            lines.append("    extra: dict[str, Any] | None = None\n    \"\"\"Members this SDK version does not know, kept as given.\"\"\"\n")
+        if not t["fields"] and not (t["open"] and not t.get("union_member")):
+            lines.append("    pass\n")
+        if t.get("string_shorthand"):
+            f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
+            lines.append(f"\n    _SHORTHAND = {json.dumps(f['key'])}\n")
+            lines.append(f"\n    @classmethod\n    def from_{f['name']}(cls, value: str) -> {n}:\n"
+                         f"        \"\"\"The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest.\"\"\"\n"
+                         f"        return cls({ident(f['name'])}=value)\n")
+        return "".join(lines)
+
+    # ---- errors ----
+    def errors_py(self) -> str:
+        e = self.d["errors"]
+        kinds = {"string": "(str,)", "integer": "(int,)", "number": "(int, float)", "boolean": "(bool,)", "object": "(dict,)", "array": "(list,)"}
+        pytypes = {"string": "str", "integer": "int", "number": "float", "boolean": "bool", "object": "dict[str, Any]", "array": "list[Any]"}
+        blocks, table = [], []
+        for c, v in e["classes"].items():
+            cls = f"{c}Error"
+            codes = tuple(v["codes"])
+            details = ""
+            if v["details"]:
+                members, schema = [], []
+                for member, spec in v["details"].items():
+                    ts = [x for x in (spec["type"] if isinstance(spec["type"], list) else [spec["type"]]) if x != "null"]
+                    single = len(ts) == 1
+                    members.append(f"    {ident(snake_words(member))}: {pytypes[ts[0]] if single else 'Any'} | None = None\n")
+                    schema.append(f"{json.dumps(member)}: {kinds[ts[0]] if single else '(object,)'}")
+                blocks.append(f"\n\n@dataclass(kw_only=True)\nclass {c}Details:\n    \"\"\"The details members of an {c} error.\"\"\"\n\n{''.join(members)}")
+                details = (f"\n    _details_type: ClassVar[type | None] = {c}Details\n    _details_kinds: ClassVar[dict[str, tuple]] = {{{', '.join(schema)}}}\n\n"
+                           f"    def typed_details(self) -> {c}Details:\n        \"\"\"The typed details; absent or mistyped members read as None.\"\"\"\n        return self._typed_details()\n")
+            blocks.append(f"\n\nclass {cls}(IshError):\n{docstring(v['doc'] or f'An {c} error.', '    ')}\n    codes: ClassVar[tuple[str, ...]] = {codes!r}\n{details}")
+            for code in codes:
+                table.append(f"    {json.dumps(code)}: {cls},\n")
+        for code, cls in e["codes"].items():
+            if f"    {json.dumps(code)}: " not in "".join(table):
+                raise SystemExit(f"python emitter: code {code} has no class")
+        return (BANNER + "# ruff: noqa\n" + self.errors_head() + "".join(blocks) + "\n\n_CLASSES = {\n" + "".join(table) + "}\n")
+
+    def errors_head(self) -> str:
+        return '''"""The error hierarchy generated from the Rust-owned catalogue (error-codes.json): one class per error type."""
+
+from __future__ import annotations
+
+import dataclasses
+from dataclasses import dataclass
+from typing import Any, ClassVar
+
+
+class IshError(Exception):
+    """The one base error of the SDK: Rust's message verbatim, its stable code, its details (a JSON object) and the host error that caused it."""
+
+    message: str
+    code: str | None
+    details: dict[str, Any]
+    cause: BaseException | None
+    codes: ClassVar[tuple[str, ...]] = ()
+    _details_type: ClassVar[type | None] = None
+    _details_kinds: ClassVar[dict[str, tuple]] = {}
+
+    def __init__(self, message: str, code: str | None = None, details: dict[str, Any] | None = None, cause: BaseException | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.code = code if code is not None else next(iter(self.codes), None)
+        self.details = details if details is not None else {}
+        self.cause = cause
+        self.__cause__ = cause
+
+    @property
+    def type(self) -> str:
+        """The error class name."""
+        return type(self).__name__
+
+    @classmethod
+    def from_envelope(cls, envelope: dict[str, Any], cause: BaseException | None = None) -> IshError:
+        """The typed error of a failure envelope `{"error", "code", "details"}`; an unknown code is the base error."""
+        kind = _CLASSES.get(envelope.get("code"), IshError)
+        details = envelope.get("details")
+        return kind(envelope.get("error", "native call failed"), envelope.get("code"), details if isinstance(details, dict) else {}, cause)
+
+    def _typed_details(self) -> Any:
+        given = {name: value for name, value in self.details.items() if isinstance(value, self._details_kinds.get(name, ()))}
+        return self._details_type(**given)
+'''
+
+    # ---- handlers ----
+    def hty(self, t: dict | None) -> str:
+        if t is None:
+            return "None"
+        return "ModelChunks" if t["k"] == "chunk_sink" else self.pty(t)
+
+    def handlers_py(self) -> str:
+        kinds = self.d["runtime"]["handlers"]["kinds"]
+        out = [BANNER, "# ruff: noqa\n", self.handlers_head()]
+        for kind, h in kinds.items():
+            n = pascal_words(kind) + "Handler"
+            params = [(ident(p["name"]), self.hty(p["type"])) for p in h["params"]]
+            sig = ", ".join([t for _, t in params] + ["Cancellation"])
+            ret = self.hty(h["returns"])
+            if kind == "tool":
+                body = "lambda name, args, cancel, _id: self._function(name, args, cancel)"
+            elif kind == "model":
+                body = "lambda _name, args, cancel, rid: self._function(decode(" + params[0][1] + ", args), ModelChunks(rid), cancel)"
+            elif kind == "storage_close":
+                body = "lambda _name, _args, cancel, _id: self._function(cancel)"
+            elif h["params"] and h["params"][0]["type"]["k"] == "json":
+                body = "lambda _name, args, cancel, _id: self._function(args, cancel)"
+            else:
+                body = "lambda _name, args, cancel, _id: self._function(decode(" + params[0][1] + ", args), cancel)"
+            out.append(f'''
+
+@dataclass(frozen=True)
+class {n}:
+{docstring(h["doc"], "    ")}
+    _function: Callable[[{sig}], Any]
+
+    @classmethod
+    def blocking(cls, function: Callable[[{sig}], {ret}]) -> {n}:
+        """A handler that runs to completion on the calling worker."""
+        return cls(function)
+
+    @classmethod
+    def asynchronous(cls, function: Callable[[{sig}], Awaitable[{ret}]]) -> {n}:
+        """An asynchronous handler (usable with the async forms of the calls)."""
+        return cls(function)
+
+    def _route(self) -> Route:
+        return {body}
+''')
+        out.append(self.agent_handlers_py())
+        return "".join(out)
+
+    def handlers_head(self) -> str:
+        return '''"""One handler type per host-callback kind, the handlers of an agent run and the chunk sink of a host model."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable
+
+from . import _native
+from ._runtime import Route, decode, encode
+from .cancellation import Cancellation
+from .types import *
+
+
+class ModelChunks:
+    """Streams the chunks of a host model answer; the handler's return value is the final value."""
+
+    def __init__(self, request_id: int) -> None:
+        self._id = request_id
+
+    def send(self, text: str) -> None:
+        """Sends one partial text of the answer."""
+        _native.library().ish_ffi_callback_chunk(self._id, text.encode())
+'''
+
+    def agent_handlers_py(self) -> str:
+        ah = self.d["runtime"]["agent_handlers"]
+        fields = []
+        for f in ah["fields"]:
+            kn = pascal_words(f["kind"]) + "Handler"
+            if f.get("list"):
+                fields.append(f"    {f['name']}: list[{f['list']}] = field(default_factory=list)\n{docstring(f['doc'], '    ')}")
+            elif f.get("map"):
+                fields.append(f"    {f['name']}: dict[str, {kn}] = field(default_factory=dict)\n{docstring(f['doc'], '    ')}")
+            else:
+                fields.append(f"    {f['name']}: {kn} | None = None\n{docstring(f['doc'], '    ')}")
+        return (f"\n\n@dataclass\nclass HostTool:\n    \"\"\"A host tool: its descriptor and the handler that runs it.\"\"\"\n\n    descriptor: ToolDescriptor\n    handler: ToolHandler\n"
+                f"\n\n@dataclass\nclass HostSubagent:\n    \"\"\"A host subagent: its descriptor and the handler that runs it.\"\"\"\n\n    descriptor: HostSubagentDescriptor\n    handler: ToolHandler\n"
+                f"\n\n@dataclass\nclass AgentHandlers:\n{docstring(ah['description'], '    ')}\n" + "".join(fields))
+
+    # ---- ops (the operation names the runtime uses, spelled outside the runtime) ----
+    def ops_py(self) -> str:
+        used = {"HOST_STATE_REQUIRE": "host.state.require", "HANDLE_CLOSE": "handle.close", "AGENT_REQUEST_COMPOSE": "agent.request.compose",
+                "AGENT_STREAM_OPEN": "agent.stream.open", "AGENT_STREAM_ADVANCE": "agent.stream.advance", "AGENT_STREAM_DEMAND": "agent.stream.demand",
+                "AGENT_STREAM_RESULT": "agent.stream.result", "AGENT_STREAM_CLOSE": "agent.stream.close"}
+        missing = [v for v in used.values() if v not in self.ops]
+        if missing:
+            raise SystemExit(f"python emitter: the runtime uses operations the ABI does not have: {missing}")
+        used["CALL_WITH_HANDLERS"] = "ish_ffi_call_with_completion_handlers"
+        rows = "".join(f"{k} = {json.dumps(v)}\n" for k, v in used.items())
+        return BANNER + '"""The operation names the runtime asks Rust for; the runtime itself is operation-agnostic."""\n\n' + rows
+
+    # ---- client ----
+    def call_method(self, name: str, op: str, req: str | None, resp: str | None, docs: str) -> str:
+        rq, rs = req or "Any", self.resp_ty(resp)
+        return (f"    def {ident(name)}(self, request: {rq}) -> {rs}:\n{docstring(docs or f'Calls `{op}`.', '        ')}"
+                f"        return self._call({json.dumps(op)}, request, {rs})\n\n"
+                f"    async def {ident(name)}_async(self, request: {rq}) -> {rs}:\n        \"\"\"The async version of `{name}`.\"\"\"\n"
+                f"        return await asyncio.to_thread(self.{ident(name)}, request)\n\n")
+
+    def client_py(self) -> str:
+        methods = "".join(self.call_method(m["name"], m["op"], m["request"], m["response"], m["doc"]) for m in self.d["client_methods"])
+        return (BANNER + "# ruff: noqa\n" + self.client_head() + methods.rstrip() + "\n" + self.client_agent_methods())
+
+    def client_head(self) -> str:
+        return '''"""The explicit client every class and call belongs to: one typed method per operation, blocking and async."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+from dataclasses import dataclass
+from typing import Any
+
+from . import _native
+from ._runtime import decode, encode, native_call, offload, require
+from . import _ops
+from .agent import AgentHttpServer, AgentStream, AsyncDelegationFleet, _open_connector, _open_entry
+from .agent import _run as agent_run_impl
+from .agent import _stream as agent_stream_impl
+from .cancellation import Cancellation
+from .facades import PersistenceStore
+from .handlers import AgentHandlers, StorageCloseHandler, StorageHandler, ToolHandler
+from .types import *
+
+
+@dataclass(kw_only=True)
+class ClientOptions:
+    """Options of `Client.open`."""
+
+    native_library: str | None = None
+    """Path of the native ISH library to load."""
+
+
+class Client:
+    """The explicit client every class and call belongs to (there is no process-global client)."""
+
+    @classmethod
+    def open(cls, options: ClientOptions) -> Client:
+        """Opens a client: loads the native library (the explicit path, ISH_NATIVE_LIBRARY, the bundled copy, the system loader)."""
+        _native.load(options.native_library)
+        client = cls.__new__(cls)
+        client._closed = False
+        return client
+
+    @classmethod
+    async def open_async(cls, options: ClientOptions) -> Client:
+        """The async version of `open`."""
+        return await asyncio.to_thread(cls.open, options)
+
+    def close(self) -> None:
+        """Closes the client; every later call fails with Rust's `client_closed` error. Idempotent."""
+        self._closed = True
+
+    async def close_async(self) -> None:
+        """The async version of `close`."""
+        self.close()
+
+    def is_closed(self) -> bool:
+        """Whether `close` was called."""
+        return self._closed
+
+    def abi_version(self) -> AbiVersion:
+        """The ABI version of the native core."""
+        self._require_open()
+        encoded = _native.library().ish_ffi_abi_version()
+        return AbiVersion(major=encoded >> 16, minor=encoded & 0xFFFF)
+
+    async def abi_version_async(self) -> AbiVersion:
+        """The async version of `abi_version`."""
+        return await asyncio.to_thread(self.abi_version)
+
+    def _require_open(self) -> None:
+        error = require("client", "closed") if self._closed else None
+        if error is not None:
+            raise error
+
+    def _call(self, operation: str, request: Any, response_type: Any) -> Any:
+        return decode(response_type, self._call_value(operation, request))
+
+    def _call_value(self, operation: str, request: Any) -> Any:
+        self._require_open()
+        return native_call(operation, encode(request))
+
+'''
+
+    def client_agent_methods(self) -> str:
+        return self.agent_client_methods()
+
+    # ---- the package entry ----
+    def init_py(self) -> str:
+        mods = ["agent", "cancellation", "client", "errors", "facades", "handlers", "types"]
+        lines = [BANNER + '"""ISH Harness: the typed Python SDK over the Rust core, generated from the one SDK description."""\n\n# ruff: noqa\n']
+        for m in mods:
+            lines.append(f"from .{m} import *\n")
+        lines.append(f"\n__version__ = {json.dumps(self.d['package_version'])}\n")
+        return "".join(lines)
+
+
+def with_all(text: str) -> str:
+    """The module text with `__all__`: the public classes it defines."""
+    names = re.findall(r"^class ([A-Za-z]\w*)", text, flags=re.M)
+    rows = "".join(f"    {json.dumps(n)},\n" for n in names)
+    return text.rstrip() + f"\n\n\n__all__ = [\n{rows}]\n"
+
+
+def render_files(description: dict) -> dict[str, str]:
+    from python_native import native_py
+
+    e = Emitter(description)
+    runtime = (HERE / "python" / "runtime.py.txt").read_text(encoding="utf-8")
+    return {
+        "__init__.py": e.init_py(),
+        "_native.py": native_py(description),
+        "_ops.py": e.ops_py(),
+        "_runtime.py": BANNER + runtime,
+        "cancellation.py": BANNER + (HERE / "python" / "cancellation.py.txt").read_text(encoding="utf-8"),
+        "errors.py": with_all(e.errors_py()),
+        "types.py": with_all(e.types_py()),
+        "handlers.py": with_all(e.handlers_py()),
+        "client.py": with_all(e.client_py()),
+        "facades.py": with_all(e.facades_py()),
+        "agent.py": with_all(e.agent_py()),
+    }
+
+
+def dispatch_py(description: dict) -> str:
+    """Conformance support: the typed client method and request type of an operation, called from an operation name and a JSON payload."""
+    rows = "".join(f"    {json.dumps(m['op'])}: ({json.dumps(m['name'])}, {m['request'] or 'None'}),\n" for m in description["client_methods"])
+    return (BANNER + '"""Typed dispatch of the conformance runner: an operation name becomes the SDK\'s typed client method and request type."""\n\n'
+            "from ish.types import *\n\nTABLE = {\n" + rows + "}\n")

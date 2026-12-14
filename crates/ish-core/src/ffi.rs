@@ -4759,9 +4759,8 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
                     .get("operation")
                     .and_then(Value::as_str)
                     .ok_or("abi.validate requires a string 'operation'")?;
-                let payload = args
-                    .get("payload")
-                    .ok_or("abi.validate requires 'payload'")?;
+                // An absent payload is a null payload (a typed host cannot tell the two apart).
+                let payload = args.get("payload").unwrap_or(&Value::Null);
                 let schema = abi_operation_schemas()
                     .get("operations")
                     .and_then(|operations| operations.get(operation))

@@ -271,8 +271,11 @@ pub(crate) fn open(options: &Value, callbacks: Arc<Callbacks>) -> Result<Value, 
     };
     let registered = match options.get("handlers") {
         None | Some(Value::Null) => Vec::new(),
+        // `stream_next` and `stream_close` are the pull and close calls of an opened producer: a host that serves
+        // `stream` or `events` serves them too, so its handler table names them and nothing is registered for them.
         Some(Value::Array(names)) => names
             .iter()
+            .filter(|name| !matches!(name.as_str(), Some("stream_next" | "stream_close")))
             .map(|name| match name {
                 Value::String(name) if HANDLERS.contains(&name.as_str()) => Ok(name.clone()),
                 other => Err(super::invalid_argument(format!(
