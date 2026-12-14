@@ -3,8 +3,8 @@
 
 The goal is that all five SDKs have EXACTLY the same public surface, behaviour and functionality: only casing, the
 language's async primitive and its cancellation primitive may differ (ALLOWED in sdk_signature_model.py). This gate
-compares, from the public API locks (sdks/generator/api/<sdk>.txt, one line per public declaration of each SDK; Rust's from the
-rustdoc inventory of the crates `ish-harness` re-exports), every
+compares, from the public API locks (sdks/generator/api/<sdk>.txt, one line per public declaration of each SDK; Rust's read
+from the generated sources of the crate `ish-harness`), every
 public type, member, parameter (name, type category, required/optional), result type, blocking and async form, enum shape,
 stream API, handler type and error class. There is no allowlist and no per-SDK exception: a difference is a finding.
 
@@ -257,6 +257,11 @@ def enum_shape(sdk: str, t: sm.TypeInfo) -> str | None:
         if t.constants:
             of = [m for (kind, a, k), m in t.members.items() if k in ("of", "new", "fromvalue") and any(len(s.params) == 1 and s.params[0][1] == "string" for s in m.sigs)]
             return OPEN_STRING_SHAPE if of else "closed-class"
+    elif sdk == "rust":
+        if d.type_kind == "record" and t.constants and re.match(r"^(?:Cow<'static, str>|String)$", d.ret.strip()):
+            return OPEN_STRING_SHAPE  # `struct X(pub Cow<'static, str>)` with one associated constant per value
+        if d.type_kind == "enum" and t.constants:
+            return "closed-enum"  # unit variants only: a variant that carries data is not an enum value (sdk_signature_model)
     return None
 
 
@@ -314,6 +319,14 @@ def callable_sig(sdk: str, t: sm.TypeInfo, model) -> tuple | None:
         if m:
             return tuple(canon.cat(p)[0] for p in sm.base.split_top(m.group(1))), sm.unwrap_result(canon, m.group(2))[0]
         return None
+    if sdk == "rust" and d.type_kind == "enum":  # `enum X { Blocking(Arc<dyn Fn(A..) -> Result<R, Error>>), Async(..) }`
+        blocking = [r for r in t.raw if r.startswith(f"variant ish.{d.name}::Blocking(")]
+        m = re.search(r"\bdyn Fn\(", blocking[0]) if blocking else None
+        if m:
+            j = sm.rust_close(blocking[0], m.end() - 1)
+            ret = re.match(r"^\s*->\s*(.*?)(?:\s*\+\s*Send\b.*)?$", blocking[0][j + 1:].rstrip(")>"))
+            ps = sm.rust_split(blocking[0][m.end():j])
+            return tuple(canon.cat(p)[0] for p in ps), sm.unwrap_result(canon, ret.group(1) if ret else "")[0]
     if sdk == "java" and d.type_kind == "interface":
         abstract = [m for mk, m in t.members.items() if mk[0] == "method" and not mk[1]]
         if len(abstract) == 1 and abstract[0].sigs:

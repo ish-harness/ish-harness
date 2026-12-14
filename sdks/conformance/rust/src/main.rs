@@ -1503,7 +1503,7 @@ fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
         {"name": "dup", "description": "first", "inputSchema": {"type": "object"}},
         {"name": "dup", "description": "second", "inputSchema": {"type": "object"}},
     ]);
-    let server = McpServer::create(client(), typed(json!({}))?)?;
+    let server = McpServer::new(client(), typed(json!({}))?)?;
     let mut names = BTreeSet::new();
     for descriptor in dup_tools.as_array().cloned().unwrap_or_default() {
         let registered = server.register(typed(
@@ -2308,7 +2308,7 @@ fn run_case() -> Result<Value, InvokeError> {
             "agent.run",
             json!({"user_prompt": "x", "tools": [{"name": "lookup"}], "registered_tools": []}),
         );
-        let mcp_server = McpServer::create(
+        let mcp_server = McpServer::new(
             client(),
             typed(json!({"server_name": "", "server_version": ""}))?,
         )?;
@@ -2475,7 +2475,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 connector.handler(),
                 None,
             )?;
-            let h = store.handle_id()?.to_string();
+            let h = store.handle()?.to_string();
             connector_stores.push(store);
             h
         } else {
@@ -4654,7 +4654,7 @@ fn run_case() -> Result<Value, InvokeError> {
             }),
         )?;
 
-        let router = A2ARouter::create(client(), typed(json!({}))?)?;
+        let router = A2ARouter::new(client(), typed(json!({}))?)?;
         router.register_endpoint(typed(json!({"name": "worker", "has_handler": true}))?)?;
         let endpoints = || {
             BTreeMap::from([(
@@ -4690,7 +4690,7 @@ fn run_case() -> Result<Value, InvokeError> {
         let a2a_answer = a2a_send["result"].clone();
         router.close()?;
 
-        let limited = A2ARouter::create(client(), typed(json!({"max_messages": 1}))?)?;
+        let limited = A2ARouter::new(client(), typed(json!({"max_messages": 1}))?)?;
         limited.register_endpoint(typed(json!({"name": "worker", "has_handler": true}))?)?;
         request(&limited, "worker", "first")?;
         request(&limited, "worker", "second")?;
@@ -4699,7 +4699,7 @@ fn run_case() -> Result<Value, InvokeError> {
             lim_hist.len() == 1 && lim_hist[0]["payload"]["task"].as_str() == Some("second");
         limited.close()?;
 
-        let acp = ACPServer::create(client(), typed(json!({}))?)?;
+        let acp = ACPServer::new(client(), typed(json!({}))?)?;
         let serve = |line: Value| -> Result<Value, InvokeError> {
             let turn = BTreeMap::from([(
                 "agent_prompt".to_string(),
@@ -6015,7 +6015,7 @@ fn run_case() -> Result<Value, InvokeError> {
                 graph_connector.handler(),
                 None,
             )?;
-            let persistence_handle = graph_store.handle_id()?.to_string();
+            let persistence_handle = graph_store.handle()?.to_string();
             let graph = json!({
                 "entry": "start", "max_steps": 24,
                 "nodes": [
@@ -6783,7 +6783,7 @@ fn run_case() -> Result<Value, InvokeError> {
             adapter,
             None,
         )?;
-        let handle = adapter_store.handle_id()?.to_string();
+        let handle = adapter_store.handle()?.to_string();
         let handle = handle.as_str();
         let request = json!({"handle":handle,"workflow_id":"adapter-workflow","step_name":"work",
             "step_key":"fixed","input":{"value":1}});
@@ -8123,7 +8123,7 @@ fn http_server_socket_results(case: &Value) -> Result<Value, InvokeError> {
     let defaults = host::to_json(defaults_server.opened())?;
     defaults_server.stop(typed(json!({}))?)?;
     let server = open_socket_server(&["run", "stream", "stream_next", "stream_close"], spec["options"].clone())?;
-    let handle = Value::from(server.handle_id()?);
+    let handle = Value::from(server.handle()?);
     let before = invoke("http_server.address", json!({"handle": handle}))?;
     let started = invoke("http_server.start", json!({"handle": handle}))?;
     let port = started["port"].as_u64().unwrap_or_default();

@@ -15,7 +15,7 @@ ALLOWED below, kept small and explicit:
   go-errors    Go returns `(T, error)`; the `error` result is Go's way to raise, the value type is what is compared.
   java-default Java has no default parameters: a method declared with a trailing-parameter prefix overload
                (`f()` and `f(request)`) is one method whose trailing parameters are optional.
-  construction a type is built by `__init__` / `constructor` / `NewX` / constructors; a value type by the language's
+  construction a type is built by `__init__` / `constructor` / `NewX` / constructors / Rust `X::new`; a value type by the language's
                literal syntax, and in Java by its `Builder` (`builder()`, `toBuilder()` and the nested `Builder` are
                construction machinery, not API of their own).
   protocol     the language's own object protocol is not a feature: Python dunders other than the mapped ones, Java
@@ -49,7 +49,7 @@ ALLOWED = {
     "numbers": "TypeScript number stands for int and float",
     "go-errors": "Go (T, error) is T; a bare error result is void",
     "java-default": "Java trailing-parameter prefix overloads are one method with optional trailing parameters",
-    "construction": "__init__/constructor/NewX/constructors and the Java Builder are construction, not API",
+    "construction": "__init__/constructor/NewX/constructors/Rust X::new and the Java Builder are construction, not API",
     "protocol": "language object protocol members (PROTOCOL_MAP, INTRINSIC) are not features",
 }
 
@@ -65,7 +65,7 @@ PROTOCOL_MAP = {
     "go": {},
     "csharp": {"GetEnumerator": "__iter__", "GetAsyncEnumerator": "__aiter__", "Dispose": "__exit__", "DisposeAsync": "__aexit__"},
     "java": {"iterator": "__iter__", "close": "__exit__"},
-    "rust": {},
+    "rust": {"__iter__": "__iter__"},
 }
 INTRINSIC = {
     "python": re.compile(r"^__(?!iter__|aiter__|enter__|exit__|aenter__|aexit__|init__)\w+__$"),
@@ -154,7 +154,7 @@ class Canon:
     def type_key(self, name: str) -> str:
         name = name.strip().lstrip("*&").strip()
         name = re.sub(r"^(?:[A-Za-z_][\w]*\.)+", "", name)  # dto.X, ops.X, ish.X, java.util.X
-        if self.sdk == "go" and name in ("Client", "Error"):
+        if self.sdk in ("go", "rust") and name in ("Client", "Error"):
             name = "Ish" + name
         if self.sdk == "csharp" and re.match(r"^I[A-Z]", name) and name in self.interfaces:
             name = name[1:]
@@ -178,9 +178,17 @@ class Canon:
             if m:
                 inner, _ = self.cat(m.group(1))
                 return inner, True
+            t = re.sub(r"^(?:impl|dyn) ", "", t)
+            if re.match(r"^(?:Fn|FnMut|FnOnce)\(", t):
+                return "callable", False
+            m = re.match(r"^(?:BoxFuture|(?:std::future::)?Future<Output =)\s*<?(.*?)>?$", t)
+            if t.startswith(("BoxFuture<", "std::future::Future<Output = ")) and m:
+                return self.cat(m.group(1))
+            if re.match(r"^Into<(.*)>$", t):
+                return self.cat(t[5:-1])
             if t.startswith("serde_json::"):
                 t = t[len("serde_json::"):]
-            if t in ("Value",):
+            if t in ("Value", "Json"):
                 return "json", False
             if t == "serde_json::Map<String, Value>" or re.match(r"^Map<String,\s*Value>$", t):
                 return "map<string,json>", False
@@ -283,6 +291,9 @@ def unwrap_result(canon: Canon, ret: str) -> tuple[str, bool, bool]:
     sdk = canon.sdk
     r = (ret or "").strip()
     if sdk == "rust":
+        m = re.match(r"^(?:BoxFuture|std::future::Future<Output =)\s*<?(.*?)>?$", r, re.S)
+        if m and r.startswith(("BoxFuture<", "std::future::Future<Output = ")):
+            return unwrap_result(canon, m.group(1).strip())[0], True, False
         m = re.match(r"^Result<(.*),\s*[^,]*>$", r, re.S)
         if m:
             return (canon.cat(m.group(1))[0] if m.group(1).strip() != "()" else "void"), False, True
@@ -383,7 +394,10 @@ class Model:
             if d.kind == "ctor" and sdk == "go" and d.owner:
                 owner = self.type_for(d.owner)
             if d.kind == "enum-member":
-                owner.constants.append(key(d.name))
+                if sdk == "rust" and d.ret:  # a Rust variant that carries data is a case of a sum type, not an enum value
+                    owner.raw.append(d.raw)
+                else:
+                    owner.constants.append(key(d.name))
                 continue
             if d.kind == "field" and (
                     (sdk == "python" and not d.ret and owner.decl is not None and owner.decl.type_kind == "enum")
@@ -470,26 +484,72 @@ class Model:
                     m.sigs = [Sig(params, longest.ret, longest.is_async, longest.cancellable, longest.raw)]
 
 
+def rust_split(text: str, sep: str = ",") -> list[str]:
+    """`base.split_top` for Rust types: `->` is an arrow, not a closing angle bracket."""
+    return [p.replace("\0", "->") for p in base.split_top(text.replace("->", "\0"), sep)]
+
+
+def rust_close(text: str, start: int) -> int:
+    """`base.close_paren` for Rust types (`->` is not a bracket)."""
+    return base.close_paren(text.replace("->", "\0\0"), start)
+
+
+def rust_params(text: str) -> list:
+    out = []
+    for part in rust_split(text):
+        name, _, typ = part.partition(":")
+        if re.match(r"^&?(?:'\w+ )?(?:mut )?self$", part.strip()):
+            continue
+        out.append(base.Param(name.strip(), typ.strip(), typ.strip().startswith("Option<")))
+    return out
+
+
 def parse_rust(line: str):
-    """`[async ]fn ish.name(a: T, ...) [-> R]`, `struct|enum|trait ish.Name`, `type ish.Name`, `const ish.NAME`."""
+    """One line of the Rust lock (sdks/generator/api_lock.py `rust_api`):
+
+      [async ]fn ish.[Owner::]name(params) [-> R]   a free function, or a method/associated function of Owner
+      struct ish.Name | struct ish.Name(T, ...)     a struct (a tuple struct with its public fields)
+      enum ish.Name / variant ish.Name::V[(T)]      an enum and each of its variants
+      trait ish.Name                                a trait (its methods are `fn ish.Name::m`)
+      type ish.Name[<T>] = T                        a type alias or a re-export
+      field ish.Owner.name: T                       a public struct field
+      const ish.Owner::NAME: T | const ish.NAME: T  an associated constant (the value of an open enum) or a module constant
+      impl ish.Owner: Iterator<Item = T>            the std protocol trait a type implements (iteration)
+    """
     d = base.Decl("rust", line)
-    m = re.match(r"^(async )?fn ish\.(?:(\w+)::)?(\w+)\((.*)\)(?: -> (.*))?$", line)
-    if m:  # `Owner::name` is a method of a type (the form the generated Rust facade's lock uses); no owner: a free function
+    m = re.match(r"^(async )?fn ish\.(?:(\w+)::)?(\w+)\(", line)
+    if m:  # `Owner::name` is a method of a type; no owner: a free function
+        j = rust_close(line, m.end() - 1)
         d.owner = m.group(2) or ""
-        d.kind, d.name, d.is_async, d.ret = ("method" if d.owner else "function"), m.group(3), bool(m.group(1)), m.group(5) or ""
-        for part in base.split_top(m.group(4)):
-            name, _, typ = part.partition(":")
-            if name.strip() in ("self", "&self", "&mut self"):
-                continue
-            d.params.append(base.Param(name.strip(), typ.strip(), typ.strip().startswith("Option<")))
+        d.kind, d.name, d.is_async = ("method" if d.owner else "function"), m.group(3), bool(m.group(1))
+        d.static = bool(d.owner) and not re.match(r"^&?(?:'\w+ )?(?:mut )?self\b", line[m.end():j].strip())
+        d.params = rust_params(line[m.end():j])
+        d.ret = line[j + 1:].strip()[2:].strip() if line[j + 1:].strip().startswith("->") else ""
+        if d.name == "new" and d.static and re.match(rf"^(?:Result<)?{d.owner}\b", d.ret):
+            d.kind = "ctor"  # Rust's constructor: the associated function `new` that returns the type
         return d
-    m = re.match(r"^(struct|enum|trait|type) ish\.(\w+)$", line)
+    m = re.match(r"^(struct|enum|trait|type) ish\.(\w+)(?:<[^>]*>)?(.*)$", line)
     if m:
-        d.kind, d.name, d.type_kind = "type", m.group(2), {"struct": "record", "enum": "enum", "trait": "interface", "type": "alias"}[m.group(1)]
+        d.kind, d.name = "type", m.group(2)
+        d.type_kind = {"struct": "record", "enum": "enum", "trait": "interface", "type": "alias"}[m.group(1)]
+        tail = m.group(3).strip()
+        d.ret = tail[1:-1] if tail.startswith("(") else tail.lstrip("= ").strip()
         return d
-    m = re.match(r"^const ish\.(\w+)$", line)
+    m = re.match(r"^field ish\.(\w+)\.(\w+): (.*)$", line)
     if m:
-        d.kind, d.name = "const", m.group(1)
+        d.kind, d.owner, d.name, d.ret = "field", m.group(1), m.group(2), m.group(3)
+        return d
+    m = re.match(r"^variant ish\.(\w+)::(\w+)(.*)$", line)
+    if m:
+        d.kind, d.owner, d.name, d.ret = "enum-member", m.group(1), m.group(2), m.group(3).strip()
+        return d
+    m = re.match(r"^const ish\.(?:(\w+)::)?(\w+): (.*)$", line)
+    if m:
+        d.kind, d.owner, d.name, d.ret, d.static = "const", m.group(1) or "", m.group(2), m.group(3), True
+        return d
+    m = re.match(r"^impl ish\.(\w+): Iterator<Item = (.*)>$", line)
+    if m:  # std iteration is the canonical `__iter__`
+        d.kind, d.owner, d.name, d.ret = "method", m.group(1), "__iter__", "Iterator<" + m.group(2) + ">"
         return d
     d.kind = "?"
     return d

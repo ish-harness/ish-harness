@@ -417,7 +417,7 @@ impl AsyncDelegationFleet {
     }
 
     /// The handle of the opened object.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -645,7 +645,7 @@ impl AgentHttpServer {
     }
 
     /// The handle of the opened object.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 

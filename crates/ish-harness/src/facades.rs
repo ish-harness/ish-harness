@@ -18,8 +18,8 @@ pub struct PersistenceStore {
 }
 
 impl PersistenceStore {
-    /// Creates the handle (`persistence.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`persistence.create`) and owns it: the constructor of `PersistenceStore`.
+    pub fn new(
         client: &Client,
         request: PersistenceCreateRequest,
     ) -> Result<PersistenceStore, Error> {
@@ -32,15 +32,6 @@ impl PersistenceStore {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: PersistenceCreateRequest,
-    ) -> Result<PersistenceStore, Error> {
-        let client = client.clone();
-        blocking(move || PersistenceStore::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> PersistenceStore {
         PersistenceStore {
@@ -51,7 +42,7 @@ impl PersistenceStore {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -876,8 +867,8 @@ pub struct ContextStore {
 }
 
 impl ContextStore {
-    /// Creates the handle (`context.create`) and owns it.
-    pub fn create(client: &Client, request: ContextCreateRequest) -> Result<ContextStore, Error> {
+    /// Creates the handle (`context.create`) and owns it: the constructor of `ContextStore`.
+    pub fn new(client: &Client, request: ContextCreateRequest) -> Result<ContextStore, Error> {
         let response: ContextCreateResponse = client.call("context.create", &request)?;
         let id = response.handle.clone();
         Ok(ContextStore {
@@ -885,15 +876,6 @@ impl ContextStore {
             handle: Arc::new(HandleCell::new(id, true, "ContextStore")),
             created: Some(Arc::new(response)),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: ContextCreateRequest,
-    ) -> Result<ContextStore, Error> {
-        let client = client.clone();
-        blocking(move || ContextStore::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -906,7 +888,7 @@ impl ContextStore {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -1445,23 +1427,14 @@ pub struct MemoryStore {
 }
 
 impl MemoryStore {
-    /// Creates the handle (`memory.create`) and owns it.
-    pub fn create(client: &Client, request: MemoryCreateRequest) -> Result<MemoryStore, Error> {
+    /// Creates the handle (`memory.create`) and owns it: the constructor of `MemoryStore`.
+    pub fn new(client: &Client, request: MemoryCreateRequest) -> Result<MemoryStore, Error> {
         let response: MemoryCreateResponse = client.call("memory.create", &request)?;
         let id = response.handle.clone();
         Ok(MemoryStore {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "MemoryStore")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: MemoryCreateRequest,
-    ) -> Result<MemoryStore, Error> {
-        let client = client.clone();
-        blocking(move || MemoryStore::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -1473,7 +1446,7 @@ impl MemoryStore {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -1607,7 +1580,7 @@ pub struct EvaluationClient {
 
 impl EvaluationClient {
     /// A EvaluationClient over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> EvaluationClient {
+    pub fn new(client: &Client) -> EvaluationClient {
         EvaluationClient {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "EvaluationClient")),
@@ -1615,7 +1588,7 @@ impl EvaluationClient {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -1979,8 +1952,8 @@ pub struct Sandbox {
 }
 
 impl Sandbox {
-    /// Creates the handle (`sandbox.create`) and owns it.
-    pub fn create(client: &Client, request: SandboxCreateRequest) -> Result<Sandbox, Error> {
+    /// Creates the handle (`sandbox.create`) and owns it: the constructor of `Sandbox`.
+    pub fn new(client: &Client, request: SandboxCreateRequest) -> Result<Sandbox, Error> {
         let response: SandboxCreateResponse = client.call("sandbox.create", &request)?;
         let id = response.handle.clone();
         Ok(Sandbox {
@@ -1988,15 +1961,6 @@ impl Sandbox {
             handle: Arc::new(HandleCell::new(id, true, "Sandbox")),
             created: Some(Arc::new(response)),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: SandboxCreateRequest,
-    ) -> Result<Sandbox, Error> {
-        let client = client.clone();
-        blocking(move || Sandbox::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -2009,7 +1973,7 @@ impl Sandbox {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -2295,7 +2259,7 @@ pub struct HttpServerPolicy {
 
 impl HttpServerPolicy {
     /// A HttpServerPolicy over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> HttpServerPolicy {
+    pub fn new(client: &Client) -> HttpServerPolicy {
         HttpServerPolicy {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "HttpServerPolicy")),
@@ -2303,7 +2267,7 @@ impl HttpServerPolicy {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -2494,8 +2458,8 @@ pub struct DataPlanePolicy {
 }
 
 impl DataPlanePolicy {
-    /// Creates the handle (`data_policy.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`data_policy.create`) and owns it: the constructor of `DataPlanePolicy`.
+    pub fn new(
         client: &Client,
         request: DataPolicyCreateRequest,
     ) -> Result<DataPlanePolicy, Error> {
@@ -2508,15 +2472,6 @@ impl DataPlanePolicy {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: DataPolicyCreateRequest,
-    ) -> Result<DataPlanePolicy, Error> {
-        let client = client.clone();
-        blocking(move || DataPlanePolicy::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> DataPlanePolicy {
         DataPlanePolicy {
@@ -2527,7 +2482,7 @@ impl DataPlanePolicy {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -2812,8 +2767,8 @@ pub struct PermissionsManager {
 }
 
 impl PermissionsManager {
-    /// Creates the handle (`permissions.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`permissions.create`) and owns it: the constructor of `PermissionsManager`.
+    pub fn new(
         client: &Client,
         request: PermissionsCreateRequest,
     ) -> Result<PermissionsManager, Error> {
@@ -2825,15 +2780,6 @@ impl PermissionsManager {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: PermissionsCreateRequest,
-    ) -> Result<PermissionsManager, Error> {
-        let client = client.clone();
-        blocking(move || PermissionsManager::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> PermissionsManager {
         PermissionsManager {
@@ -2843,7 +2789,7 @@ impl PermissionsManager {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -2980,8 +2926,8 @@ pub struct DocumentIndex {
 }
 
 impl DocumentIndex {
-    /// Creates the handle (`document_index.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`document_index.create`) and owns it: the constructor of `DocumentIndex`.
+    pub fn new(
         client: &Client,
         request: DocumentIndexCreateRequest,
     ) -> Result<DocumentIndex, Error> {
@@ -2994,15 +2940,6 @@ impl DocumentIndex {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: DocumentIndexCreateRequest,
-    ) -> Result<DocumentIndex, Error> {
-        let client = client.clone();
-        blocking(move || DocumentIndex::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> DocumentIndex {
         DocumentIndex {
@@ -3012,7 +2949,7 @@ impl DocumentIndex {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -3118,23 +3055,14 @@ pub struct SkillCatalog {
 }
 
 impl SkillCatalog {
-    /// Creates the handle (`skills.create`) and owns it.
-    pub fn create(client: &Client, request: SkillsCreateRequest) -> Result<SkillCatalog, Error> {
+    /// Creates the handle (`skills.create`) and owns it: the constructor of `SkillCatalog`.
+    pub fn new(client: &Client, request: SkillsCreateRequest) -> Result<SkillCatalog, Error> {
         let response: SkillsCreateResponse = client.call("skills.create", &request)?;
         let id = response.handle.clone();
         Ok(SkillCatalog {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "SkillCatalog")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: SkillsCreateRequest,
-    ) -> Result<SkillCatalog, Error> {
-        let client = client.clone();
-        blocking(move || SkillCatalog::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -3146,7 +3074,7 @@ impl SkillCatalog {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -3489,7 +3417,7 @@ pub struct DecisionsClient {
 
 impl DecisionsClient {
     /// A DecisionsClient over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client, options: DecisionsClientOptions) -> DecisionsClient {
+    pub fn new(client: &Client, options: DecisionsClientOptions) -> DecisionsClient {
         DecisionsClient {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "DecisionsClient")),
@@ -3498,7 +3426,7 @@ impl DecisionsClient {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -3550,8 +3478,8 @@ pub struct ApprovalResumeSession {
 }
 
 impl ApprovalResumeSession {
-    /// Creates the handle (`approval.resume.session.begin`) and owns it.
-    pub fn create(
+    /// Creates the handle (`approval.resume.session.begin`) and owns it: the constructor of `ApprovalResumeSession`.
+    pub fn new(
         client: &Client,
         request: ApprovalResumeSessionBeginRequest,
     ) -> Result<ApprovalResumeSession, Error> {
@@ -3562,15 +3490,6 @@ impl ApprovalResumeSession {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "ApprovalResumeSession")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: ApprovalResumeSessionBeginRequest,
-    ) -> Result<ApprovalResumeSession, Error> {
-        let client = client.clone();
-        blocking(move || ApprovalResumeSession::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -3586,7 +3505,7 @@ impl ApprovalResumeSession {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -3730,8 +3649,8 @@ pub struct ControlPlaneServer {
 }
 
 impl ControlPlaneServer {
-    /// Creates the handle (`control_plane.start`) and owns it.
-    pub fn create(
+    /// Creates the handle (`control_plane.start`) and owns it: the constructor of `ControlPlaneServer`.
+    pub fn new(
         client: &Client,
         request: ControlPlaneStartRequest,
     ) -> Result<ControlPlaneServer, Error> {
@@ -3744,15 +3663,6 @@ impl ControlPlaneServer {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: ControlPlaneStartRequest,
-    ) -> Result<ControlPlaneServer, Error> {
-        let client = client.clone();
-        blocking(move || ControlPlaneServer::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> ControlPlaneServer {
         ControlPlaneServer {
@@ -3763,7 +3673,7 @@ impl ControlPlaneServer {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -3870,8 +3780,8 @@ pub struct DurableWorkflow {
 }
 
 impl DurableWorkflow {
-    /// Creates the handle (`persistence.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`persistence.create`) and owns it: the constructor of `DurableWorkflow`.
+    pub fn new(
         client: &Client,
         request: PersistenceCreateRequest,
         options: DurableWorkflowOptions,
@@ -3883,16 +3793,6 @@ impl DurableWorkflow {
             handle: Arc::new(HandleCell::new(id, true, "DurableWorkflow")),
             options,
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: PersistenceCreateRequest,
-        options: DurableWorkflowOptions,
-    ) -> Result<DurableWorkflow, Error> {
-        let client = client.clone();
-        blocking(move || DurableWorkflow::create(&client, request, options)).await
     }
 
     /// Borrows a handle another class owns; `close` never releases it.
@@ -3909,7 +3809,7 @@ impl DurableWorkflow {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -4223,8 +4123,8 @@ pub struct RunnerCheckpointStore {
 }
 
 impl RunnerCheckpointStore {
-    /// Creates the handle (`persistence.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`persistence.create`) and owns it: the constructor of `RunnerCheckpointStore`.
+    pub fn new(
         client: &Client,
         request: PersistenceCreateRequest,
     ) -> Result<RunnerCheckpointStore, Error> {
@@ -4234,15 +4134,6 @@ impl RunnerCheckpointStore {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "RunnerCheckpointStore")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: PersistenceCreateRequest,
-    ) -> Result<RunnerCheckpointStore, Error> {
-        let client = client.clone();
-        blocking(move || RunnerCheckpointStore::create(&client, request)).await
     }
 
     /// Borrows a handle another class owns; `close` never releases it.
@@ -4258,7 +4149,7 @@ impl RunnerCheckpointStore {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -4357,7 +4248,7 @@ impl ProgressiveContext {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -4406,8 +4297,8 @@ pub struct BoundedMailbox {
 }
 
 impl BoundedMailbox {
-    /// Creates the handle (`events.mailbox.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`events.mailbox.create`) and owns it: the constructor of `BoundedMailbox`.
+    pub fn new(
         client: &Client,
         request: EventsMailboxCreateRequest,
     ) -> Result<BoundedMailbox, Error> {
@@ -4420,15 +4311,6 @@ impl BoundedMailbox {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: EventsMailboxCreateRequest,
-    ) -> Result<BoundedMailbox, Error> {
-        let client = client.clone();
-        blocking(move || BoundedMailbox::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> BoundedMailbox {
         BoundedMailbox {
@@ -4438,7 +4320,7 @@ impl BoundedMailbox {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -4641,7 +4523,7 @@ pub struct ContextOffloader {
 
 impl ContextOffloader {
     /// A ContextOffloader over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> ContextOffloader {
+    pub fn new(client: &Client) -> ContextOffloader {
         ContextOffloader {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "ContextOffloader")),
@@ -4649,7 +4531,7 @@ impl ContextOffloader {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -4689,7 +4571,7 @@ pub struct PromptCache {
 
 impl PromptCache {
     /// A PromptCache over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> PromptCache {
+    pub fn new(client: &Client) -> PromptCache {
         PromptCache {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "PromptCache")),
@@ -4697,7 +4579,7 @@ impl PromptCache {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -4749,7 +4631,7 @@ pub struct RemoteAgent {
 
 impl RemoteAgent {
     /// A RemoteAgent over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client, options: RemoteAgentOptions) -> RemoteAgent {
+    pub fn new(client: &Client, options: RemoteAgentOptions) -> RemoteAgent {
         RemoteAgent {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "RemoteAgent")),
@@ -4758,7 +4640,7 @@ impl RemoteAgent {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -4807,7 +4689,7 @@ pub struct ToolDefinitions {
 
 impl ToolDefinitions {
     /// A ToolDefinitions over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> ToolDefinitions {
+    pub fn new(client: &Client) -> ToolDefinitions {
         ToolDefinitions {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "ToolDefinitions")),
@@ -4815,7 +4697,7 @@ impl ToolDefinitions {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -4857,8 +4739,8 @@ pub struct GuardrailChecker {
 }
 
 impl GuardrailChecker {
-    /// Creates the handle (`guardrail.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`guardrail.create`) and owns it: the constructor of `GuardrailChecker`.
+    pub fn new(
         client: &Client,
         request: GuardrailCreateRequest,
     ) -> Result<GuardrailChecker, Error> {
@@ -4870,15 +4752,6 @@ impl GuardrailChecker {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: GuardrailCreateRequest,
-    ) -> Result<GuardrailChecker, Error> {
-        let client = client.clone();
-        blocking(move || GuardrailChecker::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> GuardrailChecker {
         GuardrailChecker {
@@ -4888,7 +4761,7 @@ impl GuardrailChecker {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -4949,8 +4822,8 @@ pub struct CycleDetector {
 }
 
 impl CycleDetector {
-    /// Creates the handle (`cycle_detector.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`cycle_detector.create`) and owns it: the constructor of `CycleDetector`.
+    pub fn new(
         client: &Client,
         request: CycleDetectorCreateRequest,
     ) -> Result<CycleDetector, Error> {
@@ -4963,15 +4836,6 @@ impl CycleDetector {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: CycleDetectorCreateRequest,
-    ) -> Result<CycleDetector, Error> {
-        let client = client.clone();
-        blocking(move || CycleDetector::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> CycleDetector {
         CycleDetector {
@@ -4981,7 +4845,7 @@ impl CycleDetector {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -5085,23 +4949,14 @@ pub struct ObjectTable {
 }
 
 impl ObjectTable {
-    /// Creates the handle (`data.object.create`) and owns it.
-    pub fn create(client: &Client, request: DataObjectCreateRequest) -> Result<ObjectTable, Error> {
+    /// Creates the handle (`data.object.create`) and owns it: the constructor of `ObjectTable`.
+    pub fn new(client: &Client, request: DataObjectCreateRequest) -> Result<ObjectTable, Error> {
         let response: DataObjectCreateResponse = client.call("data.object.create", &request)?;
         let id = response.handle.clone();
         Ok(ObjectTable {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "ObjectTable")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: DataObjectCreateRequest,
-    ) -> Result<ObjectTable, Error> {
-        let client = client.clone();
-        blocking(move || ObjectTable::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -5113,7 +4968,7 @@ impl ObjectTable {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -5238,8 +5093,8 @@ pub struct BlobTable {
 }
 
 impl BlobTable {
-    /// Creates the handle (`data.blob.create`) and owns it.
-    pub fn create(client: &Client, request: DataBlobCreateRequest) -> Result<BlobTable, Error> {
+    /// Creates the handle (`data.blob.create`) and owns it: the constructor of `BlobTable`.
+    pub fn new(client: &Client, request: DataBlobCreateRequest) -> Result<BlobTable, Error> {
         let response: DataBlobCreateResponse = client.call("data.blob.create", &request)?;
         let id = response
             .handle
@@ -5251,15 +5106,6 @@ impl BlobTable {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: DataBlobCreateRequest,
-    ) -> Result<BlobTable, Error> {
-        let client = client.clone();
-        blocking(move || BlobTable::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> BlobTable {
         BlobTable {
@@ -5269,7 +5115,7 @@ impl BlobTable {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -5518,8 +5364,8 @@ pub struct Scratchpad {
 }
 
 impl Scratchpad {
-    /// Creates the handle (`scratchpad.create`) and owns it.
-    pub fn create(client: &Client, request: ScratchpadCreateRequest) -> Result<Scratchpad, Error> {
+    /// Creates the handle (`scratchpad.create`) and owns it: the constructor of `Scratchpad`.
+    pub fn new(client: &Client, request: ScratchpadCreateRequest) -> Result<Scratchpad, Error> {
         let response: ScratchpadCreateResponse = client.call("scratchpad.create", &request)?;
         let id = response.handle.clone();
         Ok(Scratchpad {
@@ -5527,15 +5373,6 @@ impl Scratchpad {
             handle: Arc::new(HandleCell::new(id, true, "Scratchpad")),
             created: Some(Arc::new(response)),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: ScratchpadCreateRequest,
-    ) -> Result<Scratchpad, Error> {
-        let client = client.clone();
-        blocking(move || Scratchpad::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -5548,7 +5385,7 @@ impl Scratchpad {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -5658,8 +5495,8 @@ pub struct SecretMasker {
 }
 
 impl SecretMasker {
-    /// Creates the handle (`security.masker.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`security.masker.create`) and owns it: the constructor of `SecretMasker`.
+    pub fn new(
         client: &Client,
         request: SecurityMaskerCreateRequest,
     ) -> Result<SecretMasker, Error> {
@@ -5672,15 +5509,6 @@ impl SecretMasker {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: SecurityMaskerCreateRequest,
-    ) -> Result<SecretMasker, Error> {
-        let client = client.clone();
-        blocking(move || SecretMasker::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> SecretMasker {
         SecretMasker {
@@ -5690,7 +5518,7 @@ impl SecretMasker {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -5963,7 +5791,7 @@ pub struct SecurityClient {
 
 impl SecurityClient {
     /// A SecurityClient over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> SecurityClient {
+    pub fn new(client: &Client) -> SecurityClient {
         SecurityClient {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "SecurityClient")),
@@ -5971,7 +5799,7 @@ impl SecurityClient {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -6040,8 +5868,8 @@ pub struct EventBus {
 }
 
 impl EventBus {
-    /// Creates the handle (`events.create`) and owns it.
-    pub fn create(client: &Client, request: EventsCreateRequest) -> Result<EventBus, Error> {
+    /// Creates the handle (`events.create`) and owns it: the constructor of `EventBus`.
+    pub fn new(client: &Client, request: EventsCreateRequest) -> Result<EventBus, Error> {
         let response: EventsCreateResponse = client.call("events.create", &request)?;
         let id = response.handle.clone();
         Ok(EventBus {
@@ -6049,15 +5877,6 @@ impl EventBus {
             handle: Arc::new(HandleCell::new(id, true, "EventBus")),
             created: Some(Arc::new(response)),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: EventsCreateRequest,
-    ) -> Result<EventBus, Error> {
-        let client = client.clone();
-        blocking(move || EventBus::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -6070,7 +5889,7 @@ impl EventBus {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -6443,8 +6262,8 @@ pub struct DurableMailbox {
 }
 
 impl DurableMailbox {
-    /// Creates the handle (`events.durable_mailbox.open`) and owns it.
-    pub fn create(
+    /// Creates the handle (`events.durable_mailbox.open`) and owns it: the constructor of `DurableMailbox`.
+    pub fn new(
         client: &Client,
         request: EventsDurableMailboxOpenRequest,
     ) -> Result<DurableMailbox, Error> {
@@ -6457,15 +6276,6 @@ impl DurableMailbox {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: EventsDurableMailboxOpenRequest,
-    ) -> Result<DurableMailbox, Error> {
-        let client = client.clone();
-        blocking(move || DurableMailbox::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> DurableMailbox {
         DurableMailbox {
@@ -6475,7 +6285,7 @@ impl DurableMailbox {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -6655,23 +6465,14 @@ pub struct AGUIStream {
 }
 
 impl AGUIStream {
-    /// Creates the handle (`agui.stream.create`) and owns it.
-    pub fn create(client: &Client, request: AguiStreamCreateRequest) -> Result<AGUIStream, Error> {
+    /// Creates the handle (`agui.stream.create`) and owns it: the constructor of `AGUIStream`.
+    pub fn new(client: &Client, request: AguiStreamCreateRequest) -> Result<AGUIStream, Error> {
         let response: AguiStreamCreateResponse = client.call("agui.stream.create", &request)?;
         let id = response.handle.clone();
         Ok(AGUIStream {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "AGUIStream")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: AguiStreamCreateRequest,
-    ) -> Result<AGUIStream, Error> {
-        let client = client.clone();
-        blocking(move || AGUIStream::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -6683,7 +6484,7 @@ impl AGUIStream {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -6763,7 +6564,7 @@ pub struct AGUIEvent {
 
 impl AGUIEvent {
     /// A AGUIEvent over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client, options: AGUIEventOptions) -> AGUIEvent {
+    pub fn new(client: &Client, options: AGUIEventOptions) -> AGUIEvent {
         AGUIEvent {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "AGUIEvent")),
@@ -6772,7 +6573,7 @@ impl AGUIEvent {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -6849,11 +6650,8 @@ pub struct AgentsMdMemory {
 }
 
 impl AgentsMdMemory {
-    /// Creates the handle (`agents_md.create`) and owns it.
-    pub fn create(
-        client: &Client,
-        request: AgentsMdCreateRequest,
-    ) -> Result<AgentsMdMemory, Error> {
+    /// Creates the handle (`agents_md.create`) and owns it: the constructor of `AgentsMdMemory`.
+    pub fn new(client: &Client, request: AgentsMdCreateRequest) -> Result<AgentsMdMemory, Error> {
         let response: AgentsMdCreateResponse = client.call("agents_md.create", &request)?;
         let id = response.handle.clone();
         Ok(AgentsMdMemory {
@@ -6861,15 +6659,6 @@ impl AgentsMdMemory {
             handle: Arc::new(HandleCell::new(id, true, "AgentsMdMemory")),
             created: Some(Arc::new(response)),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: AgentsMdCreateRequest,
-    ) -> Result<AgentsMdMemory, Error> {
-        let client = client.clone();
-        blocking(move || AgentsMdMemory::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -6882,7 +6671,7 @@ impl AgentsMdMemory {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -6957,23 +6746,14 @@ pub struct BM25Index {
 }
 
 impl BM25Index {
-    /// Creates the handle (`bm25.create`) and owns it.
-    pub fn create(client: &Client, request: Bm25CreateRequest) -> Result<BM25Index, Error> {
+    /// Creates the handle (`bm25.create`) and owns it: the constructor of `BM25Index`.
+    pub fn new(client: &Client, request: Bm25CreateRequest) -> Result<BM25Index, Error> {
         let response: Bm25CreateResponse = client.call("bm25.create", &request)?;
         let id = response.handle.clone();
         Ok(BM25Index {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "BM25Index")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: Bm25CreateRequest,
-    ) -> Result<BM25Index, Error> {
-        let client = client.clone();
-        blocking(move || BM25Index::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -6985,7 +6765,7 @@ impl BM25Index {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -7067,20 +6847,14 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Creates the handle (`plan.create`) and owns it.
-    pub fn create(client: &Client, request: PlanCreateRequest) -> Result<Plan, Error> {
+    /// Creates the handle (`plan.create`) and owns it: the constructor of `Plan`.
+    pub fn new(client: &Client, request: PlanCreateRequest) -> Result<Plan, Error> {
         let response: PlanCreateResponse = client.call("plan.create", &request)?;
         let id = response.handle.clone();
         Ok(Plan {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "Plan")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(client: &Client, request: PlanCreateRequest) -> Result<Plan, Error> {
-        let client = client.clone();
-        blocking(move || Plan::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -7092,7 +6866,7 @@ impl Plan {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -7181,7 +6955,7 @@ pub struct ContextCompactor {
 
 impl ContextCompactor {
     /// A ContextCompactor over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> ContextCompactor {
+    pub fn new(client: &Client) -> ContextCompactor {
         ContextCompactor {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "ContextCompactor")),
@@ -7189,7 +6963,7 @@ impl ContextCompactor {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -7227,26 +7001,14 @@ pub struct AsyncJobStore {
 }
 
 impl AsyncJobStore {
-    /// Creates the handle (`async_jobs.create`) and owns it.
-    pub fn create(
-        client: &Client,
-        request: AsyncJobsCreateRequest,
-    ) -> Result<AsyncJobStore, Error> {
+    /// Creates the handle (`async_jobs.create`) and owns it: the constructor of `AsyncJobStore`.
+    pub fn new(client: &Client, request: AsyncJobsCreateRequest) -> Result<AsyncJobStore, Error> {
         let response: AsyncJobsCreateResponse = client.call("async_jobs.create", &request)?;
         let id = response.handle.clone();
         Ok(AsyncJobStore {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "AsyncJobStore")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: AsyncJobsCreateRequest,
-    ) -> Result<AsyncJobStore, Error> {
-        let client = client.clone();
-        blocking(move || AsyncJobStore::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -7258,7 +7020,7 @@ impl AsyncJobStore {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -7606,7 +7368,7 @@ pub struct PromptAssembler {
 
 impl PromptAssembler {
     /// A PromptAssembler over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> PromptAssembler {
+    pub fn new(client: &Client) -> PromptAssembler {
         PromptAssembler {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "PromptAssembler")),
@@ -7614,7 +7376,7 @@ impl PromptAssembler {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -7650,7 +7412,7 @@ pub struct SubagentSupport {
 
 impl SubagentSupport {
     /// A SubagentSupport over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> SubagentSupport {
+    pub fn new(client: &Client) -> SubagentSupport {
         SubagentSupport {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "SubagentSupport")),
@@ -7658,7 +7420,7 @@ impl SubagentSupport {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -7811,7 +7573,7 @@ pub struct WebTools {
 
 impl WebTools {
     /// A WebTools over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> WebTools {
+    pub fn new(client: &Client) -> WebTools {
         WebTools {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "WebTools")),
@@ -7819,7 +7581,7 @@ impl WebTools {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -7872,7 +7634,7 @@ pub struct CodeEvaluator {
 
 impl CodeEvaluator {
     /// A CodeEvaluator over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> CodeEvaluator {
+    pub fn new(client: &Client) -> CodeEvaluator {
         CodeEvaluator {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "CodeEvaluator")),
@@ -7880,7 +7642,7 @@ impl CodeEvaluator {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -7951,7 +7713,7 @@ impl TransactionalSideEffect {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -8031,8 +7793,8 @@ pub struct MetricsInterceptor {
 }
 
 impl MetricsInterceptor {
-    /// Creates the handle (`metrics.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`metrics.create`) and owns it: the constructor of `MetricsInterceptor`.
+    pub fn new(
         client: &Client,
         request: MetricsCreateRequest,
     ) -> Result<MetricsInterceptor, Error> {
@@ -8044,15 +7806,6 @@ impl MetricsInterceptor {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: MetricsCreateRequest,
-    ) -> Result<MetricsInterceptor, Error> {
-        let client = client.clone();
-        blocking(move || MetricsInterceptor::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> MetricsInterceptor {
         MetricsInterceptor {
@@ -8062,7 +7815,7 @@ impl MetricsInterceptor {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -8222,8 +7975,8 @@ pub struct OTelInterceptor {
 }
 
 impl OTelInterceptor {
-    /// Creates the handle (`otel.exporter.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`otel.exporter.create`) and owns it: the constructor of `OTelInterceptor`.
+    pub fn new(
         client: &Client,
         request: OtelExporterCreateRequest,
     ) -> Result<OTelInterceptor, Error> {
@@ -8236,15 +7989,6 @@ impl OTelInterceptor {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: OtelExporterCreateRequest,
-    ) -> Result<OTelInterceptor, Error> {
-        let client = client.clone();
-        blocking(move || OTelInterceptor::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> OTelInterceptor {
         OTelInterceptor {
@@ -8255,7 +7999,7 @@ impl OTelInterceptor {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -8423,8 +8167,8 @@ pub struct McpClient {
 }
 
 impl McpClient {
-    /// Creates the handle (`mcp.transport.start`) and owns it.
-    pub fn create(client: &Client, request: McpTransportStartRequest) -> Result<McpClient, Error> {
+    /// Creates the handle (`mcp.transport.start`) and owns it: the constructor of `McpClient`.
+    pub fn new(client: &Client, request: McpTransportStartRequest) -> Result<McpClient, Error> {
         let response: McpTransportStartResponse = client.call("mcp.transport.start", &request)?;
         let id = response.handle.clone();
         Ok(McpClient {
@@ -8432,15 +8176,6 @@ impl McpClient {
             handle: Arc::new(HandleCell::new(id, true, "McpClient")),
             created: Some(Arc::new(response)),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: McpTransportStartRequest,
-    ) -> Result<McpClient, Error> {
-        let client = client.clone();
-        blocking(move || McpClient::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -8453,7 +8188,7 @@ impl McpClient {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -8651,23 +8386,14 @@ pub struct McpToolSet {
 }
 
 impl McpToolSet {
-    /// Creates the handle (`mcp.transport.start`) and owns it.
-    pub fn create(client: &Client, request: McpTransportStartRequest) -> Result<McpToolSet, Error> {
+    /// Creates the handle (`mcp.transport.start`) and owns it: the constructor of `McpToolSet`.
+    pub fn new(client: &Client, request: McpTransportStartRequest) -> Result<McpToolSet, Error> {
         let response: McpTransportStartResponse = client.call("mcp.transport.start", &request)?;
         let id = response.handle.clone();
         Ok(McpToolSet {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "McpToolSet")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: McpTransportStartRequest,
-    ) -> Result<McpToolSet, Error> {
-        let client = client.clone();
-        blocking(move || McpToolSet::create(&client, request)).await
     }
 
     /// Borrows a handle another class owns; `close` never releases it.
@@ -8679,7 +8405,7 @@ impl McpToolSet {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -8725,7 +8451,7 @@ pub struct ModelProviders {
 
 impl ModelProviders {
     /// A ModelProviders over the client: it has no handle of its own, so `close` releases nothing.
-    pub fn borrow(client: &Client) -> ModelProviders {
+    pub fn new(client: &Client) -> ModelProviders {
         ModelProviders {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(String::new(), false, "ModelProviders")),
@@ -8733,7 +8459,7 @@ impl ModelProviders {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -8848,8 +8574,8 @@ pub struct RunnerRegisters {
 }
 
 impl RunnerRegisters {
-    /// Creates the handle (`runner.registers.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`runner.registers.create`) and owns it: the constructor of `RunnerRegisters`.
+    pub fn new(
         client: &Client,
         request: RunnerRegistersCreateRequest,
     ) -> Result<RunnerRegisters, Error> {
@@ -8862,15 +8588,6 @@ impl RunnerRegisters {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: RunnerRegistersCreateRequest,
-    ) -> Result<RunnerRegisters, Error> {
-        let client = client.clone();
-        blocking(move || RunnerRegisters::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> RunnerRegisters {
         RunnerRegisters {
@@ -8880,7 +8597,7 @@ impl RunnerRegisters {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -9001,23 +8718,14 @@ pub struct McpServer {
 }
 
 impl McpServer {
-    /// Creates the handle (`mcp.server.create`) and owns it.
-    pub fn create(client: &Client, request: McpServerCreateRequest) -> Result<McpServer, Error> {
+    /// Creates the handle (`mcp.server.create`) and owns it: the constructor of `McpServer`.
+    pub fn new(client: &Client, request: McpServerCreateRequest) -> Result<McpServer, Error> {
         let response: McpServerCreateResponse = client.call("mcp.server.create", &request)?;
         let id = response.handle.clone();
         Ok(McpServer {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "McpServer")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: McpServerCreateRequest,
-    ) -> Result<McpServer, Error> {
-        let client = client.clone();
-        blocking(move || McpServer::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -9176,8 +8884,8 @@ pub struct WorkflowGraphBuilder {
 }
 
 impl WorkflowGraphBuilder {
-    /// Creates the handle (`workflow.graph.create`) and owns it.
-    pub fn create(
+    /// Creates the handle (`workflow.graph.create`) and owns it: the constructor of `WorkflowGraphBuilder`.
+    pub fn new(
         client: &Client,
         request: WorkflowGraphCreateRequest,
     ) -> Result<WorkflowGraphBuilder, Error> {
@@ -9190,15 +8898,6 @@ impl WorkflowGraphBuilder {
         })
     }
 
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: WorkflowGraphCreateRequest,
-    ) -> Result<WorkflowGraphBuilder, Error> {
-        let client = client.clone();
-        blocking(move || WorkflowGraphBuilder::create(&client, request)).await
-    }
-
     /// Wraps a handle the host already holds; `close` releases it.
     pub fn attach(client: &Client, handle: impl Into<String>) -> WorkflowGraphBuilder {
         WorkflowGraphBuilder {
@@ -9208,7 +8907,7 @@ impl WorkflowGraphBuilder {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -9382,23 +9081,14 @@ pub struct A2ARouter {
 }
 
 impl A2ARouter {
-    /// Creates the handle (`a2a.create`) and owns it.
-    pub fn create(client: &Client, request: A2aCreateRequest) -> Result<A2ARouter, Error> {
+    /// Creates the handle (`a2a.create`) and owns it: the constructor of `A2ARouter`.
+    pub fn new(client: &Client, request: A2aCreateRequest) -> Result<A2ARouter, Error> {
         let response: A2aCreateResponse = client.call("a2a.create", &request)?;
         let id = response.handle.clone();
         Ok(A2ARouter {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "A2ARouter")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: A2aCreateRequest,
-    ) -> Result<A2ARouter, Error> {
-        let client = client.clone();
-        blocking(move || A2ARouter::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -9410,7 +9100,7 @@ impl A2ARouter {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 
@@ -9627,23 +9317,14 @@ pub struct ACPServer {
 }
 
 impl ACPServer {
-    /// Creates the handle (`acp.create`) and owns it.
-    pub fn create(client: &Client, request: AcpCreateRequest) -> Result<ACPServer, Error> {
+    /// Creates the handle (`acp.create`) and owns it: the constructor of `ACPServer`.
+    pub fn new(client: &Client, request: AcpCreateRequest) -> Result<ACPServer, Error> {
         let response: AcpCreateResponse = client.call("acp.create", &request)?;
         let id = response.handle.clone();
         Ok(ACPServer {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "ACPServer")),
         })
-    }
-
-    /// The asynchronous variant of `create`.
-    pub async fn create_async(
-        client: &Client,
-        request: AcpCreateRequest,
-    ) -> Result<ACPServer, Error> {
-        let client = client.clone();
-        blocking(move || ACPServer::create(&client, request)).await
     }
 
     /// Wraps a handle the host already holds; `close` releases it.
@@ -9655,7 +9336,7 @@ impl ACPServer {
     }
 
     /// The handle this class is bound to.
-    pub fn handle_id(&self) -> Result<&str, Error> {
+    pub fn handle(&self) -> Result<&str, Error> {
         self.handle.id()
     }
 

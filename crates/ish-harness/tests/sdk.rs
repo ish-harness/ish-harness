@@ -49,12 +49,12 @@ fn rust_refuses_a_missing_member_and_a_non_finite_number() {
 #[test]
 fn a_facade_owns_its_handle_and_close_is_idempotent() {
     let c = client();
-    let scratch = Scratchpad::create(&c, ScratchpadCreateRequest::default()).unwrap();
-    let id = scratch.handle_id().unwrap().to_string();
+    let scratch = Scratchpad::new(&c, ScratchpadCreateRequest::default()).unwrap();
+    let id = scratch.handle().unwrap().to_string();
     assert!(!id.is_empty());
     scratch.close().unwrap();
     scratch.close().unwrap();
-    let error = scratch.handle_id().unwrap_err();
+    let error = scratch.handle().unwrap_err();
     assert_eq!(error.code(), Some("handle_closed"));
     let _ = BTreeMap::<String, Json>::new();
 }

@@ -89,12 +89,10 @@ class ClassesMixin:
                            'response.handle.clone().ok_or_else(|| Error::new(None, "the creator answered no handle"))?')
             created = "created: Some(Arc::new(response)), " if f["properties"] else ""
             owned = "true" if f["handle_kind"] else "true"
-            body.append(f"    /// Creates the handle (`{creator['op']}`) and owns it.\n    pub fn create(client: &Client, request: {rq}{opts_param}) -> Result<{n}, Error> {{\n"
+            body.append(f"    /// Creates the handle (`{creator['op']}`) and owns it: the constructor of `{n}`.\n    pub fn new(client: &Client, request: {rq}{opts_param}) -> Result<{n}, Error> {{\n"
                         f"        let response: {rs} = client.call({json.dumps(creator['op'])}, &request)?;\n"
                         f"        let id = {handle_expr};\n"
-                        f"        Ok({n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(id, {owned}, {json.dumps(label)})), {opts_init}{created}{engine_init}}})\n    }}\n\n"
-                        f"    /// The asynchronous variant of `create`.\n    pub async fn create_async(client: &Client, request: {rq}{opts_param}) -> Result<{n}, Error> {{\n"
-                        f"        let client = client.clone();\n        blocking(move || {n}::create(&client, request{', options' if has_opts else ''})).await\n    }}\n\n")
+                        f"        Ok({n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(id, {owned}, {json.dumps(label)})), {opts_init}{created}{engine_init}}})\n    }}\n\n")
         if f["handle_kind"]:
             body.append(f"    /// Wraps a handle the host already holds; `close` releases it.\n    pub fn attach(client: &Client, handle: impl Into<String>{opts_param}) -> {n} {{\n"
                         f"        {n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(handle.into(), true, {json.dumps(label)})), {opts_init}{created_init}{engine_init}}}\n    }}\n\n")
@@ -102,9 +100,12 @@ class ClassesMixin:
             body.append(f"    /// Borrows a handle another class owns; `close` never releases it.\n    pub fn borrow(client: &Client, handle: impl Into<String>{opts_param}) -> {n} {{\n"
                         f"        {n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(handle.into(), false, {json.dumps(label)})), {opts_init}{created_init}{engine_init}}}\n    }}\n\n")
         if not f["handle_kind"] and not f["uses_handle"] and not creator:
-            body.append(f"    /// A {n} over the client: it has no handle of its own, so `close` releases nothing.\n    pub fn borrow(client: &Client{opts_param}) -> {n} {{\n"
+            body.append(f"    /// A {n} over the client: it has no handle of its own, so `close` releases nothing.\n    pub fn new(client: &Client{opts_param}) -> {n} {{\n"
                         f"        {n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(String::new(), false, {json.dumps(label)})), {opts_init}{created_init}{engine_init}}}\n    }}\n\n")
-        body.append(f"    /// The handle this class is bound to.\n    pub fn handle_id(&self) -> Result<&str, Error> {{\n        self.handle.id()\n    }}\n\n"
+        # the accessor every SDK names `handle`; `handle_id` only where the class has an operation method `handle` of its own
+        taken = {m["name"] for m in f["methods"] + f["callback_methods"] + f["dynamic_handler_methods"]}
+        accessor = "handle_id" if "handle" in taken else "handle"
+        body.append(f"    /// The handle this class is bound to.\n    pub fn {accessor}(&self) -> Result<&str, Error> {{\n        self.handle.id()\n    }}\n\n"
                     f"    /// Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.\n    pub fn close(&self) -> Result<(), Error> {{\n        self.handle.close()\n    }}\n\n"
                     f"    /// The asynchronous variant of `close`.\n    pub async fn close_async(&self) -> Result<(), Error> {{\n        let this = self.clone();\n        blocking(move || this.close()).await\n    }}\n\n")
         if f["host_engine"]:
@@ -239,7 +240,7 @@ class ClassesMixin:
         if h.get("fixed"):
             fixed = f"        handlers.keys().find(|name| ![{', '.join(json.dumps(x) for x in h['fixed'])}].contains(&name.as_str())).map(|name| require(\"handler\", \"not_registered\", Some(name))).map_or(Ok(()), Err)?;\n"
         return (doc(c["doc"]) + f"#[derive(Clone)]\npub struct {n} {{\n    client: Client,\n    handle: Arc<HandleCell>,\n    opened: Arc<{creator_resp}>,\n}}\n\n"
-                f"impl {n} {{\n    /// The open call's answer, as Rust gave it (an HTTP server: its host, port, max_body_bytes and public_base_url).\n    pub fn opened(&self) -> &{creator_resp} {{\n        &self.opened\n    }}\n\n    /// The handle of the opened object.\n    pub fn handle_id(&self) -> Result<&str, Error> {{\n        self.handle.id()\n    }}\n\n"
+                f"impl {n} {{\n    /// The open call's answer, as Rust gave it (an HTTP server: its host, port, max_body_bytes and public_base_url).\n    pub fn opened(&self) -> &{creator_resp} {{\n        &self.opened\n    }}\n\n    /// The handle of the opened object.\n    pub fn handle(&self) -> Result<&str, Error> {{\n        self.handle.id()\n    }}\n\n"
                 f"    /// Releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.\n    pub fn close(&self) -> Result<(), Error> {{\n        self.handle.close()\n    }}\n\n"
                 f"    /// The asynchronous variant of `close`.\n    pub async fn close_async(&self) -> Result<(), Error> {{\n        let this = self.clone();\n        blocking(move || this.close()).await\n    }}\n\n"
                 + "".join(methods).rstrip() + "\n}\n\n"
