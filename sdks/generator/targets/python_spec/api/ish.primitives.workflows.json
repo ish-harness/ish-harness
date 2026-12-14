@@ -1,0 +1,220 @@
+{
+ "module": "ish.primitives.workflows",
+ "path": "primitives/workflows.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import asyncio, functools, inspect, json"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Callable, Optional, Union"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from .base import BasePrimitive"
+   ]
+  },
+  {
+   "stmt": [
+    "from .types import ApprovalRequiredError, EntityType, ToolCall"
+   ]
+  },
+  {
+   "def": "_condition",
+   "sig": "(op: str, path: str, value: Any=None) -> dict[str, Any]",
+   "body": [
+    "\"\"\"Build a JSON predicate evaluated by Rust during workflow routing.\"\"\"",
+    "return {\"op\": op, \"path\": path, **({} if value is None else {\"value\": value})}"
+   ]
+  },
+  {
+   "class": "Condition",
+   "bases": "(dict)",
+   "items": [
+    {
+     "stmt": [
+      "\"\"\"A JSON predicate for Rust-owned workflow routing (a dict of the predicate), built with the static builders.\"\"\""
+     ]
+    },
+    {
+     "def": "eq",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('eq', path, value))"
+     ]
+    },
+    {
+     "def": "ne",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('ne', path, value))"
+     ]
+    },
+    {
+     "def": "gt",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('gt', path, value))"
+     ]
+    },
+    {
+     "def": "gte",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('gte', path, value))"
+     ]
+    },
+    {
+     "def": "lt",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('lt', path, value))"
+     ]
+    },
+    {
+     "def": "lte",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('lte', path, value))"
+     ]
+    },
+    {
+     "def": "contains",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('contains', path, value))"
+     ]
+    },
+    {
+     "def": "in_",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('in', path, value))"
+     ]
+    },
+    {
+     "def": "not_in",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('not_in', path, value))"
+     ]
+    },
+    {
+     "def": "starts_with",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path, value)",
+     "body": [
+      "return Condition(_condition('starts_with', path, value))"
+     ]
+    },
+    {
+     "def": "exists",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path)",
+     "body": [
+      "return Condition(_condition('exists', path))"
+     ]
+    },
+    {
+     "def": "is_empty",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(path)",
+     "body": [
+      "return Condition(_condition('is_empty', path))"
+     ]
+    },
+    {
+     "def": "all",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(*items)",
+     "body": [
+      "return Condition({'all': list(items)})"
+     ]
+    },
+    {
+     "def": "any",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(*items)",
+     "body": [
+      "return Condition({'any': list(items)})"
+     ]
+    },
+    {
+     "def": "not_",
+     "decorators": [
+      "staticmethod"
+     ],
+     "sig": "(not_)",
+     "body": [
+      "return Condition({'not': not_})"
+     ]
+    },
+    {
+     "def": "value",
+     "decorators": [
+      "property"
+     ],
+     "sig": "(self)",
+     "body": [
+      "return dict(self)"
+     ]
+    }
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import DurableWorkflow"
+   ]
+  }
+ ]
+}

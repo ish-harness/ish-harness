@@ -1,0 +1,48 @@
+{
+ "module": "ish.memory",
+ "path": "memory/__init__.py",
+ "items": [
+  {
+   "stmt": [
+    "\"\"\"Rust-backed scoped memory with optional persistence across process restarts.\"\"\""
+   ]
+  },
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.primitives.base import Tool"
+   ]
+  },
+  {
+   "def": "_invoke",
+   "sig": "(operation: str, payload: dict[str, Any]) -> dict[str, Any]",
+   "body": [
+    "return _ish_core._unwrap(operation, _ish_core.ish_invoke_json_py(operation, _ish_core._dumps(payload)))"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.facades import AgentsMdMemory, MemoryStore"
+   ]
+  }
+ ]
+}

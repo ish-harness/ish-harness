@@ -1,0 +1,88 @@
+{
+ "module": "ish.integrations.models",
+ "path": "integrations/models.py",
+ "items": [
+  {
+   "stmt": [
+    "from ish._ops_gen import Op"
+   ]
+  },
+  {
+   "stmt": [
+    "import json"
+   ]
+  },
+  {
+   "stmt": [
+    "from dataclasses import dataclass"
+   ]
+  },
+  {
+   "stmt": [
+    "from typing import Any, Awaitable, Callable, Optional, Protocol, Union"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish import _ish_core"
+   ]
+  },
+  {
+   "stmt": [
+    "from ish.dto import HostModelRequest",
+    "from ish.primitives.types import ChatMessage, ModelResponse"
+   ]
+  },
+  {
+   "generated": "python_model_types"
+  },
+  {
+   "class": "ModelCascade",
+   "bases": "",
+   "items": [
+    {
+     "stmt": [
+      "# Rust's normalized provider objects (the `providers` of the model configuration)",
+      "providers: list[dict[str, Any]]"
+     ]
+    },
+    {
+     "def": "__init__",
+     "sig": "(self, providers)",
+     "body": [
+      "# Rust validates and normalizes the members (model.cascade.normalize): each is a model configuration mapping",
+      "# (agent.run `model`), as in every SDK.",
+      "self.providers = self._normalized_configs(providers)",
+      "self.model_name = \"cascade\""
+     ]
+    },
+    {
+     "def": "to_model_config",
+     "sig": "(self)",
+     "body": [
+      "\"\"\"The model configuration of an agent request: Rust's normalization of the providers.\"\"\"",
+      "return {\"providers\": self._normalized_configs(self.providers)}"
+     ]
+    },
+    {
+     "def": "_normalized_configs",
+     "sig": "(providers)",
+     "decorators": [
+      "staticmethod"
+     ],
+     "body": [
+      "raw = _ish_core.ish_invoke_json_py(Op.ModelCascadeNormalize, json.dumps({\"providers\": list(providers)}))",
+      "return _ish_core._unwrap(Op.ModelCascadeNormalize, raw)[\"providers\"]"
+     ]
+    },
+    {
+     "def": "_ish_rust_model_config",
+     "sig": "(self)",
+     "body": [
+      "return self.to_model_config()"
+     ]
+    }
+   ]
+  }
+ ]
+}
