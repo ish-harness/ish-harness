@@ -11,11 +11,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// The host primitives (tools, then host subagents) as the facts `agent.request.compose` takes.
+/// The host primitives (tools, then workflows, then host subagents) as the facts `agent.request.compose` takes.
 fn host_primitives(handlers: &AgentHandlers) -> Vec<Json> {
     let tools = handlers.tools.iter().map(|t| serde_json::json!({"kind": "tool", "name": t.descriptor.name, "has_executor": true, "descriptor": t.descriptor}));
+    let workflows = handlers.workflows.iter().map(|w| serde_json::json!({"kind": "workflow", "name": w.descriptor.name, "has_executor": true, "descriptor": w.descriptor}));
     let subagents = handlers.host_subagents.iter().map(|s| serde_json::json!({"kind": "host_subagent", "name": s.descriptor.name, "has_executor": true, "descriptor": s.descriptor}));
-    tools.chain(subagents).collect()
+    tools.chain(workflows).chain(subagents).collect()
 }
 
 /// The model arguments the host provides itself.
@@ -48,17 +49,19 @@ fn host_facts(request: &AgentRunRequest, handlers: &AgentHandlers) -> Result<Jso
     ))
 }
 
-/// The routes of the host tools and host subagents, named in the order Rust's answer gives.
+/// The routes of the host tools, workflows and host subagents, named in the order Rust's answer gives.
 fn primitive_routes(handlers: &AgentHandlers, order: &[String]) -> HashMap<String, Route> {
     let table = handlers
         .tools
         .iter()
         .map(|t| t.handler.clone())
+        .chain(handlers.workflows.iter().map(|w| w.handler.clone()))
         .chain(handlers.host_subagents.iter().map(|s| s.handler.clone()));
+    let served = handlers.tools.len() + handlers.workflows.len();
     let named: Vec<(bool, String, ToolHandler)> = table
         .zip(order.iter())
         .enumerate()
-        .map(|(index, (handler, name))| (index < handlers.tools.len(), name.clone(), handler))
+        .map(|(index, (handler, name))| (index < served, name.clone(), handler))
         .collect();
     let mut routes: HashMap<String, Route> = named
         .iter()
@@ -227,7 +230,7 @@ impl Client {
         )?;
         Ok(AgentStream {
             client: self.clone(),
-            stream: Arc::new(HandleCell::new(id, true, "the stream")),
+            stream: Arc::new(HandleCell::of_subject(id, "stream")),
             _session: session,
             _token: Arc::new(token),
             _done: Arc::new(Mutex::new(Some(receiver))),
@@ -404,9 +407,15 @@ impl Iterator for AgentStream {
 pub struct AsyncDelegationFleet {
     client: Client,
     handle: Arc<HandleCell>,
+    opened: Arc<AsyncJobsOpenFleetResponse>,
 }
 
 impl AsyncDelegationFleet {
+    /// The open call's answer, as Rust gave it (an HTTP server: its host, port, max_body_bytes and public_base_url).
+    pub fn opened(&self) -> &AsyncJobsOpenFleetResponse {
+        &self.opened
+    }
+
     /// The handle of the opened object.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -582,7 +591,13 @@ impl Client {
     ) -> Result<AsyncDelegationFleet, Error> {
         self.require_open()?;
         let mut request = request;
-        request.subagents = Some(handlers.keys().map(|k| String::from(k.as_str())).collect());
+        request.subagents = Some(
+            handlers
+                .keys()
+                .filter(|k| ![].contains(&k.as_str()))
+                .map(|k| String::from(k.as_str()))
+                .collect(),
+        );
         let session = Session::new(
             HashMap::new(),
             Some(ToolHandler::table(handlers)),
@@ -600,6 +615,7 @@ impl Client {
         Ok(AsyncDelegationFleet {
             client: self.clone(),
             handle: Arc::new(HandleCell::new(id, true, "AsyncDelegationFleet")),
+            opened: Arc::new(response),
         })
     }
 
@@ -619,9 +635,15 @@ impl Client {
 pub struct AgentHttpServer {
     client: Client,
     handle: Arc<HandleCell>,
+    opened: Arc<HttpServerOpenResponse>,
 }
 
 impl AgentHttpServer {
+    /// The open call's answer, as Rust gave it (an HTTP server: its host, port, max_body_bytes and public_base_url).
+    pub fn opened(&self) -> &HttpServerOpenResponse {
+        &self.opened
+    }
+
     /// The handle of the opened object.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -723,6 +745,7 @@ impl Client {
         request.handlers = Some(
             handlers
                 .keys()
+                .filter(|k| !["stream_next", "stream_close"].contains(&k.as_str()))
                 .map(|k| HttpServerOpenRequestHandlersItem::from(k.as_str()))
                 .collect(),
         );
@@ -743,6 +766,7 @@ impl Client {
         Ok(AgentHttpServer {
             client: self.clone(),
             handle: Arc::new(HandleCell::new(id, true, "AgentHttpServer")),
+            opened: Arc::new(response),
         })
     }
 

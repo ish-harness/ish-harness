@@ -164,6 +164,7 @@
       "A handler's result is sent as JSON text exactly as the language encodes it with the one JSON codec; a result the codec cannot encode fails the request with the encoder's message.",
       "A handler given to a blocking call may be asynchronous only when the language runs it to completion on the call's thread; a blocking call whose handler returns a pending awaitable fails the request through ish_ffi_callback_reject_async (Rust words the error, code async_handler_in_sync_call).",
       "A missing handler is never reported by the SDK: the SDK sends the names it serves (registered_tools, registered_handlers) and Rust refuses a name it was not given; a request for a name the SDK cannot serve (a table lookup that finds nothing) is failed through host.state.require {subject: handler|tool|workflow_step|subagent, state: not_registered}.",
+      "After close() every later call on an agent stream (next, result, close's own successors) fails through host.state.require {subject: stream, state: closed}: Rust words the error (code stream_closed, 'the stream is closed'); close itself stays idempotent.",
       "A failing handler's failure report is {\"type\": <error class name>, \"message\": <message>} plus \"code\" and \"details\" when the error is a typed ISH error."
     ]
   },
@@ -178,6 +179,14 @@
         "descriptor": "ToolDescriptor",
         "fact": "tool",
         "doc": "Host tools: each HostTool pairs the tool's descriptor (name, description, parameters, ... : Rust refuses a missing or blank name) with its handler. The model-facing callback name is the descriptor's name."
+      },
+      {
+        "name": "workflows",
+        "kind": "tool",
+        "list": "HostWorkflow",
+        "descriptor": "ToolDescriptor",
+        "fact": "workflow",
+        "doc": "Agent-callable workflows: each HostWorkflow pairs the workflow's descriptor (the same shape as a tool's) with the handler that runs it. Rust makes it a model tool of entity type workflow (the request's workflows member), reports its calls as workflow events and serves it by the descriptor's name."
       },
       {
         "name": "host_subagents",
@@ -245,10 +254,10 @@
       "run": "ish_ffi_agent_run_completion_v2",
       "stream": "ish_ffi_agent_stream_completion_v2"
     },
-    "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor} followed by one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself."
+    "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor}, then one per HostWorkflow {kind: workflow, name: descriptor.name, has_executor: true, descriptor}, then one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself."
   },
   "entry_classes": {
-    "description": "Public classes created by a completion entry point that keeps host callbacks beyond the call (a retained session). Each has the blocking and async open forms, the methods of its operations (typed request in, typed response out, handle filled by the class) and close().",
+    "description": "Public classes created by a completion entry point that keeps host callbacks beyond the call (a retained session). Each has the blocking and async open forms, the methods of its operations (typed request in, typed response out, handle filled by the class), close() and a read-only `opened` property holding the typed open response (an HTTP server: host, port, max_body_bytes, public_base_url, as Rust answered the open call).",
     "classes": [
       {
         "name": "AsyncDelegationFleet",
@@ -291,7 +300,11 @@
             "on_approval_required"
           ],
           "names_field": "handlers",
-          "doc": "The HttpAgentAdapter: one handler per served route (run is required)."
+          "unlisted": [
+            "stream_next",
+            "stream_close"
+          ],
+          "doc": "The HttpAgentAdapter: one handler per served route (run is required). stream_next and stream_close serve the producer a stream or events handler opened (Rust pulls it one item at a time and releases it): they are in the handler table but never in the request's handlers, which names only the routes."
         },
         "prefix": "http_server.",
         "close_notice": "__ish_http_server_closed",

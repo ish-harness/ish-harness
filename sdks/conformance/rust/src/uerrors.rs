@@ -180,7 +180,7 @@ pub fn stream_pull() -> Value {
     let _ = stream.result();
     let _ = stream.close();
 
-    // Early stop after the first event.
+    // Early stop after the first event: later calls on a closed stream fail with Rust's `stream_closed`.
     let probe = Probe::new(
         tool_call_script("lookup"),
         Box::new(|_, _| {
@@ -191,29 +191,15 @@ pub fn stream_pull() -> Value {
     let stream = stream_request(&probe).expect("open the agent stream");
     let first = stream.next_event();
     let events_seen = usize::from(matches!(first, Ok(Some(_))));
-    let _ = stream.close();
-    let mut ended = false;
-    for _ in 0..1000 {
-        match stream.next_event() {
-            Ok(Some(_)) => {}
-            Ok(None) => {
-                ended = true;
-                break;
-            }
-            Err(_) => break,
-        }
-    }
-    let stopped = stream.result();
-    // A cancelled early stop is not raised; any other failure is.
-    let error = match &stopped {
-        Ok(_) => Value::Null,
-        Err(error) if error.code() == Some("stream_cancelled") => Value::Null,
-        Err(error) => json!(error.message()),
-    };
+    let closed = stream.close().is_ok();
+    let code = |error: Option<Error>| error.and_then(|e| e.code().map(str::to_string));
+    let next_after_close = code(stream.next_event().err());
+    let result_after_close = code(stream.result().err());
     json!({
         "model_calls_before_first_pull": model_calls_before_first_pull,
         "event_types": event_types,
-        "early_stop": {"events_seen": events_seen, "error": error, "run_stopped": ended},
+        "early_stop": {"events_seen": events_seen, "closed": closed,
+                       "next_after_close": next_after_close, "result_after_close": result_after_close},
     })
 }
 
@@ -317,17 +303,23 @@ pub fn workflow_pending_raise() -> Value {
     })
 }
 
-/// `event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait. The SDK has no
-/// cancellation primitive on `events.poll` (its `cancellation_token` is a raw native token id), so the wait
-/// here ends by its own timeout: a generator gap, reported by the case failing.
+/// `event_bus_wait`: a poll waiting on an empty subscription, cancelled mid-wait through the native cancellation
+/// token its `cancellation_token` member names (the typed request carries the raw token id).
 pub fn event_bus_wait() -> Value {
     let bus = call("events.create", json!({}))["data"]["handle"].clone();
     let subscription =
         call("events.subscribe", json!({"handle": bus}))["data"]["subscription"].clone();
+    let token = ish_core::ffi::ish_ffi_cancellation_token_create();
+    let canceller = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        ish_core::ffi::ish_ffi_cancellation_token_cancel_id(token)
+    });
     let polled = call(
         "events.poll",
-        json!({"subscription": subscription, "wait_ms": 200}),
+        json!({"subscription": subscription, "wait_ms": 10_000, "cancellation_token": token}),
     );
+    let _ = canceller.join();
+    ish_core::ffi::ish_ffi_cancellation_token_release(token);
     call("handle.close", json!({"handle": bus}));
     json!({"code": polled["code"]})
 }

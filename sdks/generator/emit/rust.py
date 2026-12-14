@@ -113,7 +113,9 @@ class Emitter(ClassesMixin):
             if f["name"] != f["key"] or True:
                 attrs.append(f'rename = {json.dumps(f["key"])}')
             if optional:
-                attrs.append('default, skip_serializing_if = "Option::is_none"')
+                attrs.append('default' if t["direction"] == "response" and f["required"] else 'default, skip_serializing_if = "Option::is_none"')
+                if f["type"]["k"] == "json":
+                    attrs.append('deserialize_with = "crate::runtime::present"')
             elif f["type"]["k"] in ("list", "map", "json") or f["type"].get("k") == "type":
                 attrs.append("default") if f["type"]["k"] in ("list", "map") else None
             lines.append(doc(f["doc"], "    ") + f"    #[serde({', '.join(a for a in attrs if a)})]\n    pub {ident(f['name'])}: {ty},\n")
@@ -356,6 +358,7 @@ impl std::error::Error for Error {{
         fields = []
         out = [doc(ah["description"])]
         out.append("/// A host tool: its descriptor and the handler that runs it.\n#[derive(Clone)]\npub struct HostTool {\n    pub descriptor: ToolDescriptor,\n    pub handler: ToolHandler,\n}\n\n")
+        out.append("/// A host workflow: its descriptor and the handler that runs it.\n#[derive(Clone)]\npub struct HostWorkflow {\n    pub descriptor: ToolDescriptor,\n    pub handler: ToolHandler,\n}\n\n")
         out.append("/// A host subagent: its descriptor and the handler that runs it.\n#[derive(Clone)]\npub struct HostSubagent {\n    pub descriptor: HostSubagentDescriptor,\n    pub handler: ToolHandler,\n}\n\n")
         for f in ah["fields"]:
             kn = pascal_words(f["kind"]) + "Handler"
@@ -488,8 +491,12 @@ def dispatch_rs(description: dict) -> str:
 use ish_harness::*;
 use serde_json::Value;
 
+/// The code of the error a payload gets when the SDK's typed request cannot hold it (a value of another JSON type than
+/// the member declares): the runner then sends the payload to Rust unchanged, so that Rust's own refusal is observed.
+pub const UNREPRESENTABLE: &str = "runner_unrepresentable";
+
 fn from_value<T: serde::de::DeserializeOwned>(payload: Value) -> Result<T, Error> {
-    serde_json::from_value(payload).map_err(|e| Error::new(Some("invalid_argument"), e.to_string()))
+    serde_json::from_value(payload).map_err(|e| Error::new(Some(UNREPRESENTABLE), e.to_string()))
 }
 
 fn into_value<T: serde::Serialize>(response: T) -> Result<Value, Error> {

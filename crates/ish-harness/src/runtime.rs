@@ -466,6 +466,13 @@ impl ModelChunks {
     }
 }
 
+/// A member of any JSON value: an explicit null is a value of the member, not its absence.
+pub(crate) fn present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Json>, D::Error> {
+    Json::deserialize(deserializer).map(Some)
+}
+
 pub(crate) fn json_args<T: DeserializeOwned>(value: Json) -> Result<T, Error> {
     decode(value)
 }
@@ -476,6 +483,7 @@ pub(crate) struct HandleCell {
     owned: bool,
     closed: AtomicBool,
     label: &'static str,
+    subject: &'static str,
 }
 
 impl HandleCell {
@@ -485,14 +493,29 @@ impl HandleCell {
             owned,
             closed: AtomicBool::new(false),
             label,
+            subject: "handle",
+        }
+    }
+
+    /// A handle whose closed state Rust words by its own subject (a stream is `stream_closed`, not `handle_closed`).
+    pub(crate) fn of_subject(id: String, subject: &'static str) -> HandleCell {
+        HandleCell {
+            id,
+            owned: true,
+            closed: AtomicBool::new(false),
+            label: "",
+            subject,
         }
     }
 
     pub(crate) fn id(&self) -> Result<&str, Error> {
-        let closed = self
-            .closed
-            .load(Ordering::SeqCst)
-            .then(|| require("handle", "closed", Some(self.label)));
+        let closed = self.closed.load(Ordering::SeqCst).then(|| {
+            require(
+                self.subject,
+                "closed",
+                Some(self.label).filter(|label| !label.is_empty()),
+            )
+        });
         closed.map_or(Ok(&self.id[..]), Err)
     }
 

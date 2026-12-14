@@ -101,6 +101,9 @@ class ClassesMixin:
         if f["uses_handle"]:
             body.append(f"    /// Borrows a handle another class owns; `close` never releases it.\n    pub fn borrow(client: &Client, handle: impl Into<String>{opts_param}) -> {n} {{\n"
                         f"        {n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(handle.into(), false, {json.dumps(label)})), {opts_init}{created_init}{engine_init}}}\n    }}\n\n")
+        if not f["handle_kind"] and not f["uses_handle"] and not creator:
+            body.append(f"    /// A {n} over the client: it has no handle of its own, so `close` releases nothing.\n    pub fn borrow(client: &Client{opts_param}) -> {n} {{\n"
+                        f"        {n} {{ client: client.clone(), handle: Arc::new(HandleCell::new(String::new(), false, {json.dumps(label)})), {opts_init}{created_init}{engine_init}}}\n    }}\n\n")
         body.append(f"    /// The handle this class is bound to.\n    pub fn handle_id(&self) -> Result<&str, Error> {{\n        self.handle.id()\n    }}\n\n"
                     f"    /// Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.\n    pub fn close(&self) -> Result<(), Error> {{\n        self.handle.close()\n    }}\n\n"
                     f"    /// The asynchronous variant of `close`.\n    pub async fn close_async(&self) -> Result<(), Error> {{\n        let this = self.clone();\n        blocking(move || this.close()).await\n    }}\n\n")
@@ -235,17 +238,17 @@ class ClassesMixin:
         fixed = ""
         if h.get("fixed"):
             fixed = f"        handlers.keys().find(|name| ![{', '.join(json.dumps(x) for x in h['fixed'])}].contains(&name.as_str())).map(|name| require(\"handler\", \"not_registered\", Some(name))).map_or(Ok(()), Err)?;\n"
-        return (doc(c["doc"]) + f"#[derive(Clone)]\npub struct {n} {{\n    client: Client,\n    handle: Arc<HandleCell>,\n}}\n\n"
-                f"impl {n} {{\n    /// The handle of the opened object.\n    pub fn handle_id(&self) -> Result<&str, Error> {{\n        self.handle.id()\n    }}\n\n"
+        return (doc(c["doc"]) + f"#[derive(Clone)]\npub struct {n} {{\n    client: Client,\n    handle: Arc<HandleCell>,\n    opened: Arc<{creator_resp}>,\n}}\n\n"
+                f"impl {n} {{\n    /// The open call's answer, as Rust gave it (an HTTP server: its host, port, max_body_bytes and public_base_url).\n    pub fn opened(&self) -> &{creator_resp} {{\n        &self.opened\n    }}\n\n    /// The handle of the opened object.\n    pub fn handle_id(&self) -> Result<&str, Error> {{\n        self.handle.id()\n    }}\n\n"
                 f"    /// Releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.\n    pub fn close(&self) -> Result<(), Error> {{\n        self.handle.close()\n    }}\n\n"
                 f"    /// The asynchronous variant of `close`.\n    pub async fn close_async(&self) -> Result<(), Error> {{\n        let this = self.clone();\n        blocking(move || this.close()).await\n    }}\n\n"
                 + "".join(methods).rstrip() + "\n}\n\n"
                 f"impl Client {{\n    /// {c['doc']} The handlers' names are the request's `{h['names_field']}`.\n    pub fn {c['open']}(&self, request: {c['request']}, handlers: BTreeMap<String, ToolHandler>) -> Result<{n}, Error> {{\n        self.require_open()?;\n        let mut request = request;\n{fixed}"
-                f"        request.{ident(names_field['name'])} = Some(handlers.keys().map(|k| {names_ty}::from(k.as_str())).collect());\n"
+                f"        request.{ident(names_field['name'])} = Some(handlers.keys().filter(|k| ![{', '.join(json.dumps(x) for x in h.get('unlisted', []))}].contains(&k.as_str())).map(|k| {names_ty}::from(k.as_str())).collect());\n"
                 f"        let session = Session::new(HashMap::new(), Some(ToolHandler::table(handlers)), true, vec![{json.dumps(c['close_notice'])}.to_string()]);\n"
                 f"        let data = open_retained(ish_core::ffi::{c['entry']}, &encode(&request)?, session, 0)?;\n"
                 f"        let response: {creator_resp} = decode(data)?;\n        let id = {handle_expr};\n"
-                f"        Ok({n} {{ client: self.clone(), handle: Arc::new(HandleCell::new(id, true, {json.dumps(n)})) }})\n    }}\n\n"
+                f"        Ok({n} {{ client: self.clone(), handle: Arc::new(HandleCell::new(id, true, {json.dumps(n)})), opened: Arc::new(response) }})\n    }}\n\n"
                 f"    /// The asynchronous variant of `{c['open']}`.\n    pub async fn {c['open']}_async(&self, request: {c['request']}, handlers: BTreeMap<String, ToolHandler>) -> Result<{n}, Error> {{\n        let client = self.clone();\n        blocking(move || client.{c['open']}(request, handlers)).await\n    }}\n}}\n\n")
 
     def connector_rs(self) -> str:
@@ -278,11 +281,12 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// The host primitives (tools, then host subagents) as the facts `agent.request.compose` takes.
+/// The host primitives (tools, then workflows, then host subagents) as the facts `agent.request.compose` takes.
 fn host_primitives(handlers: &AgentHandlers) -> Vec<Json> {
     let tools = handlers.tools.iter().map(|t| serde_json::json!({"kind": "tool", "name": t.descriptor.name, "has_executor": true, "descriptor": t.descriptor}));
+    let workflows = handlers.workflows.iter().map(|w| serde_json::json!({"kind": "workflow", "name": w.descriptor.name, "has_executor": true, "descriptor": w.descriptor}));
     let subagents = handlers.host_subagents.iter().map(|s| serde_json::json!({"kind": "host_subagent", "name": s.descriptor.name, "has_executor": true, "descriptor": s.descriptor}));
-    tools.chain(subagents).collect()
+    tools.chain(workflows).chain(subagents).collect()
 }
 
 /// The model arguments the host provides itself.
@@ -309,10 +313,11 @@ fn host_facts(request: &AgentRunRequest, handlers: &AgentHandlers) -> Result<Jso
     Ok(Json::Object(facts.into_iter().filter_map(|(key, value)| value.map(|value| (key.to_string(), value))).collect()))
 }
 
-/// The routes of the host tools and host subagents, named in the order Rust's answer gives.
+/// The routes of the host tools, workflows and host subagents, named in the order Rust's answer gives.
 fn primitive_routes(handlers: &AgentHandlers, order: &[String]) -> HashMap<String, Route> {
-    let table = handlers.tools.iter().map(|t| t.handler.clone()).chain(handlers.host_subagents.iter().map(|s| s.handler.clone()));
-    let named: Vec<(bool, String, ToolHandler)> = table.zip(order.iter()).enumerate().map(|(index, (handler, name))| (index < handlers.tools.len(), name.clone(), handler)).collect();
+    let table = handlers.tools.iter().map(|t| t.handler.clone()).chain(handlers.workflows.iter().map(|w| w.handler.clone())).chain(handlers.host_subagents.iter().map(|s| s.handler.clone()));
+    let served = handlers.tools.len() + handlers.workflows.len();
+    let named: Vec<(bool, String, ToolHandler)> = table.zip(order.iter()).enumerate().map(|(index, (handler, name))| (index < served, name.clone(), handler)).collect();
     let mut routes: HashMap<String, Route> = named.iter().filter(|row| row.0).map(|row| (row.1.clone(), row.2.clone().route())).collect();
     let subagents: BTreeMap<String, ToolHandler> = named.iter().filter(|row| !row.0).map(|row| (row.1.clone(), row.2.clone())).collect();
     let subagent = (!subagents.is_empty()).then(|| ("__ish_host_subagent".to_string(), ToolHandler::selected(subagents, "subagent_name", "subagent")));
@@ -371,7 +376,7 @@ impl Client {
         let session = Session::new(routes, None, allow_async, Vec::new());
         let token = NativeToken::new(cancel);
         let receiver = spawn_entry("ish_ffi_agent_run_completion_v2", &encode(&composed)?, &session, &token, 0, mask)?;
-        Ok(AgentStream { client: self.clone(), stream: Arc::new(HandleCell::new(id, true, "the stream")), _session: session, _token: Arc::new(token), _done: Arc::new(Mutex::new(Some(receiver))), ended: Arc::new(AtomicBool::new(false)) })
+        Ok(AgentStream { client: self.clone(), stream: Arc::new(HandleCell::of_subject(id, "stream")), _session: session, _token: Arc::new(token), _done: Arc::new(Mutex::new(Some(receiver))), ended: Arc::new(AtomicBool::new(false)) })
     }
 
     /// Starts an agent stream (`agent.stream.open` and the run entry point); the run starts with the first pull.

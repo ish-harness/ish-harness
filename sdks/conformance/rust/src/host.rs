@@ -71,13 +71,30 @@ pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
         operation
     };
     match crate::dispatch::call(client(), operation, payload.clone()) {
+        Some(Err(error)) if error.code() == Some(crate::dispatch::UNREPRESENTABLE) => {
+            raw(operation, &payload)
+        }
         Some(answer) => answer,
         None if operation == "agent.run" => run_agent(payload, AgentHandlers::default(), None),
-        None => Err(Error::new(
-            None,
-            format!("the SDK has no typed method for {operation}"),
-        )),
+        None => raw(operation, &payload),
     }
+}
+
+/// One operation sent to the Rust core as the JSON it was given, for the probes the SDK's typed API cannot carry: an
+/// operation Rust keeps internal (the SDK has no method for it) or a value of another JSON type than the request
+/// member declares. Rust's own answer, or its own refusal, is what the probe observes.
+pub fn raw(operation: &str, payload: &Value) -> Result<Value, Error> {
+    let answer = ish_core::ffi::ish_invoke_json(operation, &payload.to_string());
+    let envelope: Value = serde_json::from_str(&answer).map_err(|e| Error::new(None, e.to_string()))?;
+    if envelope["ok"].as_bool() == Some(true) {
+        return Ok(envelope.get("data").cloned().unwrap_or(Value::Null));
+    }
+    let message = envelope["error"].as_str().unwrap_or_default();
+    Err(Error::with_details(
+        envelope["code"].as_str(),
+        message,
+        envelope.get("details").cloned().unwrap_or(Value::Null),
+    ))
 }
 
 pub fn invoke(operation: &str, payload: Value) -> Result<Value, InvokeError> {
@@ -103,7 +120,13 @@ pub fn call_envelope(operation: &str, payload: Value) -> Value {
     envelope(call(operation, payload))
 }
 
+/// The typed agent request of a JSON payload; a model given as a bare string is the SDK's `ModelConfig::from_name`.
 pub fn agent_request(request: Value) -> Result<AgentRunRequest, Error> {
+    let mut request = request;
+    let named = request["model"].as_str().map(ModelConfig::from_name);
+    if let Some(model) = named {
+        request["model"] = to_json(model)?;
+    }
     typed(request)
 }
 
@@ -113,8 +136,10 @@ pub fn run_agent(
     handlers: AgentHandlers,
     cancel: Option<&CancellationToken>,
 ) -> Result<Value, Error> {
-    let request = agent_request(request)?;
-    to_json(client().agent_run(request, handlers, cancel)?)
+    match agent_request(request.clone()) {
+        Ok(typed_request) => to_json(client().agent_run(typed_request, handlers, cancel)?),
+        Err(_) => raw("agent.run", &request),
+    }
 }
 
 /// One streamed agent run: `on_event` sees every event as it is pulled; the run's response (null after an early stop).
@@ -209,6 +234,15 @@ pub fn host_primitives(
             }
         }
         *tools = kept;
+    }
+    // The request's `workflows` descriptors become host workflows, each served by the same handler.
+    if let Some(Value::Array(workflows)) = object.remove("workflows") {
+        for descriptor in workflows {
+            handlers.workflows.push(HostWorkflow {
+                descriptor: typed(descriptor)?,
+                handler: tool.clone(),
+            });
+        }
     }
     if let Some(Value::Array(subagents)) = object.remove("host_subagents") {
         for descriptor in subagents {

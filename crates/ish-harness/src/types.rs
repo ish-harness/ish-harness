@@ -127,7 +127,12 @@ pub struct A2aLimitsResponse {
 pub struct A2aMessageAppendRequest {
     #[serde(rename = "handle", default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
-    #[serde(rename = "message", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "message",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub message: Option<Json>,
 }
 
@@ -147,7 +152,12 @@ pub struct A2aMessageCreateRequest {
     pub recipient: Option<String>,
     #[serde(rename = "action", default, skip_serializing_if = "Option::is_none")]
     pub action: Option<String>,
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "payload",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub payload: Option<Json>,
     #[doc = "Empty string generates a corr_ id; null stays null"]
     #[serde(
@@ -176,11 +186,7 @@ pub struct A2aMessageCreateResponseMessage {
     pub payload: Json,
     #[serde(rename = "message_id")]
     pub message_id: String,
-    #[serde(
-        rename = "correlation_id",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "correlation_id", default)]
     pub correlation_id: Option<String>,
     #[serde(rename = "timestamp")]
     pub timestamp: Float,
@@ -262,7 +268,12 @@ pub struct A2aMessageSendResponse {
     #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[doc = "The recipient handler's JSON result when status is dispatched."]
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "result",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub result: Option<Json>,
 }
 
@@ -364,7 +375,12 @@ pub struct AbiSchemaResponse {
 pub struct AbiValidateRequest {
     #[serde(rename = "operation", default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<String>,
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "payload",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub payload: Option<Json>,
 }
 
@@ -394,13 +410,23 @@ pub struct AcpCompleteTurnRequest {
     #[doc = "Ignored by Rust; accepted so the call can be made through an acp handle."]
     #[serde(rename = "handle", default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
-    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "id",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub id: Option<Json>,
     #[serde(rename = "id_json", default, skip_serializing_if = "Option::is_none")]
     pub id_json: Option<String>,
     #[serde(rename = "request", default, skip_serializing_if = "Option::is_none")]
     pub request: Option<String>,
-    #[serde(rename = "response", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "response",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub response: Option<Json>,
     #[serde(
         rename = "session_id",
@@ -434,7 +460,12 @@ pub struct AcpCompleteTurnResponseError {
     pub code: i64,
     #[serde(rename = "message")]
     pub message: String,
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -446,7 +477,7 @@ pub struct AcpCompleteTurnResponseError {
 pub struct AcpCompleteTurnResponseResult {
     #[serde(rename = "response")]
     pub response: Json,
-    #[serde(rename = "sessionId", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "sessionId", default)]
     pub session_id: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -481,11 +512,7 @@ pub struct AcpHandleRpcResponse {
     #[doc = "Request id when needs_agent_prompt, else null"]
     #[serde(rename = "id")]
     pub id: Json,
-    #[serde(
-        rename = "session_id",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "session_id", default)]
     pub session_id: Option<String>,
     #[serde(rename = "prompt")]
     pub prompt: String,
@@ -529,7 +556,7 @@ pub struct AcpSessionStatusRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AcpSessionStatusResponse {
-    #[serde(rename = "status", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "status", default)]
     pub status: Option<String>,
 }
 
@@ -543,7 +570,8 @@ pub struct AgentHostRunnerPrepareRequest {
     #[serde(
         rename = "model_config",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub model_config: Option<Json>,
     #[doc = "The host model object is a host model provider whose options are sent as the model options"]
@@ -564,11 +592,17 @@ pub struct AgentHostRunnerPrepareRequest {
     #[serde(
         rename = "model_timeout_override",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub model_timeout_override: Option<Json>,
     #[doc = "Copied into the request when not null"]
-    #[serde(rename = "max_turns", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "max_turns",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub max_turns: Option<Json>,
     #[serde(
         rename = "artifact_barrier",
@@ -587,7 +621,8 @@ pub struct AgentHostRunnerPrepareRequest {
     #[serde(
         rename = "max_artifact_retries",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub max_artifact_retries: Option<Json>,
     #[doc = "Native handle fields of the request (null = not attached)"]
@@ -741,7 +776,8 @@ pub struct AgentRequestComposeRequestHost {
     #[serde(
         rename = "ambient_delegation",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub ambient_delegation: Option<Json>,
     #[serde(rename = "context", default, skip_serializing_if = "Option::is_none")]
@@ -1120,7 +1156,8 @@ pub struct AgentRunRequest {
     #[serde(
         rename = "context_offload",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub context_offload: Option<Json>,
     #[serde(
@@ -1252,7 +1289,8 @@ pub struct AgentRunRequest {
     #[serde(
         rename = "host_persistence",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub host_persistence: Option<Json>,
     #[serde(
@@ -1855,7 +1893,12 @@ pub struct AgentRunResponse {
         skip_serializing_if = "Option::is_none"
     )]
     pub model_usages: Option<Vec<AgentRunResponseModelUsagesItem>>,
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
     #[doc = "The request's host_warnings (an empty array when none)."]
     #[serde(rename = "warnings", default, skip_serializing_if = "Option::is_none")]
@@ -1897,7 +1940,7 @@ pub struct AgentStreamAdvanceRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentStreamAdvanceResponse {
     #[doc = "A stream event, as Rust emits it."]
-    #[serde(rename = "event", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "event", default)]
     pub event: Option<BTreeMap<String, Json>>,
     #[doc = "The demand still outstanding after this pull; present only when the request set demanded."]
     #[serde(rename = "pending", default, skip_serializing_if = "Option::is_none")]
@@ -1988,7 +2031,7 @@ pub struct AgentStreamResultRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentStreamResultResponse {
     #[doc = "The run's result (the agent.run response), or null."]
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<BTreeMap<String, Json>>,
 }
 
@@ -2083,7 +2126,12 @@ pub struct AguiEventSseRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub event_type: Option<AguiEventSseRequestEventType>,
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
     #[doc = "defaults to now"]
     #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
@@ -2135,9 +2183,9 @@ impl From<String> for AguiEventSseRequestEventType {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AguiEventSseResponse {
-    #[serde(rename = "sse", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "sse", default)]
     pub sse: Option<String>,
-    #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "timestamp", default)]
     pub timestamp: Option<Float>,
 }
 
@@ -2149,7 +2197,12 @@ pub struct AguiEventValidateRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub event_type: Option<AguiEventValidateRequestEventType>,
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
     #[doc = "defaults to now"]
     #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
@@ -2203,7 +2256,7 @@ impl From<String> for AguiEventValidateRequestEventType {
 pub struct AguiEventValidateResponse {
     #[serde(rename = "valid")]
     pub valid: bool,
-    #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "timestamp", default)]
     pub timestamp: Option<Float>,
 }
 
@@ -2238,7 +2291,12 @@ pub struct AguiStreamEmitRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub event_type: Option<AguiStreamEmitRequestEventType>,
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
     #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<Float>,
@@ -2402,7 +2460,12 @@ impl From<String> for AguiStreamReceiveResponseStatus {
 pub struct ApprovalActionsIndexRequest {
     #[serde(rename = "tool_name", default, skip_serializing_if = "Option::is_none")]
     pub tool_name: Option<String>,
-    #[serde(rename = "arguments", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "arguments",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub arguments: Option<Json>,
     #[serde(
         rename = "approved_actions",
@@ -2415,7 +2478,7 @@ pub struct ApprovalActionsIndexRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApprovalActionsIndexResponse {
     #[doc = "Position of the matching approved action, or null."]
-    #[serde(rename = "index", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "index", default)]
     pub index: Option<i64>,
 }
 
@@ -2485,7 +2548,12 @@ pub struct ApprovalResumeFinishRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub claim_token: Option<String>,
-    #[serde(rename = "status", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "status",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub status: Option<Json>,
 }
 
@@ -2558,7 +2626,12 @@ pub struct ApprovalResumeInspectRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub verify_environment: Option<bool>,
-    #[serde(rename = "on_drift", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "on_drift",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub on_drift: Option<Json>,
     #[serde(rename = "base_dir", default, skip_serializing_if = "Option::is_none")]
     pub base_dir: Option<String>,
@@ -2572,7 +2645,7 @@ pub struct ApprovalResumeInspectResponse {
     pub revision: i64,
     #[serde(rename = "drift", default)]
     pub drift: BTreeMap<String, Vec<String>>,
-    #[serde(rename = "warning", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "warning", default)]
     pub warning: Option<String>,
     #[serde(rename = "blocked")]
     pub blocked: bool,
@@ -2673,10 +2746,10 @@ pub struct ApprovalResumeSaveProgressRequest {
 pub struct ApprovalResumeSaveProgressResponse {
     #[serde(rename = "saved")]
     pub saved: bool,
-    #[serde(rename = "revision", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "revision", default)]
     pub revision: Option<i64>,
     #[doc = "The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected."]
-    #[serde(rename = "snapshot", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "snapshot", default)]
     pub snapshot: Option<BTreeMap<String, Json>>,
 }
 
@@ -2824,7 +2897,7 @@ pub struct ApprovalResumeSessionInspectResponse {
     pub revision: i64,
     #[serde(rename = "drift", default)]
     pub drift: BTreeMap<String, Vec<String>>,
-    #[serde(rename = "warning", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "warning", default)]
     pub warning: Option<String>,
     #[serde(rename = "blocked")]
     pub blocked: bool,
@@ -2842,10 +2915,10 @@ pub struct ApprovalResumeSessionSaveProgressRequest {
 pub struct ApprovalResumeSessionSaveProgressResponse {
     #[serde(rename = "saved")]
     pub saved: bool,
-    #[serde(rename = "revision", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "revision", default)]
     pub revision: Option<i64>,
     #[doc = "The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected."]
-    #[serde(rename = "snapshot", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "snapshot", default)]
     pub snapshot: Option<BTreeMap<String, Json>>,
 }
 
@@ -3196,7 +3269,7 @@ pub struct AsyncFleetGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AsyncFleetGetResponse {
-    #[serde(rename = "job", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "job", default)]
     pub job: Option<AsyncJob>,
 }
 
@@ -3236,15 +3309,11 @@ pub struct AsyncFleetLaunchResponseJob {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3276,15 +3345,11 @@ pub struct AsyncFleetListResponseJobsItem {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3423,15 +3488,11 @@ pub struct AsyncJob {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3514,7 +3575,7 @@ pub struct AsyncJobsCallbackResultResponse {
     pub updated: bool,
     #[serde(rename = "status")]
     pub status: AsyncJobsCallbackResultResponseStatus,
-    #[serde(rename = "job", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "job", default)]
     pub job: Option<BTreeMap<String, Json>>,
 }
 
@@ -3609,15 +3670,11 @@ pub struct AsyncJobsCancelResponseJob {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3640,7 +3697,7 @@ pub struct AsyncJobsClaimRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AsyncJobsClaimResponse {
-    #[serde(rename = "job", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "job", default)]
     pub job: Option<BTreeMap<String, Json>>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3705,15 +3762,11 @@ pub struct AsyncJobsCompleteResponseJob {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3805,15 +3858,11 @@ pub struct AsyncJobsFailResponseJob {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3830,7 +3879,7 @@ pub struct AsyncJobsGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AsyncJobsGetResponse {
-    #[serde(rename = "job", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "job", default)]
     pub job: Option<AsyncJobsGetResponseJob>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3849,15 +3898,11 @@ pub struct AsyncJobsGetResponseJob {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3899,15 +3944,11 @@ pub struct AsyncJobsLaunchResponseJob {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -3941,15 +3982,11 @@ pub struct AsyncJobsListResponseJobsItem {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -4059,15 +4096,11 @@ pub struct AsyncJobsReconcileResponseJob {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -4280,15 +4313,11 @@ pub struct AsyncJobsUpdateResponseJob {
     pub started_at: Float,
     #[serde(rename = "status")]
     pub status: String,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "result", default)]
     pub result: Option<String>,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
-    #[serde(
-        rename = "completed_at",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "completed_at", default)]
     pub completed_at: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -4301,7 +4330,12 @@ pub struct Bm25AddRequest {
     pub handle: Option<String>,
     #[serde(rename = "text", default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    #[serde(rename = "metadata", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "metadata",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub metadata: Option<Json>,
 }
 
@@ -4495,7 +4529,12 @@ pub struct ConditionCompare {
     #[serde(rename = "path", default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[doc = "Literal to compare with; an absent value is the same as null."]
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
 }
 
@@ -4826,7 +4865,12 @@ pub struct ContextCompactMessagesRequestMessagesItemToolCallsItem {
     pub id: Option<String>,
     #[serde(rename = "name", default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(rename = "arguments", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "arguments",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub arguments: Option<Json>,
 }
 
@@ -4938,7 +4982,7 @@ pub struct ContextDeleteRequest {
 pub struct ContextDeleteResponse {
     #[serde(rename = "deleted")]
     pub deleted: bool,
-    #[serde(rename = "revision", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "revision", default)]
     pub revision: Option<i64>,
 }
 
@@ -5177,7 +5221,7 @@ pub struct ContextGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ContextGetResponse {
-    #[serde(rename = "entry", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "entry", default)]
     pub entry: Option<ContextEntry>,
 }
 
@@ -5302,7 +5346,7 @@ pub struct ContextOffloadOutputRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ContextOffloadOutputResponse {
-    #[serde(rename = "offloaded", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "offloaded", default)]
     pub offloaded: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -5318,7 +5362,12 @@ pub struct ContextPatchRequest {
     #[doc = "JSON path into the entry value (dot/bracket notation)"]
     #[serde(rename = "path", default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    #[serde(rename = "content", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "content",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub content: Option<Json>,
     #[serde(rename = "author", default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
@@ -5354,7 +5403,12 @@ pub struct ContextProjectResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ContextPromptProjectionRequest {
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
 }
 
@@ -5404,7 +5458,7 @@ pub struct ContextReadBytesRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ContextReadBytesResponse {
     #[doc = "null when key is missing or offset is out of range"]
-    #[serde(rename = "slice", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "slice", default)]
     pub slice: Option<ContextReadBytesResponseSlice>,
 }
 
@@ -5469,7 +5523,7 @@ pub struct ContextReadLinesRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ContextReadLinesResponse {
     #[doc = "null when key is missing or start_line is out of range; entries under 300 lines are returned whole"]
-    #[serde(rename = "slice", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "slice", default)]
     pub slice: Option<ContextReadLinesResponseSlice>,
 }
 
@@ -5594,7 +5648,12 @@ pub struct ContextSetRequest {
     pub handle: Option<String>,
     #[serde(rename = "key", default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
     #[serde(rename = "author", default, skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
@@ -6061,7 +6120,7 @@ pub struct CycleDetectorRecordEventResponse {
     #[serde(rename = "repeated_calls")]
     pub repeated_calls: i64,
     #[doc = "Present only when a cycle was detected."]
-    #[serde(rename = "record", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "record", default)]
     pub record: Option<CycleDetectorRecordEventResponseRecord>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -6241,7 +6300,7 @@ pub struct DataBlobGetResponse {
     #[serde(rename = "bytes", default)]
     pub bytes: Vec<i64>,
     #[doc = "UTF-8 decoding of bytes, null if not valid UTF-8."]
-    #[serde(rename = "text", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "text", default)]
     pub text: Option<String>,
 }
 
@@ -6270,7 +6329,7 @@ pub struct DataBlobMetadataRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DataBlobMetadataResponse {
     #[doc = "null when the reference is unknown."]
-    #[serde(rename = "metadata", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "metadata", default)]
     pub metadata: Option<DataBlobMetadataResponseMetadata>,
 }
 
@@ -6283,7 +6342,7 @@ pub struct DataBlobMetadataResponseMetadata {
     pub size_bytes: i64,
     #[serde(rename = "mime_type")]
     pub mime_type: String,
-    #[serde(rename = "filename", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "filename", default)]
     pub filename: Option<String>,
     #[doc = "On-disk path of the blob; present when resolvable."]
     #[serde(rename = "path", default, skip_serializing_if = "Option::is_none")]
@@ -6354,7 +6413,7 @@ pub struct DataBlobStoreResponseMetadata {
     pub size_bytes: i64,
     #[serde(rename = "mime_type")]
     pub mime_type: String,
-    #[serde(rename = "filename", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "filename", default)]
     pub filename: Option<String>,
 }
 
@@ -6447,9 +6506,9 @@ pub struct DataObjectGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DataObjectGetResponse {
-    #[serde(rename = "bytes", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "bytes", default)]
     pub bytes: Option<Vec<i64>>,
-    #[serde(rename = "text", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "text", default)]
     pub text: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -6469,7 +6528,7 @@ pub struct DataObjectGetStrRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DataObjectGetStrResponse {
-    #[serde(rename = "text", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "text", default)]
     pub text: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -6647,7 +6706,7 @@ pub struct DataPolicyEngineCheckRequest {
 pub struct DataPolicyEngineCheckResponse {
     #[serde(rename = "allowed")]
     pub allowed: bool,
-    #[serde(rename = "reason", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "reason", default)]
     pub reason: Option<String>,
 }
 
@@ -6704,7 +6763,12 @@ pub struct DataPolicyEngineUnmaskRequest {
     )]
     pub masker_handle: Option<String>,
     #[doc = "Any JSON value; strings are unmasked recursively"]
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
     #[serde(rename = "principal", default, skip_serializing_if = "Option::is_none")]
     pub principal: Option<String>,
@@ -6746,7 +6810,12 @@ pub struct DataPolicyEngineUnmaskResponse {
 pub struct DataPolicyNormalizeCallbackResultRequest {
     #[serde(rename = "action", default, skip_serializing_if = "Option::is_none")]
     pub action: Option<DataPolicyNormalizeCallbackResultRequestAction>,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "result",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub result: Option<Json>,
 }
 
@@ -6794,7 +6863,12 @@ pub struct DataPolicySanitizeNestedRequest {
     #[serde(rename = "handle", default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
     #[doc = "Any JSON value; every string is sanitized with the policy (absent = null)"]
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
     #[doc = "Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged."]
     #[serde(
@@ -6944,7 +7018,12 @@ pub struct DocumentIndexReadRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub start_line: Option<i64>,
-    #[serde(rename = "end_line", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "end_line",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub end_line: Option<Json>,
     #[serde(rename = "path", default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -7016,11 +7095,16 @@ pub struct DocumentIndexStatsResponse {
 #[doc = "The options of one durable Rust-operation workflow step (workflow.run_step)."]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct DurableStepOptions {
-    #[serde(rename = "step_name", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "step_name", default)]
     pub step_name: Option<String>,
-    #[serde(rename = "operation", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "operation", default)]
     pub operation: Option<String>,
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "input",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub input: Option<Json>,
     #[serde(rename = "position", default, skip_serializing_if = "Option::is_none")]
     pub position: Option<i64>,
@@ -7310,7 +7394,7 @@ pub struct EvalAssertResponse {
 #[doc = "One evaluation case the host defines: the input and the assertions Rust checks (eval.case, eval.suite)."]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct EvalCase {
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "input", default)]
     pub input: Option<String>,
     #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
@@ -7880,11 +7964,7 @@ pub struct EvalRunGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EvalRunGetResponse {
-    #[serde(
-        rename = "artifact_json",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "artifact_json", default)]
     pub artifact_json: Option<String>,
 }
 
@@ -8239,7 +8319,8 @@ pub struct EvalSuiteResponse {
     #[serde(
         rename = "artifact_version",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub artifact_version: Option<Json>,
     #[serde(
@@ -8524,7 +8605,7 @@ pub struct EventsDurableMailboxClaimRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventsDurableMailboxClaimResponse {
-    #[serde(rename = "claim", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "claim", default)]
     pub claim: Option<EventsDurableMailboxClaimResponseClaim>,
 }
 
@@ -8636,7 +8717,7 @@ pub struct EventsDurableMailboxPopRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventsDurableMailboxPopResponse {
-    #[serde(rename = "message", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message", default)]
     pub message: Option<BTreeMap<String, Json>>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -8650,7 +8731,12 @@ pub struct EventsDurableMailboxSendRequest {
     pub handle: Option<String>,
     #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "payload",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub payload: Option<Json>,
 }
 
@@ -8725,16 +8811,16 @@ pub struct EventsHistoryResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventsHistoryResponseEventsItem {
-    #[serde(rename = "event_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "event_id", default)]
     pub event_id: Option<String>,
-    #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "topic", default)]
     pub topic: Option<String>,
-    #[serde(rename = "source", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "source", default)]
     pub source: Option<String>,
     #[doc = "JSON-encoded payload text"]
     #[serde(rename = "payload")]
     pub payload: String,
-    #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "timestamp", default)]
     pub timestamp: Option<Float>,
 }
 
@@ -8767,16 +8853,16 @@ pub struct EventsInboxResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventsInboxResponseEventsItem {
-    #[serde(rename = "event_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "event_id", default)]
     pub event_id: Option<String>,
-    #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "topic", default)]
     pub topic: Option<String>,
-    #[serde(rename = "source", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "source", default)]
     pub source: Option<String>,
     #[doc = "JSON-encoded payload text"]
     #[serde(rename = "payload")]
     pub payload: String,
-    #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "timestamp", default)]
     pub timestamp: Option<Float>,
 }
 
@@ -8884,7 +8970,7 @@ pub struct EventsMailboxDeliveryGapsResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventsMailboxDeliveryGapsResponseDeliveryGapsItem {
-    #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "topic", default)]
     pub topic: Option<String>,
     #[serde(rename = "first_missing_sequence")]
     pub first_missing_sequence: i64,
@@ -8892,7 +8978,7 @@ pub struct EventsMailboxDeliveryGapsResponseDeliveryGapsItem {
     pub last_missing_sequence: i64,
     #[serde(rename = "gap_count")]
     pub gap_count: i64,
-    #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "timestamp", default)]
     pub timestamp: Option<Float>,
 }
 
@@ -8904,7 +8990,7 @@ pub struct EventsMailboxPopRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventsMailboxPopResponse {
-    #[serde(rename = "message", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "message", default)]
     pub message: Option<EventsMailboxPopResponseMessage>,
 }
 
@@ -8914,13 +9000,13 @@ pub struct EventsMailboxPopResponseMessage {
     pub seq: i64,
     #[serde(rename = "class")]
     pub class: EventsMailboxPopResponseMessageClass,
-    #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "topic", default)]
     pub topic: Option<String>,
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "payload", default)]
     pub payload: Option<String>,
     #[serde(rename = "size_bytes")]
     pub size_bytes: i64,
-    #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "timestamp", default)]
     pub timestamp: Option<Float>,
 }
 
@@ -8961,7 +9047,12 @@ pub struct EventsMailboxSendRequest {
     pub handle: Option<String>,
     #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "payload",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub payload: Option<Json>,
     #[serde(
         rename = "message_class",
@@ -9140,7 +9231,12 @@ pub struct EventsPublishBatchRequest {
 pub struct EventsPublishBatchRequestEventsItem {
     #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "payload",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub payload: Option<Json>,
     #[doc = "Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload"]
     #[serde(
@@ -9161,16 +9257,16 @@ pub struct EventsPublishBatchResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventsPublishBatchResponseEventsItem {
-    #[serde(rename = "event_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "event_id", default)]
     pub event_id: Option<String>,
-    #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "topic", default)]
     pub topic: Option<String>,
-    #[serde(rename = "source", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "source", default)]
     pub source: Option<String>,
     #[doc = "JSON-encoded payload text"]
     #[serde(rename = "payload")]
     pub payload: String,
-    #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "timestamp", default)]
     pub timestamp: Option<Float>,
 }
 
@@ -9180,7 +9276,12 @@ pub struct EventsPublishRequest {
     pub handle: Option<String>,
     #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
     pub topic: Option<String>,
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "payload",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub payload: Option<Json>,
     #[serde(rename = "source", default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
@@ -9203,16 +9304,16 @@ pub struct EventsPublishResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventsPublishResponseEvent {
-    #[serde(rename = "event_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "event_id", default)]
     pub event_id: Option<String>,
-    #[serde(rename = "topic", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "topic", default)]
     pub topic: Option<String>,
-    #[serde(rename = "source", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "source", default)]
     pub source: Option<String>,
     #[doc = "JSON-encoded payload text"]
     #[serde(rename = "payload")]
     pub payload: String,
-    #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "timestamp", default)]
     pub timestamp: Option<Float>,
 }
 
@@ -9241,11 +9342,7 @@ pub struct EventsSubscribeRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EventsSubscribeResponse {
-    #[serde(
-        rename = "subscription",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "subscription", default)]
     pub subscription: Option<String>,
 }
 
@@ -9294,10 +9391,10 @@ pub struct EventsUnsubscribeResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct FleetSubagentRequest {
-    #[serde(rename = "job_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "job_id", default)]
     pub job_id: Option<String>,
     #[doc = "The job's prompt as launched."]
-    #[serde(rename = "prompt", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "prompt", default)]
     pub prompt: Option<String>,
 }
 
@@ -9418,7 +9515,7 @@ impl From<String> for GuardrailCheckAllRequestStage {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GuardrailCheckAllResponse {
-    #[serde(rename = "violation", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "violation", default)]
     pub violation: Option<GuardrailCheckAllResponseViolation>,
 }
 
@@ -9443,7 +9540,7 @@ pub struct GuardrailCheckRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GuardrailCheckResponse {
     #[doc = "null when no policy is violated."]
-    #[serde(rename = "violation", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "violation", default)]
     pub violation: Option<GuardrailCheckResponseViolation>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -9599,9 +9696,9 @@ pub struct HostHandlersAddResponse {
 #[doc = "The request the Rust agent loop delivers to a host-defined model."]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct HostModelRequest {
-    #[serde(rename = "messages", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "messages", default)]
     pub messages: Option<Vec<ChatMessage>>,
-    #[serde(rename = "tools", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "tools", default)]
     pub tools: Option<Vec<BTreeMap<String, Json>>>,
     #[serde(
         rename = "output_schema",
@@ -9609,7 +9706,7 @@ pub struct HostModelRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub output_schema: Option<BTreeMap<String, Json>>,
-    #[serde(rename = "options", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "options", default)]
     pub options: Option<BTreeMap<String, Json>>,
 }
 
@@ -9667,7 +9764,7 @@ pub struct HostOptionsValidateResponse {
 #[doc = "Fields by hook (trace_id on every hook except get_session_history and save_session_message). start_trace: trace_id, agent_name, input_prompt, start_time. get_session_history: session_id (no trace_id). log_span: trace_id, span_id, parent_span_id (null), entity_type, entity_name, input_payload ({}), output_payload. end_trace: trace_id, end_time, duration_ms and output_response (a completed run) or error and status 'cancelled' (a cancelled stream). save_session_message: session_id, role, content, tool_calls, tool_call_id, name (no trace_id). Times are seconds since the Unix epoch."]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct HostPersistenceRequest {
-    #[serde(rename = "hook", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "hook", default)]
     pub hook: Option<HostPersistenceRequestHook>,
     #[serde(rename = "trace_id", default, skip_serializing_if = "Option::is_none")]
     pub trace_id: Option<String>,
@@ -9954,49 +10051,33 @@ pub struct HostSubagentDescriptor {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct HostSubagentRequest {
     #[doc = "Always one of the declared host_subagents names."]
-    #[serde(
-        rename = "subagent_name",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "subagent_name", default)]
     pub subagent_name: Option<String>,
     #[doc = "The task exactly as the model wrote it, after alias normalisation."]
-    #[serde(rename = "prompt", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "prompt", default)]
     pub prompt: Option<String>,
     #[doc = "The model's optional `context` argument; null when absent or empty."]
-    #[serde(rename = "context", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "context", default)]
     pub context: Option<String>,
     #[doc = "`prompt` with the parent run's relevant source data attached (or referenced when pass_by_reference is set). It does not include `context`."]
-    #[serde(
-        rename = "prepared_prompt",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "prepared_prompt", default)]
     pub prepared_prompt: Option<String>,
     #[doc = "The source-data projection selected for prepared_prompt."]
-    #[serde(
-        rename = "source_data",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "source_data", default)]
     pub source_data: Option<BTreeMap<String, String>>,
     #[doc = "State of the delegating run. Pass it unchanged as `delegation` on a nested agent run."]
-    #[serde(
-        rename = "delegation",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "delegation", default)]
     pub delegation: Option<HostSubagentRequestDelegation>,
 }
 
 #[doc = "State of the delegating run. Pass it unchanged as `delegation` on a nested agent run."]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct HostSubagentRequestDelegation {
-    #[serde(rename = "depth", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "depth", default)]
     pub depth: Option<i64>,
-    #[serde(rename = "max_depth", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "max_depth", default)]
     pub max_depth: Option<i64>,
-    #[serde(rename = "chain", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "chain", default)]
     pub chain: Option<Vec<String>>,
 }
 
@@ -10043,7 +10124,12 @@ pub struct HttpRoutePlan {
     pub snapshot_id: Option<String>,
     #[serde(rename = "approved", default, skip_serializing_if = "Option::is_none")]
     pub approved: Option<bool>,
-    #[serde(rename = "feedback", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "feedback",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub feedback: Option<Json>,
     #[serde(rename = "path", default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -10063,13 +10149,13 @@ pub struct HttpServerAddressResponse {
     #[serde(rename = "listening")]
     pub listening: bool,
     #[doc = "The bound IP address."]
-    #[serde(rename = "host", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "host", default)]
     pub host: Option<String>,
     #[doc = "The bound port (the actual one when 0 was asked for)."]
-    #[serde(rename = "port", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "port", default)]
     pub port: Option<i64>,
     #[doc = "http://host:port of the bound socket."]
-    #[serde(rename = "url", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "url", default)]
     pub url: Option<String>,
 }
 
@@ -10132,17 +10218,9 @@ pub struct HttpServerOpenResponse {
     #[doc = "The effective request body limit."]
     #[serde(rename = "max_body_bytes")]
     pub max_body_bytes: i64,
-    #[serde(
-        rename = "public_base_url",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "public_base_url", default)]
     pub public_base_url: Option<String>,
-    #[serde(
-        rename = "webhook_url",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "webhook_url", default)]
     pub webhook_url: Option<String>,
     #[doc = "Resolved hard handler timeout; 0 means none."]
     #[serde(rename = "handler_timeout_ms")]
@@ -10258,13 +10336,13 @@ pub struct HttpServerStartResponse {
     #[serde(rename = "listening")]
     pub listening: bool,
     #[doc = "The bound IP address."]
-    #[serde(rename = "host", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "host", default)]
     pub host: Option<String>,
     #[doc = "The bound port (the actual one when 0 was asked for)."]
-    #[serde(rename = "port", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "port", default)]
     pub port: Option<i64>,
     #[doc = "http://host:port of the bound socket."]
-    #[serde(rename = "url", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "url", default)]
     pub url: Option<String>,
 }
 
@@ -10313,21 +10391,13 @@ pub struct IdGenerateResponse {
 #[doc = "The context of one lifecycle event: the entity, its payloads and timing (Rust's LifecycleContext)."]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct LifecycleContext {
-    #[serde(rename = "trace_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "trace_id", default)]
     pub trace_id: Option<String>,
-    #[serde(
-        rename = "entity_type",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "entity_type", default)]
     pub entity_type: Option<EntityType>,
-    #[serde(
-        rename = "entity_name",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "entity_name", default)]
     pub entity_name: Option<String>,
-    #[serde(rename = "span_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "span_id", default)]
     pub span_id: Option<String>,
     #[serde(
         rename = "parent_span_id",
@@ -10338,22 +10408,20 @@ pub struct LifecycleContext {
     #[serde(
         rename = "input_payload",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub input_payload: Option<Json>,
     #[serde(
         rename = "output_payload",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub output_payload: Option<Json>,
     #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    #[serde(
-        rename = "started_at_unix_ms",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "started_at_unix_ms", default)]
     pub started_at_unix_ms: Option<i64>,
     #[serde(
         rename = "ended_at_unix_ms",
@@ -10367,7 +10435,11 @@ pub struct LifecycleContext {
         skip_serializing_if = "Option::is_none"
     )]
     pub duration_ms: Option<Float>,
-    #[serde(rename = "metadata", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "metadata",
+        default,
+        deserialize_with = "crate::runtime::present"
+    )]
     pub metadata: Option<Json>,
 }
 
@@ -10517,9 +10589,9 @@ impl From<String> for LifecycleObserverKind {
 #[doc = "One lifecycle notification Rust sends to a host hook: the event, its context and, for model_chunk, the chunk."]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct LifecycleRequest {
-    #[serde(rename = "event", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "event", default)]
     pub event: Option<LifecycleEvent>,
-    #[serde(rename = "context", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "context", default)]
     pub context: Option<LifecycleContext>,
     #[serde(rename = "chunk", default, skip_serializing_if = "Option::is_none")]
     pub chunk: Option<String>,
@@ -10601,11 +10673,7 @@ impl From<String> for McpClientCatalogPageRequestKind {
 pub struct McpClientCatalogPageResponse {
     #[serde(rename = "items", default)]
     pub items: Vec<Json>,
-    #[serde(
-        rename = "next_cursor",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "next_cursor", default)]
     pub next_cursor: Option<String>,
 }
 
@@ -10657,7 +10725,12 @@ pub struct McpClientCatalogResponse {
 pub struct McpClientNotificationRequest {
     #[serde(rename = "method", default, skip_serializing_if = "Option::is_none")]
     pub method: Option<String>,
-    #[serde(rename = "params", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "params",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub params: Option<Json>,
 }
 
@@ -10665,7 +10738,7 @@ pub struct McpClientNotificationRequest {
 pub struct McpClientNotificationResponse {
     #[serde(rename = "jsonrpc")]
     pub jsonrpc: String,
-    #[serde(rename = "method", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "method", default)]
     pub method: Option<String>,
     #[serde(rename = "params")]
     pub params: Json,
@@ -10676,12 +10749,22 @@ pub struct McpClientNotificationResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct McpClientRequestRequest {
-    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "id",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub id: Option<Json>,
     #[serde(rename = "method", default, skip_serializing_if = "Option::is_none")]
     pub method: Option<String>,
     #[doc = "non-object values are replaced by {}"]
-    #[serde(rename = "params", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "params",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub params: Option<Json>,
     #[serde(
         rename = "protocol_version",
@@ -10709,7 +10792,7 @@ pub struct McpClientRequestResponse {
     pub jsonrpc: String,
     #[serde(rename = "id")]
     pub id: Json,
-    #[serde(rename = "method", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "method", default)]
     pub method: Option<String>,
     #[serde(rename = "params", default)]
     pub params: BTreeMap<String, Json>,
@@ -10718,12 +10801,18 @@ pub struct McpClientRequestResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct McpClientResultRequest {
     #[doc = "JSON-RPC 2.0 response object"]
-    #[serde(rename = "response", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "response",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub response: Option<Json>,
     #[serde(
         rename = "expected_id",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub expected_id: Option<Json>,
 }
@@ -10742,7 +10831,12 @@ pub struct McpClientRouteResponseRequest {
 pub struct McpClientRouteResponseResponse {
     #[serde(rename = "id")]
     pub id: Json,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "result",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub result: Option<Json>,
     #[doc = "error message (also when the id is missing)"]
     #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
@@ -10754,13 +10848,18 @@ pub struct McpClientRouteResponseResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct McpClientToolTextRequest {
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "result",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub result: Option<Json>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct McpClientToolTextResponse {
-    #[serde(rename = "text", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "text", default)]
     pub text: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -10770,7 +10869,12 @@ pub struct McpClientToolTextResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct McpClientToolsRequest {
     #[doc = "tools/list result containing a tools array"]
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "result",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub result: Option<Json>,
 }
 
@@ -10782,9 +10886,19 @@ pub struct McpClientToolsResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct McpServerCompleteResultRequest {
-    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "id",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub id: Option<Json>,
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "result",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub result: Option<Json>,
     #[serde(rename = "modern", default, skip_serializing_if = "Option::is_none")]
     pub modern: Option<bool>,
@@ -10840,7 +10954,12 @@ pub struct McpServerCompleteResultRequest {
 pub struct McpServerCompleteResultRequestAction {
     #[serde(rename = "action", default, skip_serializing_if = "Option::is_none")]
     pub action: Option<McpServerCompleteResultRequestActionAction>,
-    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "id",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub id: Option<Json>,
     #[serde(rename = "name", default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -10944,7 +11063,12 @@ pub struct McpServerCompleteResultResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct McpServerCompleteToolRequest {
-    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "id",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub id: Option<Json>,
     #[serde(rename = "text", default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -10958,7 +11082,8 @@ pub struct McpServerCompleteToolRequest {
     #[serde(
         rename = "tool_value",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub tool_value: Option<Json>,
     #[doc = "Host callback failure details; Rust formats the canonical MCP tool error result."]
@@ -10998,7 +11123,12 @@ pub struct McpServerCompleteToolRequest {
 #[doc = "Host callback failure details; Rust formats the canonical MCP tool error result."]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct McpServerCompleteToolRequestToolError {
-    #[serde(rename = "kind", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "kind",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub kind: Option<Json>,
     #[serde(rename = "message", default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -11096,7 +11226,12 @@ pub struct McpServerDispatchRequest {
     )]
     pub catalog_page_size: Option<i64>,
     #[doc = "JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error response."]
-    #[serde(rename = "request", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "request",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub request: Option<Json>,
     #[serde(
         rename = "server_name",
@@ -11140,7 +11275,12 @@ pub struct McpServerDispatchResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct McpServerErrorRequest {
-    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "id",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub id: Option<Json>,
     #[serde(rename = "code", default, skip_serializing_if = "Option::is_none")]
     pub code: Option<i64>,
@@ -11196,7 +11336,12 @@ pub struct McpServerHandleRequest {
     #[serde(rename = "handle", default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
     #[doc = "JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response."]
-    #[serde(rename = "request", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "request",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub request: Option<Json>,
     #[doc = "Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name."]
     #[serde(
@@ -11210,7 +11355,7 @@ pub struct McpServerHandleRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct McpServerHandleResponse {
     #[doc = "The JSON-RPC response to write, or null when the message needs none (a notification)."]
-    #[serde(rename = "response", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "response", default)]
     pub response: Option<BTreeMap<String, Json>>,
 }
 
@@ -11226,7 +11371,8 @@ pub struct McpServerRegisterRequest {
     #[serde(
         rename = "descriptor",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub descriptor: Option<Json>,
     #[doc = "Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one."]
@@ -11765,7 +11911,7 @@ pub struct MemoryGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MemoryGetResponse {
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "value", default)]
     pub value: Option<String>,
 }
 
@@ -12730,18 +12876,10 @@ pub struct ModelDecideResponseAnswersItem {
     pub name: String,
     #[serde(rename = "answer")]
     pub answer: Json,
-    #[serde(
-        rename = "confidence",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "confidence", default)]
     pub confidence: Option<Float>,
     #[doc = "Map of option to probability."]
-    #[serde(
-        rename = "probabilities",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "probabilities", default)]
     pub probabilities: Option<BTreeMap<String, Json>>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -12886,24 +13024,32 @@ pub struct ModelProviderNormalizeRequest {
     #[serde(
         rename = "temperature",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub temperature: Option<Json>,
     #[doc = "Optional provider option; must be a boolean or null (anything else is a TypeError)."]
-    #[serde(rename = "store", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "store",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub store: Option<Json>,
     #[doc = "Optional provider option; must be a boolean or null (anything else is a TypeError)."]
     #[serde(
         rename = "anthropic_prompt_caching",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub anthropic_prompt_caching: Option<Json>,
     #[doc = "Optional provider option; must be a boolean or null (anything else is a TypeError)."]
     #[serde(
         rename = "stream_options_include_usage",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub stream_options_include_usage: Option<Json>,
 }
@@ -12915,7 +13061,7 @@ pub struct ModelProviderNormalizeResponse {
     #[serde(rename = "base_url")]
     pub base_url: String,
     #[doc = "The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here."]
-    #[serde(rename = "api_key", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "api_key", default)]
     pub api_key: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -13232,7 +13378,7 @@ pub struct OtelExporterCreateResponse {
     pub disabled: bool,
     #[serde(rename = "genai")]
     pub genai: bool,
-    #[serde(rename = "preset", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "preset", default)]
     pub preset: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -13265,7 +13411,7 @@ pub struct OtelExporterDescribeResponse {
     pub disabled: bool,
     #[serde(rename = "genai")]
     pub genai: bool,
-    #[serde(rename = "preset", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "preset", default)]
     pub preset: Option<String>,
 }
 
@@ -13474,7 +13620,12 @@ pub struct OtelLifecycleSpanResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct OtelProjectRequest {
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
     #[serde(rename = "mode", default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
@@ -13566,7 +13717,7 @@ pub struct PermissionsCheckFileToolRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PermissionsCheckFileToolResponse {
     #[doc = "Null means the tool name has no built-in file-operation mapping."]
-    #[serde(rename = "allowed", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "allowed", default)]
     pub allowed: Option<bool>,
 }
 
@@ -13590,17 +13741,9 @@ pub struct PermissionsCheckResponse {
     pub target_path: String,
     #[serde(rename = "source")]
     pub source: String,
-    #[serde(
-        rename = "matched_rule_index",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "matched_rule_index", default)]
     pub matched_rule_index: Option<i64>,
-    #[serde(
-        rename = "matched_pattern",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "matched_pattern", default)]
     pub matched_pattern: Option<String>,
     #[serde(rename = "reason")]
     pub reason: String,
@@ -13687,7 +13830,7 @@ pub struct PermissionsExplainFileToolRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PermissionsExplainFileToolResponse {
     #[doc = "The shared permission decision, or null when the tool has no built-in file-operation mapping."]
-    #[serde(rename = "decision", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "decision", default)]
     pub decision: Option<BTreeMap<String, Json>>,
 }
 
@@ -13910,7 +14053,7 @@ pub struct PersistenceCreateResponse {
     #[serde(rename = "wal_mode")]
     pub wal_mode: PersistenceCreateResponseWalMode,
     #[doc = "The SQLite file path with ~ expanded; null for an in-memory store."]
-    #[serde(rename = "db_path", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "db_path", default)]
     pub db_path: Option<String>,
 }
 
@@ -14049,13 +14192,15 @@ pub struct PersistenceIntentClaimIrreversibleRequestIntent {
     #[serde(
         rename = "result_json",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub result_json: Option<Json>,
     #[serde(
         rename = "error_message",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub error_message: Option<Json>,
     /// Members this SDK version does not know, kept as given.
@@ -14111,7 +14256,7 @@ pub struct PersistenceIntentGetByKeyRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PersistenceIntentGetByKeyResponse {
-    #[serde(rename = "intent", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "intent", default)]
     pub intent: Option<PersistenceIntentGetByKeyResponseIntent>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -14139,17 +14284,9 @@ pub struct PersistenceIntentGetByKeyResponseIntent {
     pub created_at: Float,
     #[serde(rename = "updated_at")]
     pub updated_at: Float,
-    #[serde(
-        rename = "result_json",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "result_json", default)]
     pub result_json: Option<String>,
-    #[serde(
-        rename = "error_message",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "error_message", default)]
     pub error_message: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -14233,7 +14370,7 @@ pub struct PersistenceIntentGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PersistenceIntentGetResponse {
-    #[serde(rename = "intent", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "intent", default)]
     pub intent: Option<PersistenceIntentGetResponseIntent>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -14261,17 +14398,9 @@ pub struct PersistenceIntentGetResponseIntent {
     pub created_at: Float,
     #[serde(rename = "updated_at")]
     pub updated_at: Float,
-    #[serde(
-        rename = "result_json",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "result_json", default)]
     pub result_json: Option<String>,
-    #[serde(
-        rename = "error_message",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "error_message", default)]
     pub error_message: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -14378,7 +14507,12 @@ pub struct PersistenceIntentUpdateRequest {
     )]
     pub result_json: Option<String>,
     #[doc = "Any JSON value, stored JSON-encoded when result_json is absent"]
-    #[serde(rename = "result", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "result",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub result: Option<Json>,
     #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -14714,7 +14848,7 @@ pub struct PersistenceResolveResponse {
     #[serde(rename = "wal_mode")]
     pub wal_mode: PersistenceResolveResponseWalMode,
     #[doc = "The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle."]
-    #[serde(rename = "db_path", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "db_path", default)]
     pub db_path: Option<String>,
     #[doc = "false when handle named an existing store"]
     #[serde(rename = "created")]
@@ -14794,17 +14928,13 @@ pub struct PersistenceSessionGetMessagesResponse {
 pub struct PersistenceSessionGetMessagesResponseMessagesItem {
     #[serde(rename = "role")]
     pub role: String,
-    #[serde(rename = "content", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "content", default)]
     pub content: Option<String>,
     #[serde(rename = "tool_calls")]
     pub tool_calls: Json,
-    #[serde(
-        rename = "tool_call_id",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "tool_call_id", default)]
     pub tool_call_id: Option<String>,
-    #[serde(rename = "name", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "name", default)]
     pub name: Option<String>,
     #[doc = "The stored tool_calls text verbatim"]
     #[serde(
@@ -14834,7 +14964,8 @@ pub struct PersistenceSessionSaveMessageRequest {
     #[serde(
         rename = "tool_calls",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub tool_calls: Option<Json>,
     #[serde(
@@ -15096,9 +15227,9 @@ pub struct PersistenceSnapshotGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PersistenceSnapshotGetResponse {
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "payload", default)]
     pub payload: Option<BTreeMap<String, Json>>,
-    #[serde(rename = "revision", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "revision", default)]
     pub revision: Option<i64>,
     #[doc = "The stored payload text verbatim (null when the snapshot is absent)"]
     #[serde(
@@ -15123,7 +15254,7 @@ pub struct PersistenceSnapshotGetResumeClaimRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PersistenceSnapshotGetResumeClaimResponse {
-    #[serde(rename = "claim", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "claim", default)]
     pub claim: Option<PersistenceSnapshotGetResumeClaimResponseClaim>,
 }
 
@@ -15221,7 +15352,12 @@ pub struct PersistenceSnapshotSaveClaimedRequest {
     )]
     pub claim_token: Option<String>,
     #[doc = "The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type."]
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "payload",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub payload: Option<Json>,
     #[serde(
         rename = "updated_at",
@@ -15242,7 +15378,7 @@ pub struct PersistenceSnapshotSaveClaimedRequest {
 pub struct PersistenceSnapshotSaveClaimedResponse {
     #[serde(rename = "saved")]
     pub saved: bool,
-    #[serde(rename = "revision", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "revision", default)]
     pub revision: Option<i64>,
 }
 
@@ -15258,7 +15394,12 @@ pub struct PersistenceSnapshotSaveRequest {
     )]
     pub snapshot_id: Option<String>,
     #[doc = "The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with invalid_type."]
-    #[serde(rename = "payload", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "payload",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub payload: Option<Json>,
     #[doc = "Unix seconds; defaults to now"]
     #[serde(
@@ -15308,21 +15449,13 @@ pub struct PersistenceSpanListAllResponseTracesItemSpansItem {
     pub span_id: String,
     #[serde(rename = "trace_id")]
     pub trace_id: String,
-    #[serde(
-        rename = "parent_span_id",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "parent_span_id", default)]
     pub parent_span_id: Option<String>,
     #[serde(rename = "name")]
     pub name: String,
     #[serde(rename = "entity_type")]
     pub entity_type: String,
-    #[serde(
-        rename = "output_json",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "output_json", default)]
     pub output_json: Option<String>,
     #[serde(rename = "duration_ms")]
     pub duration_ms: Float,
@@ -15377,21 +15510,13 @@ pub struct PersistenceSpanListResponseSpansItem {
     pub span_id: String,
     #[serde(rename = "trace_id")]
     pub trace_id: String,
-    #[serde(
-        rename = "parent_span_id",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "parent_span_id", default)]
     pub parent_span_id: Option<String>,
     #[serde(rename = "name")]
     pub name: String,
     #[serde(rename = "entity_type")]
     pub entity_type: String,
-    #[serde(
-        rename = "output_json",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "output_json", default)]
     pub output_json: Option<String>,
     #[serde(rename = "duration_ms")]
     pub duration_ms: Float,
@@ -15448,7 +15573,12 @@ pub struct PersistenceSpanLogRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub parent_span_id: Option<String>,
-    #[serde(rename = "output", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "output",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub output: Option<Json>,
     #[serde(
         rename = "duration_ms",
@@ -15486,7 +15616,7 @@ pub struct PersistenceStepGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PersistenceStepGetResponse {
-    #[serde(rename = "step", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "step", default)]
     pub step: Option<PersistenceStepGetResponseStep>,
 }
 
@@ -15498,7 +15628,7 @@ pub struct PersistenceStepGetResponseStep {
     pub workflow_id: String,
     #[serde(rename = "step_name")]
     pub step_name: String,
-    #[serde(rename = "step_key", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "step_key", default)]
     pub step_key: Option<String>,
     #[serde(rename = "status")]
     pub status: String,
@@ -15506,7 +15636,7 @@ pub struct PersistenceStepGetResponseStep {
     pub input: Json,
     #[serde(rename = "output")]
     pub output: Json,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
     #[serde(rename = "duration_ms")]
     pub duration_ms: Float,
@@ -15530,7 +15660,7 @@ pub struct PersistenceStepResultRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PersistenceStepResultResponse {
-    #[serde(rename = "step", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "step", default)]
     pub step: Option<PersistenceStepResultResponseStep>,
 }
 
@@ -15603,9 +15733,19 @@ pub struct PersistenceStepSaveRequest {
     pub step_key: Option<String>,
     #[serde(rename = "status", default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "input",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub input: Option<Json>,
-    #[serde(rename = "output", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "output",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub output: Option<Json>,
     #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -15752,7 +15892,7 @@ pub struct PersistenceTraceListResponseTracesItem {
     pub input_prompt: String,
     #[serde(rename = "start_time")]
     pub start_time: Float,
-    #[serde(rename = "end_time", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "end_time", default)]
     pub end_time: Option<Float>,
 }
 
@@ -15849,7 +15989,7 @@ pub struct PersistenceWorkflowStepsResponseExecutionClaimsItem {
     pub input: Json,
     #[serde(rename = "output")]
     pub output: Json,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
     #[serde(rename = "updated_at")]
     pub updated_at: Float,
@@ -15863,7 +16003,7 @@ pub struct PersistenceWorkflowStepsResponseStepsItem {
     pub workflow_id: String,
     #[serde(rename = "step_name")]
     pub step_name: String,
-    #[serde(rename = "step_key", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "step_key", default)]
     pub step_key: Option<String>,
     #[serde(rename = "status")]
     pub status: String,
@@ -15871,7 +16011,7 @@ pub struct PersistenceWorkflowStepsResponseStepsItem {
     pub input: Json,
     #[serde(rename = "output")]
     pub output: Json,
-    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "error", default)]
     pub error: Option<String>,
     #[serde(rename = "duration_ms")]
     pub duration_ms: Float,
@@ -16020,7 +16160,7 @@ pub struct PlanStepsResponseStepsItem {
     pub title: String,
     #[serde(rename = "status")]
     pub status: PlanStepsResponseStepsItemStatus,
-    #[serde(rename = "notes", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "notes", default)]
     pub notes: Option<String>,
 }
 
@@ -16120,7 +16260,7 @@ pub struct ProcessExecution {
     pub stdout: String,
     #[serde(rename = "stderr")]
     pub stderr: String,
-    #[serde(rename = "exit_code", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "exit_code", default)]
     pub exit_code: Option<i64>,
     #[serde(rename = "timed_out")]
     pub timed_out: bool,
@@ -16260,11 +16400,7 @@ pub struct RunnerCheckpointGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunnerCheckpointGetResponse {
-    #[serde(
-        rename = "checkpoint",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "checkpoint", default)]
     pub checkpoint: Option<BTreeMap<String, Json>>,
 }
 
@@ -16288,11 +16424,7 @@ pub struct RunnerCheckpointReconcileRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunnerCheckpointReconcileResponse {
-    #[serde(
-        rename = "checkpoint",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "checkpoint", default)]
     pub checkpoint: Option<BTreeMap<String, Json>>,
 }
 
@@ -16341,7 +16473,7 @@ pub struct RunnerOptionsValidateRequest {
 pub struct RunnerOptionsValidateResponse {
     #[serde(rename = "valid")]
     pub valid: bool,
-    #[serde(rename = "worker_id", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "worker_id", default)]
     pub worker_id: Option<i64>,
 }
 
@@ -16385,7 +16517,12 @@ pub struct RunnerRegistersDeferRequest {
     #[serde(rename = "key", default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     #[doc = "The output to hold back until finish; absent is null."]
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
 }
 
@@ -16479,7 +16616,12 @@ pub struct RunnerRegistersPublishRequest {
     #[serde(rename = "key", default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     #[doc = "The published value; absent is null."]
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
 }
 
@@ -16607,7 +16749,7 @@ pub struct SandboxAssessRequest {
 pub struct SandboxAssessResponse {
     #[serde(rename = "profile", default)]
     pub profile: BTreeMap<String, Json>,
-    #[serde(rename = "backend", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "backend", default)]
     pub backend: Option<String>,
     #[serde(rename = "accepted")]
     pub accepted: bool,
@@ -16685,27 +16827,15 @@ pub struct SandboxCreateResponse {
     #[serde(rename = "default_timeout")]
     pub default_timeout: Float,
     #[doc = "Effective CPU-seconds limit; null means none."]
-    #[serde(
-        rename = "max_cpu_seconds",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "max_cpu_seconds", default)]
     pub max_cpu_seconds: Option<i64>,
     #[doc = "Effective memory limit; null means none."]
-    #[serde(
-        rename = "max_memory_bytes",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "max_memory_bytes", default)]
     pub max_memory_bytes: Option<i64>,
     #[serde(rename = "handle")]
     pub handle: String,
     #[doc = "Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable"]
-    #[serde(
-        rename = "kernel_isolation_backend",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "kernel_isolation_backend", default)]
     pub kernel_isolation_backend: Option<String>,
     #[doc = "Canonical sandbox root directory."]
     #[serde(rename = "root_dir")]
@@ -17115,7 +17245,7 @@ pub struct SandboxWasmExecuteRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SandboxWasmExecuteResponse {
-    #[serde(rename = "exit_code", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "exit_code", default)]
     pub exit_code: Option<i64>,
     #[serde(rename = "timed_out")]
     pub timed_out: bool,
@@ -17146,7 +17276,12 @@ pub struct SandboxWriteFileResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SchemaMinifyRequest {
-    #[serde(rename = "schema", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "schema",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub schema: Option<Json>,
 }
 
@@ -17284,7 +17419,12 @@ pub struct ScratchpadSetRequest {
     pub handle: Option<String>,
     #[serde(rename = "key", default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
     #[serde(rename = "timestamp", default, skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<Float>,
@@ -17329,7 +17469,12 @@ pub struct SecurityCheckDomainResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SecurityFindForgedSecretRequest {
     #[doc = "Any JSON value to scan (absent = null)"]
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
     #[doc = "Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged."]
     #[serde(
@@ -17343,7 +17488,7 @@ pub struct SecurityFindForgedSecretRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SecurityFindForgedSecretResponse {
     #[doc = "Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none"]
-    #[serde(rename = "path", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "path", default)]
     pub path: Option<String>,
 }
 
@@ -17553,7 +17698,12 @@ pub struct SecurityMaskerUnmaskNestedHostRequest {
     #[serde(rename = "handle", default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
     #[doc = "Any JSON value; strings are unmasked recursively (absent = null)"]
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
     #[serde(rename = "principal", default, skip_serializing_if = "Option::is_none")]
     pub principal: Option<String>,
@@ -17600,7 +17750,8 @@ pub struct SecurityMaskerUnmaskNestedHostRequest {
     #[serde(
         rename = "tool_schema",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub tool_schema: Option<Json>,
     #[doc = "Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged."]
@@ -17634,7 +17785,12 @@ pub struct SecurityMaskerUnmaskNestedRequest {
     #[serde(rename = "handle", default, skip_serializing_if = "Option::is_none")]
     pub handle: Option<String>,
     #[doc = "Any JSON value; strings are unmasked recursively (absent = null)"]
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
     #[serde(rename = "principal", default, skip_serializing_if = "Option::is_none")]
     pub principal: Option<String>,
@@ -17681,7 +17837,8 @@ pub struct SecurityMaskerUnmaskNestedRequest {
     #[serde(
         rename = "tool_schema",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub tool_schema: Option<Json>,
     #[doc = "Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged."]
@@ -17785,7 +17942,12 @@ pub struct ServerConfigureWebhooksResponse {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ServerJsonBodyRequest {
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
 }
 
@@ -17873,7 +18035,12 @@ pub struct ServerResponsePlanRequest {
     #[serde(rename = "outcome", default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<ServerResponsePlanRequestOutcome>,
     #[doc = "Response data used with status; for status 202, fields are normalized as approval-required data."]
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
     #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -17887,7 +18054,12 @@ pub struct ServerResponsePlanRequest {
     pub snapshot_id: Option<String>,
     #[serde(rename = "reason", default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    #[serde(rename = "action", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "action",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub action: Option<Json>,
     #[serde(
         rename = "resume_url",
@@ -18037,7 +18209,12 @@ pub struct ServerSseFrameRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub event_type: Option<String>,
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
     #[doc = "SSE comment payload for a keepalive frame; mutually exclusive with data and event_type."]
     #[serde(rename = "comment", default, skip_serializing_if = "Option::is_none")]
@@ -18166,7 +18343,12 @@ pub struct ServerStreamRecordRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub event_type: Option<String>,
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
     #[serde(rename = "comment", default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
@@ -18330,18 +18512,10 @@ pub struct ServerValidateBindResponse {
     #[serde(rename = "port")]
     pub port: i64,
     #[doc = "Null when absent or empty."]
-    #[serde(
-        rename = "public_base_url",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "public_base_url", default)]
     pub public_base_url: Option<String>,
     #[doc = "Null when absent or empty."]
-    #[serde(
-        rename = "webhook_url",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "webhook_url", default)]
     pub webhook_url: Option<String>,
     #[doc = "Resolved hard per-request handler timeout in milliseconds; 0 means none."]
     #[serde(rename = "handler_timeout_ms")]
@@ -18531,7 +18705,7 @@ impl From<String> for SideEffectStatus {
 #[doc = "One skill: its name, description, instruction content and the directory it was loaded from."]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Skill {
-    #[serde(rename = "name", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "name", default)]
     pub name: Option<String>,
     #[serde(
         rename = "description",
@@ -18851,7 +19025,7 @@ pub struct SkillsGetRequest {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SkillsGetResponse {
-    #[serde(rename = "content", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "content", default)]
     pub content: Option<String>,
     #[serde(
         rename = "references",
@@ -18875,7 +19049,7 @@ pub struct SkillsGetResponseRecord {
     pub description: String,
     #[serde(rename = "content")]
     pub content: String,
-    #[serde(rename = "directory", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "directory", default)]
     pub directory: Option<String>,
 }
 
@@ -18924,7 +19098,7 @@ pub struct SkillsListResponseRecordsItem {
     pub description: String,
     #[serde(rename = "content")]
     pub content: String,
-    #[serde(rename = "directory", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "directory", default)]
     pub directory: Option<String>,
 }
 
@@ -19086,7 +19260,7 @@ pub struct SkillsSearchResponseRecordsItem {
     pub description: String,
     #[serde(rename = "content")]
     pub content: String,
-    #[serde(rename = "directory", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "directory", default)]
     pub directory: Option<String>,
 }
 
@@ -19100,7 +19274,7 @@ pub struct SqliteDsnParseRequest {
 pub struct SqliteDsnParseResponse {
     #[serde(rename = "scheme")]
     pub scheme: String,
-    #[serde(rename = "path", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "path", default)]
     pub path: Option<String>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -19172,7 +19346,12 @@ pub struct StatisticsPercentilesResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct StorageCallbackPlanRequest {
     #[doc = "The request Rust sent the host storage callback (an object or its JSON text)."]
-    #[serde(rename = "request", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "request",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub request: Option<Json>,
 }
 
@@ -19306,15 +19485,11 @@ impl From<String> for StorageCallbackPlanResponseResult {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct StorageDelete {
-    #[serde(rename = "op", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "op", default)]
     pub op: Option<String>,
-    #[serde(
-        rename = "collection",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "collection", default)]
     pub collection: Option<String>,
-    #[serde(rename = "key", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "key", default)]
     pub key: Option<String>,
 }
 
@@ -19322,15 +19497,11 @@ pub struct StorageDelete {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct StorageGet {
-    #[serde(rename = "op", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "op", default)]
     pub op: Option<String>,
-    #[serde(
-        rename = "collection",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "collection", default)]
     pub collection: Option<String>,
-    #[serde(rename = "key", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "key", default)]
     pub key: Option<String>,
 }
 
@@ -19338,18 +19509,14 @@ pub struct StorageGet {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct StoragePut {
-    #[serde(rename = "op", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "op", default)]
     pub op: Option<String>,
-    #[serde(
-        rename = "collection",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "collection", default)]
     pub collection: Option<String>,
-    #[serde(rename = "key", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "key", default)]
     pub key: Option<String>,
     #[doc = "Flat JSON record. Rust-owned records carry an integer revision used by put_if."]
-    #[serde(rename = "record", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "record", default)]
     pub record: Option<BTreeMap<String, Json>>,
 }
 
@@ -19357,25 +19524,17 @@ pub struct StoragePut {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct StoragePutIf {
-    #[serde(rename = "op", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "op", default)]
     pub op: Option<String>,
-    #[serde(
-        rename = "collection",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "collection", default)]
     pub collection: Option<String>,
-    #[serde(rename = "key", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "key", default)]
     pub key: Option<String>,
     #[doc = "Flat JSON record. Rust-owned records carry an integer revision used by put_if."]
-    #[serde(rename = "record", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "record", default)]
     pub record: Option<BTreeMap<String, Json>>,
     #[doc = "null means the record must not exist; otherwise the stored record's revision must equal it."]
-    #[serde(
-        rename = "expected_revision",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "expected_revision", default)]
     pub expected_revision: Option<i64>,
 }
 
@@ -19383,26 +19542,18 @@ pub struct StoragePutIf {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct StorageQuery {
-    #[serde(rename = "op", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "op", default)]
     pub op: Option<String>,
-    #[serde(
-        rename = "collection",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "collection", default)]
     pub collection: Option<String>,
     #[doc = "Field (dotted path) to expected value; all must match."]
-    #[serde(rename = "filters", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "filters", default)]
     pub filters: Option<BTreeMap<String, Json>>,
-    #[serde(rename = "order_by", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "order_by", default)]
     pub order_by: Option<String>,
-    #[serde(
-        rename = "descending",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "descending", default)]
     pub descending: Option<bool>,
-    #[serde(rename = "limit", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "limit", default)]
     pub limit: Option<i64>,
 }
 
@@ -19423,13 +19574,9 @@ pub enum StorageRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct StorageScan {
-    #[serde(rename = "op", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "op", default)]
     pub op: Option<String>,
-    #[serde(
-        rename = "collection",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "collection", default)]
     pub collection: Option<String>,
 }
 
@@ -19437,12 +19584,12 @@ pub struct StorageScan {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct StorageWorkflowAdapter {
-    #[serde(rename = "op", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "op", default)]
     pub op: Option<String>,
-    #[serde(rename = "method", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "method", default)]
     pub method: Option<StorageWorkflowAdapterMethod>,
     #[doc = "Rust-built step record with the shared workflow field names."]
-    #[serde(rename = "arguments", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "arguments", default)]
     pub arguments: Option<BTreeMap<String, Json>>,
 }
 
@@ -19531,7 +19678,7 @@ pub struct SubagentGuardCheckRequest {
 pub struct SubagentGuardCheckResponse {
     #[serde(rename = "allowed")]
     pub allowed: bool,
-    #[serde(rename = "reason", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "reason", default)]
     pub reason: Option<SubagentGuardCheckResponseReason>,
     #[serde(rename = "depth")]
     pub depth: i64,
@@ -19607,7 +19754,7 @@ pub struct SubagentTaskNormalizeResponse {
     pub subagent_name: String,
     #[serde(rename = "prompt")]
     pub prompt: String,
-    #[serde(rename = "context", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "context", default)]
     pub context: Option<String>,
 }
 
@@ -19876,7 +20023,12 @@ pub struct ToolAcceptsSecretPathRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub secret_input_paths: Option<Vec<String>>,
-    #[serde(rename = "schema", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "schema",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub schema: Option<Json>,
     #[serde(rename = "path", default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -19897,7 +20049,12 @@ pub struct ToolCall {
     pub id: Option<String>,
     #[serde(rename = "name", default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(rename = "arguments", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "arguments",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub arguments: Option<Json>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -20042,11 +20199,7 @@ pub struct ToolExecutionMetadataNormalizeResponse {
     #[serde(rename = "mutates")]
     pub mutates: bool,
     #[doc = "The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only)."]
-    #[serde(
-        rename = "parallel_safe",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "parallel_safe", default)]
     pub parallel_safe: Option<bool>,
 }
 
@@ -20165,7 +20318,12 @@ pub struct ToolOperationRequestRequest {
     #[serde(rename = "tool", default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<ToolOperationRequestRequestTool>,
     #[doc = "The model-generated tool arguments; anything but an object counts as no arguments"]
-    #[serde(rename = "arguments", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "arguments",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub arguments: Option<Json>,
 }
 
@@ -20214,7 +20372,12 @@ pub struct ToolOperationResultRequest {
     #[serde(rename = "tool", default, skip_serializing_if = "Option::is_none")]
     pub tool: Option<ToolOperationResultRequestTool>,
     #[doc = "The data of the tool operation's response"]
-    #[serde(rename = "data", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "data",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub data: Option<Json>,
 }
 
@@ -20244,7 +20407,7 @@ pub struct ToolOperationResultRequestTool {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolOperationResultResponse {
-    #[serde(rename = "text", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "text", default)]
     pub text: Option<String>,
 }
 
@@ -20309,7 +20472,8 @@ pub struct ToolSchemaFromSignatureRequestFunctionParametersItem {
     #[serde(
         rename = "annotation",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub annotation: Option<Json>,
     #[serde(
@@ -20318,7 +20482,12 @@ pub struct ToolSchemaFromSignatureRequestFunctionParametersItem {
         skip_serializing_if = "Option::is_none"
     )]
     pub has_default: Option<bool>,
-    #[serde(rename = "default", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "default",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub default: Option<Json>,
     #[doc = "The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given."]
     #[serde(
@@ -20364,19 +20533,11 @@ impl From<String> for ToolSchemaFromSignatureRequestFunctionParametersItemKind {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ToolSchemaFromSignatureResponse {
-    #[serde(rename = "name", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "name", default)]
     pub name: Option<String>,
-    #[serde(
-        rename = "description",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "description", default)]
     pub description: Option<String>,
-    #[serde(
-        rename = "parameters_schema",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "parameters_schema", default)]
     pub parameters_schema: Option<BTreeMap<String, Json>>,
 }
 
@@ -20406,11 +20567,7 @@ pub struct TraceContextChildRequest {
 pub struct TraceContextChildResponse {
     #[serde(rename = "traceparent")]
     pub traceparent: TraceContextChildResponseTraceparent,
-    #[serde(
-        rename = "tracestate",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "tracestate", default)]
     pub tracestate: Option<String>,
 }
 
@@ -20491,11 +20648,7 @@ pub struct TraceContextParseRequest {
 pub struct TraceContextParseResponse {
     #[serde(rename = "traceparent")]
     pub traceparent: TraceContextParseResponseTraceparent,
-    #[serde(
-        rename = "tracestate",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "tracestate", default)]
     pub tracestate: Option<String>,
 }
 
@@ -20537,7 +20690,12 @@ pub struct TransactionalSideEffectRunRequest {
     )]
     pub capability_tier: Option<TransactionalSideEffectRunRequestCapabilityTier>,
     #[doc = "Arguments passed to the callback as JSON. Defaults to null."]
-    #[serde(rename = "arguments", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "arguments",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub arguments: Option<Json>,
     #[doc = "Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present, Rust fails with \"no callback registered for tool '<name>'\" before any persistence change if tool_name is not listed. Omit it when the host answers every name."]
     #[serde(
@@ -20665,11 +20823,26 @@ pub struct WorkflowCallbackStepFinishRequest {
     pub step_name: Option<String>,
     #[serde(rename = "step_key", default, skip_serializing_if = "Option::is_none")]
     pub step_key: Option<String>,
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "input",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub input: Option<Json>,
-    #[serde(rename = "status", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "status",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub status: Option<Json>,
-    #[serde(rename = "output", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "output",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub output: Option<Json>,
     #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -20687,11 +20860,7 @@ pub struct WorkflowCallbackStepFinishResponse {
     pub status: Json,
     #[serde(rename = "output")]
     pub output: Json,
-    #[serde(
-        rename = "snapshot_id",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "snapshot_id", default)]
     pub snapshot_id: Option<String>,
     #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -20711,7 +20880,12 @@ pub struct WorkflowCallbackStepPrepareRequest {
     pub step_name: Option<String>,
     #[serde(rename = "step_key", default, skip_serializing_if = "Option::is_none")]
     pub step_key: Option<String>,
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "input",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub input: Option<Json>,
     #[serde(
         rename = "requires_approval",
@@ -20725,9 +20899,19 @@ pub struct WorkflowCallbackStepPrepareRequest {
 pub struct WorkflowCallbackStepPrepareResponse {
     #[serde(rename = "status")]
     pub status: Json,
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "input",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub input: Option<Json>,
-    #[serde(rename = "output", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "output",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub output: Option<Json>,
     #[serde(
         rename = "snapshot_id",
@@ -20757,7 +20941,12 @@ pub struct WorkflowCallbackStepRunRequest {
     #[serde(rename = "position", default, skip_serializing_if = "Option::is_none")]
     pub position: Option<i64>,
     #[doc = "JSON input passed to the callback and compared on replay."]
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "input",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub input: Option<Json>,
     #[serde(
         rename = "requires_approval",
@@ -20787,7 +20976,12 @@ pub struct WorkflowCallbackStepRunResponse {
     #[serde(rename = "status")]
     pub status: String,
     #[doc = "Callback output, or the replayed output; null when none."]
-    #[serde(rename = "output", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "output",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub output: Option<Json>,
     #[serde(
         rename = "snapshot_id",
@@ -20808,7 +21002,12 @@ pub struct WorkflowConditionBuildRequest {
     #[serde(rename = "path", default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[doc = "The literal of a comparison; a present value is kept, null included; absent means null."]
-    #[serde(rename = "value", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "value",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub value: Option<Json>,
     #[doc = "all and any: the conditions."]
     #[serde(
@@ -21146,7 +21345,8 @@ pub struct WorkflowGraphRunRequest {
     #[serde(
         rename = "initial_state",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub initial_state: Option<Json>,
     #[doc = "Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty."]
@@ -21375,7 +21575,12 @@ pub struct WorkflowReconcileClaimRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub resolution: Option<WorkflowReconcileClaimRequestResolution>,
-    #[serde(rename = "output", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "output",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub output: Option<Json>,
     #[serde(
         rename = "process_stopped",
@@ -21424,11 +21629,7 @@ pub struct WorkflowReconcileClaimResponse {
     pub resolved: bool,
     #[serde(rename = "resolution")]
     pub resolution: WorkflowReconcileClaimResponseResolution,
-    #[serde(
-        rename = "snapshot_id",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "snapshot_id", default)]
     pub snapshot_id: Option<String>,
 }
 
@@ -21513,11 +21714,7 @@ pub struct WorkflowRetryPolicyResponse {
     #[serde(rename = "max_attempts")]
     pub max_attempts: i64,
     #[doc = "Seconds (clamped to 0..60); null when no further retry or failed_attempt absent"]
-    #[serde(
-        rename = "delay_after_failure",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "delay_after_failure", default)]
     pub delay_after_failure: Option<Float>,
     /// Members this SDK version does not know, kept as given.
     #[serde(flatten)]
@@ -21533,7 +21730,12 @@ pub struct WorkflowRunStepRequest {
     #[serde(rename = "operation", default, skip_serializing_if = "Option::is_none")]
     pub operation: Option<String>,
     #[doc = "Step input merged into the operation payload (object)"]
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "input",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub input: Option<Json>,
     #[doc = "Fixed payload entries overriding input"]
     #[serde(
@@ -21585,11 +21787,7 @@ pub struct WorkflowRunStepResponse {
     #[doc = "Step output or null"]
     #[serde(rename = "output")]
     pub output: Json,
-    #[serde(
-        rename = "snapshot_id",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(rename = "snapshot_id", default)]
     pub snapshot_id: Option<String>,
     #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -21624,20 +21822,27 @@ pub struct WorkflowStepDecisionRequest {
     #[serde(rename = "status", default, skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
     #[doc = "Current step input"]
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "input",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub input: Option<Json>,
     #[doc = "Stored step input"]
     #[serde(
         rename = "stored_input",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub stored_input: Option<Json>,
     #[doc = "Stored step output"]
     #[serde(
         rename = "stored_output",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
     )]
     pub stored_output: Option<Json>,
     #[serde(
@@ -21653,7 +21858,12 @@ pub struct WorkflowStepDecisionResponse {
     #[serde(rename = "decision")]
     pub decision: WorkflowStepDecisionResponseDecision,
     #[doc = "Stored output (present only for replay)"]
-    #[serde(rename = "output", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "output",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub output: Option<Json>,
     #[doc = "Present only for unresolved"]
     #[serde(rename = "status", default, skip_serializing_if = "Option::is_none")]
@@ -21723,7 +21933,12 @@ pub struct WorkflowStepKeyRequest {
     #[serde(rename = "position", default, skip_serializing_if = "Option::is_none")]
     pub position: Option<i64>,
     #[doc = "Step input (any JSON; null when absent)"]
-    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "input",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::runtime::present"
+    )]
     pub input: Option<Json>,
 }
 

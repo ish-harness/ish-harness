@@ -1606,6 +1606,14 @@ pub struct EvaluationClient {
 }
 
 impl EvaluationClient {
+    /// A EvaluationClient over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> EvaluationClient {
+        EvaluationClient {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "EvaluationClient")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -2286,6 +2294,14 @@ pub struct HttpServerPolicy {
 }
 
 impl HttpServerPolicy {
+    /// A HttpServerPolicy over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> HttpServerPolicy {
+        HttpServerPolicy {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "HttpServerPolicy")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -3472,6 +3488,15 @@ pub struct DecisionsClient {
 }
 
 impl DecisionsClient {
+    /// A DecisionsClient over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client, options: DecisionsClientOptions) -> DecisionsClient {
+        DecisionsClient {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "DecisionsClient")),
+            options,
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -4615,6 +4640,14 @@ pub struct ContextOffloader {
 }
 
 impl ContextOffloader {
+    /// A ContextOffloader over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> ContextOffloader {
+        ContextOffloader {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "ContextOffloader")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -4655,6 +4688,14 @@ pub struct PromptCache {
 }
 
 impl PromptCache {
+    /// A PromptCache over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> PromptCache {
+        PromptCache {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "PromptCache")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -4707,6 +4748,15 @@ pub struct RemoteAgent {
 }
 
 impl RemoteAgent {
+    /// A RemoteAgent over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client, options: RemoteAgentOptions) -> RemoteAgent {
+        RemoteAgent {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "RemoteAgent")),
+            options,
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -4756,6 +4806,14 @@ pub struct ToolDefinitions {
 }
 
 impl ToolDefinitions {
+    /// A ToolDefinitions over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> ToolDefinitions {
+        ToolDefinitions {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "ToolDefinitions")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -5904,6 +5962,14 @@ pub struct SecurityClient {
 }
 
 impl SecurityClient {
+    /// A SecurityClient over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> SecurityClient {
+        SecurityClient {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "SecurityClient")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -6696,6 +6762,15 @@ pub struct AGUIEvent {
 }
 
 impl AGUIEvent {
+    /// A AGUIEvent over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client, options: AGUIEventOptions) -> AGUIEvent {
+        AGUIEvent {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "AGUIEvent")),
+            options,
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -7105,6 +7180,14 @@ pub struct ContextCompactor {
 }
 
 impl ContextCompactor {
+    /// A ContextCompactor over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> ContextCompactor {
+        ContextCompactor {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "ContextCompactor")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -7522,6 +7605,14 @@ pub struct PromptAssembler {
 }
 
 impl PromptAssembler {
+    /// A PromptAssembler over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> PromptAssembler {
+        PromptAssembler {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "PromptAssembler")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -7558,6 +7649,14 @@ pub struct SubagentSupport {
 }
 
 impl SubagentSupport {
+    /// A SubagentSupport over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> SubagentSupport {
+        SubagentSupport {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "SubagentSupport")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -7711,6 +7810,14 @@ pub struct WebTools {
 }
 
 impl WebTools {
+    /// A WebTools over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> WebTools {
+        WebTools {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "WebTools")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -7764,6 +7871,14 @@ pub struct CodeEvaluator {
 }
 
 impl CodeEvaluator {
+    /// A CodeEvaluator over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> CodeEvaluator {
+        CodeEvaluator {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "CodeEvaluator")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -8609,6 +8724,14 @@ pub struct ModelProviders {
 }
 
 impl ModelProviders {
+    /// A ModelProviders over the client: it has no handle of its own, so `close` releases nothing.
+    pub fn borrow(client: &Client) -> ModelProviders {
+        ModelProviders {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(String::new(), false, "ModelProviders")),
+        }
+    }
+
     /// The handle this class is bound to.
     pub fn handle_id(&self) -> Result<&str, Error> {
         self.handle.id()
@@ -9248,5 +9371,401 @@ impl WorkflowGraphBuilder {
     ) -> Result<WorkflowGraphValidateResponse, Error> {
         let this = self.clone();
         blocking(move || this.validate(request)).await
+    }
+}
+
+#[doc = "The A2ARouter class: a2a."]
+#[derive(Clone)]
+pub struct A2ARouter {
+    client: Client,
+    handle: Arc<HandleCell>,
+}
+
+impl A2ARouter {
+    /// Creates the handle (`a2a.create`) and owns it.
+    pub fn create(client: &Client, request: A2aCreateRequest) -> Result<A2ARouter, Error> {
+        let response: A2aCreateResponse = client.call("a2a.create", &request)?;
+        let id = response.handle.clone();
+        Ok(A2ARouter {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(id, true, "A2ARouter")),
+        })
+    }
+
+    /// The asynchronous variant of `create`.
+    pub async fn create_async(
+        client: &Client,
+        request: A2aCreateRequest,
+    ) -> Result<A2ARouter, Error> {
+        let client = client.clone();
+        blocking(move || A2ARouter::create(&client, request)).await
+    }
+
+    /// Wraps a handle the host already holds; `close` releases it.
+    pub fn attach(client: &Client, handle: impl Into<String>) -> A2ARouter {
+        A2ARouter {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(handle.into(), true, "A2ARouter")),
+        }
+    }
+
+    /// The handle this class is bound to.
+    pub fn handle_id(&self) -> Result<&str, Error> {
+        self.handle.id()
+    }
+
+    /// Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.
+    pub fn close(&self) -> Result<(), Error> {
+        self.handle.close()
+    }
+
+    /// The asynchronous variant of `close`.
+    pub async fn close_async(&self) -> Result<(), Error> {
+        let this = self.clone();
+        blocking(move || this.close()).await
+    }
+
+    pub fn register_endpoint(
+        &self,
+        request: A2aEndpointRegisterRequest,
+    ) -> Result<Option<bool>, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: A2aEndpointRegisterResponse =
+            self.client.call("a2a.endpoint.register", &request)?;
+        Ok(response.registered)
+    }
+
+    /// The asynchronous variant of `register_endpoint`.
+    pub async fn register_endpoint_async(
+        &self,
+        request: A2aEndpointRegisterRequest,
+    ) -> Result<Option<bool>, Error> {
+        let this = self.clone();
+        blocking(move || this.register_endpoint(request)).await
+    }
+
+    pub fn unregister_endpoint(
+        &self,
+        request: A2aEndpointUnregisterRequest,
+    ) -> Result<Option<bool>, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: A2aEndpointUnregisterResponse =
+            self.client.call("a2a.endpoint.unregister", &request)?;
+        Ok(response.removed)
+    }
+
+    /// The asynchronous variant of `unregister_endpoint`.
+    pub async fn unregister_endpoint_async(
+        &self,
+        request: A2aEndpointUnregisterRequest,
+    ) -> Result<Option<bool>, Error> {
+        let this = self.clone();
+        blocking(move || this.unregister_endpoint(request)).await
+    }
+
+    pub fn create_message(
+        &self,
+        request: A2aMessageCreateRequest,
+    ) -> Result<A2aMessageCreateResponseMessage, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: A2aMessageCreateResponse =
+            self.client.call("a2a.message.create", &request)?;
+        Ok(response.message)
+    }
+
+    /// The asynchronous variant of `create_message`.
+    pub async fn create_message_async(
+        &self,
+        request: A2aMessageCreateRequest,
+    ) -> Result<A2aMessageCreateResponseMessage, Error> {
+        let this = self.clone();
+        blocking(move || this.create_message(request)).await
+    }
+
+    pub fn append_message(&self, request: A2aMessageAppendRequest) -> Result<bool, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: A2aMessageAppendResponse =
+            self.client.call("a2a.message.append", &request)?;
+        Ok(response.appended)
+    }
+
+    /// The asynchronous variant of `append_message`.
+    pub async fn append_message_async(
+        &self,
+        request: A2aMessageAppendRequest,
+    ) -> Result<bool, Error> {
+        let this = self.clone();
+        blocking(move || this.append_message(request)).await
+    }
+
+    pub fn route_message(
+        &self,
+        request: A2aMessageRouteRequest,
+    ) -> Result<A2aMessageRouteResponse, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: A2aMessageRouteResponse = self.client.call("a2a.message.route", &request)?;
+        Ok(response)
+    }
+
+    /// The asynchronous variant of `route_message`.
+    pub async fn route_message_async(
+        &self,
+        request: A2aMessageRouteRequest,
+    ) -> Result<A2aMessageRouteResponse, Error> {
+        let this = self.clone();
+        blocking(move || this.route_message(request)).await
+    }
+
+    pub fn history(&self, request: A2aHistoryRequest) -> Result<Vec<Json>, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: A2aHistoryResponse = self.client.call("a2a.history", &request)?;
+        Ok(response.messages)
+    }
+
+    /// The asynchronous variant of `history`.
+    pub async fn history_async(&self, request: A2aHistoryRequest) -> Result<Vec<Json>, Error> {
+        let this = self.clone();
+        blocking(move || this.history(request)).await
+    }
+
+    pub fn stats(&self, request: A2aStatsRequest) -> Result<A2aStatsResponse, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: A2aStatsResponse = self.client.call("a2a.stats", &request)?;
+        Ok(response)
+    }
+
+    /// The asynchronous variant of `stats`.
+    pub async fn stats_async(&self, request: A2aStatsRequest) -> Result<A2aStatsResponse, Error> {
+        let this = self.clone();
+        blocking(move || this.stats(request)).await
+    }
+
+    pub fn limits(&self, request: A2aLimitsRequest) -> Result<A2aLimitsResponse, Error> {
+        let response: A2aLimitsResponse = self.client.call("a2a.limits", &request)?;
+        Ok(response)
+    }
+
+    /// The asynchronous variant of `limits`.
+    pub async fn limits_async(
+        &self,
+        request: A2aLimitsRequest,
+    ) -> Result<A2aLimitsResponse, Error> {
+        let this = self.clone();
+        blocking(move || this.limits(request)).await
+    }
+
+    pub fn clear(&self, request: A2aClearRequest) -> Result<bool, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: A2aClearResponse = self.client.call("a2a.clear", &request)?;
+        Ok(response.cleared)
+    }
+
+    /// The asynchronous variant of `clear`.
+    pub async fn clear_async(&self, request: A2aClearRequest) -> Result<bool, Error> {
+        let this = self.clone();
+        blocking(move || this.clear(request)).await
+    }
+
+    #[doc = "Runs `a2a.message.send` with one host handler per registered name (the names `register` answered)."]
+    fn send_impl(
+        &self,
+        request: A2aMessageSendRequest,
+        handlers: BTreeMap<String, ToolHandler>,
+        cancel: Option<&CancellationToken>,
+        allow_async: bool,
+    ) -> Result<A2aMessageSendResponse, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let names: Vec<String> = handlers.keys().cloned().collect();
+        let routes = handlers.into_iter().map(|(k, h)| (k, h.route())).collect();
+        let response: A2aMessageSendResponse = decode(self.client.run_handlers(
+            "a2a.message.send",
+            encode_value(&request)?,
+            names,
+            routes,
+            cancel,
+            allow_async,
+        )?)?;
+        Ok(response)
+    }
+
+    /// `send`: the request, the handlers by registered name and the cancellation primitive.
+    pub fn send(
+        &self,
+        request: A2aMessageSendRequest,
+        handlers: BTreeMap<String, ToolHandler>,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<A2aMessageSendResponse, Error> {
+        self.send_impl(request, handlers, cancel, false)
+    }
+
+    /// The asynchronous variant of `send`.
+    pub async fn send_async(
+        &self,
+        request: A2aMessageSendRequest,
+        handlers: BTreeMap<String, ToolHandler>,
+        cancel: Option<CancellationToken>,
+    ) -> Result<A2aMessageSendResponse, Error> {
+        let this = self.clone();
+        blocking(move || this.send_impl(request, handlers, cancel.as_ref(), true)).await
+    }
+}
+
+#[doc = "The ACPServer class: acp."]
+#[derive(Clone)]
+pub struct ACPServer {
+    client: Client,
+    handle: Arc<HandleCell>,
+}
+
+impl ACPServer {
+    /// Creates the handle (`acp.create`) and owns it.
+    pub fn create(client: &Client, request: AcpCreateRequest) -> Result<ACPServer, Error> {
+        let response: AcpCreateResponse = client.call("acp.create", &request)?;
+        let id = response.handle.clone();
+        Ok(ACPServer {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(id, true, "ACPServer")),
+        })
+    }
+
+    /// The asynchronous variant of `create`.
+    pub async fn create_async(
+        client: &Client,
+        request: AcpCreateRequest,
+    ) -> Result<ACPServer, Error> {
+        let client = client.clone();
+        blocking(move || ACPServer::create(&client, request)).await
+    }
+
+    /// Wraps a handle the host already holds; `close` releases it.
+    pub fn attach(client: &Client, handle: impl Into<String>) -> ACPServer {
+        ACPServer {
+            client: client.clone(),
+            handle: Arc::new(HandleCell::new(handle.into(), true, "ACPServer")),
+        }
+    }
+
+    /// The handle this class is bound to.
+    pub fn handle_id(&self) -> Result<&str, Error> {
+        self.handle.id()
+    }
+
+    /// Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.
+    pub fn close(&self) -> Result<(), Error> {
+        self.handle.close()
+    }
+
+    /// The asynchronous variant of `close`.
+    pub async fn close_async(&self) -> Result<(), Error> {
+        let this = self.clone();
+        blocking(move || this.close()).await
+    }
+
+    pub fn handle_rpc(&self, request: AcpHandleRpcRequest) -> Result<AcpHandleRpcResponse, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: AcpHandleRpcResponse = self.client.call("acp.handle_rpc", &request)?;
+        Ok(response)
+    }
+
+    /// The asynchronous variant of `handle_rpc`.
+    pub async fn handle_rpc_async(
+        &self,
+        request: AcpHandleRpcRequest,
+    ) -> Result<AcpHandleRpcResponse, Error> {
+        let this = self.clone();
+        blocking(move || this.handle_rpc(request)).await
+    }
+
+    pub fn complete_turn(
+        &self,
+        request: AcpCompleteTurnRequest,
+    ) -> Result<AcpCompleteTurnResponse, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: AcpCompleteTurnResponse = self.client.call("acp.complete_turn", &request)?;
+        Ok(response)
+    }
+
+    /// The asynchronous variant of `complete_turn`.
+    pub async fn complete_turn_async(
+        &self,
+        request: AcpCompleteTurnRequest,
+    ) -> Result<AcpCompleteTurnResponse, Error> {
+        let this = self.clone();
+        blocking(move || this.complete_turn(request)).await
+    }
+
+    pub fn session_status(
+        &self,
+        request: AcpSessionStatusRequest,
+    ) -> Result<Option<String>, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let response: AcpSessionStatusResponse =
+            self.client.call("acp.session_status", &request)?;
+        Ok(response.status)
+    }
+
+    /// The asynchronous variant of `session_status`.
+    pub async fn session_status_async(
+        &self,
+        request: AcpSessionStatusRequest,
+    ) -> Result<Option<String>, Error> {
+        let this = self.clone();
+        blocking(move || this.session_status(request)).await
+    }
+
+    #[doc = "Runs `acp.serve_rpc` with one host handler per registered name (the names `register` answered)."]
+    fn serve_rpc_impl(
+        &self,
+        request: AcpServeRpcRequest,
+        handlers: BTreeMap<String, ToolHandler>,
+        cancel: Option<&CancellationToken>,
+        allow_async: bool,
+    ) -> Result<Json, Error> {
+        let mut request = request;
+        request.handle = Some(self.handle.id()?.to_string());
+        let names: Vec<String> = handlers.keys().cloned().collect();
+        let routes = handlers.into_iter().map(|(k, h)| (k, h.route())).collect();
+        let response: AcpServeRpcResponse = decode(self.client.run_handlers(
+            "acp.serve_rpc",
+            encode_value(&request)?,
+            names,
+            routes,
+            cancel,
+            allow_async,
+        )?)?;
+        Ok(response.response)
+    }
+
+    /// `serve_rpc`: the request, the handlers by registered name and the cancellation primitive.
+    pub fn serve_rpc(
+        &self,
+        request: AcpServeRpcRequest,
+        handlers: BTreeMap<String, ToolHandler>,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<Json, Error> {
+        self.serve_rpc_impl(request, handlers, cancel, false)
+    }
+
+    /// The asynchronous variant of `serve_rpc`.
+    pub async fn serve_rpc_async(
+        &self,
+        request: AcpServeRpcRequest,
+        handlers: BTreeMap<String, ToolHandler>,
+        cancel: Option<CancellationToken>,
+    ) -> Result<Json, Error> {
+        let this = self.clone();
+        blocking(move || this.serve_rpc_impl(request, handlers, cancel.as_ref(), true)).await
     }
 }
