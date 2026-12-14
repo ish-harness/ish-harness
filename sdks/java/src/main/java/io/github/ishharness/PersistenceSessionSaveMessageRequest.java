@@ -105,7 +105,7 @@ public record PersistenceSessionSaveMessageRequest(Optional<String> handle, Opti
         Json.opt(node, "session_id", Json::asString),
         Json.opt(node, "role", Json::asString),
         Json.opt(node, "content", Json::asString),
-        Json.opt(node, "tool_calls", Json::asJson),
+        Json.optJson(node, "tool_calls"),
         Json.opt(node, "tool_call_id", Json::asString),
         Json.opt(node, "name", Json::asString),
         Json.opt(node, "created_at", Json::asDouble),

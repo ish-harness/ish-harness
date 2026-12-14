@@ -67,7 +67,7 @@ public record McpClientRouteResponseResponse(JsonNode id, Optional<JsonNode> res
   static McpClientRouteResponseResponse decode(JsonNode node) {
     return new McpClientRouteResponseResponse(
         Json.req(node, "id", Json::asJson),
-        Json.opt(node, "result", Json::asJson),
+        Json.optJson(node, "result"),
         Json.opt(node, "error", Json::asString),
         Json.extra(node, KNOWN));
   }

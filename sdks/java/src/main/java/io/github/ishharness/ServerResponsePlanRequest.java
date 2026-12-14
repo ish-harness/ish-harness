@@ -109,12 +109,12 @@ public record ServerResponsePlanRequest(Optional<ServerResponsePlanRequestOutcom
   static ServerResponsePlanRequest decode(JsonNode node) {
     return new ServerResponsePlanRequest(
         Json.opt(node, "outcome", ServerResponsePlanRequestOutcome::decode),
-        Json.opt(node, "data", Json::asJson),
+        Json.optJson(node, "data"),
         Json.opt(node, "error", Json::asString),
         Json.opt(node, "path", Json::asString),
         Json.opt(node, "snapshot_id", Json::asString),
         Json.opt(node, "reason", Json::asString),
-        Json.opt(node, "action", Json::asJson),
+        Json.optJson(node, "action"),
         Json.opt(node, "resume_url", Json::asString),
         Json.opt(node, "public_base_url", Json::asString),
         Json.opt(node, "status", Json::asLong));

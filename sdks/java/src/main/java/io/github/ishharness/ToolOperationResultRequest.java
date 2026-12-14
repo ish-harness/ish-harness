@@ -52,6 +52,6 @@ public record ToolOperationResultRequest(Optional<ToolOperationResultRequestTool
   static ToolOperationResultRequest decode(JsonNode node) {
     return new ToolOperationResultRequest(
         Json.opt(node, "tool", ToolOperationResultRequestTool::decode),
-        Json.opt(node, "data", Json::asJson));
+        Json.optJson(node, "data"));
   }
 }

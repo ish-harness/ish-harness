@@ -69,6 +69,6 @@ public record RunnerRegistersPublishRequest(Optional<String> handle, Optional<Lo
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "worker_id", Json::asLong),
         Json.opt(node, "key", Json::asString),
-        Json.opt(node, "value", Json::asJson));
+        Json.optJson(node, "value"));
   }
 }

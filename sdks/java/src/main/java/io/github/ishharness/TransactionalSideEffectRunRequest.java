@@ -101,7 +101,7 @@ public record TransactionalSideEffectRunRequest(Optional<String> handle, Optiona
         Json.opt(node, "idempotency_key", Json::asString),
         Json.opt(node, "tool_name", Json::asString),
         Json.opt(node, "capability_tier", TransactionalSideEffectRunRequestCapabilityTier::decode),
-        Json.opt(node, "arguments", Json::asJson),
+        Json.optJson(node, "arguments"),
         Json.opt(node, "registered_handlers", Json.readList(Json::asString)));
   }
 }

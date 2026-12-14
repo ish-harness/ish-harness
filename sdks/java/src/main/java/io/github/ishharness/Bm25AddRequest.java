@@ -57,6 +57,6 @@ public record Bm25AddRequest(Optional<String> handle, Optional<String> text, Opt
     return new Bm25AddRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "text", Json::asString),
-        Json.opt(node, "metadata", Json::asJson));
+        Json.optJson(node, "metadata"));
   }
 }

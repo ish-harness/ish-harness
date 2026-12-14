@@ -96,7 +96,7 @@ public record HttpRoutePlan(ServerRouteResponseAction action, Optional<String> p
         Json.opt(node, "topic", Json::asString),
         Json.opt(node, "snapshot_id", Json::asString),
         Json.opt(node, "approved", Json::asBool),
-        Json.opt(node, "feedback", Json::asJson),
+        Json.optJson(node, "feedback"),
         Json.opt(node, "path", Json::asString));
   }
 }

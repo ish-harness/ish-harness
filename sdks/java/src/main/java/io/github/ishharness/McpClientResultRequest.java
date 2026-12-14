@@ -49,7 +49,7 @@ public record McpClientResultRequest(Optional<JsonNode> response, Optional<JsonN
 
   static McpClientResultRequest decode(JsonNode node) {
     return new McpClientResultRequest(
-        Json.opt(node, "response", Json::asJson),
-        Json.opt(node, "expected_id", Json::asJson));
+        Json.optJson(node, "response"),
+        Json.optJson(node, "expected_id"));
   }
 }

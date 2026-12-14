@@ -101,9 +101,9 @@ public record WorkflowCallbackStepFinishRequest(Optional<String> handle, Optiona
         Json.opt(node, "workflow_id", Json::asString),
         Json.opt(node, "step_name", Json::asString),
         Json.opt(node, "step_key", Json::asString),
-        Json.opt(node, "input", Json::asJson),
-        Json.opt(node, "status", Json::asJson),
-        Json.opt(node, "output", Json::asJson),
+        Json.optJson(node, "input"),
+        Json.optJson(node, "status"),
+        Json.optJson(node, "output"),
         Json.opt(node, "error", Json::asString),
         Json.opt(node, "duration_ms", Json::asDouble));
   }

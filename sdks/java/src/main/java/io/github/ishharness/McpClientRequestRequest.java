@@ -77,9 +77,9 @@ public record McpClientRequestRequest(Optional<JsonNode> id, Optional<String> me
 
   static McpClientRequestRequest decode(JsonNode node) {
     return new McpClientRequestRequest(
-        Json.opt(node, "id", Json::asJson),
+        Json.optJson(node, "id"),
         Json.opt(node, "method", Json::asString),
-        Json.opt(node, "params", Json::asJson),
+        Json.optJson(node, "params"),
         Json.opt(node, "protocol_version", Json::asString),
         Json.opt(node, "client_name", Json::asString),
         Json.opt(node, "client_version", Json::asString));

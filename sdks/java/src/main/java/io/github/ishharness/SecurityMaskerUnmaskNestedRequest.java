@@ -118,7 +118,7 @@ public record SecurityMaskerUnmaskNestedRequest(Optional<String> handle, Optiona
   static SecurityMaskerUnmaskNestedRequest decode(JsonNode node) {
     return new SecurityMaskerUnmaskNestedRequest(
         Json.opt(node, "handle", Json::asString),
-        Json.opt(node, "value", Json::asJson),
+        Json.optJson(node, "value"),
         Json.opt(node, "principal", Json::asString),
         Json.opt(node, "target_tool", Json::asString),
         Json.opt(node, "argument_path", Json::asString),
@@ -126,7 +126,7 @@ public record SecurityMaskerUnmaskNestedRequest(Optional<String> handle, Optiona
         Json.opt(node, "policy_handle", Json::asString),
         Json.opt(node, "skip_plain_policy_sanitization", Json::asBool),
         Json.opt(node, "secret_input_paths", Json.readList(Json::asString)),
-        Json.opt(node, "tool_schema", Json::asJson),
+        Json.optJson(node, "tool_schema"),
         Json.opt(node, "opaque_paths", Json.readList(Json.readList(Json::asJson))));
   }
 }

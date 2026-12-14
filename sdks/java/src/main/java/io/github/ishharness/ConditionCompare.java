@@ -62,6 +62,6 @@ public record ConditionCompare(Optional<ConditionCompareOp> op, Optional<String>
     return new ConditionCompare(
         Json.opt(node, "op", ConditionCompareOp::decode),
         Json.opt(node, "path", Json::asString),
-        Json.opt(node, "value", Json::asJson));
+        Json.optJson(node, "value"));
   }
 }

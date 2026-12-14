@@ -49,6 +49,6 @@ public record AbiValidateRequest(Optional<String> operation, Optional<JsonNode> 
   static AbiValidateRequest decode(JsonNode node) {
     return new AbiValidateRequest(
         Json.opt(node, "operation", Json::asString),
-        Json.opt(node, "payload", Json::asJson));
+        Json.optJson(node, "payload"));
   }
 }

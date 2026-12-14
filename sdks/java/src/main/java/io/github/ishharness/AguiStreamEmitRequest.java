@@ -64,7 +64,7 @@ public record AguiStreamEmitRequest(Optional<String> handle, Optional<AguiStream
     return new AguiStreamEmitRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "event_type", AguiStreamEmitRequestEventType::decode),
-        Json.opt(node, "data", Json::asJson),
+        Json.optJson(node, "data"),
         Json.opt(node, "timestamp", Json::asDouble));
   }
 }

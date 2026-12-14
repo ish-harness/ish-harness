@@ -95,7 +95,7 @@ public record WorkflowReconcileClaimRequest(Optional<String> handle, Optional<St
         Json.opt(node, "step_name", Json::asString),
         Json.opt(node, "step_key", Json::asString),
         Json.opt(node, "resolution", WorkflowReconcileClaimRequestResolution::decode),
-        Json.opt(node, "output", Json::asJson),
+        Json.optJson(node, "output"),
         Json.opt(node, "process_stopped", Json::asBool),
         Json.opt(node, "safe_to_retry", Json::asBool));
   }

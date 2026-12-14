@@ -57,7 +57,7 @@ public record AguiEventValidateRequest(Optional<AguiEventValidateRequestEventTyp
   static AguiEventValidateRequest decode(JsonNode node) {
     return new AguiEventValidateRequest(
         Json.opt(node, "event_type", AguiEventValidateRequestEventType::decode),
-        Json.opt(node, "data", Json::asJson),
+        Json.optJson(node, "data"),
         Json.opt(node, "timestamp", Json::asDouble));
   }
 }

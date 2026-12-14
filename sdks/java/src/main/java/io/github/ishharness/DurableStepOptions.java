@@ -107,7 +107,7 @@ public record DurableStepOptions(Optional<String> stepName, Optional<String> ope
     return new DurableStepOptions(
         Json.opt(node, "step_name", Json::asString),
         Json.opt(node, "operation", Json::asString),
-        Json.opt(node, "input", Json::asJson),
+        Json.optJson(node, "input"),
         Json.opt(node, "position", Json::asLong),
         Json.opt(node, "step_key", Json::asString),
         Json.opt(node, "base_payload", Json.readMap(Json::asJson)),

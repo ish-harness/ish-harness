@@ -57,7 +57,7 @@ public record AguiEventSseRequest(Optional<AguiEventSseRequestEventType> eventTy
   static AguiEventSseRequest decode(JsonNode node) {
     return new AguiEventSseRequest(
         Json.opt(node, "event_type", AguiEventSseRequestEventType::decode),
-        Json.opt(node, "data", Json::asJson),
+        Json.optJson(node, "data"),
         Json.opt(node, "timestamp", Json::asDouble));
   }
 }

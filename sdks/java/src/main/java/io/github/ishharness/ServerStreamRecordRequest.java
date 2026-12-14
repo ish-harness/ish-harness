@@ -80,7 +80,7 @@ public record ServerStreamRecordRequest(Optional<ServerStreamRecordRequestFormat
     return new ServerStreamRecordRequest(
         Json.opt(node, "format", ServerStreamRecordRequestFormat::decode),
         Json.opt(node, "event_type", Json::asString),
-        Json.opt(node, "data", Json::asJson),
+        Json.optJson(node, "data"),
         Json.opt(node, "comment", Json::asString),
         Json.opt(node, "event_source", ServerStreamRecordRequestEventSource::decode),
         Json.opt(node, "chunked", Json::asBool));

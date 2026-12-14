@@ -109,10 +109,10 @@ public record McpServerCompleteToolRequest(Optional<JsonNode> id, Optional<Strin
 
   static McpServerCompleteToolRequest decode(JsonNode node) {
     return new McpServerCompleteToolRequest(
-        Json.opt(node, "id", Json::asJson),
+        Json.optJson(node, "id"),
         Json.opt(node, "text", Json::asString),
         Json.opt(node, "tool_result", Json.readMap(Json::asJson)),
-        Json.opt(node, "tool_value", Json::asJson),
+        Json.optJson(node, "tool_value"),
         Json.opt(node, "tool_error", McpServerCompleteToolRequestToolError::decode),
         Json.opt(node, "output_schema", Json.readMap(Json::asJson)),
         Json.opt(node, "is_error", Json::asBool),

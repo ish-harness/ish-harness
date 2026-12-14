@@ -49,6 +49,6 @@ public record A2aMessageAppendRequest(Optional<String> handle, Optional<JsonNode
   static A2aMessageAppendRequest decode(JsonNode node) {
     return new A2aMessageAppendRequest(
         Json.opt(node, "handle", Json::asString),
-        Json.opt(node, "message", Json::asJson));
+        Json.optJson(node, "message"));
   }
 }

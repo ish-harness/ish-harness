@@ -121,8 +121,8 @@ public record McpServerCompleteResultRequest(Optional<JsonNode> id, Optional<Jso
 
   static McpServerCompleteResultRequest decode(JsonNode node) {
     return new McpServerCompleteResultRequest(
-        Json.opt(node, "id", Json::asJson),
-        Json.opt(node, "result", Json::asJson),
+        Json.optJson(node, "id"),
+        Json.optJson(node, "result"),
         Json.opt(node, "modern", Json::asBool),
         Json.opt(node, "server_name", Json::asString),
         Json.opt(node, "server_version", Json::asString),

@@ -41,6 +41,6 @@ public record SchemaMinifyRequest(Optional<JsonNode> schema) {
 
   static SchemaMinifyRequest decode(JsonNode node) {
     return new SchemaMinifyRequest(
-        Json.opt(node, "schema", Json::asJson));
+        Json.optJson(node, "schema"));
   }
 }

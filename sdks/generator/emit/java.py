@@ -190,7 +190,10 @@ class Emitter(ClassesMixin):
             if f is None:
                 reads.append("Json.extra(node, KNOWN)")
             else:
-                reads.append(f"Json.{'opt' if opt else 'req'}(node, {lit(f['key'])}, {self.dec(f['type'])})")
+                if opt and f["type"]["k"] == "json":
+                    reads.append(f"Json.optJson(node, {lit(f['key'])})")
+                else:
+                    reads.append(f"Json.{'opt' if opt else 'req'}(node, {lit(f['key'])}, {self.dec(f['type'])})")
         strict = "    Json.strict(node, KNOWN);\n" if t.get("union_member") else ""
         sep = ",\n        "
         body.append(f"  static {n} decode(JsonNode node) {{\n{strict}    return new {n}(\n        {sep.join(reads)});\n  }}\n")

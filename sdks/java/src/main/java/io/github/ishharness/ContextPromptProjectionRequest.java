@@ -41,6 +41,6 @@ public record ContextPromptProjectionRequest(Optional<JsonNode> value) {
 
   static ContextPromptProjectionRequest decode(JsonNode node) {
     return new ContextPromptProjectionRequest(
-        Json.opt(node, "value", Json::asJson));
+        Json.optJson(node, "value"));
   }
 }

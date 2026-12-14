@@ -130,8 +130,8 @@ public record PersistenceIntentClaimIrreversibleRequestIntent(Optional<String> i
         Json.opt(node, "status", Json::asString),
         Json.opt(node, "created_at", Json::asDouble),
         Json.opt(node, "updated_at", Json::asDouble),
-        Json.opt(node, "result_json", Json::asJson),
-        Json.opt(node, "error_message", Json::asJson),
+        Json.optJson(node, "result_json"),
+        Json.optJson(node, "error_message"),
         Json.extra(node, KNOWN));
   }
 }

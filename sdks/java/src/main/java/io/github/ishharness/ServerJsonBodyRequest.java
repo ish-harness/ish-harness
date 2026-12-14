@@ -41,6 +41,6 @@ public record ServerJsonBodyRequest(Optional<JsonNode> data) {
 
   static ServerJsonBodyRequest decode(JsonNode node) {
     return new ServerJsonBodyRequest(
-        Json.opt(node, "data", Json::asJson));
+        Json.optJson(node, "data"));
   }
 }

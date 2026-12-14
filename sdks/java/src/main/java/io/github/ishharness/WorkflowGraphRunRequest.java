@@ -91,7 +91,7 @@ public record WorkflowGraphRunRequest(Optional<String> handle, Optional<String> 
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "workflow_id", Json::asString),
         Json.opt(node, "graph", WorkflowGraph::decode),
-        Json.opt(node, "initial_state", Json::asJson),
+        Json.optJson(node, "initial_state"),
         Json.opt(node, "state_overrides", Json.readMap(Json::asJson)),
         Json.opt(node, "registered_handlers", Json.readList(Json::asString)),
         Json.opt(node, "raise_on_pending_approval", Json::asBool));

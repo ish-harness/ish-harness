@@ -76,7 +76,7 @@ public record WorkflowConditionBuildRequest(Optional<WorkflowConditionBuildReque
     return new WorkflowConditionBuildRequest(
         Json.opt(node, "op", WorkflowConditionBuildRequestOp::decode),
         Json.opt(node, "path", Json::asString),
-        Json.opt(node, "value", Json::asJson),
+        Json.optJson(node, "value"),
         Json.opt(node, "conditions", Json.readList(Json.readMap(Json::asJson))),
         Json.opt(node, "condition", Json.readMap(Json::asJson)));
   }

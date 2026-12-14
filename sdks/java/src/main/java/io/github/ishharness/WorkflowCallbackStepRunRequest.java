@@ -114,7 +114,7 @@ public record WorkflowCallbackStepRunRequest(Optional<String> handle, Optional<S
         Json.opt(node, "step_name", Json::asString),
         Json.opt(node, "step_key", Json::asString),
         Json.opt(node, "position", Json::asLong),
-        Json.opt(node, "input", Json::asJson),
+        Json.optJson(node, "input"),
         Json.opt(node, "requires_approval", Json::asBool),
         Json.opt(node, "retries", Json::asLong),
         Json.opt(node, "backoff_seconds", Json::asDouble),

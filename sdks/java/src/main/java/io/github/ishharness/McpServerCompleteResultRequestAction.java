@@ -109,7 +109,7 @@ public record McpServerCompleteResultRequestAction(Optional<McpServerCompleteRes
   static McpServerCompleteResultRequestAction decode(JsonNode node) {
     return new McpServerCompleteResultRequestAction(
         Json.opt(node, "action", McpServerCompleteResultRequestActionAction::decode),
-        Json.opt(node, "id", Json::asJson),
+        Json.optJson(node, "id"),
         Json.opt(node, "name", Json::asString),
         Json.opt(node, "callback_id", Json::asString),
         Json.opt(node, "arguments", Json.readMap(Json::asJson)),

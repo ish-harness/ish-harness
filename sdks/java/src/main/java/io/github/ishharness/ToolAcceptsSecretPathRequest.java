@@ -66,7 +66,7 @@ public record ToolAcceptsSecretPathRequest(Optional<List<String>> secretInputPat
   static ToolAcceptsSecretPathRequest decode(JsonNode node) {
     return new ToolAcceptsSecretPathRequest(
         Json.opt(node, "secret_input_paths", Json.readList(Json::asString)),
-        Json.opt(node, "schema", Json::asJson),
+        Json.optJson(node, "schema"),
         Json.opt(node, "path", Json::asString),
         Json.extra(node, KNOWN));
   }

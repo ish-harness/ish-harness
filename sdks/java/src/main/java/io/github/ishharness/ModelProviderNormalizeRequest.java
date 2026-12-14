@@ -190,9 +190,9 @@ public record ModelProviderNormalizeRequest(Optional<Double> connectTimeout, Opt
         Json.opt(node, "cached_prompt_cost_per_million_tokens", Json::asDouble),
         Json.opt(node, "cache_write_cost_per_million_tokens", Json::asDouble),
         Json.opt(node, "defer_runtime_validation", Json::asBool),
-        Json.opt(node, "temperature", Json::asJson),
-        Json.opt(node, "store", Json::asJson),
-        Json.opt(node, "anthropic_prompt_caching", Json::asJson),
-        Json.opt(node, "stream_options_include_usage", Json::asJson));
+        Json.optJson(node, "temperature"),
+        Json.optJson(node, "store"),
+        Json.optJson(node, "anthropic_prompt_caching"),
+        Json.optJson(node, "stream_options_include_usage"));
   }
 }

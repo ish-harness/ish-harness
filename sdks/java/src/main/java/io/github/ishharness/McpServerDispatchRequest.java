@@ -101,7 +101,7 @@ public record McpServerDispatchRequest(Optional<Long> catalogPageSize, Optional<
   static McpServerDispatchRequest decode(JsonNode node) {
     return new McpServerDispatchRequest(
         Json.opt(node, "catalog_page_size", Json::asLong),
-        Json.opt(node, "request", Json::asJson),
+        Json.optJson(node, "request"),
         Json.opt(node, "server_name", Json::asString),
         Json.opt(node, "server_version", Json::asString),
         Json.opt(node, "tools", Json.readList(Json.readMap(Json::asJson))),

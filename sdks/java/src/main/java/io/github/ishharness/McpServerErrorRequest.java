@@ -62,7 +62,7 @@ public record McpServerErrorRequest(Optional<JsonNode> id, Optional<Long> code, 
 
   static McpServerErrorRequest decode(JsonNode node) {
     return new McpServerErrorRequest(
-        Json.opt(node, "id", Json::asJson),
+        Json.optJson(node, "id"),
         Json.opt(node, "code", Json::asLong),
         Json.opt(node, "message", Json::asString),
         Json.opt(node, "failure_kind", McpServerErrorRequestFailureKind::decode));

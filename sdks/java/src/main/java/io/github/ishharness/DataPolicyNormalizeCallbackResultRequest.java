@@ -49,6 +49,6 @@ public record DataPolicyNormalizeCallbackResultRequest(Optional<DataPolicyNormal
   static DataPolicyNormalizeCallbackResultRequest decode(JsonNode node) {
     return new DataPolicyNormalizeCallbackResultRequest(
         Json.opt(node, "action", DataPolicyNormalizeCallbackResultRequestAction::decode),
-        Json.opt(node, "result", Json::asJson));
+        Json.optJson(node, "result"));
   }
 }

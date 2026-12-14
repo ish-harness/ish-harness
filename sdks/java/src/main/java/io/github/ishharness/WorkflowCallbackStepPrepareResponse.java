@@ -63,8 +63,8 @@ public record WorkflowCallbackStepPrepareResponse(JsonNode status, Optional<Json
   static WorkflowCallbackStepPrepareResponse decode(JsonNode node) {
     return new WorkflowCallbackStepPrepareResponse(
         Json.req(node, "status", Json::asJson),
-        Json.opt(node, "input", Json::asJson),
-        Json.opt(node, "output", Json::asJson),
+        Json.optJson(node, "input"),
+        Json.optJson(node, "output"),
         Json.opt(node, "snapshot_id", Json::asString));
   }
 }

@@ -42,6 +42,6 @@ public record StorageCallbackPlanRequest(Optional<JsonNode> request) {
 
   static StorageCallbackPlanRequest decode(JsonNode node) {
     return new StorageCallbackPlanRequest(
-        Json.opt(node, "request", Json::asJson));
+        Json.optJson(node, "request"));
   }
 }

@@ -56,7 +56,7 @@ public record ApprovalActionsIndexRequest(Optional<String> toolName, Optional<Js
   static ApprovalActionsIndexRequest decode(JsonNode node) {
     return new ApprovalActionsIndexRequest(
         Json.opt(node, "tool_name", Json::asString),
-        Json.opt(node, "arguments", Json::asJson),
+        Json.optJson(node, "arguments"),
         Json.opt(node, "approved_actions", Json.readList(Json.readMap(Json::asJson))));
   }
 }

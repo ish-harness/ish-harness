@@ -68,7 +68,7 @@ public record ServerSseFrameRequest(Optional<String> eventType, Optional<JsonNod
   static ServerSseFrameRequest decode(JsonNode node) {
     return new ServerSseFrameRequest(
         Json.opt(node, "event_type", Json::asString),
-        Json.opt(node, "data", Json::asJson),
+        Json.optJson(node, "data"),
         Json.opt(node, "comment", Json::asString),
         Json.extra(node, KNOWN));
   }

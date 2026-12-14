@@ -57,7 +57,7 @@ public record EventsPublishBatchRequestEventsItem(Optional<String> topic, Option
   static EventsPublishBatchRequestEventsItem decode(JsonNode node) {
     return new EventsPublishBatchRequestEventsItem(
         Json.opt(node, "topic", Json::asString),
-        Json.opt(node, "payload", Json::asJson),
+        Json.optJson(node, "payload"),
         Json.opt(node, "payload_text", Json::asString));
   }
 }

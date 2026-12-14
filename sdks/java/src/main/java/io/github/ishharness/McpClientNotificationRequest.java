@@ -49,6 +49,6 @@ public record McpClientNotificationRequest(Optional<String> method, Optional<Jso
   static McpClientNotificationRequest decode(JsonNode node) {
     return new McpClientNotificationRequest(
         Json.opt(node, "method", Json::asString),
-        Json.opt(node, "params", Json::asJson));
+        Json.optJson(node, "params"));
   }
 }

@@ -72,7 +72,7 @@ public record EventsPublishRequest(Optional<String> handle, Optional<String> top
     return new EventsPublishRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "topic", Json::asString),
-        Json.opt(node, "payload", Json::asJson),
+        Json.optJson(node, "payload"),
         Json.opt(node, "source", Json::asString),
         Json.opt(node, "payload_text", Json::asString));
   }

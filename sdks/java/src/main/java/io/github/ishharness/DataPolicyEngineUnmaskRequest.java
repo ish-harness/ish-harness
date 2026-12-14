@@ -96,7 +96,7 @@ public record DataPolicyEngineUnmaskRequest(Optional<String> handle, Optional<St
     return new DataPolicyEngineUnmaskRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "masker_handle", Json::asString),
-        Json.opt(node, "value", Json::asJson),
+        Json.optJson(node, "value"),
         Json.opt(node, "principal", Json::asString),
         Json.opt(node, "target_tool", Json::asString),
         Json.opt(node, "argument_path", Json::asString),

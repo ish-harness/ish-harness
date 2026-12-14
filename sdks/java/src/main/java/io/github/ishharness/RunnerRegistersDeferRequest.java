@@ -60,6 +60,6 @@ public record RunnerRegistersDeferRequest(Optional<String> handle, Optional<Stri
     return new RunnerRegistersDeferRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "key", Json::asString),
-        Json.opt(node, "value", Json::asJson));
+        Json.optJson(node, "value"));
   }
 }

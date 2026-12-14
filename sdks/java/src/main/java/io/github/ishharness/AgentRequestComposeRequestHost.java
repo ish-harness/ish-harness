@@ -88,7 +88,7 @@ public record AgentRequestComposeRequestHost(Optional<List<AgentRequestComposeRe
         Json.opt(node, "model_arguments", Json.readList(AgentRequestComposeRequestHostModelArgumentsItem::decode)),
         Json.opt(node, "model_provider_options", Json.readMap(Json::asJson)),
         Json.opt(node, "persistence_hooks", Json.readList(Json::asString)),
-        Json.opt(node, "ambient_delegation", Json::asJson),
+        Json.optJson(node, "ambient_delegation"),
         Json.opt(node, "context", AgentRequestComposeRequestHostContext::decode),
         Json.opt(node, "handles", Json.readMap(Json::asString)));
   }

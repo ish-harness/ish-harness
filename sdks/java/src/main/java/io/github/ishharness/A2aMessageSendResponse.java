@@ -59,6 +59,6 @@ public record A2aMessageSendResponse(A2aMessageSendResponseStatus status, Option
     return new A2aMessageSendResponse(
         Json.req(node, "status", A2aMessageSendResponseStatus::decode),
         Json.opt(node, "error", Json::asString),
-        Json.opt(node, "result", Json::asJson));
+        Json.optJson(node, "result"));
   }
 }

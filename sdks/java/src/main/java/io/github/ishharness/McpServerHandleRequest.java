@@ -59,7 +59,7 @@ public record McpServerHandleRequest(Optional<String> handle, Optional<JsonNode>
   static McpServerHandleRequest decode(JsonNode node) {
     return new McpServerHandleRequest(
         Json.opt(node, "handle", Json::asString),
-        Json.opt(node, "request", Json::asJson),
+        Json.optJson(node, "request"),
         Json.opt(node, "registered_handlers", Json.readList(Json::asString)));
   }
 }

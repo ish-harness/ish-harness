@@ -71,7 +71,7 @@ public record DocumentIndexReadRequest(Optional<String> handle, Optional<Long> s
     return new DocumentIndexReadRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "start_line", Json::asLong),
-        Json.opt(node, "end_line", Json::asJson),
+        Json.optJson(node, "end_line"),
         Json.opt(node, "path", Json::asString),
         Json.opt(node, "full", Json::asBool));
   }

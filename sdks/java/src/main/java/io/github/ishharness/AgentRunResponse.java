@@ -147,7 +147,7 @@ public record AgentRunResponse(String traceId, String content, List<JsonNode> hi
         Json.req(node, "total_cost_usd", Json::asDouble),
         Json.opt(node, "cost_is_estimate", Json::asBool),
         Json.opt(node, "model_usages", Json.readList(AgentRunResponseModelUsagesItem::decode)),
-        Json.opt(node, "data", Json::asJson),
+        Json.optJson(node, "data"),
         Json.opt(node, "warnings", Json.readList(Json::asString)),
         Json.extra(node, KNOWN));
   }

@@ -72,7 +72,7 @@ public record ApprovalResumeInspectRequest(Optional<String> handle, Optional<Str
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "snapshot_id", Json::asString),
         Json.opt(node, "verify_environment", Json::asBool),
-        Json.opt(node, "on_drift", Json::asJson),
+        Json.optJson(node, "on_drift"),
         Json.opt(node, "base_dir", Json::asString));
   }
 }

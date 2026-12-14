@@ -84,7 +84,7 @@ public record PersistenceIntentUpdateRequest(Optional<String> handle, Optional<S
         Json.opt(node, "intent_id", Json::asString),
         Json.opt(node, "status", PersistenceIntentUpdateRequestStatus::decode),
         Json.opt(node, "result_json", Json::asString),
-        Json.opt(node, "result", Json::asJson),
+        Json.optJson(node, "result"),
         Json.opt(node, "error", Json::asString));
   }
 }

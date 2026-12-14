@@ -156,7 +156,7 @@ public record EvalSuiteResponse(Optional<Long> total, Optional<Long> passed, Opt
         Json.opt(node, "results", Json.readList(Json.readMap(Json::asJson))),
         Json.opt(node, "artifact", Json.readMap(Json::asJson)),
         Json.opt(node, "run_id", Json::asString),
-        Json.opt(node, "artifact_version", Json::asJson),
+        Json.optJson(node, "artifact_version"),
         Json.opt(node, "input_sha256", Json::asString),
         Json.opt(node, "report_sha256", Json::asString),
         Json.opt(node, "source_cases", Json.readList(Json.readMap(Json::asJson))),

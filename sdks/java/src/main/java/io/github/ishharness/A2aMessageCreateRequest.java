@@ -81,7 +81,7 @@ public record A2aMessageCreateRequest(Optional<String> handle, Optional<String> 
         Json.opt(node, "sender", Json::asString),
         Json.opt(node, "recipient", Json::asString),
         Json.opt(node, "action", Json::asString),
-        Json.opt(node, "payload", Json::asJson),
+        Json.optJson(node, "payload"),
         Json.opt(node, "correlation_id", Json::asString));
   }
 }

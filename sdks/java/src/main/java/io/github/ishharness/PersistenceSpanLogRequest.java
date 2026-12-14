@@ -104,7 +104,7 @@ public record PersistenceSpanLogRequest(Optional<String> handle, Optional<String
         Json.opt(node, "name", Json::asString),
         Json.opt(node, "entity_type", Json::asString),
         Json.opt(node, "parent_span_id", Json::asString),
-        Json.opt(node, "output", Json::asJson),
+        Json.optJson(node, "output"),
         Json.opt(node, "duration_ms", Json::asDouble),
         Json.opt(node, "output_text", Json::asString));
   }

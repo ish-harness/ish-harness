@@ -64,7 +64,7 @@ public record WorkflowCallbackStepRunResponse(String status, Optional<JsonNode> 
   static WorkflowCallbackStepRunResponse decode(JsonNode node) {
     return new WorkflowCallbackStepRunResponse(
         Json.req(node, "status", Json::asString),
-        Json.opt(node, "output", Json::asJson),
+        Json.optJson(node, "output"),
         Json.opt(node, "snapshot_id", Json::asString),
         Json.opt(node, "error", Json::asString));
   }

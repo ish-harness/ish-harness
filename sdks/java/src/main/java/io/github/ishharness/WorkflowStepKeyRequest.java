@@ -58,6 +58,6 @@ public record WorkflowStepKeyRequest(Optional<String> stepName, Optional<Long> p
     return new WorkflowStepKeyRequest(
         Json.opt(node, "step_name", Json::asString),
         Json.opt(node, "position", Json::asLong),
-        Json.opt(node, "input", Json::asJson));
+        Json.optJson(node, "input"));
   }
 }

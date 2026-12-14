@@ -41,6 +41,6 @@ public record McpClientToolTextRequest(Optional<JsonNode> result) {
 
   static McpClientToolTextRequest decode(JsonNode node) {
     return new McpClientToolTextRequest(
-        Json.opt(node, "result", Json::asJson));
+        Json.optJson(node, "result"));
   }
 }

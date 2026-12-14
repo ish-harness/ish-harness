@@ -68,7 +68,7 @@ public record WorkflowStepDecisionResponse(WorkflowStepDecisionResponseDecision 
   static WorkflowStepDecisionResponse decode(JsonNode node) {
     return new WorkflowStepDecisionResponse(
         Json.req(node, "decision", WorkflowStepDecisionResponseDecision::decode),
-        Json.opt(node, "output", Json::asJson),
+        Json.optJson(node, "output"),
         Json.opt(node, "status", Json::asString),
         Json.extra(node, KNOWN));
   }

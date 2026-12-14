@@ -49,7 +49,7 @@ public record McpServerCompleteToolRequestToolError(Optional<JsonNode> kind, Opt
 
   static McpServerCompleteToolRequestToolError decode(JsonNode node) {
     return new McpServerCompleteToolRequestToolError(
-        Json.opt(node, "kind", Json::asJson),
+        Json.optJson(node, "kind"),
         Json.opt(node, "message", Json::asString));
   }
 }

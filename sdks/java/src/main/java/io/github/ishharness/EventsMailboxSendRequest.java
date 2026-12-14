@@ -64,7 +64,7 @@ public record EventsMailboxSendRequest(Optional<String> handle, Optional<String>
     return new EventsMailboxSendRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "topic", Json::asString),
-        Json.opt(node, "payload", Json::asJson),
+        Json.optJson(node, "payload"),
         Json.opt(node, "message_class", MessageClass::decode));
   }
 }

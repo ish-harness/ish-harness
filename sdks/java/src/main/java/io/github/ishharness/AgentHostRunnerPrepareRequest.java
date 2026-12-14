@@ -147,14 +147,14 @@ public record AgentHostRunnerPrepareRequest(Optional<Map<String, JsonNode>> conf
   static AgentHostRunnerPrepareRequest decode(JsonNode node) {
     return new AgentHostRunnerPrepareRequest(
         Json.opt(node, "config", Json.readMap(Json::asJson)),
-        Json.opt(node, "model_config", Json::asJson),
+        Json.optJson(node, "model_config"),
         Json.opt(node, "host_model_provider", Json::asBool),
         Json.opt(node, "host_model_options", Json.readMap(Json::asJson)),
-        Json.opt(node, "model_timeout_override", Json::asJson),
-        Json.opt(node, "max_turns", Json::asJson),
+        Json.optJson(node, "model_timeout_override"),
+        Json.optJson(node, "max_turns"),
         Json.opt(node, "artifact_barrier", Json::asBool),
         Json.opt(node, "expected_artifacts", Json.readList(Json::asJson)),
-        Json.opt(node, "max_artifact_retries", Json::asJson),
+        Json.optJson(node, "max_artifact_retries"),
         Json.opt(node, "handles", AgentHostRunnerPrepareRequestHandles::decode),
         Json.opt(node, "speculative_draft_model", Json::asBool),
         Json.opt(node, "tools", Json.readList(Json.readMap(Json::asJson))),

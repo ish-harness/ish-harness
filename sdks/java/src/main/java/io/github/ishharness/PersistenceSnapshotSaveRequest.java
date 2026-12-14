@@ -75,7 +75,7 @@ public record PersistenceSnapshotSaveRequest(Optional<String> handle, Optional<S
     return new PersistenceSnapshotSaveRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "snapshot_id", Json::asString),
-        Json.opt(node, "payload", Json::asJson),
+        Json.optJson(node, "payload"),
         Json.opt(node, "updated_at", Json::asDouble),
         Json.opt(node, "payload_text", Json::asString));
   }

@@ -120,8 +120,8 @@ public record PersistenceStepSaveRequest(Optional<String> handle, Optional<Strin
         Json.opt(node, "step_name", Json::asString),
         Json.opt(node, "step_key", Json::asString),
         Json.opt(node, "status", Json::asString),
-        Json.opt(node, "input", Json::asJson),
-        Json.opt(node, "output", Json::asJson),
+        Json.optJson(node, "input"),
+        Json.optJson(node, "output"),
         Json.opt(node, "error", Json::asString),
         Json.opt(node, "duration_ms", Json::asDouble),
         Json.opt(node, "created_at", Json::asDouble));

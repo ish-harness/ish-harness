@@ -58,7 +58,7 @@ public record DataPolicySanitizeNestedRequest(Optional<String> handle, Optional<
   static DataPolicySanitizeNestedRequest decode(JsonNode node) {
     return new DataPolicySanitizeNestedRequest(
         Json.opt(node, "handle", Json::asString),
-        Json.opt(node, "value", Json::asJson),
+        Json.optJson(node, "value"),
         Json.opt(node, "opaque_paths", Json.readList(Json.readList(Json::asJson))));
   }
 }

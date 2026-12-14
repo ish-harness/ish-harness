@@ -74,7 +74,7 @@ public record ScratchpadSetRequest(Optional<String> handle, Optional<String> key
     return new ScratchpadSetRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "key", Json::asString),
-        Json.opt(node, "value", Json::asJson),
+        Json.optJson(node, "value"),
         Json.opt(node, "timestamp", Json::asDouble),
         Json.extra(node, KNOWN));
   }

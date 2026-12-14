@@ -125,6 +125,11 @@ final class Json {
     return field(node, key).map(decoder);
   }
 
+  /** An open JSON member: present when sent, even when it is null (Rust keeps a sent null). */
+  static Optional<JsonNode> optJson(JsonNode node, String key) {
+    return Optional.ofNullable(node).map(object -> object.get(key));
+  }
+
   static <T> T req(JsonNode node, String key, Function<JsonNode, T> decoder) {
     return decoder.apply(Optional.ofNullable(node.get(key)).orElseThrow(() -> IshException.invalid("missing field `" + key + "`")));
   }

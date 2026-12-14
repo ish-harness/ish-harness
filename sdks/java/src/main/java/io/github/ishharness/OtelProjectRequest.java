@@ -58,7 +58,7 @@ public record OtelProjectRequest(Optional<JsonNode> value, Optional<String> mode
 
   static OtelProjectRequest decode(JsonNode node) {
     return new OtelProjectRequest(
-        Json.opt(node, "value", Json::asJson),
+        Json.optJson(node, "value"),
         Json.opt(node, "mode", Json::asString),
         Json.extra(node, KNOWN));
   }

@@ -68,7 +68,7 @@ public record McpServerRegisterRequest(Optional<String> handle, Optional<String>
     return new McpServerRegisterRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "kind", Json::asString),
-        Json.opt(node, "descriptor", Json::asJson),
+        Json.optJson(node, "descriptor"),
         Json.opt(node, "has_handler", Json::asBool));
   }
 }

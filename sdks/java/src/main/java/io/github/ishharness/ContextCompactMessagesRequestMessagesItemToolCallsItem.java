@@ -57,6 +57,6 @@ public record ContextCompactMessagesRequestMessagesItemToolCallsItem(Optional<St
     return new ContextCompactMessagesRequestMessagesItemToolCallsItem(
         Json.opt(node, "id", Json::asString),
         Json.opt(node, "name", Json::asString),
-        Json.opt(node, "arguments", Json::asJson));
+        Json.optJson(node, "arguments"));
   }
 }

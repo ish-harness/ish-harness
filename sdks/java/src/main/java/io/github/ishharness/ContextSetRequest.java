@@ -85,7 +85,7 @@ public record ContextSetRequest(Optional<String> handle, Optional<String> key, O
     return new ContextSetRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "key", Json::asString),
-        Json.opt(node, "value", Json::asJson),
+        Json.optJson(node, "value"),
         Json.opt(node, "author", Json::asString),
         Json.opt(node, "description", Json::asString),
         Json.opt(node, "timestamp", Json::asDouble),

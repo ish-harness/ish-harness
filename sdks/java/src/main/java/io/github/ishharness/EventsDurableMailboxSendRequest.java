@@ -58,6 +58,6 @@ public record EventsDurableMailboxSendRequest(Optional<String> handle, Optional<
     return new EventsDurableMailboxSendRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "topic", Json::asString),
-        Json.opt(node, "payload", Json::asJson));
+        Json.optJson(node, "payload"));
   }
 }

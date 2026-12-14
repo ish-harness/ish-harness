@@ -74,9 +74,9 @@ public record WorkflowStepDecisionRequest(Optional<String> status, Optional<Json
   static WorkflowStepDecisionRequest decode(JsonNode node) {
     return new WorkflowStepDecisionRequest(
         Json.opt(node, "status", Json::asString),
-        Json.opt(node, "input", Json::asJson),
-        Json.opt(node, "stored_input", Json::asJson),
-        Json.opt(node, "stored_output", Json::asJson),
+        Json.optJson(node, "input"),
+        Json.optJson(node, "stored_input"),
+        Json.optJson(node, "stored_output"),
         Json.opt(node, "requires_approval", Json::asBool));
   }
 }

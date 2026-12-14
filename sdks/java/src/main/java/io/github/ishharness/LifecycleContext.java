@@ -124,12 +124,12 @@ public record LifecycleContext(Optional<String> traceId, Optional<EntityType> en
         Json.opt(node, "entity_name", Json::asString),
         Json.opt(node, "span_id", Json::asString),
         Json.opt(node, "parent_span_id", Json::asString),
-        Json.opt(node, "input_payload", Json::asJson),
-        Json.opt(node, "output_payload", Json::asJson),
+        Json.optJson(node, "input_payload"),
+        Json.optJson(node, "output_payload"),
         Json.opt(node, "error", Json::asString),
         Json.opt(node, "started_at_unix_ms", Json::asLong),
         Json.opt(node, "ended_at_unix_ms", Json::asLong),
         Json.opt(node, "duration_ms", Json::asDouble),
-        Json.opt(node, "metadata", Json::asJson));
+        Json.optJson(node, "metadata"));
   }
 }

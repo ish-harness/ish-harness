@@ -86,10 +86,10 @@ public record AcpCompleteTurnRequest(Optional<String> handle, Optional<JsonNode>
   static AcpCompleteTurnRequest decode(JsonNode node) {
     return new AcpCompleteTurnRequest(
         Json.opt(node, "handle", Json::asString),
-        Json.opt(node, "id", Json::asJson),
+        Json.optJson(node, "id"),
         Json.opt(node, "id_json", Json::asString),
         Json.opt(node, "request", Json::asString),
-        Json.opt(node, "response", Json::asJson),
+        Json.optJson(node, "response"),
         Json.opt(node, "session_id", Json::asString),
         Json.opt(node, "error", Json::asString));
   }

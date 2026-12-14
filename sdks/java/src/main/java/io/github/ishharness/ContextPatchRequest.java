@@ -80,7 +80,7 @@ public record ContextPatchRequest(Optional<String> handle, Optional<String> key,
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "key", Json::asString),
         Json.opt(node, "path", Json::asString),
-        Json.opt(node, "content", Json::asJson),
+        Json.optJson(node, "content"),
         Json.opt(node, "author", Json::asString),
         Json.opt(node, "expected_rev", Json::asLong));
   }

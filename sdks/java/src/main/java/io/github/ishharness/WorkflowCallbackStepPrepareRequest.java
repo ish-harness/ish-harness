@@ -80,7 +80,7 @@ public record WorkflowCallbackStepPrepareRequest(Optional<String> handle, Option
         Json.opt(node, "workflow_id", Json::asString),
         Json.opt(node, "step_name", Json::asString),
         Json.opt(node, "step_key", Json::asString),
-        Json.opt(node, "input", Json::asJson),
+        Json.optJson(node, "input"),
         Json.opt(node, "requires_approval", Json::asBool));
   }
 }

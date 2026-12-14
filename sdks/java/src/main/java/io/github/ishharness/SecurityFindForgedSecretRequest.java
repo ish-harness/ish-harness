@@ -50,7 +50,7 @@ public record SecurityFindForgedSecretRequest(Optional<JsonNode> value, Optional
 
   static SecurityFindForgedSecretRequest decode(JsonNode node) {
     return new SecurityFindForgedSecretRequest(
-        Json.opt(node, "value", Json::asJson),
+        Json.optJson(node, "value"),
         Json.opt(node, "opaque_paths", Json.readList(Json.readList(Json::asJson))));
   }
 }

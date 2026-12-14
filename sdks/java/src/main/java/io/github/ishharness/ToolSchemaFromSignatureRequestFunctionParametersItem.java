@@ -90,9 +90,9 @@ public record ToolSchemaFromSignatureRequestFunctionParametersItem(Optional<Stri
     return new ToolSchemaFromSignatureRequestFunctionParametersItem(
         Json.opt(node, "name", Json::asString),
         Json.opt(node, "kind", ToolSchemaFromSignatureRequestFunctionParametersItemKind::decode),
-        Json.opt(node, "annotation", Json::asJson),
+        Json.optJson(node, "annotation"),
         Json.opt(node, "has_default", Json::asBool),
-        Json.opt(node, "default", Json::asJson),
+        Json.optJson(node, "default"),
         Json.opt(node, "default_repr", Json::asString),
         Json.extra(node, KNOWN));
   }

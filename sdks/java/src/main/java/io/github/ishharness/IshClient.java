@@ -230,7 +230,7 @@ public final class IshClient implements AutoCloseable {
   public AgentHttpServer openHttpServer(HttpServerOpenRequest request, Map<String, ToolHandler> handlers) {
     requireOpen();
     IshClient.only(this, handlers, List.of("run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"));
-    HttpServerOpenRequest named = Optional.ofNullable(request).orElseGet(() -> HttpServerOpenRequest.builder().build()).toBuilder().handlers(handlers.keySet().stream().filter(name -> !List.of().contains(name)).map(HttpServerOpenRequestHandlersItem::new).toList()).build();
+    HttpServerOpenRequest named = Optional.ofNullable(request).orElseGet(() -> HttpServerOpenRequest.builder().build()).toBuilder().handlers(handlers.keySet().stream().filter(name -> !List.of("stream_next", "stream_close").contains(name)).map(HttpServerOpenRequestHandlersItem::new).toList()).build();
     Session session = new Session(this, Map.of(), ToolHandler.table(this, handlers), true, List.of("__ish_http_server_closed"));
     HttpServerOpenResponse response = HttpServerOpenResponse.decode(Calls.open(this, "ish_ffi_http_server_open_completion", Json.enc(named, HttpServerOpenRequest::encode), session));
     return new AgentHttpServer(this, new HandleCell(this, response.handle(), true, "AgentHttpServer"), response);

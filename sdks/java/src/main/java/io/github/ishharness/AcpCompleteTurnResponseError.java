@@ -68,7 +68,7 @@ public record AcpCompleteTurnResponseError(Long code, String message, Optional<J
     return new AcpCompleteTurnResponseError(
         Json.req(node, "code", Json::asLong),
         Json.req(node, "message", Json::asString),
-        Json.opt(node, "data", Json::asJson),
+        Json.optJson(node, "data"),
         Json.extra(node, KNOWN));
   }
 }

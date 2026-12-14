@@ -65,6 +65,6 @@ public record ApprovalResumeFinishRequest(Optional<String> handle, Optional<Stri
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "snapshot_id", Json::asString),
         Json.opt(node, "claim_token", Json::asString),
-        Json.opt(node, "status", Json::asJson));
+        Json.optJson(node, "status"));
   }
 }

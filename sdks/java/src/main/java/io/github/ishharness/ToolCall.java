@@ -67,7 +67,7 @@ public record ToolCall(Optional<String> id, Optional<String> name, Optional<Json
     return new ToolCall(
         Json.opt(node, "id", Json::asString),
         Json.opt(node, "name", Json::asString),
-        Json.opt(node, "arguments", Json::asJson),
+        Json.optJson(node, "arguments"),
         Json.extra(node, KNOWN));
   }
 }

@@ -126,7 +126,7 @@ public record WorkflowRunStepRequest(Optional<String> handle, Optional<String> o
     return new WorkflowRunStepRequest(
         Json.opt(node, "handle", Json::asString),
         Json.opt(node, "operation", Json::asString),
-        Json.opt(node, "input", Json::asJson),
+        Json.optJson(node, "input"),
         Json.opt(node, "base_payload", Json.readMap(Json::asJson)),
         Json.opt(node, "step_name", Json::asString),
         Json.opt(node, "workflow_id", Json::asString),
