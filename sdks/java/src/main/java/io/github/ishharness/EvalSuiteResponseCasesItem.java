@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalSuiteResponseCasesItem(String id, Map<String, JsonNode> result) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id).result(result);
-  }
-
-  /** Builds a EvalSuiteResponseCasesItem: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private Map<String, JsonNode> result;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalSuiteResponseCasesItem build() {
-      return new EvalSuiteResponseCasesItem(id, result);
-    }
+  /**
+   * A EvalSuiteResponseCasesItem with every member given, in declared order.
+   */
+  public EvalSuiteResponseCasesItem(String id, Map<String, JsonNode> result) {
+    this.id = id;
+    this.result = result;
   }
 
   static JsonNode encode(EvalSuiteResponseCasesItem value) {

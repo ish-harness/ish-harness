@@ -8,38 +8,20 @@ import java.util.*;
 public record ScratchpadSetResponse(JsonNode stored, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("stored");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ScratchpadSetResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ScratchpadSetResponse(JsonNode stored, Map<String, JsonNode> extra) {
+    this.stored = stored;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stored(stored).extra(extra);
-  }
-
-  /** Builds a ScratchpadSetResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode stored;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder stored(JsonNode value) {
-      this.stored = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ScratchpadSetResponse build() {
-      return new ScratchpadSetResponse(stored, extra);
-    }
+  /**
+   * A ScratchpadSetResponse with only its required members; every optional member is absent.
+   */
+  public ScratchpadSetResponse(JsonNode stored) {
+    this(stored, Map.of());
   }
 
   static JsonNode encode(ScratchpadSetResponse value) {

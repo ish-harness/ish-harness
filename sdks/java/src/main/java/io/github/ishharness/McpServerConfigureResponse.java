@@ -6,25 +6,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerConfigureResponse() {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder();
-  }
-
-  /** Builds a McpServerConfigureResponse: every member unset until given. */
-  public static final class Builder {
-
-    private Builder() {}
-
-    /** The value. */
-    public McpServerConfigureResponse build() {
-      return new McpServerConfigureResponse();
-    }
+  /**
+   * A McpServerConfigureResponse with every member given, in declared order.
+   */
+  public McpServerConfigureResponse() {
   }
 
   static JsonNode encode(McpServerConfigureResponse value) {

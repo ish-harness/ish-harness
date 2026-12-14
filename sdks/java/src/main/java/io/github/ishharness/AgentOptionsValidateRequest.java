@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentOptionsValidateRequest(Optional<Map<String, JsonNode>> options) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentOptionsValidateRequest with every member given, in declared order.
+   * @param options Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded, max_turns, output limits, ...).
+   */
+  public AgentOptionsValidateRequest(Optional<Map<String, JsonNode>> options) {
+    this.options = options;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().options(options.orElse(null));
-  }
-
-  /** Builds a AgentOptionsValidateRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> options;
-
-    private Builder() {}
-
-    /** Shared agent options exactly as agent.run reads them (agent_name, max_depth, on_budget_exceeded, max_turns, output limits, ...). */
-    public Builder options(Map<String, JsonNode> value) {
-      this.options = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentOptionsValidateRequest build() {
-      return new AgentOptionsValidateRequest(Optional.ofNullable(options));
-    }
+  /**
+   * A AgentOptionsValidateRequest with no member set: every member is absent.
+   */
+  public AgentOptionsValidateRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(AgentOptionsValidateRequest value) {

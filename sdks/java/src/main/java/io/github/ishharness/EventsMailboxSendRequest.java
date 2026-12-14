@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxSendRequest(Optional<String> handle, Optional<String> topic, Optional<JsonNode> payload, Optional<MessageClass> messageClass) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsMailboxSendRequest with every member given, in declared order.
+   */
+  public EventsMailboxSendRequest(Optional<String> handle, Optional<String> topic, Optional<JsonNode> payload, Optional<MessageClass> messageClass) {
+    this.handle = handle;
+    this.topic = topic;
+    this.payload = payload;
+    this.messageClass = messageClass;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).topic(topic.orElse(null)).payload(payload.orElse(null)).messageClass(messageClass.orElse(null));
-  }
-
-  /** Builds a EventsMailboxSendRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String topic;
-    private JsonNode payload;
-    private MessageClass messageClass;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder messageClass(MessageClass value) {
-      this.messageClass = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxSendRequest build() {
-      return new EventsMailboxSendRequest(Optional.ofNullable(handle), Optional.ofNullable(topic), Optional.ofNullable(payload), Optional.ofNullable(messageClass));
-    }
+  /**
+   * A EventsMailboxSendRequest with no member set: every member is absent.
+   */
+  public EventsMailboxSendRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsMailboxSendRequest value) {

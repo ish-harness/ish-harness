@@ -7,32 +7,19 @@ import java.util.*;
 
 /** Reads tool descriptors as the tools a host builds. */
 public record ToolFromDescriptorsRequest(Optional<List<ToolFromDescriptorsRequestDescriptorsItem>> descriptors) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolFromDescriptorsRequest with every member given, in declared order.
+   * @param descriptors Tool descriptors, as an agent_tools response returns them.
+   */
+  public ToolFromDescriptorsRequest(Optional<List<ToolFromDescriptorsRequestDescriptorsItem>> descriptors) {
+    this.descriptors = descriptors;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().descriptors(descriptors.orElse(null));
-  }
-
-  /** Builds a ToolFromDescriptorsRequest: every member unset until given. */
-  public static final class Builder {
-    private List<ToolFromDescriptorsRequestDescriptorsItem> descriptors;
-
-    private Builder() {}
-
-    /** Tool descriptors, as an agent_tools response returns them. */
-    public Builder descriptors(List<ToolFromDescriptorsRequestDescriptorsItem> value) {
-      this.descriptors = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolFromDescriptorsRequest build() {
-      return new ToolFromDescriptorsRequest(Optional.ofNullable(descriptors));
-    }
+  /**
+   * A ToolFromDescriptorsRequest with no member set: every member is absent.
+   */
+  public ToolFromDescriptorsRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ToolFromDescriptorsRequest value) {

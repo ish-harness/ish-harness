@@ -6,68 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextReplaceLinesRequest(Optional<String> handle, Optional<String> key, Optional<Long> startLine, Optional<Long> endLine, Optional<String> replacement, Optional<String> author, Optional<Long> expectedRev) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextReplaceLinesRequest with every member given, in declared order.
+   * @param endLine default: start_line
+   */
+  public ContextReplaceLinesRequest(Optional<String> handle, Optional<String> key, Optional<Long> startLine, Optional<Long> endLine, Optional<String> replacement, Optional<String> author, Optional<Long> expectedRev) {
+    this.handle = handle;
+    this.key = key;
+    this.startLine = startLine;
+    this.endLine = endLine;
+    this.replacement = replacement;
+    this.author = author;
+    this.expectedRev = expectedRev;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).startLine(startLine.orElse(null)).endLine(endLine.orElse(null)).replacement(replacement.orElse(null)).author(author.orElse(null)).expectedRev(expectedRev.orElse(null));
-  }
-
-  /** Builds a ContextReplaceLinesRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private Long startLine;
-    private Long endLine;
-    private String replacement;
-    private String author;
-    private Long expectedRev;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder startLine(Long value) {
-      this.startLine = value;
-      return this;
-    }
-
-    /** default: start_line */
-    public Builder endLine(Long value) {
-      this.endLine = value;
-      return this;
-    }
-
-    public Builder replacement(String value) {
-      this.replacement = value;
-      return this;
-    }
-
-    public Builder author(String value) {
-      this.author = value;
-      return this;
-    }
-
-    public Builder expectedRev(Long value) {
-      this.expectedRev = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextReplaceLinesRequest build() {
-      return new ContextReplaceLinesRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(startLine), Optional.ofNullable(endLine), Optional.ofNullable(replacement), Optional.ofNullable(author), Optional.ofNullable(expectedRev));
-    }
+  /**
+   * A ContextReplaceLinesRequest with no member set: every member is absent.
+   */
+  public ContextReplaceLinesRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextReplaceLinesRequest value) {

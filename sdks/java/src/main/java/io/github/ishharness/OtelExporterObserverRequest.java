@@ -7,44 +7,21 @@ import java.util.*;
 
 /** The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type). */
 public record OtelExporterObserverRequest(Optional<String> handle, Optional<List<OtelExporterObserverRequestEventsItem>> events, Optional<List<OtelExporterObserverRequestEntityTypesItem>> entityTypes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelExporterObserverRequest with every member given, in declared order.
+   * @param handle A OTel exporter handle.
+   */
+  public OtelExporterObserverRequest(Optional<String> handle, Optional<List<OtelExporterObserverRequestEventsItem>> events, Optional<List<OtelExporterObserverRequestEntityTypesItem>> entityTypes) {
+    this.handle = handle;
+    this.events = events;
+    this.entityTypes = entityTypes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).events(events.orElse(null)).entityTypes(entityTypes.orElse(null));
-  }
-
-  /** Builds a OtelExporterObserverRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private List<OtelExporterObserverRequestEventsItem> events;
-    private List<OtelExporterObserverRequestEntityTypesItem> entityTypes;
-
-    private Builder() {}
-
-    /** A OTel exporter handle. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder events(List<OtelExporterObserverRequestEventsItem> value) {
-      this.events = value;
-      return this;
-    }
-
-    public Builder entityTypes(List<OtelExporterObserverRequestEntityTypesItem> value) {
-      this.entityTypes = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelExporterObserverRequest build() {
-      return new OtelExporterObserverRequest(Optional.ofNullable(handle), Optional.ofNullable(events), Optional.ofNullable(entityTypes));
-    }
+  /**
+   * A OtelExporterObserverRequest with no member set: every member is absent.
+   */
+  public OtelExporterObserverRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(OtelExporterObserverRequest value) {

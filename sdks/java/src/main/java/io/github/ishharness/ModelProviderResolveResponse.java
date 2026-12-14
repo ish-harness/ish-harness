@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelProviderResolveResponse(String provider) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().provider(provider);
-  }
-
-  /** Builds a ModelProviderResolveResponse: every member unset until given. */
-  public static final class Builder {
-    private String provider;
-
-    private Builder() {}
-
-    public Builder provider(String value) {
-      this.provider = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelProviderResolveResponse build() {
-      return new ModelProviderResolveResponse(provider);
-    }
+  /**
+   * A ModelProviderResolveResponse with every member given, in declared order.
+   */
+  public ModelProviderResolveResponse(String provider) {
+    this.provider = provider;
   }
 
   static JsonNode encode(ModelProviderResolveResponse value) {

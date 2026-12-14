@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsUnsubscribeRequest(Optional<String> handle, Optional<String> subscription) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsUnsubscribeRequest with every member given, in declared order.
+   * @param handle Optional event bus handle; when set the subscription must belong to it.
+   */
+  public EventsUnsubscribeRequest(Optional<String> handle, Optional<String> subscription) {
+    this.handle = handle;
+    this.subscription = subscription;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).subscription(subscription.orElse(null));
-  }
-
-  /** Builds a EventsUnsubscribeRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String subscription;
-
-    private Builder() {}
-
-    /** Optional event bus handle; when set the subscription must belong to it. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder subscription(String value) {
-      this.subscription = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsUnsubscribeRequest build() {
-      return new EventsUnsubscribeRequest(Optional.ofNullable(handle), Optional.ofNullable(subscription));
-    }
+  /**
+   * A EventsUnsubscribeRequest with no member set: every member is absent.
+   */
+  public EventsUnsubscribeRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsUnsubscribeRequest value) {

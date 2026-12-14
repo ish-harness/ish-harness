@@ -7,38 +7,20 @@ import java.util.*;
 
 /** Take the next event of a stream as its current event, one at a time; blocks until there is one. The first call starts the run. The event is null once the stream ended (every event taken, or closed). */
 public record AgentStreamAdvanceRequest(Optional<String> stream, Optional<Boolean> demanded) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentStreamAdvanceRequest with every member given, in declared order.
+   * @param demanded Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false.
+   */
+  public AgentStreamAdvanceRequest(Optional<String> stream, Optional<Boolean> demanded) {
+    this.stream = stream;
+    this.demanded = demanded;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stream(stream.orElse(null)).demanded(demanded.orElse(null));
-  }
-
-  /** Builds a AgentStreamAdvanceRequest: every member unset until given. */
-  public static final class Builder {
-    private String stream;
-    private Boolean demanded;
-
-    private Builder() {}
-
-    public Builder stream(String value) {
-      this.stream = value;
-      return this;
-    }
-
-    /** Take one unit of the demand requested with agent.stream.demand before pulling (a consumer that serves a request(n) subscription). Fails with invalid_argument when no demand is outstanding. Default false. */
-    public Builder demanded(Boolean value) {
-      this.demanded = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamAdvanceRequest build() {
-      return new AgentStreamAdvanceRequest(Optional.ofNullable(stream), Optional.ofNullable(demanded));
-    }
+  /**
+   * A AgentStreamAdvanceRequest with no member set: every member is absent.
+   */
+  public AgentStreamAdvanceRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentStreamAdvanceRequest value) {

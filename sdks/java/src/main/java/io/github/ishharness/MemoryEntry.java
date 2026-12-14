@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryEntry(String scope, String key, String content) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().scope(scope).key(key).content(content);
-  }
-
-  /** Builds a MemoryEntry: every member unset until given. */
-  public static final class Builder {
-    private String scope;
-    private String key;
-    private String content;
-
-    private Builder() {}
-
-    public Builder scope(String value) {
-      this.scope = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryEntry build() {
-      return new MemoryEntry(scope, key, content);
-    }
+  /**
+   * A MemoryEntry with every member given, in declared order.
+   */
+  public MemoryEntry(String scope, String key, String content) {
+    this.scope = scope;
+    this.key = key;
+    this.content = content;
   }
 
   static JsonNode encode(MemoryEntry value) {

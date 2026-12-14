@@ -61,8 +61,8 @@ public final class AgentsMdMemory implements AutoCloseable {
   }
 
   public AgentsMdLoadResponse load(AgentsMdLoadRequest request) {
-    AgentsMdLoadRequest prepared = Optional.ofNullable(request).orElseGet(() -> AgentsMdLoadRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AgentsMdLoadRequest given = Optional.ofNullable(request).orElseGet(() -> new AgentsMdLoadRequest());
+    AgentsMdLoadRequest prepared = new AgentsMdLoadRequest(Optional.ofNullable(handle.id()));
     AgentsMdLoadResponse response = client.call("agents_md.load", Json.enc(prepared, AgentsMdLoadRequest::encode), AgentsMdLoadResponse::decode);
     return response;
   }
@@ -73,8 +73,8 @@ public final class AgentsMdMemory implements AutoCloseable {
   }
 
   public void append(AgentsMdAppendRequest request) {
-    AgentsMdAppendRequest prepared = Optional.ofNullable(request).orElseGet(() -> AgentsMdAppendRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AgentsMdAppendRequest given = Optional.ofNullable(request).orElseGet(() -> new AgentsMdAppendRequest());
+    AgentsMdAppendRequest prepared = new AgentsMdAppendRequest(Optional.ofNullable(handle.id()), given.content());
     client.call("agents_md.append", Json.enc(prepared, AgentsMdAppendRequest::encode), AgentsMdAppendResponse::decode);
   }
 
@@ -87,8 +87,8 @@ public final class AgentsMdMemory implements AutoCloseable {
   }
 
   public void appendPitfall(AgentsMdAppendPitfallRequest request) {
-    AgentsMdAppendPitfallRequest prepared = Optional.ofNullable(request).orElseGet(() -> AgentsMdAppendPitfallRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AgentsMdAppendPitfallRequest given = Optional.ofNullable(request).orElseGet(() -> new AgentsMdAppendPitfallRequest());
+    AgentsMdAppendPitfallRequest prepared = new AgentsMdAppendPitfallRequest(Optional.ofNullable(handle.id()), given.pitfall(), given.context());
     client.call("agents_md.append_pitfall", Json.enc(prepared, AgentsMdAppendPitfallRequest::encode), AgentsMdAppendPitfallResponse::decode);
   }
 

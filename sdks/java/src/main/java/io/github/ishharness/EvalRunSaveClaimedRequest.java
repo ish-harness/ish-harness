@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalRunSaveClaimedRequest(Optional<String> handle, Optional<String> runId, Optional<String> artifactJson, Optional<Double> createdAt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunSaveClaimedRequest with every member given, in declared order.
+   */
+  public EvalRunSaveClaimedRequest(Optional<String> handle, Optional<String> runId, Optional<String> artifactJson, Optional<Double> createdAt) {
+    this.handle = handle;
+    this.runId = runId;
+    this.artifactJson = artifactJson;
+    this.createdAt = createdAt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).runId(runId.orElse(null)).artifactJson(artifactJson.orElse(null)).createdAt(createdAt.orElse(null));
-  }
-
-  /** Builds a EvalRunSaveClaimedRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String runId;
-    private String artifactJson;
-    private Double createdAt;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    public Builder artifactJson(String value) {
-      this.artifactJson = value;
-      return this;
-    }
-
-    public Builder createdAt(Double value) {
-      this.createdAt = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunSaveClaimedRequest build() {
-      return new EvalRunSaveClaimedRequest(Optional.ofNullable(handle), Optional.ofNullable(runId), Optional.ofNullable(artifactJson), Optional.ofNullable(createdAt));
-    }
+  /**
+   * A EvalRunSaveClaimedRequest with no member set: every member is absent.
+   */
+  public EvalRunSaveClaimedRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalRunSaveClaimedRequest value) {

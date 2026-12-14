@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentRequestComposeRequest(Optional<Map<String, JsonNode>> request, Optional<Map<String, JsonNode>> planner, Optional<AgentRequestComposeRequestHost> host) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRequestComposeRequest with every member given, in declared order.
+   * @param request The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object.
+   * @param planner Host-adapter metadata (for example prompt previews) used for planning only. These fields override request fields for planning only.
+   * @param host The facts the host reports about what it was given; Rust decides from them. primitives: [{kind: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context, function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name, else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field, host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset context_handle and context_storage_dir. handles {&lt;handle field&gt;: handle} fill unset handle fields. system_prompt wins over its alias instructions.
+   */
+  public AgentRequestComposeRequest(Optional<Map<String, JsonNode>> request, Optional<Map<String, JsonNode>> planner, Optional<AgentRequestComposeRequestHost> host) {
+    this.request = request;
+    this.planner = planner;
+    this.host = host;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().request(request.orElse(null)).planner(planner.orElse(null)).host(host.orElse(null));
-  }
-
-  /** Builds a AgentRequestComposeRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> request;
-    private Map<String, JsonNode> planner;
-    private AgentRequestComposeRequestHost host;
-
-    private Builder() {}
-
-    /** The canonical agent.run request. Every run, stream, SSE and policy form supplies this same object. */
-    public Builder request(Map<String, JsonNode> value) {
-      this.request = value;
-      return this;
-    }
-
-    /** Host-adapter metadata (for example prompt previews) used for planning only. These fields override request fields for planning only. */
-    public Builder planner(Map<String, JsonNode> value) {
-      this.planner = value;
-      return this;
-    }
-
-    /** The facts the host reports about what it was given; Rust decides from them. primitives: [{kind: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context, function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name, else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field, host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset context_handle and context_storage_dir. handles {&lt;handle field&gt;: handle} fill unset handle fields. system_prompt wins over its alias instructions. */
-    public Builder host(AgentRequestComposeRequestHost value) {
-      this.host = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRequestComposeRequest build() {
-      return new AgentRequestComposeRequest(Optional.ofNullable(request), Optional.ofNullable(planner), Optional.ofNullable(host));
-    }
+  /**
+   * A AgentRequestComposeRequest with no member set: every member is absent.
+   */
+  public AgentRequestComposeRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentRequestComposeRequest value) {

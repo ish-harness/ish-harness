@@ -7,38 +7,20 @@ import java.util.*;
 
 /** Read one resource (resources/read). */
 public record McpTransportReadResourceRequest(Optional<String> handle, Optional<String> uri) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportReadResourceRequest with every member given, in declared order.
+   * @param handle An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   */
+  public McpTransportReadResourceRequest(Optional<String> handle, Optional<String> uri) {
+    this.handle = handle;
+    this.uri = uri;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).uri(uri.orElse(null));
-  }
-
-  /** Builds a McpTransportReadResourceRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String uri;
-
-    private Builder() {}
-
-    /** An MCP transport handle from mcp.transport.start (or start_stdio / start_http). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder uri(String value) {
-      this.uri = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportReadResourceRequest build() {
-      return new McpTransportReadResourceRequest(Optional.ofNullable(handle), Optional.ofNullable(uri));
-    }
+  /**
+   * A McpTransportReadResourceRequest with no member set: every member is absent.
+   */
+  public McpTransportReadResourceRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpTransportReadResourceRequest value) {

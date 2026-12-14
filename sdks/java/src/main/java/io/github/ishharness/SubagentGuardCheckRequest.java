@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentGuardCheckRequest(Optional<String> targetAgent, Optional<Long> depth, Optional<List<String>> chain, Optional<Long> maxDepth, Optional<Boolean> enforce) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentGuardCheckRequest with every member given, in declared order.
+   * @param enforce When true a refused delegation fails the call with code subagent_cycle or subagent_depth_exceeded and Rust's text, as agent.run reports it; default false (the decision is returned).
+   */
+  public SubagentGuardCheckRequest(Optional<String> targetAgent, Optional<Long> depth, Optional<List<String>> chain, Optional<Long> maxDepth, Optional<Boolean> enforce) {
+    this.targetAgent = targetAgent;
+    this.depth = depth;
+    this.chain = chain;
+    this.maxDepth = maxDepth;
+    this.enforce = enforce;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().targetAgent(targetAgent.orElse(null)).depth(depth.orElse(null)).chain(chain.orElse(null)).maxDepth(maxDepth.orElse(null)).enforce(enforce.orElse(null));
-  }
-
-  /** Builds a SubagentGuardCheckRequest: every member unset until given. */
-  public static final class Builder {
-    private String targetAgent;
-    private Long depth;
-    private List<String> chain;
-    private Long maxDepth;
-    private Boolean enforce;
-
-    private Builder() {}
-
-    public Builder targetAgent(String value) {
-      this.targetAgent = value;
-      return this;
-    }
-
-    public Builder depth(Long value) {
-      this.depth = value;
-      return this;
-    }
-
-    public Builder chain(List<String> value) {
-      this.chain = value;
-      return this;
-    }
-
-    public Builder maxDepth(Long value) {
-      this.maxDepth = value;
-      return this;
-    }
-
-    /** When true a refused delegation fails the call with code subagent_cycle or subagent_depth_exceeded and Rust's text, as agent.run reports it; default false (the decision is returned). */
-    public Builder enforce(Boolean value) {
-      this.enforce = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentGuardCheckRequest build() {
-      return new SubagentGuardCheckRequest(Optional.ofNullable(targetAgent), Optional.ofNullable(depth), Optional.ofNullable(chain), Optional.ofNullable(maxDepth), Optional.ofNullable(enforce));
-    }
+  /**
+   * A SubagentGuardCheckRequest with no member set: every member is absent.
+   */
+  public SubagentGuardCheckRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SubagentGuardCheckRequest value) {

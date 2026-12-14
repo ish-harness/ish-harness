@@ -7,31 +7,18 @@ import java.util.*;
 
 /** Layers a host carries (a facade's constructor defaults, a runner's configuration, the run's own fields), lowest first. A member absent from a layer keeps the lower layers' value; a present member overrides it whatever its value (null, '', 0, false, empty array or object); arrays and objects replace as a whole. A null layer is empty. */
 public record AgentRequestLayerRequest(Optional<List<Map<String, JsonNode>>> layers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRequestLayerRequest with every member given, in declared order.
+   */
+  public AgentRequestLayerRequest(Optional<List<Map<String, JsonNode>>> layers) {
+    this.layers = layers;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().layers(layers.orElse(null));
-  }
-
-  /** Builds a AgentRequestLayerRequest: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> layers;
-
-    private Builder() {}
-
-    public Builder layers(List<Map<String, JsonNode>> value) {
-      this.layers = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRequestLayerRequest build() {
-      return new AgentRequestLayerRequest(Optional.ofNullable(layers));
-    }
+  /**
+   * A AgentRequestLayerRequest with no member set: every member is absent.
+   */
+  public AgentRequestLayerRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(AgentRequestLayerRequest value) {

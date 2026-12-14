@@ -6,56 +6,16 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerStreamPlanResponse(Long status, String reasonPhrase, ServerStreamPlanResponseContentType contentType, String cacheControl, ServerStreamPlanResponseConnection connection) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status).reasonPhrase(reasonPhrase).contentType(contentType).cacheControl(cacheControl).connection(connection);
-  }
-
-  /** Builds a ServerStreamPlanResponse: every member unset until given. */
-  public static final class Builder {
-    private Long status;
-    private String reasonPhrase;
-    private ServerStreamPlanResponseContentType contentType;
-    private String cacheControl;
-    private ServerStreamPlanResponseConnection connection;
-
-    private Builder() {}
-
-    public Builder status(Long value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder reasonPhrase(String value) {
-      this.reasonPhrase = value;
-      return this;
-    }
-
-    public Builder contentType(ServerStreamPlanResponseContentType value) {
-      this.contentType = value;
-      return this;
-    }
-
-    public Builder cacheControl(String value) {
-      this.cacheControl = value;
-      return this;
-    }
-
-    /** close for sse (the body ends when the connection closes), keep-alive for ndjson (chunked). */
-    public Builder connection(ServerStreamPlanResponseConnection value) {
-      this.connection = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerStreamPlanResponse build() {
-      return new ServerStreamPlanResponse(status, reasonPhrase, contentType, cacheControl, connection);
-    }
+  /**
+   * A ServerStreamPlanResponse with every member given, in declared order.
+   * @param connection close for sse (the body ends when the connection closes), keep-alive for ndjson (chunked).
+   */
+  public ServerStreamPlanResponse(Long status, String reasonPhrase, ServerStreamPlanResponseContentType contentType, String cacheControl, ServerStreamPlanResponseConnection connection) {
+    this.status = status;
+    this.reasonPhrase = reasonPhrase;
+    this.contentType = contentType;
+    this.cacheControl = cacheControl;
+    this.connection = connection;
   }
 
   static JsonNode encode(ServerStreamPlanResponse value) {

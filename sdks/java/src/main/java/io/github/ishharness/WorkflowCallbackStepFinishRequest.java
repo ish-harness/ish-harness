@@ -6,79 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowCallbackStepFinishRequest(Optional<String> handle, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<JsonNode> input, Optional<JsonNode> status, Optional<JsonNode> output, Optional<String> error, Optional<Double> durationMs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowCallbackStepFinishRequest with every member given, in declared order.
+   */
+  public WorkflowCallbackStepFinishRequest(Optional<String> handle, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<JsonNode> input, Optional<JsonNode> status, Optional<JsonNode> output, Optional<String> error, Optional<Double> durationMs) {
+    this.handle = handle;
+    this.workflowId = workflowId;
+    this.stepName = stepName;
+    this.stepKey = stepKey;
+    this.input = input;
+    this.status = status;
+    this.output = output;
+    this.error = error;
+    this.durationMs = durationMs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).workflowId(workflowId.orElse(null)).stepName(stepName.orElse(null)).stepKey(stepKey.orElse(null)).input(input.orElse(null)).status(status.orElse(null)).output(output.orElse(null)).error(error.orElse(null)).durationMs(durationMs.orElse(null));
-  }
-
-  /** Builds a WorkflowCallbackStepFinishRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String workflowId;
-    private String stepName;
-    private String stepKey;
-    private JsonNode input;
-    private JsonNode status;
-    private JsonNode output;
-    private String error;
-    private Double durationMs;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    public Builder input(JsonNode value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder status(JsonNode value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowCallbackStepFinishRequest build() {
-      return new WorkflowCallbackStepFinishRequest(Optional.ofNullable(handle), Optional.ofNullable(workflowId), Optional.ofNullable(stepName), Optional.ofNullable(stepKey), Optional.ofNullable(input), Optional.ofNullable(status), Optional.ofNullable(output), Optional.ofNullable(error), Optional.ofNullable(durationMs));
-    }
+  /**
+   * A WorkflowCallbackStepFinishRequest with no member set: every member is absent.
+   */
+  public WorkflowCallbackStepFinishRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowCallbackStepFinishRequest value) {

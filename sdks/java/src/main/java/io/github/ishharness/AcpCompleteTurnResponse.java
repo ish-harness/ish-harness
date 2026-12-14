@@ -6,51 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AcpCompleteTurnResponse(String jsonrpc, JsonNode id, Optional<AcpCompleteTurnResponseResult> result, Optional<AcpCompleteTurnResponseError> error) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AcpCompleteTurnResponse with every member given, in declared order.
+   * @param result The completed turn; absent when the turn failed.
+   * @param error JSON-RPC error for a failed agent turn (code -32603; data carries sessionId).
+   */
+  public AcpCompleteTurnResponse(String jsonrpc, JsonNode id, Optional<AcpCompleteTurnResponseResult> result, Optional<AcpCompleteTurnResponseError> error) {
+    this.jsonrpc = jsonrpc;
+    this.id = id;
+    this.result = result;
+    this.error = error;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().jsonrpc(jsonrpc).id(id).result(result.orElse(null)).error(error.orElse(null));
-  }
-
-  /** Builds a AcpCompleteTurnResponse: every member unset until given. */
-  public static final class Builder {
-    private String jsonrpc;
-    private JsonNode id;
-    private AcpCompleteTurnResponseResult result;
-    private AcpCompleteTurnResponseError error;
-
-    private Builder() {}
-
-    public Builder jsonrpc(String value) {
-      this.jsonrpc = value;
-      return this;
-    }
-
-    public Builder id(JsonNode value) {
-      this.id = value;
-      return this;
-    }
-
-    /** The completed turn; absent when the turn failed. */
-    public Builder result(AcpCompleteTurnResponseResult value) {
-      this.result = value;
-      return this;
-    }
-
-    /** JSON-RPC error for a failed agent turn (code -32603; data carries sessionId). */
-    public Builder error(AcpCompleteTurnResponseError value) {
-      this.error = value;
-      return this;
-    }
-
-    /** The value. */
-    public AcpCompleteTurnResponse build() {
-      return new AcpCompleteTurnResponse(jsonrpc, id, Optional.ofNullable(result), Optional.ofNullable(error));
-    }
+  /**
+   * A AcpCompleteTurnResponse with only its required members; every optional member is absent.
+   */
+  public AcpCompleteTurnResponse(String jsonrpc, JsonNode id) {
+    this(jsonrpc, id, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AcpCompleteTurnResponse value) {

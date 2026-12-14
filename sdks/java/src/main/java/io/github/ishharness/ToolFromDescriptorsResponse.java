@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolFromDescriptorsResponse(List<ToolFromDescriptorsResponseToolsItem> tools) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tools(tools);
-  }
-
-  /** Builds a ToolFromDescriptorsResponse: every member unset until given. */
-  public static final class Builder {
-    private List<ToolFromDescriptorsResponseToolsItem> tools;
-
-    private Builder() {}
-
-    public Builder tools(List<ToolFromDescriptorsResponseToolsItem> value) {
-      this.tools = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolFromDescriptorsResponse build() {
-      return new ToolFromDescriptorsResponse(tools);
-    }
+  /**
+   * A ToolFromDescriptorsResponse with every member given, in declared order.
+   */
+  public ToolFromDescriptorsResponse(List<ToolFromDescriptorsResponseToolsItem> tools) {
+    this.tools = tools;
   }
 
   static JsonNode encode(ToolFromDescriptorsResponse value) {

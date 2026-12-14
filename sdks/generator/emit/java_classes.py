@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from java_util import BANNER, PKG, SCALARS, ident, javadoc, lit, pascal
+from java_util import BANNER, PKG, SCALARS, constructors, ident, javadoc, lit, pascal
 
 HEAD = BANNER + f"package {PKG};\n\n"
 IMPORTS = ("import com.fasterxml.jackson.databind.JsonNode;\nimport com.fasterxml.jackson.databind.node.ArrayNode;\nimport com.fasterxml.jackson.databind.node.NullNode;\n"
@@ -113,38 +113,77 @@ class ClassesMixin:
         ty = self.comp_type(self.T[resp], f)
         return ty, f"response.{ident(f['name'])}()"
 
+    def default_request(self, request_type: str) -> str:
+        """The expression of a request that was not given: the value with no member set (a request with a required member is used as given)."""
+        t = self.T[request_type]
+        required = [f for f in t["fields"] if not self.is_optional(t, f)]
+        return f"Optional.ofNullable(request).orElseGet(() -> new {request_type}())" if not required else "request"
+
+    def copy_with(self, struct: str, var: str, changes: dict[str, str]) -> str:
+        """`new T(...)` with the members of `var` and the given members replaced (key -> Java expression of the member's component type)."""
+        t = self.T[struct]
+        args = []
+        for f in t["fields"]:
+            args.append(changes.get(f["key"], f"{var}.{ident(f['name'])}()"))
+        if t["open"] and not t.get("union_member"):
+            args.append(f"{var}.extra()")
+        return f"new {struct}({', '.join(args)})"
+
+    def make(self, struct: str, values: dict[str, str]) -> str:
+        """`new T(...)` holding the given members (key -> Java expression of the member's base type) and every other member empty."""
+        t = self.T[struct]
+        if not values:
+            required = [f["key"] for f in t["fields"] if not self.is_optional(t, f)]
+            if required:
+                raise SystemExit(f"{struct} has required members {required}")
+            return f"new {struct}()"
+        args = []
+        for f in t["fields"]:
+            if f["key"] in values:
+                args.append(self.member_value(struct, f["key"], values[f["key"]]))
+            elif self.is_optional(t, f):
+                args.append("Optional.empty()")
+            else:
+                raise SystemExit(f"{struct}.{f['key']} is required and not given")
+        if t["open"] and not t.get("union_member"):
+            args.append("Map.of()")
+        return f"new {struct}({', '.join(args)})"
+
+    def member_value(self, struct: str, key: str, expr: str) -> str:
+        """`expr` (a value of the member's base type, possibly null) as the member's component."""
+        t = self.T[struct]
+        f = self.member(struct, key)
+        return f"Optional.ofNullable({expr})" if self.is_optional(t, f) else expr
+
     def prepared(self, request_type: str | None, fixed: dict, owner: dict, options: bool) -> str:
         """The request with the handle, the fixed members and the constructor values filled in: the statement that makes `prepared`."""
         if request_type is None:
             return ""
-        chain = []
+        changes = {}
         if owner.get("handle_field") and self.has_key(request_type, owner["handle_field"]):
-            chain.append(f".{ident(self.member(request_type, owner['handle_field'])['name'])}(handle.id())")
+            changes[owner["handle_field"]] = self.member_value(request_type, owner["handle_field"], "handle.id()")
         for key, value in fixed.items():
-            chain.append(f".{ident(self.member(request_type, key)['name'])}({self.literal(request_type, key, value)})")
+            changes[key] = self.member_value(request_type, key, self.literal(request_type, key, value))
         if options:
             for item in owner.get("constructor_fields", []) + owner.get("request_defaults", []):
                 if self.has_key(request_type, item["key"]):
                     m = self.member(request_type, item["key"])
                     n = ident(m["name"])
                     conv = f".map({m['type']['name']}::new)" if self.opt_ty(item["type"]) == "String" and m["type"]["k"] != "string" else ""
-                    chain.append(f".{n}(request.{n}().or(() -> options.{ident(item['name'])}(){conv}).orElse(null))")
-        if not chain:
+                    if not self.is_optional(self.T[request_type], m):
+                        raise SystemExit(f"{request_type}.{m['key']} takes a constructor default but is a required member")
+                    changes[item["key"]] = f"request.{n}().or(() -> options.{ident(item['name'])}(){conv})"
+        if not changes:
             return ""
-        return (f"    {request_type} prepared = Optional.ofNullable(request).orElseGet(() -> {request_type}.builder().build()).toBuilder()\n"
-                f"        {''.join(chain)}.build();\n")
+        return (f"    {request_type} given = {self.default_request(request_type)};\n"
+                f"    {request_type} prepared = {self.copy_with(request_type, 'given', changes)};\n")
 
     def opt_record(self, name: str, items: list[dict], doc: str) -> str:
-        """A record of optional members with a builder, no codec (facade and client options)."""
+        """A record of optional members with plain constructors, no codec (facade and client options)."""
         comps = [(ident(i["name"]), self.opt_ty(i["type"]), i.get("doc", "")) for i in items]
         header = ", ".join(f"Optional<{t}> {n}" for n, t, _ in comps)
-        fields = "".join(f"    private {t} {n};\n" for n, t, _ in comps)
-        setters = "".join(f"{javadoc(d, '    ')}    public Builder {n}({t} value) {{\n      this.{n} = value;\n      return this;\n    }}\n\n" for n, t, d in comps)
-        build = ", ".join(f"Optional.ofNullable({n})" for n, _, _ in comps)
         return (HEAD + "import com.fasterxml.jackson.databind.JsonNode;\nimport java.util.*;\n\n" + javadoc(doc) + f"public record {name}({header}) {{\n"
-                f"  /** A builder with every member unset. */\n  public static Builder builder() {{\n    return new Builder();\n  }}\n\n"
-                f"  /** Builds {name}: every member unset until given. */\n  public static final class Builder {{\n{fields}\n    private Builder() {{}}\n\n{setters}"
-                f"    /** The value. */\n    public {name} build() {{\n      return new {name}({build});\n    }}\n  }}\n}}\n")
+                + constructors(name, [(f"Optional<{t}>", n, d, "Optional.empty()") for n, t, d in comps]) + "}\n")
 
     # ---- facades ----
     def facade_java(self, f: dict) -> str:
@@ -161,7 +200,7 @@ class ClassesMixin:
         if has_opts:
             fields.append(f"  private final {n}Options options;\n")
             ctor_params.append(f"{n}Options options")
-            ctor_body.append(f"    this.options = Optional.ofNullable(options).orElseGet(() -> {n}Options.builder().build());\n")
+            ctor_body.append(f"    this.options = Optional.ofNullable(options).orElseGet(() -> new {n}Options());\n")
         if f["properties"]:
             fields.append(f"  private final {creator['response']} created;\n")
             ctor_params.append(f"{creator['response']} created")
@@ -382,10 +421,11 @@ class ClassesMixin:
             fixed = ""
             if h.get("fixed"):
                 fixed = f"    Client.only(this, handlers, List.of({', '.join(lit(x) for x in h['fixed'])}));\n"
-            builder_name = ident(names_field["name"])
+            names_expr = f"handlers.keySet().stream().filter(name -> !List.of({', '.join(lit(x) for x in h.get('unlisted', []))}).contains(name)){wrap}.toList()"
             out.append(
                 f"  /** {c['doc']} The handlers' names are the request's `{h['names_field']}`. */\n  public {n} {self.camel_open(c['open'])}({c['request']} request, Map<String, ToolHandler> handlers) {{\n    requireOpen();\n{fixed}"
-                f"    {c['request']} named = Optional.ofNullable(request).orElseGet(() -> {c['request']}.builder().build()).toBuilder().{builder_name}(handlers.keySet().stream().filter(name -> !List.of({', '.join(lit(x) for x in h.get('unlisted', []))}).contains(name)){wrap}.toList()).build();\n"
+                f"    {c['request']} given = {self.default_request(c['request'])};\n"
+                f"    {c['request']} named = {self.copy_with(c['request'], 'given', {h['names_field']: self.member_value(c['request'], h['names_field'], names_expr)})};\n"
                 f"    Session session = new Session(this, Map.of(), ToolHandler.table(this, handlers), true, List.of({lit(c['close_notice'])}));\n"
                 f"    {creator_resp} response = {creator_resp}.decode(Calls.open(this, {lit(c['entry'])}, {self.encode_expr(c['request'], 'named')}, session));\n"
                 f"    return new {n}(this, new HandleCell(this, {handle_expr}, true, {lit(n)}), response);\n  }}\n\n"
@@ -417,26 +457,21 @@ class ClassesMixin:
     # ---- the agent entry points ----
     def agent_files(self) -> dict[str, str]:
         ah = self.d["runtime"]["agent_handlers"]
-        comps, fields, setters, args, copy = [], [], [], [], []
+        comps, cdefs = [], []
         for f in ah["fields"]:
             kn = pascal(f["kind"]) + "Handler"
             if f.get("list"):
-                ty, opt, base = f"List<{f['list']}>", False, f"List<{f['list']}>"
+                ty, empty = f"List<{f['list']}>", "List.of()"
             elif f.get("map"):
-                ty, opt, base = f"Map<String, {kn}>", False, f"Map<String, {kn}>"
+                ty, empty = f"Map<String, {kn}>", "Map.of()"
             else:
-                ty, opt, base = f"Optional<{kn}>", True, kn
+                ty, empty = f"Optional<{kn}>", "Optional.empty()"
             n = ident(f["name"])
             comps.append(f"{ty} {n}")
-            fields.append(f"    private {base} {n};\n")
-            setters.append(f"{javadoc(f['doc'], '    ')}    public Builder {n}({base} value) {{\n      this.{n} = value;\n      return this;\n    }}\n\n")
-            empty = "List.of()" if f.get("list") else "Map.of()" if f.get("map") else None
-            args.append(f"Optional.ofNullable({n})" if opt else f"Optional.ofNullable({n}).orElse({empty})")
+            cdefs.append((ty, n, f["doc"], empty))
         files = {
             "AgentHandlers.java": (HEAD + "import java.util.*;\n\n" + javadoc(ah["description"]) + f"public record AgentHandlers({', '.join(comps)}) {{\n"
-                                   "  /** A builder with every handler unset. */\n  public static Builder builder() {\n    return new Builder();\n  }\n\n"
-                                   f"  /** Builds AgentHandlers: every handler unset until given. */\n  public static final class Builder {{\n{''.join(fields)}\n    private Builder() {{}}\n\n{''.join(setters)}"
-                                   f"    /** The value. */\n    public AgentHandlers build() {{\n      return new AgentHandlers({', '.join(args)});\n    }}\n  }}\n}}\n"),
+                                   + constructors("AgentHandlers", cdefs) + "}\n"),
         }
         for f in ah["fields"]:
             if f.get("list"):
@@ -493,18 +528,18 @@ class ClassesMixin:
                 "  private final Client client;\n  private final HandleCell stream;\n  private final Session session;\n  private final NativeToken token;\n  private volatile boolean ended;\n\n"
                 "  AgentStream(Client client, HandleCell stream, Session session, NativeToken token) {\n    this.client = client;\n    this.stream = stream;\n    this.session = session;\n    this.token = token;\n  }\n\n"
                 f"  /** Takes the next event; empty at the end (`agent.stream.advance`). The first call starts the run. */\n  public Optional<{evt}> next() {{\n"
-                "    AgentStreamAdvanceResponse response = client.agentStreamAdvance(AgentStreamAdvanceRequest.builder().stream(stream.id()).build());\n"
+                "    AgentStreamAdvanceResponse response = client.agentStreamAdvance("+self.make('AgentStreamAdvanceRequest', {'stream': 'stream.id()'})+");\n"
                 "    ended = response.event().isEmpty();\n    return response.event();\n  }\n\n"
                 f"  /** The async counterpart of `next`: the asynchronous iteration. */\n  public CompletableFuture<Optional<{evt}>> nextAsync() {{\n    return client.async(this::next);\n  }}\n\n"
                 "  /** Adds `n` to the outstanding demand (`agent.stream.demand`). */\n  public AgentStreamDemandResponse request(long n) {\n"
-                "    return client.agentStreamDemand(AgentStreamDemandRequest.builder().stream(stream.id()).n(n).build());\n  }\n\n"
+                "    return client.agentStreamDemand("+self.make('AgentStreamDemandRequest', {'stream': 'stream.id()', 'n': 'n'})+");\n  }\n\n"
                 "  /** The async counterpart of `request`. */\n  public CompletableFuture<AgentStreamDemandResponse> requestAsync(long n) {\n    return client.async(() -> request(n));\n  }\n\n"
                 "  /** Waits for the run and returns its response; empty after an early stop (`agent.stream.result`). */\n  public Optional<AgentRunResponse> result() {\n"
-                "    JsonNode response = client.callValue(\"agent.stream.result\", AgentStreamResultRequest.encode(AgentStreamResultRequest.builder().stream(stream.id()).build()));\n"
+                "    JsonNode response = client.callValue(\"agent.stream.result\", AgentStreamResultRequest.encode("+self.make('AgentStreamResultRequest', {'stream': 'stream.id()'})+"));\n"
                 "    return Json.field(response, \"result\").map(AgentRunResponse::decode);\n  }\n\n"
                 "  /** The async counterpart of `result`. */\n  public CompletableFuture<Optional<AgentRunResponse>> resultAsync() {\n    return client.async(this::result);\n  }\n\n"
                 "  /** Stops the stream early and releases it (`agent.stream.close`, `handle.close`). Idempotent. */\n  @Override\n  public void close() {\n"
-                "    if (!stream.isClosed()) {\n      client.agentStreamClose(AgentStreamCloseRequest.builder().stream(stream.id()).build());\n    }\n    stream.close();\n  }\n\n"
+                "    if (!stream.isClosed()) {\n      client.agentStreamClose("+self.make('AgentStreamCloseRequest', {'stream': 'stream.id()'})+");\n    }\n    stream.close();\n  }\n\n"
                 "  /** The async counterpart of `close`. */\n  public CompletableFuture<Void> closeAsync() {\n    return client.async(() -> {\n      close();\n      return null;\n    });\n  }\n\n"
                 f"  /** Synchronous iteration: calls `next` until the end. */\n  @Override\n  public Iterator<{evt}> iterator() {{\n    return Stream.generate(this::next).takeWhile(Optional::isPresent).map(Optional::get).iterator();\n  }}\n\n"
                 + AITER.replace("EVT", evt))
@@ -569,7 +604,7 @@ class ClassesMixin:
             "  /** Runs the agent (`agent.run`): the request, the handlers and the cancellation primitive. */\n  public AgentRunResponse agentRun(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {\n    return agentRunImpl(request, handlers, cancel, false);\n  }\n\n"
             "  /** The async counterpart of `agentRun`. */\n  public CompletableFuture<AgentRunResponse> agentRunAsync(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel) {\n    return async(() -> agentRunImpl(request, handlers, cancel, true));\n  }\n\n"
             "  private AgentStream agentStreamImpl(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel, boolean allowAsync) {\n"
-            "    requireOpen();\n    AgentStreamOpenResponse opened = agentStreamOpen(AgentStreamOpenRequest.builder().build());\n    String id = opened.stream();\n"
+            "    requireOpen();\n    AgentStreamOpenResponse opened = agentStreamOpen(new AgentStreamOpenRequest());\n    String id = opened.stream();\n"
             "    Agents.Composed composed = Agents.compose(this, request, handlers);\n    ObjectNode payload = composed.request().deepCopy();\n    payload.put(\"stream_handle\", id);\n"
             "    Session session = new Session(this, composed.routes(), null, allowAsync, List.of());\n"
             f"    NativeToken token = Calls.start(this, {entry}, payload, session, cancel, composed.mask());\n"

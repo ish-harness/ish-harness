@@ -54,8 +54,8 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   public A2aEndpointRegisterResponse registerEndpoint(A2aEndpointRegisterRequest request) {
-    A2aEndpointRegisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aEndpointRegisterRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    A2aEndpointRegisterRequest given = Optional.ofNullable(request).orElseGet(() -> new A2aEndpointRegisterRequest());
+    A2aEndpointRegisterRequest prepared = new A2aEndpointRegisterRequest(Optional.ofNullable(handle.id()), given.hasHandler(), given.name(), given.extra());
     A2aEndpointRegisterResponse response = client.call("a2a.endpoint.register", Json.enc(prepared, A2aEndpointRegisterRequest::encode), A2aEndpointRegisterResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   public A2aEndpointUnregisterResponse unregisterEndpoint(A2aEndpointUnregisterRequest request) {
-    A2aEndpointUnregisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aEndpointUnregisterRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    A2aEndpointUnregisterRequest given = Optional.ofNullable(request).orElseGet(() -> new A2aEndpointUnregisterRequest());
+    A2aEndpointUnregisterRequest prepared = new A2aEndpointUnregisterRequest(Optional.ofNullable(handle.id()), given.name(), given.extra());
     A2aEndpointUnregisterResponse response = client.call("a2a.endpoint.unregister", Json.enc(prepared, A2aEndpointUnregisterRequest::encode), A2aEndpointUnregisterResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   public A2aMessageCreateResponse createMessage(A2aMessageCreateRequest request) {
-    A2aMessageCreateRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aMessageCreateRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    A2aMessageCreateRequest given = Optional.ofNullable(request).orElseGet(() -> new A2aMessageCreateRequest());
+    A2aMessageCreateRequest prepared = new A2aMessageCreateRequest(Optional.ofNullable(handle.id()), given.sender(), given.recipient(), given.action(), given.payload(), given.correlationId());
     A2aMessageCreateResponse response = client.call("a2a.message.create", Json.enc(prepared, A2aMessageCreateRequest::encode), A2aMessageCreateResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   public A2aMessageAppendResponse appendMessage(A2aMessageAppendRequest request) {
-    A2aMessageAppendRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aMessageAppendRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    A2aMessageAppendRequest given = Optional.ofNullable(request).orElseGet(() -> new A2aMessageAppendRequest());
+    A2aMessageAppendRequest prepared = new A2aMessageAppendRequest(Optional.ofNullable(handle.id()), given.message());
     A2aMessageAppendResponse response = client.call("a2a.message.append", Json.enc(prepared, A2aMessageAppendRequest::encode), A2aMessageAppendResponse::decode);
     return response;
   }
@@ -102,8 +102,8 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   public A2aMessageRouteResponse routeMessage(A2aMessageRouteRequest request) {
-    A2aMessageRouteRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aMessageRouteRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    A2aMessageRouteRequest given = Optional.ofNullable(request).orElseGet(() -> new A2aMessageRouteRequest());
+    A2aMessageRouteRequest prepared = new A2aMessageRouteRequest(Optional.ofNullable(handle.id()), given.message(), given.extra());
     A2aMessageRouteResponse response = client.call("a2a.message.route", Json.enc(prepared, A2aMessageRouteRequest::encode), A2aMessageRouteResponse::decode);
     return response;
   }
@@ -114,8 +114,8 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   public A2aHistoryResponse history(A2aHistoryRequest request) {
-    A2aHistoryRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aHistoryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    A2aHistoryRequest given = Optional.ofNullable(request).orElseGet(() -> new A2aHistoryRequest());
+    A2aHistoryRequest prepared = new A2aHistoryRequest(Optional.ofNullable(handle.id()), given.correlationId(), given.limit());
     A2aHistoryResponse response = client.call("a2a.history", Json.enc(prepared, A2aHistoryRequest::encode), A2aHistoryResponse::decode);
     return response;
   }
@@ -126,8 +126,8 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   public A2aStatsResponse stats(A2aStatsRequest request) {
-    A2aStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    A2aStatsRequest given = Optional.ofNullable(request).orElseGet(() -> new A2aStatsRequest());
+    A2aStatsRequest prepared = new A2aStatsRequest(Optional.ofNullable(handle.id()));
     A2aStatsResponse response = client.call("a2a.stats", Json.enc(prepared, A2aStatsRequest::encode), A2aStatsResponse::decode);
     return response;
   }
@@ -148,8 +148,8 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   public A2aClearResponse clear(A2aClearRequest request) {
-    A2aClearRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aClearRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    A2aClearRequest given = Optional.ofNullable(request).orElseGet(() -> new A2aClearRequest());
+    A2aClearRequest prepared = new A2aClearRequest(Optional.ofNullable(handle.id()));
     A2aClearResponse response = client.call("a2a.clear", Json.enc(prepared, A2aClearRequest::encode), A2aClearResponse::decode);
     return response;
   }
@@ -160,8 +160,8 @@ public final class A2ARouter implements AutoCloseable {
   }
 
   private A2aMessageSendResponse sendImpl(A2aMessageSendRequest request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {
-    A2aMessageSendRequest prepared = Optional.ofNullable(request).orElseGet(() -> A2aMessageSendRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    A2aMessageSendRequest given = Optional.ofNullable(request).orElseGet(() -> new A2aMessageSendRequest());
+    A2aMessageSendRequest prepared = new A2aMessageSendRequest(Optional.ofNullable(handle.id()), given.message(), given.registeredHandlers());
     A2aMessageSendResponse response = A2aMessageSendResponse.decode(client.runHandlers("a2a.message.send", Json.enc(prepared, A2aMessageSendRequest::encode), handlers, cancel, allowAsync));
     return response;
   }

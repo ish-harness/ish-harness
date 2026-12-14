@@ -7,73 +7,25 @@ import java.util.*;
 
 /** Declarative workflow graph. Rust validates, routes, fans out, reduces and replays it. */
 public record WorkflowGraph(Optional<String> entry, Optional<Long> maxSteps, Optional<List<GraphNode>> nodes, Optional<Map<String, List<String>>> edges, Optional<Map<String, ConditionalEdges>> conditionalEdges, Optional<Map<String, List<String>>> parallelEdges, Optional<Map<String, StateReducer>> reducers, Optional<Boolean> compensateOnFailure) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraph with every member given, in declared order.
+   */
+  public WorkflowGraph(Optional<String> entry, Optional<Long> maxSteps, Optional<List<GraphNode>> nodes, Optional<Map<String, List<String>>> edges, Optional<Map<String, ConditionalEdges>> conditionalEdges, Optional<Map<String, List<String>>> parallelEdges, Optional<Map<String, StateReducer>> reducers, Optional<Boolean> compensateOnFailure) {
+    this.entry = entry;
+    this.maxSteps = maxSteps;
+    this.nodes = nodes;
+    this.edges = edges;
+    this.conditionalEdges = conditionalEdges;
+    this.parallelEdges = parallelEdges;
+    this.reducers = reducers;
+    this.compensateOnFailure = compensateOnFailure;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().entry(entry.orElse(null)).maxSteps(maxSteps.orElse(null)).nodes(nodes.orElse(null)).edges(edges.orElse(null)).conditionalEdges(conditionalEdges.orElse(null)).parallelEdges(parallelEdges.orElse(null)).reducers(reducers.orElse(null)).compensateOnFailure(compensateOnFailure.orElse(null));
-  }
-
-  /** Builds a WorkflowGraph: every member unset until given. */
-  public static final class Builder {
-    private String entry;
-    private Long maxSteps;
-    private List<GraphNode> nodes;
-    private Map<String, List<String>> edges;
-    private Map<String, ConditionalEdges> conditionalEdges;
-    private Map<String, List<String>> parallelEdges;
-    private Map<String, StateReducer> reducers;
-    private Boolean compensateOnFailure;
-
-    private Builder() {}
-
-    public Builder entry(String value) {
-      this.entry = value;
-      return this;
-    }
-
-    public Builder maxSteps(Long value) {
-      this.maxSteps = value;
-      return this;
-    }
-
-    public Builder nodes(List<GraphNode> value) {
-      this.nodes = value;
-      return this;
-    }
-
-    public Builder edges(Map<String, List<String>> value) {
-      this.edges = value;
-      return this;
-    }
-
-    public Builder conditionalEdges(Map<String, ConditionalEdges> value) {
-      this.conditionalEdges = value;
-      return this;
-    }
-
-    public Builder parallelEdges(Map<String, List<String>> value) {
-      this.parallelEdges = value;
-      return this;
-    }
-
-    public Builder reducers(Map<String, StateReducer> value) {
-      this.reducers = value;
-      return this;
-    }
-
-    public Builder compensateOnFailure(Boolean value) {
-      this.compensateOnFailure = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraph build() {
-      return new WorkflowGraph(Optional.ofNullable(entry), Optional.ofNullable(maxSteps), Optional.ofNullable(nodes), Optional.ofNullable(edges), Optional.ofNullable(conditionalEdges), Optional.ofNullable(parallelEdges), Optional.ofNullable(reducers), Optional.ofNullable(compensateOnFailure));
-    }
+  /**
+   * A WorkflowGraph with no member set: every member is absent.
+   */
+  public WorkflowGraph() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraph value) {

@@ -6,50 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientCatalogContinueRequest(Optional<Long> maxCatalogPages, Optional<String> nextCursor, Optional<List<String>> seenCursors, Optional<Long> pagesReturned) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientCatalogContinueRequest with every member given, in declared order.
+   * @param maxCatalogPages Most catalog pages to follow; omitted/null keeps the Rust default (64).
+   */
+  public McpClientCatalogContinueRequest(Optional<Long> maxCatalogPages, Optional<String> nextCursor, Optional<List<String>> seenCursors, Optional<Long> pagesReturned) {
+    this.maxCatalogPages = maxCatalogPages;
+    this.nextCursor = nextCursor;
+    this.seenCursors = seenCursors;
+    this.pagesReturned = pagesReturned;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxCatalogPages(maxCatalogPages.orElse(null)).nextCursor(nextCursor.orElse(null)).seenCursors(seenCursors.orElse(null)).pagesReturned(pagesReturned.orElse(null));
-  }
-
-  /** Builds a McpClientCatalogContinueRequest: every member unset until given. */
-  public static final class Builder {
-    private Long maxCatalogPages;
-    private String nextCursor;
-    private List<String> seenCursors;
-    private Long pagesReturned;
-
-    private Builder() {}
-
-    /** Most catalog pages to follow; omitted/null keeps the Rust default (64). */
-    public Builder maxCatalogPages(Long value) {
-      this.maxCatalogPages = value;
-      return this;
-    }
-
-    public Builder nextCursor(String value) {
-      this.nextCursor = value;
-      return this;
-    }
-
-    public Builder seenCursors(List<String> value) {
-      this.seenCursors = value;
-      return this;
-    }
-
-    public Builder pagesReturned(Long value) {
-      this.pagesReturned = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientCatalogContinueRequest build() {
-      return new McpClientCatalogContinueRequest(Optional.ofNullable(maxCatalogPages), Optional.ofNullable(nextCursor), Optional.ofNullable(seenCursors), Optional.ofNullable(pagesReturned));
-    }
+  /**
+   * A McpClientCatalogContinueRequest with no member set: every member is absent.
+   */
+  public McpClientCatalogContinueRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpClientCatalogContinueRequest value) {

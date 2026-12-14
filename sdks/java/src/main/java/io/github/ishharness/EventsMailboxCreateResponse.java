@@ -6,38 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxCreateResponse(String handle, EventsMailboxCreateResponseQuota quota) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).quota(quota);
-  }
-
-  /** Builds a EventsMailboxCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private EventsMailboxCreateResponseQuota quota;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The flow-control limits in effect, defaults included. */
-    public Builder quota(EventsMailboxCreateResponseQuota value) {
-      this.quota = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxCreateResponse build() {
-      return new EventsMailboxCreateResponse(handle, quota);
-    }
+  /**
+   * A EventsMailboxCreateResponse with every member given, in declared order.
+   * @param quota The flow-control limits in effect, defaults included.
+   */
+  public EventsMailboxCreateResponse(String handle, EventsMailboxCreateResponseQuota quota) {
+    this.handle = handle;
+    this.quota = quota;
   }
 
   static JsonNode encode(EventsMailboxCreateResponse value) {

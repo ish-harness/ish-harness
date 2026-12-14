@@ -8,80 +8,27 @@ import java.util.*;
 public record SandboxProcessOptionsResponse(Optional<Long> maxMemoryBytes, Optional<Long> maxCpuSeconds, Optional<Boolean> applyMemoryLimit, Optional<Boolean> applyCpuLimit, Optional<Boolean> disableMemoryLimit, Optional<Boolean> disableCpuLimit, Optional<Double> defaultTimeout, Optional<Long> timeoutMs, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("max_memory_bytes", "max_cpu_seconds", "apply_memory_limit", "apply_cpu_limit", "disable_memory_limit", "disable_cpu_limit", "default_timeout", "timeout_ms");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxProcessOptionsResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SandboxProcessOptionsResponse(Optional<Long> maxMemoryBytes, Optional<Long> maxCpuSeconds, Optional<Boolean> applyMemoryLimit, Optional<Boolean> applyCpuLimit, Optional<Boolean> disableMemoryLimit, Optional<Boolean> disableCpuLimit, Optional<Double> defaultTimeout, Optional<Long> timeoutMs, Map<String, JsonNode> extra) {
+    this.maxMemoryBytes = maxMemoryBytes;
+    this.maxCpuSeconds = maxCpuSeconds;
+    this.applyMemoryLimit = applyMemoryLimit;
+    this.applyCpuLimit = applyCpuLimit;
+    this.disableMemoryLimit = disableMemoryLimit;
+    this.disableCpuLimit = disableCpuLimit;
+    this.defaultTimeout = defaultTimeout;
+    this.timeoutMs = timeoutMs;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxMemoryBytes(maxMemoryBytes.orElse(null)).maxCpuSeconds(maxCpuSeconds.orElse(null)).applyMemoryLimit(applyMemoryLimit.orElse(null)).applyCpuLimit(applyCpuLimit.orElse(null)).disableMemoryLimit(disableMemoryLimit.orElse(null)).disableCpuLimit(disableCpuLimit.orElse(null)).defaultTimeout(defaultTimeout.orElse(null)).timeoutMs(timeoutMs.orElse(null)).extra(extra);
-  }
-
-  /** Builds a SandboxProcessOptionsResponse: every member unset until given. */
-  public static final class Builder {
-    private Long maxMemoryBytes;
-    private Long maxCpuSeconds;
-    private Boolean applyMemoryLimit;
-    private Boolean applyCpuLimit;
-    private Boolean disableMemoryLimit;
-    private Boolean disableCpuLimit;
-    private Double defaultTimeout;
-    private Long timeoutMs;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder maxMemoryBytes(Long value) {
-      this.maxMemoryBytes = value;
-      return this;
-    }
-
-    public Builder maxCpuSeconds(Long value) {
-      this.maxCpuSeconds = value;
-      return this;
-    }
-
-    public Builder applyMemoryLimit(Boolean value) {
-      this.applyMemoryLimit = value;
-      return this;
-    }
-
-    public Builder applyCpuLimit(Boolean value) {
-      this.applyCpuLimit = value;
-      return this;
-    }
-
-    public Builder disableMemoryLimit(Boolean value) {
-      this.disableMemoryLimit = value;
-      return this;
-    }
-
-    public Builder disableCpuLimit(Boolean value) {
-      this.disableCpuLimit = value;
-      return this;
-    }
-
-    public Builder defaultTimeout(Double value) {
-      this.defaultTimeout = value;
-      return this;
-    }
-
-    public Builder timeoutMs(Long value) {
-      this.timeoutMs = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxProcessOptionsResponse build() {
-      return new SandboxProcessOptionsResponse(Optional.ofNullable(maxMemoryBytes), Optional.ofNullable(maxCpuSeconds), Optional.ofNullable(applyMemoryLimit), Optional.ofNullable(applyCpuLimit), Optional.ofNullable(disableMemoryLimit), Optional.ofNullable(disableCpuLimit), Optional.ofNullable(defaultTimeout), Optional.ofNullable(timeoutMs), extra);
-    }
+  /**
+   * A SandboxProcessOptionsResponse with no member set: every member is absent.
+   */
+  public SandboxProcessOptionsResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(SandboxProcessOptionsResponse value) {

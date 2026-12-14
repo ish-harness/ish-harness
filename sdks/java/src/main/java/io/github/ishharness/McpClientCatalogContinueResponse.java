@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientCatalogContinueResponse(Boolean continue_) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().continue_(continue_);
-  }
-
-  /** Builds a McpClientCatalogContinueResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean continue_;
-
-    private Builder() {}
-
-    public Builder continue_(Boolean value) {
-      this.continue_ = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientCatalogContinueResponse build() {
-      return new McpClientCatalogContinueResponse(continue_);
-    }
+  /**
+   * A McpClientCatalogContinueResponse with every member given, in declared order.
+   */
+  public McpClientCatalogContinueResponse(Boolean continue_) {
+    this.continue_ = continue_;
   }
 
   static JsonNode encode(McpClientCatalogContinueResponse value) {

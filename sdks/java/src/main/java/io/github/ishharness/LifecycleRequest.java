@@ -7,43 +7,20 @@ import java.util.*;
 
 /** One lifecycle notification Rust sends to a host hook: the event, its context and, for model_chunk, the chunk. */
 public record LifecycleRequest(Optional<LifecycleEvent> event, Optional<LifecycleContext> context, Optional<String> chunk) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A LifecycleRequest with every member given, in declared order.
+   */
+  public LifecycleRequest(Optional<LifecycleEvent> event, Optional<LifecycleContext> context, Optional<String> chunk) {
+    this.event = event;
+    this.context = context;
+    this.chunk = chunk;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().event(event.orElse(null)).context(context.orElse(null)).chunk(chunk.orElse(null));
-  }
-
-  /** Builds a LifecycleRequest: every member unset until given. */
-  public static final class Builder {
-    private LifecycleEvent event;
-    private LifecycleContext context;
-    private String chunk;
-
-    private Builder() {}
-
-    public Builder event(LifecycleEvent value) {
-      this.event = value;
-      return this;
-    }
-
-    public Builder context(LifecycleContext value) {
-      this.context = value;
-      return this;
-    }
-
-    public Builder chunk(String value) {
-      this.chunk = value;
-      return this;
-    }
-
-    /** The value. */
-    public LifecycleRequest build() {
-      return new LifecycleRequest(Optional.ofNullable(event), Optional.ofNullable(context), Optional.ofNullable(chunk));
-    }
+  /**
+   * A LifecycleRequest with no member set: every member is absent.
+   */
+  public LifecycleRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(LifecycleRequest value) {

@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphValidateResponse(Boolean valid, Long nodeCount, Long maxSteps) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().valid(valid).nodeCount(nodeCount).maxSteps(maxSteps);
-  }
-
-  /** Builds a WorkflowGraphValidateResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean valid;
-    private Long nodeCount;
-    private Long maxSteps;
-
-    private Builder() {}
-
-    public Builder valid(Boolean value) {
-      this.valid = value;
-      return this;
-    }
-
-    public Builder nodeCount(Long value) {
-      this.nodeCount = value;
-      return this;
-    }
-
-    public Builder maxSteps(Long value) {
-      this.maxSteps = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphValidateResponse build() {
-      return new WorkflowGraphValidateResponse(valid, nodeCount, maxSteps);
-    }
+  /**
+   * A WorkflowGraphValidateResponse with every member given, in declared order.
+   */
+  public WorkflowGraphValidateResponse(Boolean valid, Long nodeCount, Long maxSteps) {
+    this.valid = valid;
+    this.nodeCount = nodeCount;
+    this.maxSteps = maxSteps;
   }
 
   static JsonNode encode(WorkflowGraphValidateResponse value) {

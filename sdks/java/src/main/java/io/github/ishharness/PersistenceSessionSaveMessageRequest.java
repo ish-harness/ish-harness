@@ -6,83 +6,30 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSessionSaveMessageRequest(Optional<String> handle, Optional<String> sessionId, Optional<String> role, Optional<String> content, Optional<JsonNode> toolCalls, Optional<String> toolCallId, Optional<String> name, Optional<Double> createdAt, Optional<String> toolCallsText) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSessionSaveMessageRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   * @param toolCalls Any JSON value, stored JSON-encoded
+   * @param createdAt Unix seconds; defaults to now
+   * @param toolCallsText Stored verbatim instead of the JSON encoding of tool_calls (non-JSON text and exact formatting survive); mutually exclusive with tool_calls
+   */
+  public PersistenceSessionSaveMessageRequest(Optional<String> handle, Optional<String> sessionId, Optional<String> role, Optional<String> content, Optional<JsonNode> toolCalls, Optional<String> toolCallId, Optional<String> name, Optional<Double> createdAt, Optional<String> toolCallsText) {
+    this.handle = handle;
+    this.sessionId = sessionId;
+    this.role = role;
+    this.content = content;
+    this.toolCalls = toolCalls;
+    this.toolCallId = toolCallId;
+    this.name = name;
+    this.createdAt = createdAt;
+    this.toolCallsText = toolCallsText;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).sessionId(sessionId.orElse(null)).role(role.orElse(null)).content(content.orElse(null)).toolCalls(toolCalls.orElse(null)).toolCallId(toolCallId.orElse(null)).name(name.orElse(null)).createdAt(createdAt.orElse(null)).toolCallsText(toolCallsText.orElse(null));
-  }
-
-  /** Builds a PersistenceSessionSaveMessageRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String sessionId;
-    private String role;
-    private String content;
-    private JsonNode toolCalls;
-    private String toolCallId;
-    private String name;
-    private Double createdAt;
-    private String toolCallsText;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder sessionId(String value) {
-      this.sessionId = value;
-      return this;
-    }
-
-    public Builder role(String value) {
-      this.role = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** Any JSON value, stored JSON-encoded */
-    public Builder toolCalls(JsonNode value) {
-      this.toolCalls = value;
-      return this;
-    }
-
-    public Builder toolCallId(String value) {
-      this.toolCallId = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** Unix seconds; defaults to now */
-    public Builder createdAt(Double value) {
-      this.createdAt = value;
-      return this;
-    }
-
-    /** Stored verbatim instead of the JSON encoding of tool_calls (non-JSON text and exact formatting survive); mutually exclusive with tool_calls */
-    public Builder toolCallsText(String value) {
-      this.toolCallsText = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSessionSaveMessageRequest build() {
-      return new PersistenceSessionSaveMessageRequest(Optional.ofNullable(handle), Optional.ofNullable(sessionId), Optional.ofNullable(role), Optional.ofNullable(content), Optional.ofNullable(toolCalls), Optional.ofNullable(toolCallId), Optional.ofNullable(name), Optional.ofNullable(createdAt), Optional.ofNullable(toolCallsText));
-    }
+  /**
+   * A PersistenceSessionSaveMessageRequest with no member set: every member is absent.
+   */
+  public PersistenceSessionSaveMessageRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSessionSaveMessageRequest value) {

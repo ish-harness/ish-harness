@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PermissionsExplainFileToolResponse(Optional<Map<String, JsonNode>> decision) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PermissionsExplainFileToolResponse with every member given, in declared order.
+   * @param decision The shared permission decision, or null when the tool has no built-in file-operation mapping.
+   */
+  public PermissionsExplainFileToolResponse(Optional<Map<String, JsonNode>> decision) {
+    this.decision = decision;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().decision(decision.orElse(null));
-  }
-
-  /** Builds a PermissionsExplainFileToolResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> decision;
-
-    private Builder() {}
-
-    /** The shared permission decision, or null when the tool has no built-in file-operation mapping. */
-    public Builder decision(Map<String, JsonNode> value) {
-      this.decision = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionsExplainFileToolResponse build() {
-      return new PermissionsExplainFileToolResponse(Optional.ofNullable(decision));
-    }
+  /**
+   * A PermissionsExplainFileToolResponse with no member set: every member is absent.
+   */
+  public PermissionsExplainFileToolResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(PermissionsExplainFileToolResponse value) {

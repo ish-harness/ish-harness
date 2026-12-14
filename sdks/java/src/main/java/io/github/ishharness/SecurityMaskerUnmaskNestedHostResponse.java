@@ -6,39 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityMaskerUnmaskNestedHostResponse(JsonNode value, List<List<JsonNode>> hostSanitizePaths) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().value(value).hostSanitizePaths(hostSanitizePaths);
-  }
-
-  /** Builds a SecurityMaskerUnmaskNestedHostResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode value;
-    private List<List<JsonNode>> hostSanitizePaths;
-
-    private Builder() {}
-
-    /** The input value with every string unmasked; same JSON shape as the input */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    /** Paths of the strings of value the host sanitizer must process (empty unless host_sanitize) */
-    public Builder hostSanitizePaths(List<List<JsonNode>> value) {
-      this.hostSanitizePaths = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerUnmaskNestedHostResponse build() {
-      return new SecurityMaskerUnmaskNestedHostResponse(value, hostSanitizePaths);
-    }
+  /**
+   * A SecurityMaskerUnmaskNestedHostResponse with every member given, in declared order.
+   * @param value The input value with every string unmasked; same JSON shape as the input
+   * @param hostSanitizePaths Paths of the strings of value the host sanitizer must process (empty unless host_sanitize)
+   */
+  public SecurityMaskerUnmaskNestedHostResponse(JsonNode value, List<List<JsonNode>> hostSanitizePaths) {
+    this.value = value;
+    this.hostSanitizePaths = hostSanitizePaths;
   }
 
   static JsonNode encode(SecurityMaskerUnmaskNestedHostResponse value) {

@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolOpenaiToolResponseTool(String type, ToolOpenaiToolResponseToolFunction function) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().type(type).function(function);
-  }
-
-  /** Builds a ToolOpenaiToolResponseTool: every member unset until given. */
-  public static final class Builder {
-    private String type;
-    private ToolOpenaiToolResponseToolFunction function;
-
-    private Builder() {}
-
-    public Builder type(String value) {
-      this.type = value;
-      return this;
-    }
-
-    public Builder function(ToolOpenaiToolResponseToolFunction value) {
-      this.function = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolOpenaiToolResponseTool build() {
-      return new ToolOpenaiToolResponseTool(type, function);
-    }
+  /**
+   * A ToolOpenaiToolResponseTool with every member given, in declared order.
+   */
+  public ToolOpenaiToolResponseTool(String type, ToolOpenaiToolResponseToolFunction function) {
+    this.type = type;
+    this.function = function;
   }
 
   static JsonNode encode(ToolOpenaiToolResponseTool value) {

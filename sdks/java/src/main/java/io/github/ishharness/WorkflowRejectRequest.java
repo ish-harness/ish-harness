@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowRejectRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> feedback) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowRejectRequest with every member given, in declared order.
+   * @param handle Persistence handle (workflow WAL)
+   */
+  public WorkflowRejectRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> feedback) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.feedback = feedback;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).feedback(feedback.orElse(null));
-  }
-
-  /** Builds a WorkflowRejectRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private String feedback;
-
-    private Builder() {}
-
-    /** Persistence handle (workflow WAL) */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder feedback(String value) {
-      this.feedback = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowRejectRequest build() {
-      return new WorkflowRejectRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(feedback));
-    }
+  /**
+   * A WorkflowRejectRequest with no member set: every member is absent.
+   */
+  public WorkflowRejectRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowRejectRequest value) {

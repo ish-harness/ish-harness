@@ -6,68 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WebFetchPageRequest(Optional<String> url, Optional<Long> maxChars, Optional<Double> timeoutSeconds, Optional<Boolean> allowPrivateHosts, Optional<Long> maxRedirects, Optional<String> userAgent, Optional<Long> maxResponseBytes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WebFetchPageRequest with every member given, in declared order.
+   * @param allowPrivateHosts Internal FFI-only override for trusted local test targets; not exposed in web.tools.
+   */
+  public WebFetchPageRequest(Optional<String> url, Optional<Long> maxChars, Optional<Double> timeoutSeconds, Optional<Boolean> allowPrivateHosts, Optional<Long> maxRedirects, Optional<String> userAgent, Optional<Long> maxResponseBytes) {
+    this.url = url;
+    this.maxChars = maxChars;
+    this.timeoutSeconds = timeoutSeconds;
+    this.allowPrivateHosts = allowPrivateHosts;
+    this.maxRedirects = maxRedirects;
+    this.userAgent = userAgent;
+    this.maxResponseBytes = maxResponseBytes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().url(url.orElse(null)).maxChars(maxChars.orElse(null)).timeoutSeconds(timeoutSeconds.orElse(null)).allowPrivateHosts(allowPrivateHosts.orElse(null)).maxRedirects(maxRedirects.orElse(null)).userAgent(userAgent.orElse(null)).maxResponseBytes(maxResponseBytes.orElse(null));
-  }
-
-  /** Builds a WebFetchPageRequest: every member unset until given. */
-  public static final class Builder {
-    private String url;
-    private Long maxChars;
-    private Double timeoutSeconds;
-    private Boolean allowPrivateHosts;
-    private Long maxRedirects;
-    private String userAgent;
-    private Long maxResponseBytes;
-
-    private Builder() {}
-
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    public Builder maxChars(Long value) {
-      this.maxChars = value;
-      return this;
-    }
-
-    public Builder timeoutSeconds(Double value) {
-      this.timeoutSeconds = value;
-      return this;
-    }
-
-    /** Internal FFI-only override for trusted local test targets; not exposed in web.tools. */
-    public Builder allowPrivateHosts(Boolean value) {
-      this.allowPrivateHosts = value;
-      return this;
-    }
-
-    public Builder maxRedirects(Long value) {
-      this.maxRedirects = value;
-      return this;
-    }
-
-    public Builder userAgent(String value) {
-      this.userAgent = value;
-      return this;
-    }
-
-    public Builder maxResponseBytes(Long value) {
-      this.maxResponseBytes = value;
-      return this;
-    }
-
-    /** The value. */
-    public WebFetchPageRequest build() {
-      return new WebFetchPageRequest(Optional.ofNullable(url), Optional.ofNullable(maxChars), Optional.ofNullable(timeoutSeconds), Optional.ofNullable(allowPrivateHosts), Optional.ofNullable(maxRedirects), Optional.ofNullable(userAgent), Optional.ofNullable(maxResponseBytes));
-    }
+  /**
+   * A WebFetchPageRequest with no member set: every member is absent.
+   */
+  public WebFetchPageRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WebFetchPageRequest value) {

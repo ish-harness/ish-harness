@@ -6,53 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersSetRequest(Optional<String> handle, Optional<RunnerRegistersSetRequestRegister> register, Optional<Long> workerId, Optional<Map<String, JsonNode>> value) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerRegistersSetRequest with every member given, in declared order.
+   * @param handle runner_registers handle of runner.registers.create.
+   * @param register Which register.
+   * @param workerId The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+   * @param value The scope's new contents; null empties it.
+   */
+  public RunnerRegistersSetRequest(Optional<String> handle, Optional<RunnerRegistersSetRequestRegister> register, Optional<Long> workerId, Optional<Map<String, JsonNode>> value) {
+    this.handle = handle;
+    this.register = register;
+    this.workerId = workerId;
+    this.value = value;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).register(register.orElse(null)).workerId(workerId.orElse(null)).value(value.orElse(null));
-  }
-
-  /** Builds a RunnerRegistersSetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private RunnerRegistersSetRequestRegister register;
-    private Long workerId;
-    private Map<String, JsonNode> value;
-
-    private Builder() {}
-
-    /** runner_registers handle of runner.registers.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Which register. */
-    public Builder register(RunnerRegistersSetRequestRegister value) {
-      this.register = value;
-      return this;
-    }
-
-    /** The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's. */
-    public Builder workerId(Long value) {
-      this.workerId = value;
-      return this;
-    }
-
-    /** The scope's new contents; null empties it. */
-    public Builder value(Map<String, JsonNode> value) {
-      this.value = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersSetRequest build() {
-      return new RunnerRegistersSetRequest(Optional.ofNullable(handle), Optional.ofNullable(register), Optional.ofNullable(workerId), Optional.ofNullable(value));
-    }
+  /**
+   * A RunnerRegistersSetRequest with no member set: every member is absent.
+   */
+  public RunnerRegistersSetRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerRegistersSetRequest value) {

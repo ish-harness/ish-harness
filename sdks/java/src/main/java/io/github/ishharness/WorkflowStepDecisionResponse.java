@@ -8,52 +8,24 @@ import java.util.*;
 public record WorkflowStepDecisionResponse(WorkflowStepDecisionResponseDecision decision, Optional<JsonNode> output, Optional<String> status, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("decision", "output", "status");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowStepDecisionResponse with every member given, in declared order.
+   * @param output Stored output (present only for replay)
+   * @param status Present only for unresolved
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public WorkflowStepDecisionResponse(WorkflowStepDecisionResponseDecision decision, Optional<JsonNode> output, Optional<String> status, Map<String, JsonNode> extra) {
+    this.decision = decision;
+    this.output = output;
+    this.status = status;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().decision(decision).output(output.orElse(null)).status(status.orElse(null)).extra(extra);
-  }
-
-  /** Builds a WorkflowStepDecisionResponse: every member unset until given. */
-  public static final class Builder {
-    private WorkflowStepDecisionResponseDecision decision;
-    private JsonNode output;
-    private String status;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder decision(WorkflowStepDecisionResponseDecision value) {
-      this.decision = value;
-      return this;
-    }
-
-    /** Stored output (present only for replay) */
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    /** Present only for unresolved */
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowStepDecisionResponse build() {
-      return new WorkflowStepDecisionResponse(decision, Optional.ofNullable(output), Optional.ofNullable(status), extra);
-    }
+  /**
+   * A WorkflowStepDecisionResponse with only its required members; every optional member is absent.
+   */
+  public WorkflowStepDecisionResponse(WorkflowStepDecisionResponseDecision decision) {
+    this(decision, Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(WorkflowStepDecisionResponse value) {

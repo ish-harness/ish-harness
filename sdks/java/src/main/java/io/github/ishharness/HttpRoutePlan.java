@@ -6,73 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HttpRoutePlan(ServerRouteResponseAction action, Optional<String> prompt, Optional<Boolean> ndjson, Optional<String> topic, Optional<String> snapshotId, Optional<Boolean> approved, Optional<JsonNode> feedback, Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HttpRoutePlan with every member given, in declared order.
+   */
+  public HttpRoutePlan(ServerRouteResponseAction action, Optional<String> prompt, Optional<Boolean> ndjson, Optional<String> topic, Optional<String> snapshotId, Optional<Boolean> approved, Optional<JsonNode> feedback, Optional<String> path) {
+    this.action = action;
+    this.prompt = prompt;
+    this.ndjson = ndjson;
+    this.topic = topic;
+    this.snapshotId = snapshotId;
+    this.approved = approved;
+    this.feedback = feedback;
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().action(action).prompt(prompt.orElse(null)).ndjson(ndjson.orElse(null)).topic(topic.orElse(null)).snapshotId(snapshotId.orElse(null)).approved(approved.orElse(null)).feedback(feedback.orElse(null)).path(path.orElse(null));
-  }
-
-  /** Builds a HttpRoutePlan: every member unset until given. */
-  public static final class Builder {
-    private ServerRouteResponseAction action;
-    private String prompt;
-    private Boolean ndjson;
-    private String topic;
-    private String snapshotId;
-    private Boolean approved;
-    private JsonNode feedback;
-    private String path;
-
-    private Builder() {}
-
-    public Builder action(ServerRouteResponseAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    public Builder ndjson(Boolean value) {
-      this.ndjson = value;
-      return this;
-    }
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder approved(Boolean value) {
-      this.approved = value;
-      return this;
-    }
-
-    public Builder feedback(JsonNode value) {
-      this.feedback = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public HttpRoutePlan build() {
-      return new HttpRoutePlan(action, Optional.ofNullable(prompt), Optional.ofNullable(ndjson), Optional.ofNullable(topic), Optional.ofNullable(snapshotId), Optional.ofNullable(approved), Optional.ofNullable(feedback), Optional.ofNullable(path));
-    }
+  /**
+   * A HttpRoutePlan with only its required members; every optional member is absent.
+   */
+  public HttpRoutePlan(ServerRouteResponseAction action) {
+    this(action, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HttpRoutePlan value) {

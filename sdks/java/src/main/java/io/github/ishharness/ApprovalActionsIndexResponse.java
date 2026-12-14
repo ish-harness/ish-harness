@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalActionsIndexResponse(Optional<Long> index) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalActionsIndexResponse with every member given, in declared order.
+   * @param index Position of the matching approved action, or null.
+   */
+  public ApprovalActionsIndexResponse(Optional<Long> index) {
+    this.index = index;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().index(index.orElse(null));
-  }
-
-  /** Builds a ApprovalActionsIndexResponse: every member unset until given. */
-  public static final class Builder {
-    private Long index;
-
-    private Builder() {}
-
-    /** Position of the matching approved action, or null. */
-    public Builder index(Long value) {
-      this.index = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalActionsIndexResponse build() {
-      return new ApprovalActionsIndexResponse(Optional.ofNullable(index));
-    }
+  /**
+   * A ApprovalActionsIndexResponse with no member set: every member is absent.
+   */
+  public ApprovalActionsIndexResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ApprovalActionsIndexResponse value) {

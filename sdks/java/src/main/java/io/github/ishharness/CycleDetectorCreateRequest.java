@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record CycleDetectorCreateRequest(Optional<Long> maxRepeatedCalls, Optional<Long> windowSize) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CycleDetectorCreateRequest with every member given, in declared order.
+   */
+  public CycleDetectorCreateRequest(Optional<Long> maxRepeatedCalls, Optional<Long> windowSize) {
+    this.maxRepeatedCalls = maxRepeatedCalls;
+    this.windowSize = windowSize;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxRepeatedCalls(maxRepeatedCalls.orElse(null)).windowSize(windowSize.orElse(null));
-  }
-
-  /** Builds a CycleDetectorCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Long maxRepeatedCalls;
-    private Long windowSize;
-
-    private Builder() {}
-
-    public Builder maxRepeatedCalls(Long value) {
-      this.maxRepeatedCalls = value;
-      return this;
-    }
-
-    public Builder windowSize(Long value) {
-      this.windowSize = value;
-      return this;
-    }
-
-    /** The value. */
-    public CycleDetectorCreateRequest build() {
-      return new CycleDetectorCreateRequest(Optional.ofNullable(maxRepeatedCalls), Optional.ofNullable(windowSize));
-    }
+  /**
+   * A CycleDetectorCreateRequest with no member set: every member is absent.
+   */
+  public CycleDetectorCreateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(CycleDetectorCreateRequest value) {

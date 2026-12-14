@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record Bm25SearchResponseResultsItem(Long docId, Double score, JsonNode metadata) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().docId(docId).score(score).metadata(metadata);
-  }
-
-  /** Builds a Bm25SearchResponseResultsItem: every member unset until given. */
-  public static final class Builder {
-    private Long docId;
-    private Double score;
-    private JsonNode metadata;
-
-    private Builder() {}
-
-    public Builder docId(Long value) {
-      this.docId = value;
-      return this;
-    }
-
-    public Builder score(Double value) {
-      this.score = value;
-      return this;
-    }
-
-    public Builder metadata(JsonNode value) {
-      this.metadata = value;
-      return this;
-    }
-
-    /** The value. */
-    public Bm25SearchResponseResultsItem build() {
-      return new Bm25SearchResponseResultsItem(docId, score, metadata);
-    }
+  /**
+   * A Bm25SearchResponseResultsItem with every member given, in declared order.
+   */
+  public Bm25SearchResponseResultsItem(Long docId, Double score, JsonNode metadata) {
+    this.docId = docId;
+    this.score = score;
+    this.metadata = metadata;
   }
 
   static JsonNode encode(Bm25SearchResponseResultsItem value) {

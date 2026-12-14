@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AcpSessionStatusRequest(Optional<String> handle, Optional<String> sessionId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AcpSessionStatusRequest with every member given, in declared order.
+   */
+  public AcpSessionStatusRequest(Optional<String> handle, Optional<String> sessionId) {
+    this.handle = handle;
+    this.sessionId = sessionId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).sessionId(sessionId.orElse(null));
-  }
-
-  /** Builds a AcpSessionStatusRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String sessionId;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder sessionId(String value) {
-      this.sessionId = value;
-      return this;
-    }
-
-    /** The value. */
-    public AcpSessionStatusRequest build() {
-      return new AcpSessionStatusRequest(Optional.ofNullable(handle), Optional.ofNullable(sessionId));
-    }
+  /**
+   * A AcpSessionStatusRequest with no member set: every member is absent.
+   */
+  public AcpSessionStatusRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AcpSessionStatusRequest value) {

@@ -7,39 +7,21 @@ import java.util.*;
 
 /** The host reports the option names it was given for a host primitive; Rust decides: a name the primitive does not take fails with code invalid_argument and the message "unknown option '&lt;name&gt;'; options are [&lt;sorted names&gt;]", the same in every SDK. */
 public record HostOptionsValidateRequest(Optional<HostOptionsValidateRequestKind> kind, Optional<List<String>> options) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostOptionsValidateRequest with every member given, in declared order.
+   * @param kind The primitive the options are for.
+   * @param options The option names the host was given.
+   */
+  public HostOptionsValidateRequest(Optional<HostOptionsValidateRequestKind> kind, Optional<List<String>> options) {
+    this.kind = kind;
+    this.options = options;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().kind(kind.orElse(null)).options(options.orElse(null));
-  }
-
-  /** Builds a HostOptionsValidateRequest: every member unset until given. */
-  public static final class Builder {
-    private HostOptionsValidateRequestKind kind;
-    private List<String> options;
-
-    private Builder() {}
-
-    /** The primitive the options are for. */
-    public Builder kind(HostOptionsValidateRequestKind value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The option names the host was given. */
-    public Builder options(List<String> value) {
-      this.options = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostOptionsValidateRequest build() {
-      return new HostOptionsValidateRequest(Optional.ofNullable(kind), Optional.ofNullable(options));
-    }
+  /**
+   * A HostOptionsValidateRequest with no member set: every member is absent.
+   */
+  public HostOptionsValidateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostOptionsValidateRequest value) {

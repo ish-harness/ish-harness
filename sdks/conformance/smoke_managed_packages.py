@@ -106,11 +106,13 @@ def main() -> None:
 
 import io.github.ishharness.CryptoSha256Request;
 import io.github.ishharness.IshClient;
+import java.util.Map;
+import java.util.Optional;
 
 public final class PackageSmoke {
   public static void main(String[] args) {
     try (var client = new IshClient(System.getenv("ISH_NATIVE_LIBRARY"))) {
-      String digest = client.cryptoSha256(CryptoSha256Request.builder().text("hello").build()).sha256();
+      String digest = client.cryptoSha256(new CryptoSha256Request(Optional.of("hello"), Optional.empty(), Optional.empty(), Map.of())).sha256();
       if (!digest.matches("[0-9a-f]{64}")) {
         throw new IllegalStateException("Installed Maven package returned an invalid Rust digest.");
       }

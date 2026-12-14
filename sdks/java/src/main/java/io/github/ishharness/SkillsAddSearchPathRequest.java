@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsAddSearchPathRequest(Optional<String> handle, Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsAddSearchPathRequest with every member given, in declared order.
+   * @param handle Handle returned by the matching create operation.
+   * @param path Directory of skill folders, or a single skill dir containing SKILL.md.
+   */
+  public SkillsAddSearchPathRequest(Optional<String> handle, Optional<String> path) {
+    this.handle = handle;
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).path(path.orElse(null));
-  }
-
-  /** Builds a SkillsAddSearchPathRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String path;
-
-    private Builder() {}
-
-    /** Handle returned by the matching create operation. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Directory of skill folders, or a single skill dir containing SKILL.md. */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsAddSearchPathRequest build() {
-      return new SkillsAddSearchPathRequest(Optional.ofNullable(handle), Optional.ofNullable(path));
-    }
+  /**
+   * A SkillsAddSearchPathRequest with no member set: every member is absent.
+   */
+  public SkillsAddSearchPathRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsAddSearchPathRequest value) {

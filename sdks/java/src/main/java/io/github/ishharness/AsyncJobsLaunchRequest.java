@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsLaunchRequest(Optional<String> handle, Optional<String> subagentName, Optional<String> prompt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsLaunchRequest with every member given, in declared order.
+   */
+  public AsyncJobsLaunchRequest(Optional<String> handle, Optional<String> subagentName, Optional<String> prompt) {
+    this.handle = handle;
+    this.subagentName = subagentName;
+    this.prompt = prompt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).subagentName(subagentName.orElse(null)).prompt(prompt.orElse(null));
-  }
-
-  /** Builds a AsyncJobsLaunchRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String subagentName;
-    private String prompt;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder subagentName(String value) {
-      this.subagentName = value;
-      return this;
-    }
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsLaunchRequest build() {
-      return new AsyncJobsLaunchRequest(Optional.ofNullable(handle), Optional.ofNullable(subagentName), Optional.ofNullable(prompt));
-    }
+  /**
+   * A AsyncJobsLaunchRequest with no member set: every member is absent.
+   */
+  public AsyncJobsLaunchRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsLaunchRequest value) {

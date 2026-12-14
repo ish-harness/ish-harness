@@ -8,57 +8,24 @@ import java.util.*;
 public record OtelBuildSpanResponseAttributesItemValue(Optional<Boolean> boolValue, Optional<String> intValue, Optional<Double> doubleValue, Optional<String> stringValue, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("boolValue", "intValue", "doubleValue", "stringValue");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelBuildSpanResponseAttributesItemValue with every member given, in declared order.
+   * @param intValue Decimal integer string.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public OtelBuildSpanResponseAttributesItemValue(Optional<Boolean> boolValue, Optional<String> intValue, Optional<Double> doubleValue, Optional<String> stringValue, Map<String, JsonNode> extra) {
+    this.boolValue = boolValue;
+    this.intValue = intValue;
+    this.doubleValue = doubleValue;
+    this.stringValue = stringValue;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().boolValue(boolValue.orElse(null)).intValue(intValue.orElse(null)).doubleValue(doubleValue.orElse(null)).stringValue(stringValue.orElse(null)).extra(extra);
-  }
-
-  /** Builds a OtelBuildSpanResponseAttributesItemValue: every member unset until given. */
-  public static final class Builder {
-    private Boolean boolValue;
-    private String intValue;
-    private Double doubleValue;
-    private String stringValue;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder boolValue(Boolean value) {
-      this.boolValue = value;
-      return this;
-    }
-
-    /** Decimal integer string. */
-    public Builder intValue(String value) {
-      this.intValue = value;
-      return this;
-    }
-
-    public Builder doubleValue(Double value) {
-      this.doubleValue = value;
-      return this;
-    }
-
-    public Builder stringValue(String value) {
-      this.stringValue = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelBuildSpanResponseAttributesItemValue build() {
-      return new OtelBuildSpanResponseAttributesItemValue(Optional.ofNullable(boolValue), Optional.ofNullable(intValue), Optional.ofNullable(doubleValue), Optional.ofNullable(stringValue), extra);
-    }
+  /**
+   * A OtelBuildSpanResponseAttributesItemValue with no member set: every member is absent.
+   */
+  public OtelBuildSpanResponseAttributesItemValue() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(OtelBuildSpanResponseAttributesItemValue value) {

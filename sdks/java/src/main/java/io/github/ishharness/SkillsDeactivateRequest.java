@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsDeactivateRequest(Optional<String> handle, Optional<String> name) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsDeactivateRequest with every member given, in declared order.
+   */
+  public SkillsDeactivateRequest(Optional<String> handle, Optional<String> name) {
+    this.handle = handle;
+    this.name = name;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null));
-  }
-
-  /** Builds a SkillsDeactivateRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsDeactivateRequest build() {
-      return new SkillsDeactivateRequest(Optional.ofNullable(handle), Optional.ofNullable(name));
-    }
+  /**
+   * A SkillsDeactivateRequest with no member set: every member is absent.
+   */
+  public SkillsDeactivateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsDeactivateRequest value) {

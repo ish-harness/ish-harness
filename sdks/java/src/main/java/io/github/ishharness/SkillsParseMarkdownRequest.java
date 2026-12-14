@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsParseMarkdownRequest(Optional<String> content) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsParseMarkdownRequest with every member given, in declared order.
+   */
+  public SkillsParseMarkdownRequest(Optional<String> content) {
+    this.content = content;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().content(content.orElse(null));
-  }
-
-  /** Builds a SkillsParseMarkdownRequest: every member unset until given. */
-  public static final class Builder {
-    private String content;
-
-    private Builder() {}
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsParseMarkdownRequest build() {
-      return new SkillsParseMarkdownRequest(Optional.ofNullable(content));
-    }
+  /**
+   * A SkillsParseMarkdownRequest with no member set: every member is absent.
+   */
+  public SkillsParseMarkdownRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(SkillsParseMarkdownRequest value) {

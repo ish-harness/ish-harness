@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeSessionSaveProgressResponse(Boolean saved, Optional<Long> revision, Optional<Map<String, JsonNode>> snapshot) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSessionSaveProgressResponse with every member given, in declared order.
+   * @param snapshot The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+   */
+  public ApprovalResumeSessionSaveProgressResponse(Boolean saved, Optional<Long> revision, Optional<Map<String, JsonNode>> snapshot) {
+    this.saved = saved;
+    this.revision = revision;
+    this.snapshot = snapshot;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().saved(saved).revision(revision.orElse(null)).snapshot(snapshot.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeSessionSaveProgressResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean saved;
-    private Long revision;
-    private Map<String, JsonNode> snapshot;
-
-    private Builder() {}
-
-    public Builder saved(Boolean value) {
-      this.saved = value;
-      return this;
-    }
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    /** The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected. */
-    public Builder snapshot(Map<String, JsonNode> value) {
-      this.snapshot = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSessionSaveProgressResponse build() {
-      return new ApprovalResumeSessionSaveProgressResponse(saved, Optional.ofNullable(revision), Optional.ofNullable(snapshot));
-    }
+  /**
+   * A ApprovalResumeSessionSaveProgressResponse with only its required members; every optional member is absent.
+   */
+  public ApprovalResumeSessionSaveProgressResponse(Boolean saved) {
+    this(saved, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeSessionSaveProgressResponse value) {

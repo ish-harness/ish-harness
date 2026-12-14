@@ -8,38 +8,20 @@ import java.util.*;
 public record EventsDurableMailboxSendResponse(Long sequence, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("sequence");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsDurableMailboxSendResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EventsDurableMailboxSendResponse(Long sequence, Map<String, JsonNode> extra) {
+    this.sequence = sequence;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sequence(sequence).extra(extra);
-  }
-
-  /** Builds a EventsDurableMailboxSendResponse: every member unset until given. */
-  public static final class Builder {
-    private Long sequence;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder sequence(Long value) {
-      this.sequence = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxSendResponse build() {
-      return new EventsDurableMailboxSendResponse(sequence, extra);
-    }
+  /**
+   * A EventsDurableMailboxSendResponse with only its required members; every optional member is absent.
+   */
+  public EventsDurableMailboxSendResponse(Long sequence) {
+    this(sequence, Map.of());
   }
 
   static JsonNode encode(EventsDurableMailboxSendResponse value) {

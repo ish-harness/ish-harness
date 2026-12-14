@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientCatalogRequest(Optional<Map<String, JsonNode>> result, Optional<McpClientCatalogRequestKind> kind) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientCatalogRequest with every member given, in declared order.
+   */
+  public McpClientCatalogRequest(Optional<Map<String, JsonNode>> result, Optional<McpClientCatalogRequestKind> kind) {
+    this.result = result;
+    this.kind = kind;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().result(result.orElse(null)).kind(kind.orElse(null));
-  }
-
-  /** Builds a McpClientCatalogRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> result;
-    private McpClientCatalogRequestKind kind;
-
-    private Builder() {}
-
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    public Builder kind(McpClientCatalogRequestKind value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientCatalogRequest build() {
-      return new McpClientCatalogRequest(Optional.ofNullable(result), Optional.ofNullable(kind));
-    }
+  /**
+   * A McpClientCatalogRequest with no member set: every member is absent.
+   */
+  public McpClientCatalogRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpClientCatalogRequest value) {

@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AcpServeRpcResponse(JsonNode response) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().response(response);
-  }
-
-  /** Builds a AcpServeRpcResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode response;
-
-    private Builder() {}
-
-    /** The JSON-RPC response to write: Rust's own answer, the completed agent turn, or a JSON-RPC error (code -32603) when the agent_prompt handler failed. */
-    public Builder response(JsonNode value) {
-      this.response = value;
-      return this;
-    }
-
-    /** The value. */
-    public AcpServeRpcResponse build() {
-      return new AcpServeRpcResponse(response);
-    }
+  /**
+   * A AcpServeRpcResponse with every member given, in declared order.
+   * @param response The JSON-RPC response to write: Rust's own answer, the completed agent turn, or a JSON-RPC error (code -32603) when the agent_prompt handler failed.
+   */
+  public AcpServeRpcResponse(JsonNode response) {
+    this.response = response;
   }
 
   static JsonNode encode(AcpServeRpcResponse value) {

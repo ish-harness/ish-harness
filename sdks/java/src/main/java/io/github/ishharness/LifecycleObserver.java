@@ -7,49 +7,21 @@ import java.util.*;
 
 /** A Rust-owned lifecycle observer (a metrics or OpenTelemetry exporter handle) that agent.run feeds lifecycle events; metrics.observer and otel.exporter.observer return it. */
 public record LifecycleObserver(Optional<LifecycleObserverKind> kind, Optional<String> handle, Optional<List<LifecycleObserverEventsItem>> events, Optional<List<LifecycleObserverEntityTypesItem>> entityTypes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A LifecycleObserver with every member given, in declared order.
+   */
+  public LifecycleObserver(Optional<LifecycleObserverKind> kind, Optional<String> handle, Optional<List<LifecycleObserverEventsItem>> events, Optional<List<LifecycleObserverEntityTypesItem>> entityTypes) {
+    this.kind = kind;
+    this.handle = handle;
+    this.events = events;
+    this.entityTypes = entityTypes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().kind(kind.orElse(null)).handle(handle.orElse(null)).events(events.orElse(null)).entityTypes(entityTypes.orElse(null));
-  }
-
-  /** Builds a LifecycleObserver: every member unset until given. */
-  public static final class Builder {
-    private LifecycleObserverKind kind;
-    private String handle;
-    private List<LifecycleObserverEventsItem> events;
-    private List<LifecycleObserverEntityTypesItem> entityTypes;
-
-    private Builder() {}
-
-    public Builder kind(LifecycleObserverKind value) {
-      this.kind = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder events(List<LifecycleObserverEventsItem> value) {
-      this.events = value;
-      return this;
-    }
-
-    public Builder entityTypes(List<LifecycleObserverEntityTypesItem> value) {
-      this.entityTypes = value;
-      return this;
-    }
-
-    /** The value. */
-    public LifecycleObserver build() {
-      return new LifecycleObserver(Optional.ofNullable(kind), Optional.ofNullable(handle), Optional.ofNullable(events), Optional.ofNullable(entityTypes));
-    }
+  /**
+   * A LifecycleObserver with no member set: every member is absent.
+   */
+  public LifecycleObserver() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(LifecycleObserver value) {

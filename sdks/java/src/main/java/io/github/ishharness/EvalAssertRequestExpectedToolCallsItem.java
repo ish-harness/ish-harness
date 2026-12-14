@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalAssertRequestExpectedToolCallsItem(Optional<String> name, Optional<Map<String, JsonNode>> arguments) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalAssertRequestExpectedToolCallsItem with every member given, in declared order.
+   */
+  public EvalAssertRequestExpectedToolCallsItem(Optional<String> name, Optional<Map<String, JsonNode>> arguments) {
+    this.name = name;
+    this.arguments = arguments;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).arguments(arguments.orElse(null));
-  }
-
-  /** Builds a EvalAssertRequestExpectedToolCallsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private Map<String, JsonNode> arguments;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalAssertRequestExpectedToolCallsItem build() {
-      return new EvalAssertRequestExpectedToolCallsItem(Optional.ofNullable(name), Optional.ofNullable(arguments));
-    }
+  /**
+   * A EvalAssertRequestExpectedToolCallsItem with no member set: every member is absent.
+   */
+  public EvalAssertRequestExpectedToolCallsItem() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalAssertRequestExpectedToolCallsItem value) {

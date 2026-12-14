@@ -24,7 +24,7 @@ public final class Host {
   /** The one client of the runner. */
   public static synchronized Client client() {
     if (client == null) {
-      client = Client.open(ClientOptions.builder().build());
+      client = Client.open(new ClientOptions());
     }
     return client;
   }
@@ -94,7 +94,7 @@ public final class Host {
       return answer.get();
     }
     if (name.equals("agent.run")) {
-      return runAgent(payload, AgentHandlers.builder().build(), null);
+      return runAgent(payload, new AgentHandlers(), null);
     }
     return raw(name, payload);
   }
@@ -220,9 +220,14 @@ public final class Host {
     R apply(A first, B second) throws Exception;
   }
 
+  /** Handlers holding only the stream, lifecycle, model and policy handlers given (each may be null). */
+  public static AgentHandlers handlers(StreamHandler stream, LifecycleHandler lifecycle, ModelHandler model, PolicyDecisionHandler policy) {
+    return new AgentHandlers(List.of(), List.of(), List.of(), Map.of(), Optional.ofNullable(stream), Optional.ofNullable(lifecycle), Optional.ofNullable(model), Optional.empty(), Optional.ofNullable(policy), Optional.empty());
+  }
+
   /** Moves the host tools (descriptors without an `operation`) and the host subagents out of the request into the
    * handlers; the SDK composes `registered_tools` and the callback order from them. */
-  public static AgentHandlers hostPrimitives(ObjectNode request, AgentHandlers.Builder handlers, List<HostTool> tools, List<HostSubagent> subagents, ToolHandler tool, ToolHandler subagent) {
+  public static AgentHandlers hostPrimitives(ObjectNode request, AgentHandlers given, List<HostTool> tools, List<HostSubagent> subagents, ToolHandler tool, ToolHandler subagent) {
     JsonNode listed = request.get("tools");
     if (listed != null && listed.isArray()) {
       ArrayNode kept = F.arrayNode();
@@ -249,7 +254,7 @@ public final class Host {
       }
     }
     request.remove("registered_tools");
-    return handlers.tools(tools).workflows(workflows).hostSubagents(subagents).build();
+    return new AgentHandlers(tools, workflows, subagents, given.hostPersistence(), given.stream(), given.lifecycle(), given.model(), given.draftModel(), given.policyDecision(), given.toolStages());
   }
 
   // ---- an in-memory host storage connector ----

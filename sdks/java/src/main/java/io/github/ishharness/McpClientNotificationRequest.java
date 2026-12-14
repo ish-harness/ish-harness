@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientNotificationRequest(Optional<String> method, Optional<JsonNode> params) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientNotificationRequest with every member given, in declared order.
+   */
+  public McpClientNotificationRequest(Optional<String> method, Optional<JsonNode> params) {
+    this.method = method;
+    this.params = params;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().method(method.orElse(null)).params(params.orElse(null));
-  }
-
-  /** Builds a McpClientNotificationRequest: every member unset until given. */
-  public static final class Builder {
-    private String method;
-    private JsonNode params;
-
-    private Builder() {}
-
-    public Builder method(String value) {
-      this.method = value;
-      return this;
-    }
-
-    public Builder params(JsonNode value) {
-      this.params = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientNotificationRequest build() {
-      return new McpClientNotificationRequest(Optional.ofNullable(method), Optional.ofNullable(params));
-    }
+  /**
+   * A McpClientNotificationRequest with no member set: every member is absent.
+   */
+  public McpClientNotificationRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpClientNotificationRequest value) {

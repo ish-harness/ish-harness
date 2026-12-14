@@ -6,66 +6,28 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceCreateRequest(Optional<String> sqliteSynchronous, Optional<Long> sqliteBusyTimeoutMs, Optional<String> path, Optional<PersistenceCreateRequestMode> mode, Optional<PersistenceCreateRequestOverflowPolicy> overflowPolicy, Optional<Long> capacity) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceCreateRequest with every member given, in declared order.
+   * @param sqliteSynchronous SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+   * @param sqliteBusyTimeoutMs SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
+   * @param path WAL database path; omitted/null for in-memory
+   * @param mode Unknown strings fall back to DiskSync
+   * @param overflowPolicy Unknown strings fall back to Reject
+   */
+  public PersistenceCreateRequest(Optional<String> sqliteSynchronous, Optional<Long> sqliteBusyTimeoutMs, Optional<String> path, Optional<PersistenceCreateRequestMode> mode, Optional<PersistenceCreateRequestOverflowPolicy> overflowPolicy, Optional<Long> capacity) {
+    this.sqliteSynchronous = sqliteSynchronous;
+    this.sqliteBusyTimeoutMs = sqliteBusyTimeoutMs;
+    this.path = path;
+    this.mode = mode;
+    this.overflowPolicy = overflowPolicy;
+    this.capacity = capacity;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sqliteSynchronous(sqliteSynchronous.orElse(null)).sqliteBusyTimeoutMs(sqliteBusyTimeoutMs.orElse(null)).path(path.orElse(null)).mode(mode.orElse(null)).overflowPolicy(overflowPolicy.orElse(null)).capacity(capacity.orElse(null));
-  }
-
-  /** Builds a PersistenceCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String sqliteSynchronous;
-    private Long sqliteBusyTimeoutMs;
-    private String path;
-    private PersistenceCreateRequestMode mode;
-    private PersistenceCreateRequestOverflowPolicy overflowPolicy;
-    private Long capacity;
-
-    private Builder() {}
-
-    /** SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default. */
-    public Builder sqliteSynchronous(String value) {
-      this.sqliteSynchronous = value;
-      return this;
-    }
-
-    /** SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000). */
-    public Builder sqliteBusyTimeoutMs(Long value) {
-      this.sqliteBusyTimeoutMs = value;
-      return this;
-    }
-
-    /** WAL database path; omitted/null for in-memory */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** Unknown strings fall back to DiskSync */
-    public Builder mode(PersistenceCreateRequestMode value) {
-      this.mode = value;
-      return this;
-    }
-
-    /** Unknown strings fall back to Reject */
-    public Builder overflowPolicy(PersistenceCreateRequestOverflowPolicy value) {
-      this.overflowPolicy = value;
-      return this;
-    }
-
-    public Builder capacity(Long value) {
-      this.capacity = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceCreateRequest build() {
-      return new PersistenceCreateRequest(Optional.ofNullable(sqliteSynchronous), Optional.ofNullable(sqliteBusyTimeoutMs), Optional.ofNullable(path), Optional.ofNullable(mode), Optional.ofNullable(overflowPolicy), Optional.ofNullable(capacity));
-    }
+  /**
+   * A PersistenceCreateRequest with no member set: every member is absent.
+   */
+  public PersistenceCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceCreateRequest value) {

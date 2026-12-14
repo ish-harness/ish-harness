@@ -6,45 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetLaunchRequest(Optional<String> handle, Optional<String> subagentName, Optional<String> prompt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncFleetLaunchRequest with every member given, in declared order.
+   * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param subagentName One of the subagents given to ish_ffi_async_jobs_open_fleet.
+   */
+  public AsyncFleetLaunchRequest(Optional<String> handle, Optional<String> subagentName, Optional<String> prompt) {
+    this.handle = handle;
+    this.subagentName = subagentName;
+    this.prompt = prompt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).subagentName(subagentName.orElse(null)).prompt(prompt.orElse(null));
-  }
-
-  /** Builds a AsyncFleetLaunchRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String subagentName;
-    private String prompt;
-
-    private Builder() {}
-
-    /** Async delegation fleet handle from ish_ffi_async_jobs_open_fleet. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** One of the subagents given to ish_ffi_async_jobs_open_fleet. */
-    public Builder subagentName(String value) {
-      this.subagentName = value;
-      return this;
-    }
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetLaunchRequest build() {
-      return new AsyncFleetLaunchRequest(Optional.ofNullable(handle), Optional.ofNullable(subagentName), Optional.ofNullable(prompt));
-    }
+  /**
+   * A AsyncFleetLaunchRequest with no member set: every member is absent.
+   */
+  public AsyncFleetLaunchRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncFleetLaunchRequest value) {

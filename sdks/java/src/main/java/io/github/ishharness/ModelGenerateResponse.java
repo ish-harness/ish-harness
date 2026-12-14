@@ -9,74 +9,26 @@ import java.util.*;
 public record ModelGenerateResponse(Optional<String> content, Optional<List<Map<String, JsonNode>>> toolCalls, Optional<Long> promptTokens, Optional<Long> completionTokens, Optional<String> model, Optional<String> provider, Optional<Double> estimatedCostUsd, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("content", "tool_calls", "prompt_tokens", "completion_tokens", "model", "provider", "estimated_cost_usd");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelGenerateResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ModelGenerateResponse(Optional<String> content, Optional<List<Map<String, JsonNode>>> toolCalls, Optional<Long> promptTokens, Optional<Long> completionTokens, Optional<String> model, Optional<String> provider, Optional<Double> estimatedCostUsd, Map<String, JsonNode> extra) {
+    this.content = content;
+    this.toolCalls = toolCalls;
+    this.promptTokens = promptTokens;
+    this.completionTokens = completionTokens;
+    this.model = model;
+    this.provider = provider;
+    this.estimatedCostUsd = estimatedCostUsd;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().content(content.orElse(null)).toolCalls(toolCalls.orElse(null)).promptTokens(promptTokens.orElse(null)).completionTokens(completionTokens.orElse(null)).model(model.orElse(null)).provider(provider.orElse(null)).estimatedCostUsd(estimatedCostUsd.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ModelGenerateResponse: every member unset until given. */
-  public static final class Builder {
-    private String content;
-    private List<Map<String, JsonNode>> toolCalls;
-    private Long promptTokens;
-    private Long completionTokens;
-    private String model;
-    private String provider;
-    private Double estimatedCostUsd;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder toolCalls(List<Map<String, JsonNode>> value) {
-      this.toolCalls = value;
-      return this;
-    }
-
-    public Builder promptTokens(Long value) {
-      this.promptTokens = value;
-      return this;
-    }
-
-    public Builder completionTokens(Long value) {
-      this.completionTokens = value;
-      return this;
-    }
-
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder provider(String value) {
-      this.provider = value;
-      return this;
-    }
-
-    public Builder estimatedCostUsd(Double value) {
-      this.estimatedCostUsd = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelGenerateResponse build() {
-      return new ModelGenerateResponse(Optional.ofNullable(content), Optional.ofNullable(toolCalls), Optional.ofNullable(promptTokens), Optional.ofNullable(completionTokens), Optional.ofNullable(model), Optional.ofNullable(provider), Optional.ofNullable(estimatedCostUsd), extra);
-    }
+  /**
+   * A ModelGenerateResponse with no member set: every member is absent.
+   */
+  public ModelGenerateResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ModelGenerateResponse value) {

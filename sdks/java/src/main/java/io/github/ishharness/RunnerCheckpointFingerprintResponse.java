@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerCheckpointFingerprintResponse(String fingerprint) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().fingerprint(fingerprint);
-  }
-
-  /** Builds a RunnerCheckpointFingerprintResponse: every member unset until given. */
-  public static final class Builder {
-    private String fingerprint;
-
-    private Builder() {}
-
-    public Builder fingerprint(String value) {
-      this.fingerprint = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerCheckpointFingerprintResponse build() {
-      return new RunnerCheckpointFingerprintResponse(fingerprint);
-    }
+  /**
+   * A RunnerCheckpointFingerprintResponse with every member given, in declared order.
+   */
+  public RunnerCheckpointFingerprintResponse(String fingerprint) {
+    this.fingerprint = fingerprint;
   }
 
   static JsonNode encode(RunnerCheckpointFingerprintResponse value) {

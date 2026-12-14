@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalRunClaimResponse(Boolean claimed, String runId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().claimed(claimed).runId(runId);
-  }
-
-  /** Builds a EvalRunClaimResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean claimed;
-    private String runId;
-
-    private Builder() {}
-
-    public Builder claimed(Boolean value) {
-      this.claimed = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunClaimResponse build() {
-      return new EvalRunClaimResponse(claimed, runId);
-    }
+  /**
+   * A EvalRunClaimResponse with every member given, in declared order.
+   */
+  public EvalRunClaimResponse(Boolean claimed, String runId) {
+    this.claimed = claimed;
+    this.runId = runId;
   }
 
   static JsonNode encode(EvalRunClaimResponse value) {

@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AguiStreamReceiveRequest(Optional<String> handle, Optional<Long> timeoutMs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AguiStreamReceiveRequest with every member given, in declared order.
+   * @param timeoutMs How long Rust waits for an event (0..60000 ms); 0 or null returns at once.
+   */
+  public AguiStreamReceiveRequest(Optional<String> handle, Optional<Long> timeoutMs) {
+    this.handle = handle;
+    this.timeoutMs = timeoutMs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).timeoutMs(timeoutMs.orElse(null));
-  }
-
-  /** Builds a AguiStreamReceiveRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long timeoutMs;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** How long Rust waits for an event (0..60000 ms); 0 or null returns at once. */
-    public Builder timeoutMs(Long value) {
-      this.timeoutMs = value;
-      return this;
-    }
-
-    /** The value. */
-    public AguiStreamReceiveRequest build() {
-      return new AguiStreamReceiveRequest(Optional.ofNullable(handle), Optional.ofNullable(timeoutMs));
-    }
+  /**
+   * A AguiStreamReceiveRequest with no member set: every member is absent.
+   */
+  public AguiStreamReceiveRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AguiStreamReceiveRequest value) {

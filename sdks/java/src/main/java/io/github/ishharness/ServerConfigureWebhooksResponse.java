@@ -6,39 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerConfigureWebhooksResponse(Long maxInFlight, Long inFlight) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxInFlight(maxInFlight).inFlight(inFlight);
-  }
-
-  /** Builds a ServerConfigureWebhooksResponse: every member unset until given. */
-  public static final class Builder {
-    private Long maxInFlight;
-    private Long inFlight;
-
-    private Builder() {}
-
-    /** The process-level limit now in force. */
-    public Builder maxInFlight(Long value) {
-      this.maxInFlight = value;
-      return this;
-    }
-
-    /** Webhooks in flight now. */
-    public Builder inFlight(Long value) {
-      this.inFlight = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerConfigureWebhooksResponse build() {
-      return new ServerConfigureWebhooksResponse(maxInFlight, inFlight);
-    }
+  /**
+   * A ServerConfigureWebhooksResponse with every member given, in declared order.
+   * @param maxInFlight The process-level limit now in force.
+   * @param inFlight Webhooks in flight now.
+   */
+  public ServerConfigureWebhooksResponse(Long maxInFlight, Long inFlight) {
+    this.maxInFlight = maxInFlight;
+    this.inFlight = inFlight;
   }
 
   static JsonNode encode(ServerConfigureWebhooksResponse value) {

@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aCreateRequest(Optional<Long> maxMessages, Optional<Long> maxBytes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aCreateRequest with every member given, in declared order.
+   * @param maxMessages Message log capacity; null/absent = default
+   * @param maxBytes Byte budget; null/absent = default
+   */
+  public A2aCreateRequest(Optional<Long> maxMessages, Optional<Long> maxBytes) {
+    this.maxMessages = maxMessages;
+    this.maxBytes = maxBytes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxMessages(maxMessages.orElse(null)).maxBytes(maxBytes.orElse(null));
-  }
-
-  /** Builds a A2aCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Long maxMessages;
-    private Long maxBytes;
-
-    private Builder() {}
-
-    /** Message log capacity; null/absent = default */
-    public Builder maxMessages(Long value) {
-      this.maxMessages = value;
-      return this;
-    }
-
-    /** Byte budget; null/absent = default */
-    public Builder maxBytes(Long value) {
-      this.maxBytes = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aCreateRequest build() {
-      return new A2aCreateRequest(Optional.ofNullable(maxMessages), Optional.ofNullable(maxBytes));
-    }
+  /**
+   * A A2aCreateRequest with no member set: every member is absent.
+   */
+  public A2aCreateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(A2aCreateRequest value) {

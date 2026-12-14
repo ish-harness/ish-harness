@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataBlobMetadataResponse(Optional<DataBlobMetadataResponseMetadata> metadata) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobMetadataResponse with every member given, in declared order.
+   * @param metadata null when the reference is unknown.
+   */
+  public DataBlobMetadataResponse(Optional<DataBlobMetadataResponseMetadata> metadata) {
+    this.metadata = metadata;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().metadata(metadata.orElse(null));
-  }
-
-  /** Builds a DataBlobMetadataResponse: every member unset until given. */
-  public static final class Builder {
-    private DataBlobMetadataResponseMetadata metadata;
-
-    private Builder() {}
-
-    /** null when the reference is unknown. */
-    public Builder metadata(DataBlobMetadataResponseMetadata value) {
-      this.metadata = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobMetadataResponse build() {
-      return new DataBlobMetadataResponse(Optional.ofNullable(metadata));
-    }
+  /**
+   * A DataBlobMetadataResponse with no member set: every member is absent.
+   */
+  public DataBlobMetadataResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(DataBlobMetadataResponse value) {

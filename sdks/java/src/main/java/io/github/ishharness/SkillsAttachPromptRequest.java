@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsAttachPromptRequest(Optional<String> prompt, Optional<String> catalogPrompt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsAttachPromptRequest with every member given, in declared order.
+   */
+  public SkillsAttachPromptRequest(Optional<String> prompt, Optional<String> catalogPrompt) {
+    this.prompt = prompt;
+    this.catalogPrompt = catalogPrompt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().prompt(prompt.orElse(null)).catalogPrompt(catalogPrompt.orElse(null));
-  }
-
-  /** Builds a SkillsAttachPromptRequest: every member unset until given. */
-  public static final class Builder {
-    private String prompt;
-    private String catalogPrompt;
-
-    private Builder() {}
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    public Builder catalogPrompt(String value) {
-      this.catalogPrompt = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsAttachPromptRequest build() {
-      return new SkillsAttachPromptRequest(Optional.ofNullable(prompt), Optional.ofNullable(catalogPrompt));
-    }
+  /**
+   * A SkillsAttachPromptRequest with no member set: every member is absent.
+   */
+  public SkillsAttachPromptRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsAttachPromptRequest value) {

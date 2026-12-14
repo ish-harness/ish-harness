@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphCreateRequest(Optional<String> entry, Optional<Long> maxSteps, Optional<Boolean> compensateOnFailure) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphCreateRequest with every member given, in declared order.
+   * @param entry The entry node id.
+   */
+  public WorkflowGraphCreateRequest(Optional<String> entry, Optional<Long> maxSteps, Optional<Boolean> compensateOnFailure) {
+    this.entry = entry;
+    this.maxSteps = maxSteps;
+    this.compensateOnFailure = compensateOnFailure;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().entry(entry.orElse(null)).maxSteps(maxSteps.orElse(null)).compensateOnFailure(compensateOnFailure.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String entry;
-    private Long maxSteps;
-    private Boolean compensateOnFailure;
-
-    private Builder() {}
-
-    /** The entry node id. */
-    public Builder entry(String value) {
-      this.entry = value;
-      return this;
-    }
-
-    public Builder maxSteps(Long value) {
-      this.maxSteps = value;
-      return this;
-    }
-
-    public Builder compensateOnFailure(Boolean value) {
-      this.compensateOnFailure = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphCreateRequest build() {
-      return new WorkflowGraphCreateRequest(Optional.ofNullable(entry), Optional.ofNullable(maxSteps), Optional.ofNullable(compensateOnFailure));
-    }
+  /**
+   * A WorkflowGraphCreateRequest with no member set: every member is absent.
+   */
+  public WorkflowGraphCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphCreateRequest value) {

@@ -7,62 +7,29 @@ import java.util.*;
 
 /** The details members of a ToolDispatch error: each is present when Rust sent it and it has its type. */
 public record ToolDispatchDetails(Optional<String> kind, Optional<String> reason, Optional<String> toolName, Optional<String> parameterName, Optional<Long> callCount, Optional<Long> limit) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolDispatchDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param reason The `reason` detail.
+   * @param toolName The `tool_name` detail.
+   * @param parameterName The `parameter_name` detail.
+   * @param callCount The `call_count` detail.
+   * @param limit The `limit` detail.
+   */
+  public ToolDispatchDetails(Optional<String> kind, Optional<String> reason, Optional<String> toolName, Optional<String> parameterName, Optional<Long> callCount, Optional<Long> limit) {
+    this.kind = kind;
+    this.reason = reason;
+    this.toolName = toolName;
+    this.parameterName = parameterName;
+    this.callCount = callCount;
+    this.limit = limit;
   }
 
-  /** Builds ToolDispatchDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String reason;
-    private String toolName;
-    private String parameterName;
-    private Long callCount;
-    private Long limit;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `reason` detail. */
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    /** The `tool_name` detail. */
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    /** The `parameter_name` detail. */
-    public Builder parameterName(String value) {
-      this.parameterName = value;
-      return this;
-    }
-
-    /** The `call_count` detail. */
-    public Builder callCount(Long value) {
-      this.callCount = value;
-      return this;
-    }
-
-    /** The `limit` detail. */
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolDispatchDetails build() {
-      return new ToolDispatchDetails(Optional.ofNullable(kind), Optional.ofNullable(reason), Optional.ofNullable(toolName), Optional.ofNullable(parameterName), Optional.ofNullable(callCount), Optional.ofNullable(limit));
-    }
+  /**
+   * A ToolDispatchDetails with no member set: every member is absent.
+   */
+  public ToolDispatchDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ToolDispatchDetails value) {

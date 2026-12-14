@@ -7,91 +7,28 @@ import java.util.*;
 
 /** One evaluation case the host defines: the input and the assertions Rust checks (eval.case, eval.suite). */
 public record EvalCase(Optional<String> input, Optional<String> id, Optional<List<String>> expectedTools, Optional<List<String>> forbiddenTools, Optional<String> expectedOutputContains, Optional<String> expectedRegex, Optional<Long> maxTurns, Optional<Long> maxTokens, Optional<Map<String, JsonNode>> expectedOutputSchema, Optional<List<String>> expectedToolSequence, Optional<List<Map<String, JsonNode>>> expectedToolCalls) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalCase with every member given, in declared order.
+   */
+  public EvalCase(Optional<String> input, Optional<String> id, Optional<List<String>> expectedTools, Optional<List<String>> forbiddenTools, Optional<String> expectedOutputContains, Optional<String> expectedRegex, Optional<Long> maxTurns, Optional<Long> maxTokens, Optional<Map<String, JsonNode>> expectedOutputSchema, Optional<List<String>> expectedToolSequence, Optional<List<Map<String, JsonNode>>> expectedToolCalls) {
+    this.input = input;
+    this.id = id;
+    this.expectedTools = expectedTools;
+    this.forbiddenTools = forbiddenTools;
+    this.expectedOutputContains = expectedOutputContains;
+    this.expectedRegex = expectedRegex;
+    this.maxTurns = maxTurns;
+    this.maxTokens = maxTokens;
+    this.expectedOutputSchema = expectedOutputSchema;
+    this.expectedToolSequence = expectedToolSequence;
+    this.expectedToolCalls = expectedToolCalls;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().input(input.orElse(null)).id(id.orElse(null)).expectedTools(expectedTools.orElse(null)).forbiddenTools(forbiddenTools.orElse(null)).expectedOutputContains(expectedOutputContains.orElse(null)).expectedRegex(expectedRegex.orElse(null)).maxTurns(maxTurns.orElse(null)).maxTokens(maxTokens.orElse(null)).expectedOutputSchema(expectedOutputSchema.orElse(null)).expectedToolSequence(expectedToolSequence.orElse(null)).expectedToolCalls(expectedToolCalls.orElse(null));
-  }
-
-  /** Builds a EvalCase: every member unset until given. */
-  public static final class Builder {
-    private String input;
-    private String id;
-    private List<String> expectedTools;
-    private List<String> forbiddenTools;
-    private String expectedOutputContains;
-    private String expectedRegex;
-    private Long maxTurns;
-    private Long maxTokens;
-    private Map<String, JsonNode> expectedOutputSchema;
-    private List<String> expectedToolSequence;
-    private List<Map<String, JsonNode>> expectedToolCalls;
-
-    private Builder() {}
-
-    public Builder input(String value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder expectedTools(List<String> value) {
-      this.expectedTools = value;
-      return this;
-    }
-
-    public Builder forbiddenTools(List<String> value) {
-      this.forbiddenTools = value;
-      return this;
-    }
-
-    public Builder expectedOutputContains(String value) {
-      this.expectedOutputContains = value;
-      return this;
-    }
-
-    public Builder expectedRegex(String value) {
-      this.expectedRegex = value;
-      return this;
-    }
-
-    public Builder maxTurns(Long value) {
-      this.maxTurns = value;
-      return this;
-    }
-
-    public Builder maxTokens(Long value) {
-      this.maxTokens = value;
-      return this;
-    }
-
-    public Builder expectedOutputSchema(Map<String, JsonNode> value) {
-      this.expectedOutputSchema = value;
-      return this;
-    }
-
-    public Builder expectedToolSequence(List<String> value) {
-      this.expectedToolSequence = value;
-      return this;
-    }
-
-    public Builder expectedToolCalls(List<Map<String, JsonNode>> value) {
-      this.expectedToolCalls = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalCase build() {
-      return new EvalCase(Optional.ofNullable(input), Optional.ofNullable(id), Optional.ofNullable(expectedTools), Optional.ofNullable(forbiddenTools), Optional.ofNullable(expectedOutputContains), Optional.ofNullable(expectedRegex), Optional.ofNullable(maxTurns), Optional.ofNullable(maxTokens), Optional.ofNullable(expectedOutputSchema), Optional.ofNullable(expectedToolSequence), Optional.ofNullable(expectedToolCalls));
-    }
+  /**
+   * A EvalCase with no member set: every member is absent.
+   */
+  public EvalCase() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalCase value) {

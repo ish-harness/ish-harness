@@ -8,38 +8,20 @@ import java.util.*;
 public record WorkflowRejectResponse(Boolean rejected, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("rejected");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowRejectResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public WorkflowRejectResponse(Boolean rejected, Map<String, JsonNode> extra) {
+    this.rejected = rejected;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().rejected(rejected).extra(extra);
-  }
-
-  /** Builds a WorkflowRejectResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean rejected;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder rejected(Boolean value) {
-      this.rejected = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowRejectResponse build() {
-      return new WorkflowRejectResponse(rejected, extra);
-    }
+  /**
+   * A WorkflowRejectResponse with only its required members; every optional member is absent.
+   */
+  public WorkflowRejectResponse(Boolean rejected) {
+    this(rejected, Map.of());
   }
 
   static JsonNode encode(WorkflowRejectResponse value) {

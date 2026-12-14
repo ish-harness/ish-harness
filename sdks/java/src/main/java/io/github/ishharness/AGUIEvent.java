@@ -17,7 +17,7 @@ public final class AGUIEvent implements AutoCloseable {
   private AGUIEvent(Client client, HandleCell handle, AGUIEventOptions options) {
     this.client = client;
     this.handle = handle;
-    this.options = Optional.ofNullable(options).orElseGet(() -> AGUIEventOptions.builder().build());
+    this.options = Optional.ofNullable(options).orElseGet(() -> new AGUIEventOptions());
   }
 
   /** A AGUIEvent over the client: it has no handle of its own, so `close` releases nothing. */
@@ -45,8 +45,8 @@ public final class AGUIEvent implements AutoCloseable {
   }
 
   public AguiEventValidateResponse validate(AguiEventValidateRequest request) {
-    AguiEventValidateRequest prepared = Optional.ofNullable(request).orElseGet(() -> AguiEventValidateRequest.builder().build()).toBuilder()
-        .eventType(request.eventType().or(() -> options.eventType().map(AguiEventValidateRequestEventType::new)).orElse(null)).data(request.data().or(() -> options.data()).orElse(null)).timestamp(request.timestamp().or(() -> options.timestamp()).orElse(null)).build();
+    AguiEventValidateRequest given = Optional.ofNullable(request).orElseGet(() -> new AguiEventValidateRequest());
+    AguiEventValidateRequest prepared = new AguiEventValidateRequest(request.eventType().or(() -> options.eventType().map(AguiEventValidateRequestEventType::new)), request.data().or(() -> options.data()), request.timestamp().or(() -> options.timestamp()));
     AguiEventValidateResponse response = client.call("agui.event.validate", Json.enc(prepared, AguiEventValidateRequest::encode), AguiEventValidateResponse::decode);
     return response;
   }
@@ -57,8 +57,8 @@ public final class AGUIEvent implements AutoCloseable {
   }
 
   public AguiEventSseResponse toSse(AguiEventSseRequest request) {
-    AguiEventSseRequest prepared = Optional.ofNullable(request).orElseGet(() -> AguiEventSseRequest.builder().build()).toBuilder()
-        .eventType(request.eventType().or(() -> options.eventType().map(AguiEventSseRequestEventType::new)).orElse(null)).data(request.data().or(() -> options.data()).orElse(null)).timestamp(request.timestamp().or(() -> options.timestamp()).orElse(null)).build();
+    AguiEventSseRequest given = Optional.ofNullable(request).orElseGet(() -> new AguiEventSseRequest());
+    AguiEventSseRequest prepared = new AguiEventSseRequest(request.eventType().or(() -> options.eventType().map(AguiEventSseRequestEventType::new)), request.data().or(() -> options.data()), request.timestamp().or(() -> options.timestamp()));
     AguiEventSseResponse response = client.call("agui.event.sse", Json.enc(prepared, AguiEventSseRequest::encode), AguiEventSseResponse::decode);
     return response;
   }

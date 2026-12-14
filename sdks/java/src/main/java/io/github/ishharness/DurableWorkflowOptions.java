@@ -6,25 +6,17 @@ import java.util.*;
 
 /** Values the constructor of `DurableWorkflow` carries and a request that leaves them unset gets. */
 public record DurableWorkflowOptions(Optional<String> workflowId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DurableWorkflowOptions with every member given, in declared order.
+   */
+  public DurableWorkflowOptions(Optional<String> workflowId) {
+    this.workflowId = workflowId;
   }
 
-  /** Builds DurableWorkflowOptions: every member unset until given. */
-  public static final class Builder {
-    private String workflowId;
-
-    private Builder() {}
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    /** The value. */
-    public DurableWorkflowOptions build() {
-      return new DurableWorkflowOptions(Optional.ofNullable(workflowId));
-    }
+  /**
+   * A DurableWorkflowOptions with no member set: every member is absent.
+   */
+  public DurableWorkflowOptions() {
+    this(Optional.empty());
   }
 }

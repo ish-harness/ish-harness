@@ -6,65 +6,28 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphRunResponse(WorkflowGraphRunResponseStatus status, JsonNode state, Long executedSteps, Optional<String> snapshotId, Optional<String> nodeId, Optional<WorkflowGraphRunResponseApproval> approval) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphRunResponse with every member given, in declared order.
+   * @param state Final (or paused) workflow state.
+   * @param snapshotId Present when status is pending_approval; pass it to workflow.approve or workflow.reject.
+   * @param nodeId Present when status is pending_approval: the node waiting for approval.
+   * @param approval Present when status is pending_approval: the approval request a host raises as-is (its approval-required error). reason is "Workflow step '&lt;node_id&gt;' requires manual approval." and action is the node as a tool call without arguments.
+   */
+  public WorkflowGraphRunResponse(WorkflowGraphRunResponseStatus status, JsonNode state, Long executedSteps, Optional<String> snapshotId, Optional<String> nodeId, Optional<WorkflowGraphRunResponseApproval> approval) {
+    this.status = status;
+    this.state = state;
+    this.executedSteps = executedSteps;
+    this.snapshotId = snapshotId;
+    this.nodeId = nodeId;
+    this.approval = approval;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status).state(state).executedSteps(executedSteps).snapshotId(snapshotId.orElse(null)).nodeId(nodeId.orElse(null)).approval(approval.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphRunResponse: every member unset until given. */
-  public static final class Builder {
-    private WorkflowGraphRunResponseStatus status;
-    private JsonNode state;
-    private Long executedSteps;
-    private String snapshotId;
-    private String nodeId;
-    private WorkflowGraphRunResponseApproval approval;
-
-    private Builder() {}
-
-    public Builder status(WorkflowGraphRunResponseStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    /** Final (or paused) workflow state. */
-    public Builder state(JsonNode value) {
-      this.state = value;
-      return this;
-    }
-
-    public Builder executedSteps(Long value) {
-      this.executedSteps = value;
-      return this;
-    }
-
-    /** Present when status is pending_approval; pass it to workflow.approve or workflow.reject. */
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    /** Present when status is pending_approval: the node waiting for approval. */
-    public Builder nodeId(String value) {
-      this.nodeId = value;
-      return this;
-    }
-
-    /** Present when status is pending_approval: the approval request a host raises as-is (its approval-required error). reason is "Workflow step '&lt;node_id&gt;' requires manual approval." and action is the node as a tool call without arguments. */
-    public Builder approval(WorkflowGraphRunResponseApproval value) {
-      this.approval = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphRunResponse build() {
-      return new WorkflowGraphRunResponse(status, state, executedSteps, Optional.ofNullable(snapshotId), Optional.ofNullable(nodeId), Optional.ofNullable(approval));
-    }
+  /**
+   * A WorkflowGraphRunResponse with only its required members; every optional member is absent.
+   * @param state Final (or paused) workflow state.
+   */
+  public WorkflowGraphRunResponse(WorkflowGraphRunResponseStatus status, JsonNode state, Long executedSteps) {
+    this(status, state, executedSteps, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphRunResponse value) {

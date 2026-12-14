@@ -6,57 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelDecideRequestQuestionsItem(Optional<ModelDecideRequestQuestionsItemType> type, Optional<String> name, Optional<String> instructions, Optional<List<String>> choices, Optional<List<String>> levels) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelDecideRequestQuestionsItem with every member given, in declared order.
+   * @param choices Required for type=choice.
+   * @param levels Required for type=score.
+   */
+  public ModelDecideRequestQuestionsItem(Optional<ModelDecideRequestQuestionsItemType> type, Optional<String> name, Optional<String> instructions, Optional<List<String>> choices, Optional<List<String>> levels) {
+    this.type = type;
+    this.name = name;
+    this.instructions = instructions;
+    this.choices = choices;
+    this.levels = levels;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().type(type.orElse(null)).name(name.orElse(null)).instructions(instructions.orElse(null)).choices(choices.orElse(null)).levels(levels.orElse(null));
-  }
-
-  /** Builds a ModelDecideRequestQuestionsItem: every member unset until given. */
-  public static final class Builder {
-    private ModelDecideRequestQuestionsItemType type;
-    private String name;
-    private String instructions;
-    private List<String> choices;
-    private List<String> levels;
-
-    private Builder() {}
-
-    public Builder type(ModelDecideRequestQuestionsItemType value) {
-      this.type = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder instructions(String value) {
-      this.instructions = value;
-      return this;
-    }
-
-    /** Required for type=choice. */
-    public Builder choices(List<String> value) {
-      this.choices = value;
-      return this;
-    }
-
-    /** Required for type=score. */
-    public Builder levels(List<String> value) {
-      this.levels = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelDecideRequestQuestionsItem build() {
-      return new ModelDecideRequestQuestionsItem(Optional.ofNullable(type), Optional.ofNullable(name), Optional.ofNullable(instructions), Optional.ofNullable(choices), Optional.ofNullable(levels));
-    }
+  /**
+   * A ModelDecideRequestQuestionsItem with no member set: every member is absent.
+   */
+  public ModelDecideRequestQuestionsItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ModelDecideRequestQuestionsItem value) {

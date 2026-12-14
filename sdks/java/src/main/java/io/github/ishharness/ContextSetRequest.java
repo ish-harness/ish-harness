@@ -6,67 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextSetRequest(Optional<String> handle, Optional<String> key, Optional<JsonNode> value, Optional<String> author, Optional<String> description, Optional<Double> timestamp, Optional<Long> expectedRev) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextSetRequest with every member given, in declared order.
+   */
+  public ContextSetRequest(Optional<String> handle, Optional<String> key, Optional<JsonNode> value, Optional<String> author, Optional<String> description, Optional<Double> timestamp, Optional<Long> expectedRev) {
+    this.handle = handle;
+    this.key = key;
+    this.value = value;
+    this.author = author;
+    this.description = description;
+    this.timestamp = timestamp;
+    this.expectedRev = expectedRev;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).value(value.orElse(null)).author(author.orElse(null)).description(description.orElse(null)).timestamp(timestamp.orElse(null)).expectedRev(expectedRev.orElse(null));
-  }
-
-  /** Builds a ContextSetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private JsonNode value;
-    private String author;
-    private String description;
-    private Double timestamp;
-    private Long expectedRev;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    public Builder author(String value) {
-      this.author = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    public Builder expectedRev(Long value) {
-      this.expectedRev = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextSetRequest build() {
-      return new ContextSetRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(value), Optional.ofNullable(author), Optional.ofNullable(description), Optional.ofNullable(timestamp), Optional.ofNullable(expectedRev));
-    }
+  /**
+   * A ContextSetRequest with no member set: every member is absent.
+   */
+  public ContextSetRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextSetRequest value) {

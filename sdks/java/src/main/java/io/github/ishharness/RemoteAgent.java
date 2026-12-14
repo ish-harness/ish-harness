@@ -17,7 +17,7 @@ public final class RemoteAgent implements AutoCloseable {
   private RemoteAgent(Client client, HandleCell handle, RemoteAgentOptions options) {
     this.client = client;
     this.handle = handle;
-    this.options = Optional.ofNullable(options).orElseGet(() -> RemoteAgentOptions.builder().build());
+    this.options = Optional.ofNullable(options).orElseGet(() -> new RemoteAgentOptions());
   }
 
   /** A RemoteAgent over the client: it has no handle of its own, so `close` releases nothing. */
@@ -45,8 +45,8 @@ public final class RemoteAgent implements AutoCloseable {
   }
 
   public RemoteAgentRunResponse run(RemoteAgentRunRequest request) {
-    RemoteAgentRunRequest prepared = Optional.ofNullable(request).orElseGet(() -> RemoteAgentRunRequest.builder().build()).toBuilder()
-        .url(request.url().or(() -> options.url()).orElse(null)).apiKey(request.apiKey().or(() -> options.apiKey()).orElse(null)).timeout(request.timeout().or(() -> options.timeout()).orElse(null)).build();
+    RemoteAgentRunRequest given = Optional.ofNullable(request).orElseGet(() -> new RemoteAgentRunRequest());
+    RemoteAgentRunRequest prepared = new RemoteAgentRunRequest(request.url().or(() -> options.url()), given.prompt(), request.apiKey().or(() -> options.apiKey()), request.timeout().or(() -> options.timeout()));
     RemoteAgentRunResponse response = client.call("remote_agent.run", Json.enc(prepared, RemoteAgentRunRequest::encode), RemoteAgentRunResponse::decode);
     return response;
   }

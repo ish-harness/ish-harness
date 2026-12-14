@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemorySearchRequest(Optional<String> handle, Optional<String> query, Optional<String> scope) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MemorySearchRequest with every member given, in declared order.
+   */
+  public MemorySearchRequest(Optional<String> handle, Optional<String> query, Optional<String> scope) {
+    this.handle = handle;
+    this.query = query;
+    this.scope = scope;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).query(query.orElse(null)).scope(scope.orElse(null));
-  }
-
-  /** Builds a MemorySearchRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String query;
-    private String scope;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder query(String value) {
-      this.query = value;
-      return this;
-    }
-
-    public Builder scope(String value) {
-      this.scope = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemorySearchRequest build() {
-      return new MemorySearchRequest(Optional.ofNullable(handle), Optional.ofNullable(query), Optional.ofNullable(scope));
-    }
+  /**
+   * A MemorySearchRequest with no member set: every member is absent.
+   */
+  public MemorySearchRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(MemorySearchRequest value) {

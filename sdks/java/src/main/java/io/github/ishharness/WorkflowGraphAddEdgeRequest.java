@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphAddEdgeRequest(Optional<String> handle, Optional<String> from, Optional<String> to) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphAddEdgeRequest with every member given, in declared order.
+   * @param handle workflow_graph handle of workflow.graph.create.
+   * @param from Source node id.
+   * @param to Target node id or END.
+   */
+  public WorkflowGraphAddEdgeRequest(Optional<String> handle, Optional<String> from, Optional<String> to) {
+    this.handle = handle;
+    this.from = from;
+    this.to = to;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).from(from.orElse(null)).to(to.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphAddEdgeRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String from;
-    private String to;
-
-    private Builder() {}
-
-    /** workflow_graph handle of workflow.graph.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Source node id. */
-    public Builder from(String value) {
-      this.from = value;
-      return this;
-    }
-
-    /** Target node id or END. */
-    public Builder to(String value) {
-      this.to = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphAddEdgeRequest build() {
-      return new WorkflowGraphAddEdgeRequest(Optional.ofNullable(handle), Optional.ofNullable(from), Optional.ofNullable(to));
-    }
+  /**
+   * A WorkflowGraphAddEdgeRequest with no member set: every member is absent.
+   */
+  public WorkflowGraphAddEdgeRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphAddEdgeRequest value) {

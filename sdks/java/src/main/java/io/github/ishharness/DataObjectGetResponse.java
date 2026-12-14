@@ -8,44 +8,21 @@ import java.util.*;
 public record DataObjectGetResponse(Optional<List<Long>> bytes, Optional<String> text, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("bytes", "text");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataObjectGetResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public DataObjectGetResponse(Optional<List<Long>> bytes, Optional<String> text, Map<String, JsonNode> extra) {
+    this.bytes = bytes;
+    this.text = text;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().bytes(bytes.orElse(null)).text(text.orElse(null)).extra(extra);
-  }
-
-  /** Builds a DataObjectGetResponse: every member unset until given. */
-  public static final class Builder {
-    private List<Long> bytes;
-    private String text;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder bytes(List<Long> value) {
-      this.bytes = value;
-      return this;
-    }
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataObjectGetResponse build() {
-      return new DataObjectGetResponse(Optional.ofNullable(bytes), Optional.ofNullable(text), extra);
-    }
+  /**
+   * A DataObjectGetResponse with no member set: every member is absent.
+   */
+  public DataObjectGetResponse() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(DataObjectGetResponse value) {

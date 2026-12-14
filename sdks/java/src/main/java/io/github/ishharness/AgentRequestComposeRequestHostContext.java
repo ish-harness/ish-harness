@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentRequestComposeRequestHostContext(Optional<String> handle, Optional<String> storageDir) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRequestComposeRequestHostContext with every member given, in declared order.
+   */
+  public AgentRequestComposeRequestHostContext(Optional<String> handle, Optional<String> storageDir) {
+    this.handle = handle;
+    this.storageDir = storageDir;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).storageDir(storageDir.orElse(null));
-  }
-
-  /** Builds a AgentRequestComposeRequestHostContext: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String storageDir;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder storageDir(String value) {
-      this.storageDir = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRequestComposeRequestHostContext build() {
-      return new AgentRequestComposeRequestHostContext(Optional.ofNullable(handle), Optional.ofNullable(storageDir));
-    }
+  /**
+   * A AgentRequestComposeRequestHostContext with no member set: every member is absent.
+   */
+  public AgentRequestComposeRequestHostContext() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentRequestComposeRequestHostContext value) {

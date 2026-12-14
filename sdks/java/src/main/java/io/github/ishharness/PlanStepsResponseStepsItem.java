@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PlanStepsResponseStepsItem(String id, String title, PlanStepsResponseStepsItemStatus status, Optional<String> notes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PlanStepsResponseStepsItem with every member given, in declared order.
+   */
+  public PlanStepsResponseStepsItem(String id, String title, PlanStepsResponseStepsItemStatus status, Optional<String> notes) {
+    this.id = id;
+    this.title = title;
+    this.status = status;
+    this.notes = notes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id).title(title).status(status).notes(notes.orElse(null));
-  }
-
-  /** Builds a PlanStepsResponseStepsItem: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private String title;
-    private PlanStepsResponseStepsItemStatus status;
-    private String notes;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder title(String value) {
-      this.title = value;
-      return this;
-    }
-
-    public Builder status(PlanStepsResponseStepsItemStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder notes(String value) {
-      this.notes = value;
-      return this;
-    }
-
-    /** The value. */
-    public PlanStepsResponseStepsItem build() {
-      return new PlanStepsResponseStepsItem(id, title, status, Optional.ofNullable(notes));
-    }
+  /**
+   * A PlanStepsResponseStepsItem with only its required members; every optional member is absent.
+   */
+  public PlanStepsResponseStepsItem(String id, String title, PlanStepsResponseStepsItemStatus status) {
+    this(id, title, status, Optional.empty());
   }
 
   static JsonNode encode(PlanStepsResponseStepsItem value) {

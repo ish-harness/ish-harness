@@ -8,98 +8,30 @@ import java.util.*;
 public record ApprovalResumeSettleRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> claimToken, Optional<ApprovalResumeSettleRequestOutcome> outcome, Optional<List<JsonNode>> history, Optional<Map<String, JsonNode>> action, Optional<String> previousSnapshotId, Optional<String> nextSnapshotId, Optional<String> traceId, Optional<Map<String, JsonNode>> sourceData, Optional<Map<String, JsonNode>> inheritedSourceData, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "snapshot_id", "claim_token", "outcome", "history", "action", "previous_snapshot_id", "next_snapshot_id", "trace_id", "source_data", "inherited_source_data");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSettleRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ApprovalResumeSettleRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> claimToken, Optional<ApprovalResumeSettleRequestOutcome> outcome, Optional<List<JsonNode>> history, Optional<Map<String, JsonNode>> action, Optional<String> previousSnapshotId, Optional<String> nextSnapshotId, Optional<String> traceId, Optional<Map<String, JsonNode>> sourceData, Optional<Map<String, JsonNode>> inheritedSourceData, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.claimToken = claimToken;
+    this.outcome = outcome;
+    this.history = history;
+    this.action = action;
+    this.previousSnapshotId = previousSnapshotId;
+    this.nextSnapshotId = nextSnapshotId;
+    this.traceId = traceId;
+    this.sourceData = sourceData;
+    this.inheritedSourceData = inheritedSourceData;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).claimToken(claimToken.orElse(null)).outcome(outcome.orElse(null)).history(history.orElse(null)).action(action.orElse(null)).previousSnapshotId(previousSnapshotId.orElse(null)).nextSnapshotId(nextSnapshotId.orElse(null)).traceId(traceId.orElse(null)).sourceData(sourceData.orElse(null)).inheritedSourceData(inheritedSourceData.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ApprovalResumeSettleRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private String claimToken;
-    private ApprovalResumeSettleRequestOutcome outcome;
-    private List<JsonNode> history;
-    private Map<String, JsonNode> action;
-    private String previousSnapshotId;
-    private String nextSnapshotId;
-    private String traceId;
-    private Map<String, JsonNode> sourceData;
-    private Map<String, JsonNode> inheritedSourceData;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    public Builder outcome(ApprovalResumeSettleRequestOutcome value) {
-      this.outcome = value;
-      return this;
-    }
-
-    public Builder history(List<JsonNode> value) {
-      this.history = value;
-      return this;
-    }
-
-    public Builder action(Map<String, JsonNode> value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder previousSnapshotId(String value) {
-      this.previousSnapshotId = value;
-      return this;
-    }
-
-    public Builder nextSnapshotId(String value) {
-      this.nextSnapshotId = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder sourceData(Map<String, JsonNode> value) {
-      this.sourceData = value;
-      return this;
-    }
-
-    public Builder inheritedSourceData(Map<String, JsonNode> value) {
-      this.inheritedSourceData = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSettleRequest build() {
-      return new ApprovalResumeSettleRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(claimToken), Optional.ofNullable(outcome), Optional.ofNullable(history), Optional.ofNullable(action), Optional.ofNullable(previousSnapshotId), Optional.ofNullable(nextSnapshotId), Optional.ofNullable(traceId), Optional.ofNullable(sourceData), Optional.ofNullable(inheritedSourceData), extra);
-    }
+  /**
+   * A ApprovalResumeSettleRequest with no member set: every member is absent.
+   */
+  public ApprovalResumeSettleRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ApprovalResumeSettleRequest value) {

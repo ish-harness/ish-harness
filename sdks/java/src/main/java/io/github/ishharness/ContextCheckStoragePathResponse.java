@@ -8,39 +8,22 @@ import java.util.*;
 public record ContextCheckStoragePathResponse(String path, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("path");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextCheckStoragePathResponse with every member given, in declared order.
+   * @param path Canonicalized absolute path inside storage_dir
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ContextCheckStoragePathResponse(String path, Map<String, JsonNode> extra) {
+    this.path = path;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().path(path).extra(extra);
-  }
-
-  /** Builds a ContextCheckStoragePathResponse: every member unset until given. */
-  public static final class Builder {
-    private String path;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** Canonicalized absolute path inside storage_dir */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextCheckStoragePathResponse build() {
-      return new ContextCheckStoragePathResponse(path, extra);
-    }
+  /**
+   * A ContextCheckStoragePathResponse with only its required members; every optional member is absent.
+   * @param path Canonicalized absolute path inside storage_dir
+   */
+  public ContextCheckStoragePathResponse(String path) {
+    this(path, Map.of());
   }
 
   static JsonNode encode(ContextCheckStoragePathResponse value) {

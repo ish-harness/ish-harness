@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataBlobPurgeResponse(Boolean purged) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().purged(purged);
-  }
-
-  /** Builds a DataBlobPurgeResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean purged;
-
-    private Builder() {}
-
-    public Builder purged(Boolean value) {
-      this.purged = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobPurgeResponse build() {
-      return new DataBlobPurgeResponse(purged);
-    }
+  /**
+   * A DataBlobPurgeResponse with every member given, in declared order.
+   */
+  public DataBlobPurgeResponse(Boolean purged) {
+    this.purged = purged;
   }
 
   static JsonNode encode(DataBlobPurgeResponse value) {

@@ -6,50 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextReadLinesRequest(Optional<String> handle, Optional<String> key, Optional<Long> startLine, Optional<Long> endLine) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextReadLinesRequest with every member given, in declared order.
+   * @param endLine default: start_line
+   */
+  public ContextReadLinesRequest(Optional<String> handle, Optional<String> key, Optional<Long> startLine, Optional<Long> endLine) {
+    this.handle = handle;
+    this.key = key;
+    this.startLine = startLine;
+    this.endLine = endLine;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).startLine(startLine.orElse(null)).endLine(endLine.orElse(null));
-  }
-
-  /** Builds a ContextReadLinesRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private Long startLine;
-    private Long endLine;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder startLine(Long value) {
-      this.startLine = value;
-      return this;
-    }
-
-    /** default: start_line */
-    public Builder endLine(Long value) {
-      this.endLine = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextReadLinesRequest build() {
-      return new ContextReadLinesRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(startLine), Optional.ofNullable(endLine));
-    }
+  /**
+   * A ContextReadLinesRequest with no member set: every member is absent.
+   */
+  public ContextReadLinesRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextReadLinesRequest value) {

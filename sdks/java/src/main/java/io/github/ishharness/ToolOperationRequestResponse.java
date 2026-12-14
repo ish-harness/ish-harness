@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolOperationRequestResponse(String operation, Map<String, JsonNode> payload) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().operation(operation).payload(payload);
-  }
-
-  /** Builds a ToolOperationRequestResponse: every member unset until given. */
-  public static final class Builder {
-    private String operation;
-    private Map<String, JsonNode> payload;
-
-    private Builder() {}
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder payload(Map<String, JsonNode> value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolOperationRequestResponse build() {
-      return new ToolOperationRequestResponse(operation, payload);
-    }
+  /**
+   * A ToolOperationRequestResponse with every member given, in declared order.
+   */
+  public ToolOperationRequestResponse(String operation, Map<String, JsonNode> payload) {
+    this.operation = operation;
+    this.payload = payload;
   }
 
   static JsonNode encode(ToolOperationRequestResponse value) {

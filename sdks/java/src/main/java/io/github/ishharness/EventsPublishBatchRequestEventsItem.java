@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsPublishBatchRequestEventsItem(Optional<String> topic, Optional<JsonNode> payload, Optional<String> payloadText) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsPublishBatchRequestEventsItem with every member given, in declared order.
+   * @param payloadText Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
+   */
+  public EventsPublishBatchRequestEventsItem(Optional<String> topic, Optional<JsonNode> payload, Optional<String> payloadText) {
+    this.topic = topic;
+    this.payload = payload;
+    this.payloadText = payloadText;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().topic(topic.orElse(null)).payload(payload.orElse(null)).payloadText(payloadText.orElse(null));
-  }
-
-  /** Builds a EventsPublishBatchRequestEventsItem: every member unset until given. */
-  public static final class Builder {
-    private String topic;
-    private JsonNode payload;
-    private String payloadText;
-
-    private Builder() {}
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload */
-    public Builder payloadText(String value) {
-      this.payloadText = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsPublishBatchRequestEventsItem build() {
-      return new EventsPublishBatchRequestEventsItem(Optional.ofNullable(topic), Optional.ofNullable(payload), Optional.ofNullable(payloadText));
-    }
+  /**
+   * A EventsPublishBatchRequestEventsItem with no member set: every member is absent.
+   */
+  public EventsPublishBatchRequestEventsItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsPublishBatchRequestEventsItem value) {

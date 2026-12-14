@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceStepSaveResponse(String snapshotId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().snapshotId(snapshotId);
-  }
-
-  /** Builds a PersistenceStepSaveResponse: every member unset until given. */
-  public static final class Builder {
-    private String snapshotId;
-
-    private Builder() {}
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceStepSaveResponse build() {
-      return new PersistenceStepSaveResponse(snapshotId);
-    }
+  /**
+   * A PersistenceStepSaveResponse with every member given, in declared order.
+   */
+  public PersistenceStepSaveResponse(String snapshotId) {
+    this.snapshotId = snapshotId;
   }
 
   static JsonNode encode(PersistenceStepSaveResponse value) {

@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record Bm25TokenizeRequest(Optional<String> text, Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A Bm25TokenizeRequest with every member given, in declared order.
+   * @param text Text normalized using the shared BM25 tokenizer.
+   * @param handle Sent by SDKs (e.g. Go conformance) but ignored; tokenization is stateless.
+   */
+  public Bm25TokenizeRequest(Optional<String> text, Optional<String> handle) {
+    this.text = text;
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().text(text.orElse(null)).handle(handle.orElse(null));
-  }
-
-  /** Builds a Bm25TokenizeRequest: every member unset until given. */
-  public static final class Builder {
-    private String text;
-    private String handle;
-
-    private Builder() {}
-
-    /** Text normalized using the shared BM25 tokenizer. */
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** Sent by SDKs (e.g. Go conformance) but ignored; tokenization is stateless. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public Bm25TokenizeRequest build() {
-      return new Bm25TokenizeRequest(Optional.ofNullable(text), Optional.ofNullable(handle));
-    }
+  /**
+   * A Bm25TokenizeRequest with no member set: every member is absent.
+   */
+  public Bm25TokenizeRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(Bm25TokenizeRequest value) {

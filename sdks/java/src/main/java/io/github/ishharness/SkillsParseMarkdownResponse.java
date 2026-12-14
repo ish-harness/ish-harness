@@ -6,38 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsParseMarkdownResponse(Map<String, JsonNode> frontmatter, String body) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().frontmatter(frontmatter).body(body);
-  }
-
-  /** Builds a SkillsParseMarkdownResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> frontmatter;
-    private String body;
-
-    private Builder() {}
-
-    /** Parsed YAML-like frontmatter (free-form). */
-    public Builder frontmatter(Map<String, JsonNode> value) {
-      this.frontmatter = value;
-      return this;
-    }
-
-    public Builder body(String value) {
-      this.body = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsParseMarkdownResponse build() {
-      return new SkillsParseMarkdownResponse(frontmatter, body);
-    }
+  /**
+   * A SkillsParseMarkdownResponse with every member given, in declared order.
+   * @param frontmatter Parsed YAML-like frontmatter (free-form).
+   */
+  public SkillsParseMarkdownResponse(Map<String, JsonNode> frontmatter, String body) {
+    this.frontmatter = frontmatter;
+    this.body = body;
   }
 
   static JsonNode encode(SkillsParseMarkdownResponse value) {

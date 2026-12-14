@@ -8,50 +8,22 @@ import java.util.*;
 public record EvalRunPrepareResponseAssignmentsItem(String assignmentId, Long index, Map<String, JsonNode> case_, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("assignment_id", "index", "case");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunPrepareResponseAssignmentsItem with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalRunPrepareResponseAssignmentsItem(String assignmentId, Long index, Map<String, JsonNode> case_, Map<String, JsonNode> extra) {
+    this.assignmentId = assignmentId;
+    this.index = index;
+    this.case_ = case_;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().assignmentId(assignmentId).index(index).case_(case_).extra(extra);
-  }
-
-  /** Builds a EvalRunPrepareResponseAssignmentsItem: every member unset until given. */
-  public static final class Builder {
-    private String assignmentId;
-    private Long index;
-    private Map<String, JsonNode> case_;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder assignmentId(String value) {
-      this.assignmentId = value;
-      return this;
-    }
-
-    public Builder index(Long value) {
-      this.index = value;
-      return this;
-    }
-
-    public Builder case_(Map<String, JsonNode> value) {
-      this.case_ = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunPrepareResponseAssignmentsItem build() {
-      return new EvalRunPrepareResponseAssignmentsItem(assignmentId, index, case_, extra);
-    }
+  /**
+   * A EvalRunPrepareResponseAssignmentsItem with only its required members; every optional member is absent.
+   */
+  public EvalRunPrepareResponseAssignmentsItem(String assignmentId, Long index, Map<String, JsonNode> case_) {
+    this(assignmentId, index, case_, Map.of());
   }
 
   static JsonNode encode(EvalRunPrepareResponseAssignmentsItem value) {

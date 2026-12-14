@@ -8,38 +8,20 @@ import java.util.*;
 public record DataObjectLenResponse(Long count, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("count");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataObjectLenResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public DataObjectLenResponse(Long count, Map<String, JsonNode> extra) {
+    this.count = count;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().count(count).extra(extra);
-  }
-
-  /** Builds a DataObjectLenResponse: every member unset until given. */
-  public static final class Builder {
-    private Long count;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder count(Long value) {
-      this.count = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataObjectLenResponse build() {
-      return new DataObjectLenResponse(count, extra);
-    }
+  /**
+   * A DataObjectLenResponse with only its required members; every optional member is absent.
+   */
+  public DataObjectLenResponse(Long count) {
+    this(count, Map.of());
   }
 
   static JsonNode encode(DataObjectLenResponse value) {

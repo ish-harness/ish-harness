@@ -6,82 +6,29 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerDispatchRequest(Optional<Long> catalogPageSize, Optional<JsonNode> request, Optional<String> serverName, Optional<String> serverVersion, Optional<List<Map<String, JsonNode>>> tools, Optional<List<Map<String, JsonNode>>> resources, Optional<List<Map<String, JsonNode>>> resourceTemplates, Optional<List<Map<String, JsonNode>>> prompts, Optional<String> instructions) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerDispatchRequest with every member given, in declared order.
+   * @param catalogPageSize Items per catalog list page; omitted/null keeps the Rust default (100).
+   * @param request JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error response.
+   * @param resourceTemplates Static MCP resource templates with uriTemplate, name, and optional description and mimeType.
+   */
+  public McpServerDispatchRequest(Optional<Long> catalogPageSize, Optional<JsonNode> request, Optional<String> serverName, Optional<String> serverVersion, Optional<List<Map<String, JsonNode>>> tools, Optional<List<Map<String, JsonNode>>> resources, Optional<List<Map<String, JsonNode>>> resourceTemplates, Optional<List<Map<String, JsonNode>>> prompts, Optional<String> instructions) {
+    this.catalogPageSize = catalogPageSize;
+    this.request = request;
+    this.serverName = serverName;
+    this.serverVersion = serverVersion;
+    this.tools = tools;
+    this.resources = resources;
+    this.resourceTemplates = resourceTemplates;
+    this.prompts = prompts;
+    this.instructions = instructions;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().catalogPageSize(catalogPageSize.orElse(null)).request(request.orElse(null)).serverName(serverName.orElse(null)).serverVersion(serverVersion.orElse(null)).tools(tools.orElse(null)).resources(resources.orElse(null)).resourceTemplates(resourceTemplates.orElse(null)).prompts(prompts.orElse(null)).instructions(instructions.orElse(null));
-  }
-
-  /** Builds a McpServerDispatchRequest: every member unset until given. */
-  public static final class Builder {
-    private Long catalogPageSize;
-    private JsonNode request;
-    private String serverName;
-    private String serverVersion;
-    private List<Map<String, JsonNode>> tools;
-    private List<Map<String, JsonNode>> resources;
-    private List<Map<String, JsonNode>> resourceTemplates;
-    private List<Map<String, JsonNode>> prompts;
-    private String instructions;
-
-    private Builder() {}
-
-    /** Items per catalog list page; omitted/null keeps the Rust default (100). */
-    public Builder catalogPageSize(Long value) {
-      this.catalogPageSize = value;
-      return this;
-    }
-
-    /** JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error response. */
-    public Builder request(JsonNode value) {
-      this.request = value;
-      return this;
-    }
-
-    public Builder serverName(String value) {
-      this.serverName = value;
-      return this;
-    }
-
-    public Builder serverVersion(String value) {
-      this.serverVersion = value;
-      return this;
-    }
-
-    public Builder tools(List<Map<String, JsonNode>> value) {
-      this.tools = value;
-      return this;
-    }
-
-    public Builder resources(List<Map<String, JsonNode>> value) {
-      this.resources = value;
-      return this;
-    }
-
-    /** Static MCP resource templates with uriTemplate, name, and optional description and mimeType. */
-    public Builder resourceTemplates(List<Map<String, JsonNode>> value) {
-      this.resourceTemplates = value;
-      return this;
-    }
-
-    public Builder prompts(List<Map<String, JsonNode>> value) {
-      this.prompts = value;
-      return this;
-    }
-
-    public Builder instructions(String value) {
-      this.instructions = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerDispatchRequest build() {
-      return new McpServerDispatchRequest(Optional.ofNullable(catalogPageSize), Optional.ofNullable(request), Optional.ofNullable(serverName), Optional.ofNullable(serverVersion), Optional.ofNullable(tools), Optional.ofNullable(resources), Optional.ofNullable(resourceTemplates), Optional.ofNullable(prompts), Optional.ofNullable(instructions));
-    }
+  /**
+   * A McpServerDispatchRequest with no member set: every member is absent.
+   */
+  public McpServerDispatchRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpServerDispatchRequest value) {

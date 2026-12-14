@@ -6,53 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersPublishRequest(Optional<String> handle, Optional<Long> workerId, Optional<String> key, Optional<JsonNode> value) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerRegistersPublishRequest with every member given, in declared order.
+   * @param handle runner_registers handle of runner.registers.create.
+   * @param workerId The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+   * @param key The source register key (a tool name).
+   * @param value The published value; absent is null.
+   */
+  public RunnerRegistersPublishRequest(Optional<String> handle, Optional<Long> workerId, Optional<String> key, Optional<JsonNode> value) {
+    this.handle = handle;
+    this.workerId = workerId;
+    this.key = key;
+    this.value = value;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).workerId(workerId.orElse(null)).key(key.orElse(null)).value(value.orElse(null));
-  }
-
-  /** Builds a RunnerRegistersPublishRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long workerId;
-    private String key;
-    private JsonNode value;
-
-    private Builder() {}
-
-    /** runner_registers handle of runner.registers.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's. */
-    public Builder workerId(Long value) {
-      this.workerId = value;
-      return this;
-    }
-
-    /** The source register key (a tool name). */
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** The published value; absent is null. */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersPublishRequest build() {
-      return new RunnerRegistersPublishRequest(Optional.ofNullable(handle), Optional.ofNullable(workerId), Optional.ofNullable(key), Optional.ofNullable(value));
-    }
+  /**
+   * A RunnerRegistersPublishRequest with no member set: every member is absent.
+   */
+  public RunnerRegistersPublishRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerRegistersPublishRequest value) {

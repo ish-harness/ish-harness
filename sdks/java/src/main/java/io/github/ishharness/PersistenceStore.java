@@ -61,8 +61,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceAwaitDurableAckResponse awaitDurableAck(PersistenceAwaitDurableAckRequest request) {
-    PersistenceAwaitDurableAckRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceAwaitDurableAckRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceAwaitDurableAckRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceAwaitDurableAckRequest());
+    PersistenceAwaitDurableAckRequest prepared = new PersistenceAwaitDurableAckRequest(Optional.ofNullable(handle.id()), given.seq(), given.timeoutMs());
     PersistenceAwaitDurableAckResponse response = client.call("persistence.await_durable_ack", Json.enc(prepared, PersistenceAwaitDurableAckRequest::encode), PersistenceAwaitDurableAckResponse::decode);
     return response;
   }
@@ -73,8 +73,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceFlushResponse flush(PersistenceFlushRequest request) {
-    PersistenceFlushRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceFlushRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceFlushRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceFlushRequest());
+    PersistenceFlushRequest prepared = new PersistenceFlushRequest(Optional.ofNullable(handle.id()));
     PersistenceFlushResponse response = client.call("persistence.flush", Json.enc(prepared, PersistenceFlushRequest::encode), PersistenceFlushResponse::decode);
     return response;
   }
@@ -85,8 +85,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceRingBufferStatsResponse getRingBufferStats(PersistenceRingBufferStatsRequest request) {
-    PersistenceRingBufferStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceRingBufferStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceRingBufferStatsRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceRingBufferStatsRequest());
+    PersistenceRingBufferStatsRequest prepared = new PersistenceRingBufferStatsRequest(Optional.ofNullable(handle.id()));
     PersistenceRingBufferStatsResponse response = client.call("persistence.ring_buffer_stats", Json.enc(prepared, PersistenceRingBufferStatsRequest::encode), PersistenceRingBufferStatsResponse::decode);
     return response;
   }
@@ -97,8 +97,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void startTrace(PersistenceTraceStartRequest request) {
-    PersistenceTraceStartRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTraceStartRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceTraceStartRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceTraceStartRequest());
+    PersistenceTraceStartRequest prepared = new PersistenceTraceStartRequest(Optional.ofNullable(handle.id()), given.traceId(), given.agentName(), given.inputPrompt(), given.startTime());
     client.call("persistence.trace.start", Json.enc(prepared, PersistenceTraceStartRequest::encode), PersistenceTraceStartResponse::decode);
   }
 
@@ -111,8 +111,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void finishTrace(PersistenceTraceFinishRequest request) {
-    PersistenceTraceFinishRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTraceFinishRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceTraceFinishRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceTraceFinishRequest());
+    PersistenceTraceFinishRequest prepared = new PersistenceTraceFinishRequest(Optional.ofNullable(handle.id()), given.traceId(), given.endTime(), given.status());
     client.call("persistence.trace.finish", Json.enc(prepared, PersistenceTraceFinishRequest::encode), PersistenceTraceFinishResponse::decode);
   }
 
@@ -125,8 +125,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceTraceListResponse listTraces(PersistenceTraceListRequest request) {
-    PersistenceTraceListRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTraceListRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceTraceListRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceTraceListRequest());
+    PersistenceTraceListRequest prepared = new PersistenceTraceListRequest(Optional.ofNullable(handle.id()), given.limit());
     PersistenceTraceListResponse response = client.call("persistence.trace.list", Json.enc(prepared, PersistenceTraceListRequest::encode), PersistenceTraceListResponse::decode);
     return response;
   }
@@ -137,8 +137,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void logSpan(PersistenceSpanLogRequest request) {
-    PersistenceSpanLogRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSpanLogRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSpanLogRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSpanLogRequest());
+    PersistenceSpanLogRequest prepared = new PersistenceSpanLogRequest(Optional.ofNullable(handle.id()), given.spanId(), given.traceId(), given.name(), given.entityType(), given.parentSpanId(), given.output(), given.durationMs(), given.outputText());
     client.call("persistence.span.log", Json.enc(prepared, PersistenceSpanLogRequest::encode), PersistenceSpanLogResponse::decode);
   }
 
@@ -151,8 +151,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSpanListResponse listSpans(PersistenceSpanListRequest request) {
-    PersistenceSpanListRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSpanListRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSpanListRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSpanListRequest());
+    PersistenceSpanListRequest prepared = new PersistenceSpanListRequest(Optional.ofNullable(handle.id()), given.traceId());
     PersistenceSpanListResponse response = client.call("persistence.span.list", Json.enc(prepared, PersistenceSpanListRequest::encode), PersistenceSpanListResponse::decode);
     return response;
   }
@@ -163,8 +163,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void saveSessionMessage(PersistenceSessionSaveMessageRequest request) {
-    PersistenceSessionSaveMessageRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSessionSaveMessageRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSessionSaveMessageRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSessionSaveMessageRequest());
+    PersistenceSessionSaveMessageRequest prepared = new PersistenceSessionSaveMessageRequest(Optional.ofNullable(handle.id()), given.sessionId(), given.role(), given.content(), given.toolCalls(), given.toolCallId(), given.name(), given.createdAt(), given.toolCallsText());
     client.call("persistence.session.save_message", Json.enc(prepared, PersistenceSessionSaveMessageRequest::encode), PersistenceSessionSaveMessageResponse::decode);
   }
 
@@ -177,8 +177,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSessionGetMessagesResponse getSessionMessages(PersistenceSessionGetMessagesRequest request) {
-    PersistenceSessionGetMessagesRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSessionGetMessagesRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSessionGetMessagesRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSessionGetMessagesRequest());
+    PersistenceSessionGetMessagesRequest prepared = new PersistenceSessionGetMessagesRequest(Optional.ofNullable(handle.id()), given.sessionId());
     PersistenceSessionGetMessagesResponse response = client.call("persistence.session.get_messages", Json.enc(prepared, PersistenceSessionGetMessagesRequest::encode), PersistenceSessionGetMessagesResponse::decode);
     return response;
   }
@@ -189,8 +189,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceStepSaveResponse saveStep(PersistenceStepSaveRequest request) {
-    PersistenceStepSaveRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceStepSaveRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceStepSaveRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceStepSaveRequest());
+    PersistenceStepSaveRequest prepared = new PersistenceStepSaveRequest(Optional.ofNullable(handle.id()), given.snapshotId(), given.workflowId(), given.stepName(), given.stepKey(), given.status(), given.input(), given.output(), given.error(), given.durationMs(), given.createdAt());
     PersistenceStepSaveResponse response = client.call("persistence.step.save", Json.enc(prepared, PersistenceStepSaveRequest::encode), PersistenceStepSaveResponse::decode);
     return response;
   }
@@ -201,8 +201,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceStepGetResponse getStep(PersistenceStepGetRequest request) {
-    PersistenceStepGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceStepGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceStepGetRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceStepGetRequest());
+    PersistenceStepGetRequest prepared = new PersistenceStepGetRequest(Optional.ofNullable(handle.id()), given.snapshotId());
     PersistenceStepGetResponse response = client.call("persistence.step.get", Json.enc(prepared, PersistenceStepGetRequest::encode), PersistenceStepGetResponse::decode);
     return response;
   }
@@ -213,8 +213,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceWorkflowStepsResponse getWorkflowSteps(PersistenceWorkflowStepsRequest request) {
-    PersistenceWorkflowStepsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceWorkflowStepsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceWorkflowStepsRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceWorkflowStepsRequest());
+    PersistenceWorkflowStepsRequest prepared = new PersistenceWorkflowStepsRequest(Optional.ofNullable(handle.id()), given.workflowId());
     PersistenceWorkflowStepsResponse response = client.call("persistence.workflow.steps", Json.enc(prepared, PersistenceWorkflowStepsRequest::encode), PersistenceWorkflowStepsResponse::decode);
     return response;
   }
@@ -225,8 +225,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceWorkflowListResponse listWorkflows(PersistenceWorkflowListRequest request) {
-    PersistenceWorkflowListRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceWorkflowListRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceWorkflowListRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceWorkflowListRequest());
+    PersistenceWorkflowListRequest prepared = new PersistenceWorkflowListRequest(Optional.ofNullable(handle.id()), given.limit());
     PersistenceWorkflowListResponse response = client.call("persistence.workflow.list", Json.enc(prepared, PersistenceWorkflowListRequest::encode), PersistenceWorkflowListResponse::decode);
     return response;
   }
@@ -237,8 +237,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceIntentSaveResponse saveIntent(PersistenceIntentSaveRequest request) {
-    PersistenceIntentSaveRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceIntentSaveRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceIntentSaveRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceIntentSaveRequest());
+    PersistenceIntentSaveRequest prepared = new PersistenceIntentSaveRequest(Optional.ofNullable(handle.id()), given.intent());
     PersistenceIntentSaveResponse response = client.call("persistence.intent.save", Json.enc(prepared, PersistenceIntentSaveRequest::encode), PersistenceIntentSaveResponse::decode);
     return response;
   }
@@ -249,8 +249,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceIntentClaimIrreversibleResponse claimIrreversibleIntent(PersistenceIntentClaimIrreversibleRequest request) {
-    PersistenceIntentClaimIrreversibleRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceIntentClaimIrreversibleRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceIntentClaimIrreversibleRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceIntentClaimIrreversibleRequest());
+    PersistenceIntentClaimIrreversibleRequest prepared = new PersistenceIntentClaimIrreversibleRequest(Optional.ofNullable(handle.id()), given.intent());
     PersistenceIntentClaimIrreversibleResponse response = client.call("persistence.intent.claim_irreversible", Json.enc(prepared, PersistenceIntentClaimIrreversibleRequest::encode), PersistenceIntentClaimIrreversibleResponse::decode);
     return response;
   }
@@ -261,8 +261,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceIntentGetResponse getIntent(PersistenceIntentGetRequest request) {
-    PersistenceIntentGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceIntentGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceIntentGetRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceIntentGetRequest());
+    PersistenceIntentGetRequest prepared = new PersistenceIntentGetRequest(Optional.ofNullable(handle.id()), given.intentId());
     PersistenceIntentGetResponse response = client.call("persistence.intent.get", Json.enc(prepared, PersistenceIntentGetRequest::encode), PersistenceIntentGetResponse::decode);
     return response;
   }
@@ -273,8 +273,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceIntentGetByKeyResponse getIntentByIdempotencyKey(PersistenceIntentGetByKeyRequest request) {
-    PersistenceIntentGetByKeyRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceIntentGetByKeyRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceIntentGetByKeyRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceIntentGetByKeyRequest());
+    PersistenceIntentGetByKeyRequest prepared = new PersistenceIntentGetByKeyRequest(Optional.ofNullable(handle.id()), given.idempotencyKey());
     PersistenceIntentGetByKeyResponse response = client.call("persistence.intent.get_by_key", Json.enc(prepared, PersistenceIntentGetByKeyRequest::encode), PersistenceIntentGetByKeyResponse::decode);
     return response;
   }
@@ -285,8 +285,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceIntentUpdateResponse updateIntentStatus(PersistenceIntentUpdateRequest request) {
-    PersistenceIntentUpdateRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceIntentUpdateRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceIntentUpdateRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceIntentUpdateRequest());
+    PersistenceIntentUpdateRequest prepared = new PersistenceIntentUpdateRequest(Optional.ofNullable(handle.id()), given.intentId(), given.status(), given.resultJson(), given.result(), given.error());
     PersistenceIntentUpdateResponse response = client.call("persistence.intent.update", Json.enc(prepared, PersistenceIntentUpdateRequest::encode), PersistenceIntentUpdateResponse::decode);
     return response;
   }
@@ -297,8 +297,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void saveSnapshot(PersistenceSnapshotSaveRequest request) {
-    PersistenceSnapshotSaveRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotSaveRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSnapshotSaveRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSnapshotSaveRequest());
+    PersistenceSnapshotSaveRequest prepared = new PersistenceSnapshotSaveRequest(Optional.ofNullable(handle.id()), given.snapshotId(), given.payload(), given.updatedAt(), given.payloadText());
     client.call("persistence.snapshot.save", Json.enc(prepared, PersistenceSnapshotSaveRequest::encode), PersistenceSnapshotSaveResponse::decode);
   }
 
@@ -311,8 +311,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSnapshotGetResponse getSnapshot(PersistenceSnapshotGetRequest request) {
-    PersistenceSnapshotGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSnapshotGetRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSnapshotGetRequest());
+    PersistenceSnapshotGetRequest prepared = new PersistenceSnapshotGetRequest(Optional.ofNullable(handle.id()), given.snapshotId());
     PersistenceSnapshotGetResponse response = client.call("persistence.snapshot.get", Json.enc(prepared, PersistenceSnapshotGetRequest::encode), PersistenceSnapshotGetResponse::decode);
     return response;
   }
@@ -323,8 +323,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSnapshotSaveClaimedResponse saveSnapshotClaimed(PersistenceSnapshotSaveClaimedRequest request) {
-    PersistenceSnapshotSaveClaimedRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotSaveClaimedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSnapshotSaveClaimedRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSnapshotSaveClaimedRequest());
+    PersistenceSnapshotSaveClaimedRequest prepared = new PersistenceSnapshotSaveClaimedRequest(Optional.ofNullable(handle.id()), given.snapshotId(), given.expectedRevision(), given.claimToken(), given.payload(), given.updatedAt(), given.payloadText());
     PersistenceSnapshotSaveClaimedResponse response = client.call("persistence.snapshot.save_claimed", Json.enc(prepared, PersistenceSnapshotSaveClaimedRequest::encode), PersistenceSnapshotSaveClaimedResponse::decode);
     return response;
   }
@@ -335,8 +335,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSnapshotClaimResumeResponse claimResume(PersistenceSnapshotClaimResumeRequest request) {
-    PersistenceSnapshotClaimResumeRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotClaimResumeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSnapshotClaimResumeRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSnapshotClaimResumeRequest());
+    PersistenceSnapshotClaimResumeRequest prepared = new PersistenceSnapshotClaimResumeRequest(Optional.ofNullable(handle.id()), given.snapshotId(), given.claimToken(), given.expectedRevision());
     PersistenceSnapshotClaimResumeResponse response = client.call("persistence.snapshot.claim_resume", Json.enc(prepared, PersistenceSnapshotClaimResumeRequest::encode), PersistenceSnapshotClaimResumeResponse::decode);
     return response;
   }
@@ -347,8 +347,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSnapshotFinishResumeResponse finishResume(PersistenceSnapshotFinishResumeRequest request) {
-    PersistenceSnapshotFinishResumeRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotFinishResumeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSnapshotFinishResumeRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSnapshotFinishResumeRequest());
+    PersistenceSnapshotFinishResumeRequest prepared = new PersistenceSnapshotFinishResumeRequest(Optional.ofNullable(handle.id()), given.snapshotId(), given.claimToken(), given.status());
     PersistenceSnapshotFinishResumeResponse response = client.call("persistence.snapshot.finish_resume", Json.enc(prepared, PersistenceSnapshotFinishResumeRequest::encode), PersistenceSnapshotFinishResumeResponse::decode);
     return response;
   }
@@ -359,8 +359,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSnapshotGetResumeClaimResponse getResumeClaim(PersistenceSnapshotGetResumeClaimRequest request) {
-    PersistenceSnapshotGetResumeClaimRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotGetResumeClaimRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSnapshotGetResumeClaimRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSnapshotGetResumeClaimRequest());
+    PersistenceSnapshotGetResumeClaimRequest prepared = new PersistenceSnapshotGetResumeClaimRequest(Optional.ofNullable(handle.id()), given.snapshotId());
     PersistenceSnapshotGetResumeClaimResponse response = client.call("persistence.snapshot.get_resume_claim", Json.enc(prepared, PersistenceSnapshotGetResumeClaimRequest::encode), PersistenceSnapshotGetResumeClaimResponse::decode);
     return response;
   }
@@ -371,8 +371,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSnapshotReconcileResumeResponse reconcileResume(PersistenceSnapshotReconcileResumeRequest request) {
-    PersistenceSnapshotReconcileResumeRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSnapshotReconcileResumeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSnapshotReconcileResumeRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSnapshotReconcileResumeRequest());
+    PersistenceSnapshotReconcileResumeRequest prepared = new PersistenceSnapshotReconcileResumeRequest(Optional.ofNullable(handle.id()), given.snapshotId(), given.resolution(), given.processStopped(), given.safeToRetry());
     PersistenceSnapshotReconcileResumeResponse response = client.call("persistence.snapshot.reconcile_resume", Json.enc(prepared, PersistenceSnapshotReconcileResumeRequest::encode), PersistenceSnapshotReconcileResumeResponse::decode);
     return response;
   }
@@ -383,8 +383,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSideEffectPrepareResponse prepareSideEffect(PersistenceSideEffectPrepareRequest request) {
-    PersistenceSideEffectPrepareRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSideEffectPrepareRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSideEffectPrepareRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSideEffectPrepareRequest());
+    PersistenceSideEffectPrepareRequest prepared = new PersistenceSideEffectPrepareRequest(Optional.ofNullable(handle.id()), given.intent());
     PersistenceSideEffectPrepareResponse response = client.call("persistence.side_effect.prepare", Json.enc(prepared, PersistenceSideEffectPrepareRequest::encode), PersistenceSideEffectPrepareResponse::decode);
     return response;
   }
@@ -395,8 +395,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void finishSideEffect(PersistenceSideEffectFinishRequest request) {
-    PersistenceSideEffectFinishRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSideEffectFinishRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSideEffectFinishRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSideEffectFinishRequest());
+    PersistenceSideEffectFinishRequest prepared = new PersistenceSideEffectFinishRequest(Optional.ofNullable(handle.id()), given.intentId(), given.resultJson(), given.error());
     client.call("persistence.side_effect.finish", Json.enc(prepared, PersistenceSideEffectFinishRequest::encode), PersistenceSideEffectFinishResponse::decode);
   }
 
@@ -409,8 +409,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSideEffectResolveStatusResponse resolveSideEffectStatus(PersistenceSideEffectResolveStatusRequest request) {
-    PersistenceSideEffectResolveStatusRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSideEffectResolveStatusRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSideEffectResolveStatusRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSideEffectResolveStatusRequest());
+    PersistenceSideEffectResolveStatusRequest prepared = new PersistenceSideEffectResolveStatusRequest(Optional.ofNullable(handle.id()), given.intentId(), given.resultJson(), given.error());
     PersistenceSideEffectResolveStatusResponse response = client.call("persistence.side_effect.resolve_status", Json.enc(prepared, PersistenceSideEffectResolveStatusRequest::encode), PersistenceSideEffectResolveStatusResponse::decode);
     return response;
   }
@@ -421,8 +421,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void setDiagnosticCapacity(PersistenceTelemetryRequest request) {
-    PersistenceTelemetryRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTelemetryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).action(new PersistenceTelemetryRequestAction("configure")).build();
+    PersistenceTelemetryRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceTelemetryRequest());
+    PersistenceTelemetryRequest prepared = new PersistenceTelemetryRequest(Optional.ofNullable(handle.id()), Optional.ofNullable(new PersistenceTelemetryRequestAction("configure")), given.diagnosticCapacity(), given.operation(), given.errorType(), given.message(), given.timestamp(), given.elapsedMs());
     client.call("persistence.telemetry", Json.enc(prepared, PersistenceTelemetryRequest::encode), PersistenceTelemetryResponse::decode);
   }
 
@@ -435,8 +435,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceTelemetryResponse diagnostics(PersistenceTelemetryRequest request) {
-    PersistenceTelemetryRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTelemetryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).action(new PersistenceTelemetryRequestAction("diagnostics")).build();
+    PersistenceTelemetryRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceTelemetryRequest());
+    PersistenceTelemetryRequest prepared = new PersistenceTelemetryRequest(Optional.ofNullable(handle.id()), Optional.ofNullable(new PersistenceTelemetryRequestAction("diagnostics")), given.diagnosticCapacity(), given.operation(), given.errorType(), given.message(), given.timestamp(), given.elapsedMs());
     PersistenceTelemetryResponse response = client.call("persistence.telemetry", Json.enc(prepared, PersistenceTelemetryRequest::encode), PersistenceTelemetryResponse::decode);
     return response;
   }
@@ -447,8 +447,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void clearDiagnostics(PersistenceTelemetryRequest request) {
-    PersistenceTelemetryRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTelemetryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).action(new PersistenceTelemetryRequestAction("clear_diagnostics")).build();
+    PersistenceTelemetryRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceTelemetryRequest());
+    PersistenceTelemetryRequest prepared = new PersistenceTelemetryRequest(Optional.ofNullable(handle.id()), Optional.ofNullable(new PersistenceTelemetryRequestAction("clear_diagnostics")), given.diagnosticCapacity(), given.operation(), given.errorType(), given.message(), given.timestamp(), given.elapsedMs());
     client.call("persistence.telemetry", Json.enc(prepared, PersistenceTelemetryRequest::encode), PersistenceTelemetryResponse::decode);
   }
 
@@ -461,8 +461,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void recordDiagnostic(PersistenceTelemetryRequest request) {
-    PersistenceTelemetryRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTelemetryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).action(new PersistenceTelemetryRequestAction("record_diagnostic")).build();
+    PersistenceTelemetryRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceTelemetryRequest());
+    PersistenceTelemetryRequest prepared = new PersistenceTelemetryRequest(Optional.ofNullable(handle.id()), Optional.ofNullable(new PersistenceTelemetryRequestAction("record_diagnostic")), given.diagnosticCapacity(), given.operation(), given.errorType(), given.message(), given.timestamp(), given.elapsedMs());
     client.call("persistence.telemetry", Json.enc(prepared, PersistenceTelemetryRequest::encode), PersistenceTelemetryResponse::decode);
   }
 
@@ -475,8 +475,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public void recordCommitLatency(PersistenceTelemetryRequest request) {
-    PersistenceTelemetryRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTelemetryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).action(new PersistenceTelemetryRequestAction("record_latency")).build();
+    PersistenceTelemetryRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceTelemetryRequest());
+    PersistenceTelemetryRequest prepared = new PersistenceTelemetryRequest(Optional.ofNullable(handle.id()), Optional.ofNullable(new PersistenceTelemetryRequestAction("record_latency")), given.diagnosticCapacity(), given.operation(), given.errorType(), given.message(), given.timestamp(), given.elapsedMs());
     client.call("persistence.telemetry", Json.enc(prepared, PersistenceTelemetryRequest::encode), PersistenceTelemetryResponse::decode);
   }
 
@@ -489,8 +489,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceTelemetryResponse getCommitLatencyPercentiles(PersistenceTelemetryRequest request) {
-    PersistenceTelemetryRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceTelemetryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).action(new PersistenceTelemetryRequestAction("latency_percentiles")).build();
+    PersistenceTelemetryRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceTelemetryRequest());
+    PersistenceTelemetryRequest prepared = new PersistenceTelemetryRequest(Optional.ofNullable(handle.id()), Optional.ofNullable(new PersistenceTelemetryRequestAction("latency_percentiles")), given.diagnosticCapacity(), given.operation(), given.errorType(), given.message(), given.timestamp(), given.elapsedMs());
     PersistenceTelemetryResponse response = client.call("persistence.telemetry", Json.enc(prepared, PersistenceTelemetryRequest::encode), PersistenceTelemetryResponse::decode);
     return response;
   }
@@ -501,8 +501,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceInfoResponse walMode(PersistenceInfoRequest request) {
-    PersistenceInfoRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceInfoRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceInfoRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceInfoRequest());
+    PersistenceInfoRequest prepared = new PersistenceInfoRequest(Optional.ofNullable(handle.id()));
     PersistenceInfoResponse response = client.call("persistence.info", Json.enc(prepared, PersistenceInfoRequest::encode), PersistenceInfoResponse::decode);
     return response;
   }
@@ -513,8 +513,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceStepResultResponse getStepResult(PersistenceStepResultRequest request) {
-    PersistenceStepResultRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceStepResultRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceStepResultRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceStepResultRequest());
+    PersistenceStepResultRequest prepared = new PersistenceStepResultRequest(Optional.ofNullable(handle.id()), given.workflowId(), given.stepName(), given.stepKey());
     PersistenceStepResultResponse response = client.call("persistence.step.result", Json.enc(prepared, PersistenceStepResultRequest::encode), PersistenceStepResultResponse::decode);
     return response;
   }
@@ -525,8 +525,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceSpanListAllResponse listSpansByTrace(PersistenceSpanListAllRequest request) {
-    PersistenceSpanListAllRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceSpanListAllRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceSpanListAllRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceSpanListAllRequest());
+    PersistenceSpanListAllRequest prepared = new PersistenceSpanListAllRequest(Optional.ofNullable(handle.id()));
     PersistenceSpanListAllResponse response = client.call("persistence.span.list_all", Json.enc(prepared, PersistenceSpanListAllRequest::encode), PersistenceSpanListAllResponse::decode);
     return response;
   }
@@ -537,8 +537,8 @@ public final class PersistenceStore implements AutoCloseable {
   }
 
   public PersistenceLatencySamplesResponse commitLatencySamples(PersistenceLatencySamplesRequest request) {
-    PersistenceLatencySamplesRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceLatencySamplesRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceLatencySamplesRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceLatencySamplesRequest());
+    PersistenceLatencySamplesRequest prepared = new PersistenceLatencySamplesRequest(Optional.ofNullable(handle.id()));
     PersistenceLatencySamplesResponse response = client.call("persistence.latency_samples", Json.enc(prepared, PersistenceLatencySamplesRequest::encode), PersistenceLatencySamplesResponse::decode);
     return response;
   }

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotFinishResumeResponse(Boolean finished) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().finished(finished);
-  }
-
-  /** Builds a PersistenceSnapshotFinishResumeResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean finished;
-
-    private Builder() {}
-
-    public Builder finished(Boolean value) {
-      this.finished = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotFinishResumeResponse build() {
-      return new PersistenceSnapshotFinishResumeResponse(finished);
-    }
+  /**
+   * A PersistenceSnapshotFinishResumeResponse with every member given, in declared order.
+   */
+  public PersistenceSnapshotFinishResumeResponse(Boolean finished) {
+    this.finished = finished;
   }
 
   static JsonNode encode(PersistenceSnapshotFinishResumeResponse value) {

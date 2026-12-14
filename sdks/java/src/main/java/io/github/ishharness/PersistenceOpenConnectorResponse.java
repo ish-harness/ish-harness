@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceOpenConnectorResponse(String handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle);
-  }
-
-  /** Builds a PersistenceOpenConnectorResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceOpenConnectorResponse build() {
-      return new PersistenceOpenConnectorResponse(handle);
-    }
+  /**
+   * A PersistenceOpenConnectorResponse with every member given, in declared order.
+   */
+  public PersistenceOpenConnectorResponse(String handle) {
+    this.handle = handle;
   }
 
   static JsonNode encode(PersistenceOpenConnectorResponse value) {

@@ -8,39 +8,21 @@ import java.util.*;
 public record GuardrailCheckResponse(Optional<GuardrailCheckResponseViolation> violation, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("violation");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A GuardrailCheckResponse with every member given, in declared order.
+   * @param violation null when no policy is violated.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public GuardrailCheckResponse(Optional<GuardrailCheckResponseViolation> violation, Map<String, JsonNode> extra) {
+    this.violation = violation;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().violation(violation.orElse(null)).extra(extra);
-  }
-
-  /** Builds a GuardrailCheckResponse: every member unset until given. */
-  public static final class Builder {
-    private GuardrailCheckResponseViolation violation;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** null when no policy is violated. */
-    public Builder violation(GuardrailCheckResponseViolation value) {
-      this.violation = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public GuardrailCheckResponse build() {
-      return new GuardrailCheckResponse(Optional.ofNullable(violation), extra);
-    }
+  /**
+   * A GuardrailCheckResponse with no member set: every member is absent.
+   */
+  public GuardrailCheckResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(GuardrailCheckResponse value) {

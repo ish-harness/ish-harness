@@ -8,44 +8,21 @@ import java.util.*;
 public record A2aMessageRouteResponse(Optional<A2aMessageRouteResponseStatus> status, Optional<String> error, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("status", "error");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aMessageRouteResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public A2aMessageRouteResponse(Optional<A2aMessageRouteResponseStatus> status, Optional<String> error, Map<String, JsonNode> extra) {
+    this.status = status;
+    this.error = error;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status.orElse(null)).error(error.orElse(null)).extra(extra);
-  }
-
-  /** Builds a A2aMessageRouteResponse: every member unset until given. */
-  public static final class Builder {
-    private A2aMessageRouteResponseStatus status;
-    private String error;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder status(A2aMessageRouteResponseStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aMessageRouteResponse build() {
-      return new A2aMessageRouteResponse(Optional.ofNullable(status), Optional.ofNullable(error), extra);
-    }
+  /**
+   * A A2aMessageRouteResponse with no member set: every member is absent.
+   */
+  public A2aMessageRouteResponse() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(A2aMessageRouteResponse value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryClearResponse(JsonNode cleared) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cleared(cleared);
-  }
-
-  /** Builds a MemoryClearResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode cleared;
-
-    private Builder() {}
-
-    public Builder cleared(JsonNode value) {
-      this.cleared = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryClearResponse build() {
-      return new MemoryClearResponse(cleared);
-    }
+  /**
+   * A MemoryClearResponse with every member given, in declared order.
+   */
+  public MemoryClearResponse(JsonNode cleared) {
+    this.cleared = cleared;
   }
 
   static JsonNode encode(MemoryClearResponse value) {

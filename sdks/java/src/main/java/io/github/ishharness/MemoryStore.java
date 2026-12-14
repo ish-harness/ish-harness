@@ -54,8 +54,8 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public void store(MemoryStoreRequest request) {
-    MemoryStoreRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryStoreRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MemoryStoreRequest given = Optional.ofNullable(request).orElseGet(() -> new MemoryStoreRequest());
+    MemoryStoreRequest prepared = new MemoryStoreRequest(Optional.ofNullable(handle.id()), given.key(), given.content(), given.scope());
     client.call("memory.store", Json.enc(prepared, MemoryStoreRequest::encode), MemoryStoreResponse::decode);
   }
 
@@ -68,8 +68,8 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public MemoryGetResponse get(MemoryGetRequest request) {
-    MemoryGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MemoryGetRequest given = Optional.ofNullable(request).orElseGet(() -> new MemoryGetRequest());
+    MemoryGetRequest prepared = new MemoryGetRequest(Optional.ofNullable(handle.id()), given.key(), given.scope());
     MemoryGetResponse response = client.call("memory.get", Json.enc(prepared, MemoryGetRequest::encode), MemoryGetResponse::decode);
     return response;
   }
@@ -80,8 +80,8 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public MemorySearchResponse search(MemorySearchRequest request) {
-    MemorySearchRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemorySearchRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MemorySearchRequest given = Optional.ofNullable(request).orElseGet(() -> new MemorySearchRequest());
+    MemorySearchRequest prepared = new MemorySearchRequest(Optional.ofNullable(handle.id()), given.query(), given.scope());
     MemorySearchResponse response = client.call("memory.search", Json.enc(prepared, MemorySearchRequest::encode), MemorySearchResponse::decode);
     return response;
   }
@@ -92,8 +92,8 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public MemoryRecallResponse recallFormatted(MemoryRecallRequest request) {
-    MemoryRecallRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryRecallRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MemoryRecallRequest given = Optional.ofNullable(request).orElseGet(() -> new MemoryRecallRequest());
+    MemoryRecallRequest prepared = new MemoryRecallRequest(Optional.ofNullable(handle.id()), given.query(), given.scope());
     MemoryRecallResponse response = client.call("memory.recall", Json.enc(prepared, MemoryRecallRequest::encode), MemoryRecallResponse::decode);
     return response;
   }
@@ -104,8 +104,8 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public MemoryPromptResponse getSystemPromptBlock(MemoryPromptRequest request) {
-    MemoryPromptRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryPromptRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MemoryPromptRequest given = Optional.ofNullable(request).orElseGet(() -> new MemoryPromptRequest());
+    MemoryPromptRequest prepared = new MemoryPromptRequest(Optional.ofNullable(handle.id()));
     MemoryPromptResponse response = client.call("memory.prompt", Json.enc(prepared, MemoryPromptRequest::encode), MemoryPromptResponse::decode);
     return response;
   }
@@ -116,8 +116,8 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public void clear(MemoryClearRequest request) {
-    MemoryClearRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryClearRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MemoryClearRequest given = Optional.ofNullable(request).orElseGet(() -> new MemoryClearRequest());
+    MemoryClearRequest prepared = new MemoryClearRequest(Optional.ofNullable(handle.id()));
     client.call("memory.clear", Json.enc(prepared, MemoryClearRequest::encode), MemoryClearResponse::decode);
   }
 
@@ -130,8 +130,8 @@ public final class MemoryStore implements AutoCloseable {
   }
 
   public MemoryAgentToolsResponse agentTools(MemoryAgentToolsRequest request) {
-    MemoryAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> MemoryAgentToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MemoryAgentToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new MemoryAgentToolsRequest());
+    MemoryAgentToolsRequest prepared = new MemoryAgentToolsRequest(Optional.ofNullable(handle.id()));
     MemoryAgentToolsResponse response = client.call("memory.agent_tools", Json.enc(prepared, MemoryAgentToolsRequest::encode), MemoryAgentToolsResponse::decode);
     return response;
   }

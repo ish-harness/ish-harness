@@ -8,68 +8,25 @@ import java.util.*;
 public record EvalRunRecordCaseResponse(Optional<String> timerHandle, Optional<String> id, Optional<Map<String, JsonNode>> result, Optional<EvalRunRecordCaseResponseCapture> capture, Optional<Map<String, JsonNode>> nextAssignment, Optional<Boolean> completed, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("timer_handle", "id", "result", "capture", "next_assignment", "completed");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunRecordCaseResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalRunRecordCaseResponse(Optional<String> timerHandle, Optional<String> id, Optional<Map<String, JsonNode>> result, Optional<EvalRunRecordCaseResponseCapture> capture, Optional<Map<String, JsonNode>> nextAssignment, Optional<Boolean> completed, Map<String, JsonNode> extra) {
+    this.timerHandle = timerHandle;
+    this.id = id;
+    this.result = result;
+    this.capture = capture;
+    this.nextAssignment = nextAssignment;
+    this.completed = completed;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().timerHandle(timerHandle.orElse(null)).id(id.orElse(null)).result(result.orElse(null)).capture(capture.orElse(null)).nextAssignment(nextAssignment.orElse(null)).completed(completed.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalRunRecordCaseResponse: every member unset until given. */
-  public static final class Builder {
-    private String timerHandle;
-    private String id;
-    private Map<String, JsonNode> result;
-    private EvalRunRecordCaseResponseCapture capture;
-    private Map<String, JsonNode> nextAssignment;
-    private Boolean completed;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder timerHandle(String value) {
-      this.timerHandle = value;
-      return this;
-    }
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    public Builder capture(EvalRunRecordCaseResponseCapture value) {
-      this.capture = value;
-      return this;
-    }
-
-    public Builder nextAssignment(Map<String, JsonNode> value) {
-      this.nextAssignment = value;
-      return this;
-    }
-
-    public Builder completed(Boolean value) {
-      this.completed = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunRecordCaseResponse build() {
-      return new EvalRunRecordCaseResponse(Optional.ofNullable(timerHandle), Optional.ofNullable(id), Optional.ofNullable(result), Optional.ofNullable(capture), Optional.ofNullable(nextAssignment), Optional.ofNullable(completed), extra);
-    }
+  /**
+   * A EvalRunRecordCaseResponse with no member set: every member is absent.
+   */
+  public EvalRunRecordCaseResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalRunRecordCaseResponse value) {

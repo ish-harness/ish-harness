@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxGlobRequest(Optional<String> handle, Optional<String> pattern, Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxGlobRequest with every member given, in declared order.
+   * @param handle Sandbox handle from sandbox.create
+   */
+  public SandboxGlobRequest(Optional<String> handle, Optional<String> pattern, Optional<String> path) {
+    this.handle = handle;
+    this.pattern = pattern;
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).pattern(pattern.orElse(null)).path(path.orElse(null));
-  }
-
-  /** Builds a SandboxGlobRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String pattern;
-    private String path;
-
-    private Builder() {}
-
-    /** Sandbox handle from sandbox.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder pattern(String value) {
-      this.pattern = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxGlobRequest build() {
-      return new SandboxGlobRequest(Optional.ofNullable(handle), Optional.ofNullable(pattern), Optional.ofNullable(path));
-    }
+  /**
+   * A SandboxGlobRequest with no member set: every member is absent.
+   */
+  public SandboxGlobRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxGlobRequest value) {

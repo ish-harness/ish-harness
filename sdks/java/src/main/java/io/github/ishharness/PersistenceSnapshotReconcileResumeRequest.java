@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotReconcileResumeRequest(Optional<String> handle, Optional<String> snapshotId, Optional<PersistenceSnapshotReconcileResumeRequestResolution> resolution, Optional<Boolean> processStopped, Optional<Boolean> safeToRetry) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSnapshotReconcileResumeRequest with every member given, in declared order.
+   */
+  public PersistenceSnapshotReconcileResumeRequest(Optional<String> handle, Optional<String> snapshotId, Optional<PersistenceSnapshotReconcileResumeRequestResolution> resolution, Optional<Boolean> processStopped, Optional<Boolean> safeToRetry) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.resolution = resolution;
+    this.processStopped = processStopped;
+    this.safeToRetry = safeToRetry;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).resolution(resolution.orElse(null)).processStopped(processStopped.orElse(null)).safeToRetry(safeToRetry.orElse(null));
-  }
-
-  /** Builds a PersistenceSnapshotReconcileResumeRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private PersistenceSnapshotReconcileResumeRequestResolution resolution;
-    private Boolean processStopped;
-    private Boolean safeToRetry;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder resolution(PersistenceSnapshotReconcileResumeRequestResolution value) {
-      this.resolution = value;
-      return this;
-    }
-
-    public Builder processStopped(Boolean value) {
-      this.processStopped = value;
-      return this;
-    }
-
-    public Builder safeToRetry(Boolean value) {
-      this.safeToRetry = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotReconcileResumeRequest build() {
-      return new PersistenceSnapshotReconcileResumeRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(resolution), Optional.ofNullable(processStopped), Optional.ofNullable(safeToRetry));
-    }
+  /**
+   * A PersistenceSnapshotReconcileResumeRequest with no member set: every member is absent.
+   */
+  public PersistenceSnapshotReconcileResumeRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSnapshotReconcileResumeRequest value) {

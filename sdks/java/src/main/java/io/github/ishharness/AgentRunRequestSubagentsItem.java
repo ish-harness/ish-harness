@@ -6,87 +6,29 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentRunRequestSubagentsItem(Optional<String> name, Optional<String> description, Optional<String> instructions, Optional<Map<String, JsonNode>> model, Optional<List<String>> tools, Optional<Long> maxTurns, Optional<Long> maxDepth, Optional<Boolean> passByReference, Optional<Boolean> returnDirect, Optional<List<Map<String, JsonNode>>> subagents) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRunRequestSubagentsItem with every member given, in declared order.
+   * @param model Optional child provider/model configuration; omitted children inherit the parent model.
+   * @param returnDirect Return this child result directly when it is the only configured child.
+   */
+  public AgentRunRequestSubagentsItem(Optional<String> name, Optional<String> description, Optional<String> instructions, Optional<Map<String, JsonNode>> model, Optional<List<String>> tools, Optional<Long> maxTurns, Optional<Long> maxDepth, Optional<Boolean> passByReference, Optional<Boolean> returnDirect, Optional<List<Map<String, JsonNode>>> subagents) {
+    this.name = name;
+    this.description = description;
+    this.instructions = instructions;
+    this.model = model;
+    this.tools = tools;
+    this.maxTurns = maxTurns;
+    this.maxDepth = maxDepth;
+    this.passByReference = passByReference;
+    this.returnDirect = returnDirect;
+    this.subagents = subagents;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).description(description.orElse(null)).instructions(instructions.orElse(null)).model(model.orElse(null)).tools(tools.orElse(null)).maxTurns(maxTurns.orElse(null)).maxDepth(maxDepth.orElse(null)).passByReference(passByReference.orElse(null)).returnDirect(returnDirect.orElse(null)).subagents(subagents.orElse(null));
-  }
-
-  /** Builds a AgentRunRequestSubagentsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private String instructions;
-    private Map<String, JsonNode> model;
-    private List<String> tools;
-    private Long maxTurns;
-    private Long maxDepth;
-    private Boolean passByReference;
-    private Boolean returnDirect;
-    private List<Map<String, JsonNode>> subagents;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder instructions(String value) {
-      this.instructions = value;
-      return this;
-    }
-
-    /** Optional child provider/model configuration; omitted children inherit the parent model. */
-    public Builder model(Map<String, JsonNode> value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder tools(List<String> value) {
-      this.tools = value;
-      return this;
-    }
-
-    public Builder maxTurns(Long value) {
-      this.maxTurns = value;
-      return this;
-    }
-
-    public Builder maxDepth(Long value) {
-      this.maxDepth = value;
-      return this;
-    }
-
-    public Builder passByReference(Boolean value) {
-      this.passByReference = value;
-      return this;
-    }
-
-    /** Return this child result directly when it is the only configured child. */
-    public Builder returnDirect(Boolean value) {
-      this.returnDirect = value;
-      return this;
-    }
-
-    public Builder subagents(List<Map<String, JsonNode>> value) {
-      this.subagents = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRunRequestSubagentsItem build() {
-      return new AgentRunRequestSubagentsItem(Optional.ofNullable(name), Optional.ofNullable(description), Optional.ofNullable(instructions), Optional.ofNullable(model), Optional.ofNullable(tools), Optional.ofNullable(maxTurns), Optional.ofNullable(maxDepth), Optional.ofNullable(passByReference), Optional.ofNullable(returnDirect), Optional.ofNullable(subagents));
-    }
+  /**
+   * A AgentRunRequestSubagentsItem with no member set: every member is absent.
+   */
+  public AgentRunRequestSubagentsItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentRunRequestSubagentsItem value) {

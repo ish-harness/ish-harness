@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceWorkflowStepsRequest(Optional<String> handle, Optional<String> workflowId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceWorkflowStepsRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   */
+  public PersistenceWorkflowStepsRequest(Optional<String> handle, Optional<String> workflowId) {
+    this.handle = handle;
+    this.workflowId = workflowId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).workflowId(workflowId.orElse(null));
-  }
-
-  /** Builds a PersistenceWorkflowStepsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String workflowId;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceWorkflowStepsRequest build() {
-      return new PersistenceWorkflowStepsRequest(Optional.ofNullable(handle), Optional.ofNullable(workflowId));
-    }
+  /**
+   * A PersistenceWorkflowStepsRequest with no member set: every member is absent.
+   */
+  public PersistenceWorkflowStepsRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceWorkflowStepsRequest value) {

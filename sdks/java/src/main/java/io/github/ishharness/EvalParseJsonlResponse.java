@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalParseJsonlResponse(List<EvalParseJsonlResponseCasesItem> cases) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cases(cases);
-  }
-
-  /** Builds a EvalParseJsonlResponse: every member unset until given. */
-  public static final class Builder {
-    private List<EvalParseJsonlResponseCasesItem> cases;
-
-    private Builder() {}
-
-    public Builder cases(List<EvalParseJsonlResponseCasesItem> value) {
-      this.cases = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalParseJsonlResponse build() {
-      return new EvalParseJsonlResponse(cases);
-    }
+  /**
+   * A EvalParseJsonlResponse with every member given, in declared order.
+   */
+  public EvalParseJsonlResponse(List<EvalParseJsonlResponseCasesItem> cases) {
+    this.cases = cases;
   }
 
   static JsonNode encode(EvalParseJsonlResponse value) {

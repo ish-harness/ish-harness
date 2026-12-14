@@ -8,51 +8,23 @@ import java.util.*;
 public record McpClientRouteResponseResponse(JsonNode id, Optional<JsonNode> result, Optional<String> error, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("id", "result", "error");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientRouteResponseResponse with every member given, in declared order.
+   * @param error error message (also when the id is missing)
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public McpClientRouteResponseResponse(JsonNode id, Optional<JsonNode> result, Optional<String> error, Map<String, JsonNode> extra) {
+    this.id = id;
+    this.result = result;
+    this.error = error;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id).result(result.orElse(null)).error(error.orElse(null)).extra(extra);
-  }
-
-  /** Builds a McpClientRouteResponseResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode id;
-    private JsonNode result;
-    private String error;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder id(JsonNode value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder result(JsonNode value) {
-      this.result = value;
-      return this;
-    }
-
-    /** error message (also when the id is missing) */
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientRouteResponseResponse build() {
-      return new McpClientRouteResponseResponse(id, Optional.ofNullable(result), Optional.ofNullable(error), extra);
-    }
+  /**
+   * A McpClientRouteResponseResponse with only its required members; every optional member is absent.
+   */
+  public McpClientRouteResponseResponse(JsonNode id) {
+    this(id, Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(McpClientRouteResponseResponse value) {

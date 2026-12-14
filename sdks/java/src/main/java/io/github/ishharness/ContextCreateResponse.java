@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextCreateResponse(Optional<Long> documentMaxOutputChars, Optional<Long> documentMaxReadLines, Optional<Long> documentFullReadChars, String handle, Optional<String> storageDir) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextCreateResponse with every member given, in declared order.
+   * @param storageDir The resolved (created and canonicalised) storage directory bound to the handle; present only when the request carried storage_dir.
+   */
+  public ContextCreateResponse(Optional<Long> documentMaxOutputChars, Optional<Long> documentMaxReadLines, Optional<Long> documentFullReadChars, String handle, Optional<String> storageDir) {
+    this.documentMaxOutputChars = documentMaxOutputChars;
+    this.documentMaxReadLines = documentMaxReadLines;
+    this.documentFullReadChars = documentFullReadChars;
+    this.handle = handle;
+    this.storageDir = storageDir;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().documentMaxOutputChars(documentMaxOutputChars.orElse(null)).documentMaxReadLines(documentMaxReadLines.orElse(null)).documentFullReadChars(documentFullReadChars.orElse(null)).handle(handle).storageDir(storageDir.orElse(null));
-  }
-
-  /** Builds a ContextCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private Long documentMaxOutputChars;
-    private Long documentMaxReadLines;
-    private Long documentFullReadChars;
-    private String handle;
-    private String storageDir;
-
-    private Builder() {}
-
-    public Builder documentMaxOutputChars(Long value) {
-      this.documentMaxOutputChars = value;
-      return this;
-    }
-
-    public Builder documentMaxReadLines(Long value) {
-      this.documentMaxReadLines = value;
-      return this;
-    }
-
-    public Builder documentFullReadChars(Long value) {
-      this.documentFullReadChars = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The resolved (created and canonicalised) storage directory bound to the handle; present only when the request carried storage_dir. */
-    public Builder storageDir(String value) {
-      this.storageDir = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextCreateResponse build() {
-      return new ContextCreateResponse(Optional.ofNullable(documentMaxOutputChars), Optional.ofNullable(documentMaxReadLines), Optional.ofNullable(documentFullReadChars), handle, Optional.ofNullable(storageDir));
-    }
+  /**
+   * A ContextCreateResponse with only its required members; every optional member is absent.
+   */
+  public ContextCreateResponse(String handle) {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), handle, Optional.empty());
   }
 
   static JsonNode encode(ContextCreateResponse value) {

@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxDeliveryGapsResponseDeliveryGapsItem(Optional<String> topic, Long firstMissingSequence, Long lastMissingSequence, Long gapCount, Optional<Double> timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsMailboxDeliveryGapsResponseDeliveryGapsItem with every member given, in declared order.
+   */
+  public EventsMailboxDeliveryGapsResponseDeliveryGapsItem(Optional<String> topic, Long firstMissingSequence, Long lastMissingSequence, Long gapCount, Optional<Double> timestamp) {
+    this.topic = topic;
+    this.firstMissingSequence = firstMissingSequence;
+    this.lastMissingSequence = lastMissingSequence;
+    this.gapCount = gapCount;
+    this.timestamp = timestamp;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().topic(topic.orElse(null)).firstMissingSequence(firstMissingSequence).lastMissingSequence(lastMissingSequence).gapCount(gapCount).timestamp(timestamp.orElse(null));
-  }
-
-  /** Builds a EventsMailboxDeliveryGapsResponseDeliveryGapsItem: every member unset until given. */
-  public static final class Builder {
-    private String topic;
-    private Long firstMissingSequence;
-    private Long lastMissingSequence;
-    private Long gapCount;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder firstMissingSequence(Long value) {
-      this.firstMissingSequence = value;
-      return this;
-    }
-
-    public Builder lastMissingSequence(Long value) {
-      this.lastMissingSequence = value;
-      return this;
-    }
-
-    public Builder gapCount(Long value) {
-      this.gapCount = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxDeliveryGapsResponseDeliveryGapsItem build() {
-      return new EventsMailboxDeliveryGapsResponseDeliveryGapsItem(Optional.ofNullable(topic), firstMissingSequence, lastMissingSequence, gapCount, Optional.ofNullable(timestamp));
-    }
+  /**
+   * A EventsMailboxDeliveryGapsResponseDeliveryGapsItem with only its required members; every optional member is absent.
+   */
+  public EventsMailboxDeliveryGapsResponseDeliveryGapsItem(Long firstMissingSequence, Long lastMissingSequence, Long gapCount) {
+    this(Optional.empty(), firstMissingSequence, lastMissingSequence, gapCount, Optional.empty());
   }
 
   static JsonNode encode(EventsMailboxDeliveryGapsResponseDeliveryGapsItem value) {

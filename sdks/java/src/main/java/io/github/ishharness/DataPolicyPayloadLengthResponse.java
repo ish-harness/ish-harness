@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyPayloadLengthResponse(Long payloadLength) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().payloadLength(payloadLength);
-  }
-
-  /** Builds a DataPolicyPayloadLengthResponse: every member unset until given. */
-  public static final class Builder {
-    private Long payloadLength;
-
-    private Builder() {}
-
-    public Builder payloadLength(Long value) {
-      this.payloadLength = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyPayloadLengthResponse build() {
-      return new DataPolicyPayloadLengthResponse(payloadLength);
-    }
+  /**
+   * A DataPolicyPayloadLengthResponse with every member given, in declared order.
+   */
+  public DataPolicyPayloadLengthResponse(Long payloadLength) {
+    this.payloadLength = payloadLength;
   }
 
   static JsonNode encode(DataPolicyPayloadLengthResponse value) {

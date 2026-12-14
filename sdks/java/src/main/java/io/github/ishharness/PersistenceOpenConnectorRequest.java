@@ -6,64 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceOpenConnectorRequest(Optional<Long> capacity, Optional<PersistenceOpenConnectorRequestMode> mode, Optional<PersistenceOpenConnectorRequestOverflowPolicy> overflowPolicy, Optional<Boolean> scanMode, Optional<Boolean> workflowAdapter, Optional<List<PersistenceOpenConnectorRequestConnectorMethodsItem>> connectorMethods) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceOpenConnectorRequest with every member given, in declared order.
+   * @param scanMode When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_methods declared, Rust decides: scan_mode is true when requested or when the connector does not implement query.
+   * @param workflowAdapter When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored.
+   * @param connectorMethods Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked.
+   */
+  public PersistenceOpenConnectorRequest(Optional<Long> capacity, Optional<PersistenceOpenConnectorRequestMode> mode, Optional<PersistenceOpenConnectorRequestOverflowPolicy> overflowPolicy, Optional<Boolean> scanMode, Optional<Boolean> workflowAdapter, Optional<List<PersistenceOpenConnectorRequestConnectorMethodsItem>> connectorMethods) {
+    this.capacity = capacity;
+    this.mode = mode;
+    this.overflowPolicy = overflowPolicy;
+    this.scanMode = scanMode;
+    this.workflowAdapter = workflowAdapter;
+    this.connectorMethods = connectorMethods;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().capacity(capacity.orElse(null)).mode(mode.orElse(null)).overflowPolicy(overflowPolicy.orElse(null)).scanMode(scanMode.orElse(null)).workflowAdapter(workflowAdapter.orElse(null)).connectorMethods(connectorMethods.orElse(null));
-  }
-
-  /** Builds a PersistenceOpenConnectorRequest: every member unset until given. */
-  public static final class Builder {
-    private Long capacity;
-    private PersistenceOpenConnectorRequestMode mode;
-    private PersistenceOpenConnectorRequestOverflowPolicy overflowPolicy;
-    private Boolean scanMode;
-    private Boolean workflowAdapter;
-    private List<PersistenceOpenConnectorRequestConnectorMethodsItem> connectorMethods;
-
-    private Builder() {}
-
-    public Builder capacity(Long value) {
-      this.capacity = value;
-      return this;
-    }
-
-    public Builder mode(PersistenceOpenConnectorRequestMode value) {
-      this.mode = value;
-      return this;
-    }
-
-    public Builder overflowPolicy(PersistenceOpenConnectorRequestOverflowPolicy value) {
-      this.overflowPolicy = value;
-      return this;
-    }
-
-    /** When true Rust never sends op "query": it sends op "scan" for a whole collection and applies filters, ordering and limits itself (ish_storage::connector::apply_query). The host then implements only get, put, put_if, scan and delete. When false (pushdown) the host implements query and applies the semantics itself. With connector_methods declared, Rust decides: scan_mode is true when requested or when the connector does not implement query. */
-    public Builder scanMode(Boolean value) {
-      this.scanMode = value;
-      return this;
-    }
-
-    /** When true the handle is a workflow step store served by op "workflow_adapter" requests instead of a persistence handle; the other options are ignored. */
-    public Builder workflowAdapter(Boolean value) {
-      this.workflowAdapter = value;
-      return this;
-    }
-
-    /** Host fact: the connector methods the host implements. Rust decides from it: a record connector must implement get, put, put_if and delete and query or scan (else invalid_argument, 'StorageConnector must implement ...'); it is opened with pushdown when it implements query and in scan mode otherwise or when scan_mode asks (which needs scan); a workflow_adapter step store must implement get_step_result, claim_workflow_step and save_step_result. Omitted: scan_mode alone decides and nothing is checked. */
-    public Builder connectorMethods(List<PersistenceOpenConnectorRequestConnectorMethodsItem> value) {
-      this.connectorMethods = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceOpenConnectorRequest build() {
-      return new PersistenceOpenConnectorRequest(Optional.ofNullable(capacity), Optional.ofNullable(mode), Optional.ofNullable(overflowPolicy), Optional.ofNullable(scanMode), Optional.ofNullable(workflowAdapter), Optional.ofNullable(connectorMethods));
-    }
+  /**
+   * A PersistenceOpenConnectorRequest with no member set: every member is absent.
+   */
+  public PersistenceOpenConnectorRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceOpenConnectorRequest value) {

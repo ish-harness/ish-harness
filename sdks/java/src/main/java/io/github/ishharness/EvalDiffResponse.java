@@ -6,85 +6,27 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalDiffResponse(Long diffVersion, Optional<String> beforeInputSha256, Optional<String> afterInputSha256, Optional<String> beforeReportSha256, Optional<String> afterReportSha256, List<Map<String, JsonNode>> added, List<Map<String, JsonNode>> removed, List<Map<String, JsonNode>> changed, Long unchanged, EvalDiffResponseAggregateDelta aggregateDelta) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalDiffResponse with every member given, in declared order.
+   */
+  public EvalDiffResponse(Long diffVersion, Optional<String> beforeInputSha256, Optional<String> afterInputSha256, Optional<String> beforeReportSha256, Optional<String> afterReportSha256, List<Map<String, JsonNode>> added, List<Map<String, JsonNode>> removed, List<Map<String, JsonNode>> changed, Long unchanged, EvalDiffResponseAggregateDelta aggregateDelta) {
+    this.diffVersion = diffVersion;
+    this.beforeInputSha256 = beforeInputSha256;
+    this.afterInputSha256 = afterInputSha256;
+    this.beforeReportSha256 = beforeReportSha256;
+    this.afterReportSha256 = afterReportSha256;
+    this.added = added;
+    this.removed = removed;
+    this.changed = changed;
+    this.unchanged = unchanged;
+    this.aggregateDelta = aggregateDelta;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().diffVersion(diffVersion).beforeInputSha256(beforeInputSha256.orElse(null)).afterInputSha256(afterInputSha256.orElse(null)).beforeReportSha256(beforeReportSha256.orElse(null)).afterReportSha256(afterReportSha256.orElse(null)).added(added).removed(removed).changed(changed).unchanged(unchanged).aggregateDelta(aggregateDelta);
-  }
-
-  /** Builds a EvalDiffResponse: every member unset until given. */
-  public static final class Builder {
-    private Long diffVersion;
-    private String beforeInputSha256;
-    private String afterInputSha256;
-    private String beforeReportSha256;
-    private String afterReportSha256;
-    private List<Map<String, JsonNode>> added;
-    private List<Map<String, JsonNode>> removed;
-    private List<Map<String, JsonNode>> changed;
-    private Long unchanged;
-    private EvalDiffResponseAggregateDelta aggregateDelta;
-
-    private Builder() {}
-
-    public Builder diffVersion(Long value) {
-      this.diffVersion = value;
-      return this;
-    }
-
-    public Builder beforeInputSha256(String value) {
-      this.beforeInputSha256 = value;
-      return this;
-    }
-
-    public Builder afterInputSha256(String value) {
-      this.afterInputSha256 = value;
-      return this;
-    }
-
-    public Builder beforeReportSha256(String value) {
-      this.beforeReportSha256 = value;
-      return this;
-    }
-
-    public Builder afterReportSha256(String value) {
-      this.afterReportSha256 = value;
-      return this;
-    }
-
-    public Builder added(List<Map<String, JsonNode>> value) {
-      this.added = value;
-      return this;
-    }
-
-    public Builder removed(List<Map<String, JsonNode>> value) {
-      this.removed = value;
-      return this;
-    }
-
-    public Builder changed(List<Map<String, JsonNode>> value) {
-      this.changed = value;
-      return this;
-    }
-
-    public Builder unchanged(Long value) {
-      this.unchanged = value;
-      return this;
-    }
-
-    public Builder aggregateDelta(EvalDiffResponseAggregateDelta value) {
-      this.aggregateDelta = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalDiffResponse build() {
-      return new EvalDiffResponse(diffVersion, Optional.ofNullable(beforeInputSha256), Optional.ofNullable(afterInputSha256), Optional.ofNullable(beforeReportSha256), Optional.ofNullable(afterReportSha256), added, removed, changed, unchanged, aggregateDelta);
-    }
+  /**
+   * A EvalDiffResponse with only its required members; every optional member is absent.
+   */
+  public EvalDiffResponse(Long diffVersion, List<Map<String, JsonNode>> added, List<Map<String, JsonNode>> removed, List<Map<String, JsonNode>> changed, Long unchanged, EvalDiffResponseAggregateDelta aggregateDelta) {
+    this(diffVersion, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), added, removed, changed, unchanged, aggregateDelta);
   }
 
   static JsonNode encode(EvalDiffResponse value) {

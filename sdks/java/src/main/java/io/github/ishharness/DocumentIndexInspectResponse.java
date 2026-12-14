@@ -8,38 +8,20 @@ import java.util.*;
 public record DocumentIndexInspectResponse(String output, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("output");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DocumentIndexInspectResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public DocumentIndexInspectResponse(String output, Map<String, JsonNode> extra) {
+    this.output = output;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().output(output).extra(extra);
-  }
-
-  /** Builds a DocumentIndexInspectResponse: every member unset until given. */
-  public static final class Builder {
-    private String output;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder output(String value) {
-      this.output = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public DocumentIndexInspectResponse build() {
-      return new DocumentIndexInspectResponse(output, extra);
-    }
+  /**
+   * A DocumentIndexInspectResponse with only its required members; every optional member is absent.
+   */
+  public DocumentIndexInspectResponse(String output) {
+    this(output, Map.of());
   }
 
   static JsonNode encode(DocumentIndexInspectResponse value) {

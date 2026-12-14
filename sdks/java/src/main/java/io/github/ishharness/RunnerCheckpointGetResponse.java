@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerCheckpointGetResponse(Optional<Map<String, JsonNode>> checkpoint) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerCheckpointGetResponse with every member given, in declared order.
+   */
+  public RunnerCheckpointGetResponse(Optional<Map<String, JsonNode>> checkpoint) {
+    this.checkpoint = checkpoint;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().checkpoint(checkpoint.orElse(null));
-  }
-
-  /** Builds a RunnerCheckpointGetResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> checkpoint;
-
-    private Builder() {}
-
-    public Builder checkpoint(Map<String, JsonNode> value) {
-      this.checkpoint = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerCheckpointGetResponse build() {
-      return new RunnerCheckpointGetResponse(Optional.ofNullable(checkpoint));
-    }
+  /**
+   * A RunnerCheckpointGetResponse with no member set: every member is absent.
+   */
+  public RunnerCheckpointGetResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(RunnerCheckpointGetResponse value) {

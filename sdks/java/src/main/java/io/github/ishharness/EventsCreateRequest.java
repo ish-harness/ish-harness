@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsCreateRequest(Optional<Long> subscriptionBuffer, Optional<String> grammar, Optional<Long> diagnosticCapacity) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsCreateRequest with every member given, in declared order.
+   * @param subscriptionBuffer Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024).
+   */
+  public EventsCreateRequest(Optional<Long> subscriptionBuffer, Optional<String> grammar, Optional<Long> diagnosticCapacity) {
+    this.subscriptionBuffer = subscriptionBuffer;
+    this.grammar = grammar;
+    this.diagnosticCapacity = diagnosticCapacity;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().subscriptionBuffer(subscriptionBuffer.orElse(null)).grammar(grammar.orElse(null)).diagnosticCapacity(diagnosticCapacity.orElse(null));
-  }
-
-  /** Builds a EventsCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Long subscriptionBuffer;
-    private String grammar;
-    private Long diagnosticCapacity;
-
-    private Builder() {}
-
-    /** Messages each subscription buffers before a slow reader lags; omitted/null keeps the Rust default (1024). */
-    public Builder subscriptionBuffer(Long value) {
-      this.subscriptionBuffer = value;
-      return this;
-    }
-
-    public Builder grammar(String value) {
-      this.grammar = value;
-      return this;
-    }
-
-    public Builder diagnosticCapacity(Long value) {
-      this.diagnosticCapacity = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsCreateRequest build() {
-      return new EventsCreateRequest(Optional.ofNullable(subscriptionBuffer), Optional.ofNullable(grammar), Optional.ofNullable(diagnosticCapacity));
-    }
+  /**
+   * A EventsCreateRequest with no member set: every member is absent.
+   */
+  public EventsCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsCreateRequest value) {

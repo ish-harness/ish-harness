@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerCheckpointReconcileRequest(Optional<String> handle, Optional<String> runId, Optional<Long> expectedRevision, Optional<Long> sequence, Optional<Map<String, JsonNode>> state) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerCheckpointReconcileRequest with every member given, in declared order.
+   */
+  public RunnerCheckpointReconcileRequest(Optional<String> handle, Optional<String> runId, Optional<Long> expectedRevision, Optional<Long> sequence, Optional<Map<String, JsonNode>> state) {
+    this.handle = handle;
+    this.runId = runId;
+    this.expectedRevision = expectedRevision;
+    this.sequence = sequence;
+    this.state = state;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).runId(runId.orElse(null)).expectedRevision(expectedRevision.orElse(null)).sequence(sequence.orElse(null)).state(state.orElse(null));
-  }
-
-  /** Builds a RunnerCheckpointReconcileRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String runId;
-    private Long expectedRevision;
-    private Long sequence;
-    private Map<String, JsonNode> state;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    public Builder expectedRevision(Long value) {
-      this.expectedRevision = value;
-      return this;
-    }
-
-    public Builder sequence(Long value) {
-      this.sequence = value;
-      return this;
-    }
-
-    public Builder state(Map<String, JsonNode> value) {
-      this.state = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerCheckpointReconcileRequest build() {
-      return new RunnerCheckpointReconcileRequest(Optional.ofNullable(handle), Optional.ofNullable(runId), Optional.ofNullable(expectedRevision), Optional.ofNullable(sequence), Optional.ofNullable(state));
-    }
+  /**
+   * A RunnerCheckpointReconcileRequest with no member set: every member is absent.
+   */
+  public RunnerCheckpointReconcileRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerCheckpointReconcileRequest value) {

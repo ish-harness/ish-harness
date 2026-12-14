@@ -6,69 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AcpCompleteTurnRequest(Optional<String> handle, Optional<JsonNode> id, Optional<String> idJson, Optional<String> request, Optional<JsonNode> response, Optional<String> sessionId, Optional<String> error) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AcpCompleteTurnRequest with every member given, in declared order.
+   * @param handle Ignored by Rust; accepted so the call can be made through an acp handle.
+   * @param error The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: &lt;message&gt;', data {sessionId, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving.
+   */
+  public AcpCompleteTurnRequest(Optional<String> handle, Optional<JsonNode> id, Optional<String> idJson, Optional<String> request, Optional<JsonNode> response, Optional<String> sessionId, Optional<String> error) {
+    this.handle = handle;
+    this.id = id;
+    this.idJson = idJson;
+    this.request = request;
+    this.response = response;
+    this.sessionId = sessionId;
+    this.error = error;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).id(id.orElse(null)).idJson(idJson.orElse(null)).request(request.orElse(null)).response(response.orElse(null)).sessionId(sessionId.orElse(null)).error(error.orElse(null));
-  }
-
-  /** Builds a AcpCompleteTurnRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private JsonNode id;
-    private String idJson;
-    private String request;
-    private JsonNode response;
-    private String sessionId;
-    private String error;
-
-    private Builder() {}
-
-    /** Ignored by Rust; accepted so the call can be made through an acp handle. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder id(JsonNode value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder idJson(String value) {
-      this.idJson = value;
-      return this;
-    }
-
-    public Builder request(String value) {
-      this.request = value;
-      return this;
-    }
-
-    public Builder response(JsonNode value) {
-      this.response = value;
-      return this;
-    }
-
-    public Builder sessionId(String value) {
-      this.sessionId = value;
-      return this;
-    }
-
-    /** The agent turn failed: the host's failure report ({type, message, code?, details?} as JSON text, or plain text; the type is never read). Rust answers a JSON-RPC error (code -32603, message 'Agent turn failed: &lt;message&gt;', data {sessionId, code}; code host_callback_failed when the error has none) instead of a result, and the server keeps serving. */
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** The value. */
-    public AcpCompleteTurnRequest build() {
-      return new AcpCompleteTurnRequest(Optional.ofNullable(handle), Optional.ofNullable(id), Optional.ofNullable(idJson), Optional.ofNullable(request), Optional.ofNullable(response), Optional.ofNullable(sessionId), Optional.ofNullable(error));
-    }
+  /**
+   * A AcpCompleteTurnRequest with no member set: every member is absent.
+   */
+  public AcpCompleteTurnRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AcpCompleteTurnRequest value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextReplaceLinesResponse(Long revision) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().revision(revision);
-  }
-
-  /** Builds a ContextReplaceLinesResponse: every member unset until given. */
-  public static final class Builder {
-    private Long revision;
-
-    private Builder() {}
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextReplaceLinesResponse build() {
-      return new ContextReplaceLinesResponse(revision);
-    }
+  /**
+   * A ContextReplaceLinesResponse with every member given, in declared order.
+   */
+  public ContextReplaceLinesResponse(Long revision) {
+    this.revision = revision;
   }
 
   static JsonNode encode(ContextReplaceLinesResponse value) {

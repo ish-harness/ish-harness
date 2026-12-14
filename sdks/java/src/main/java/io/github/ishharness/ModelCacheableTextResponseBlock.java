@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelCacheableTextResponseBlock(String type, String text, ModelCacheableTextResponseBlockCacheControl cacheControl) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().type(type).text(text).cacheControl(cacheControl);
-  }
-
-  /** Builds a ModelCacheableTextResponseBlock: every member unset until given. */
-  public static final class Builder {
-    private String type;
-    private String text;
-    private ModelCacheableTextResponseBlockCacheControl cacheControl;
-
-    private Builder() {}
-
-    public Builder type(String value) {
-      this.type = value;
-      return this;
-    }
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    public Builder cacheControl(ModelCacheableTextResponseBlockCacheControl value) {
-      this.cacheControl = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelCacheableTextResponseBlock build() {
-      return new ModelCacheableTextResponseBlock(type, text, cacheControl);
-    }
+  /**
+   * A ModelCacheableTextResponseBlock with every member given, in declared order.
+   */
+  public ModelCacheableTextResponseBlock(String type, String text, ModelCacheableTextResponseBlockCacheControl cacheControl) {
+    this.type = type;
+    this.text = text;
+    this.cacheControl = cacheControl;
   }
 
   static JsonNode encode(ModelCacheableTextResponseBlock value) {

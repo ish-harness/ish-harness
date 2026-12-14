@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerTranscriptAfterPersistedPrefixRequest(Optional<List<Map<String, JsonNode>>> history, Optional<List<Map<String, JsonNode>>> persistedSessionHistory, Optional<List<Map<String, JsonNode>>> callerHistory, Optional<String> userPrompt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerTranscriptAfterPersistedPrefixRequest with every member given, in declared order.
+   */
+  public RunnerTranscriptAfterPersistedPrefixRequest(Optional<List<Map<String, JsonNode>>> history, Optional<List<Map<String, JsonNode>>> persistedSessionHistory, Optional<List<Map<String, JsonNode>>> callerHistory, Optional<String> userPrompt) {
+    this.history = history;
+    this.persistedSessionHistory = persistedSessionHistory;
+    this.callerHistory = callerHistory;
+    this.userPrompt = userPrompt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().history(history.orElse(null)).persistedSessionHistory(persistedSessionHistory.orElse(null)).callerHistory(callerHistory.orElse(null)).userPrompt(userPrompt.orElse(null));
-  }
-
-  /** Builds a RunnerTranscriptAfterPersistedPrefixRequest: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> history;
-    private List<Map<String, JsonNode>> persistedSessionHistory;
-    private List<Map<String, JsonNode>> callerHistory;
-    private String userPrompt;
-
-    private Builder() {}
-
-    public Builder history(List<Map<String, JsonNode>> value) {
-      this.history = value;
-      return this;
-    }
-
-    public Builder persistedSessionHistory(List<Map<String, JsonNode>> value) {
-      this.persistedSessionHistory = value;
-      return this;
-    }
-
-    public Builder callerHistory(List<Map<String, JsonNode>> value) {
-      this.callerHistory = value;
-      return this;
-    }
-
-    public Builder userPrompt(String value) {
-      this.userPrompt = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerTranscriptAfterPersistedPrefixRequest build() {
-      return new RunnerTranscriptAfterPersistedPrefixRequest(Optional.ofNullable(history), Optional.ofNullable(persistedSessionHistory), Optional.ofNullable(callerHistory), Optional.ofNullable(userPrompt));
-    }
+  /**
+   * A RunnerTranscriptAfterPersistedPrefixRequest with no member set: every member is absent.
+   */
+  public RunnerTranscriptAfterPersistedPrefixRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerTranscriptAfterPersistedPrefixRequest value) {

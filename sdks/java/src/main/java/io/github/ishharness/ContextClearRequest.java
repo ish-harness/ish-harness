@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextClearRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextClearRequest with every member given, in declared order.
+   */
+  public ContextClearRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a ContextClearRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextClearRequest build() {
-      return new ContextClearRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A ContextClearRequest with no member set: every member is absent.
+   */
+  public ContextClearRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ContextClearRequest value) {

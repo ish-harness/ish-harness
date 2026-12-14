@@ -6,49 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceRingBufferStatsResponse(Long head, Long durableSeq, Long buffered, Long capacity) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().head(head).durableSeq(durableSeq).buffered(buffered).capacity(capacity);
-  }
-
-  /** Builds a PersistenceRingBufferStatsResponse: every member unset until given. */
-  public static final class Builder {
-    private Long head;
-    private Long durableSeq;
-    private Long buffered;
-    private Long capacity;
-
-    private Builder() {}
-
-    public Builder head(Long value) {
-      this.head = value;
-      return this;
-    }
-
-    public Builder durableSeq(Long value) {
-      this.durableSeq = value;
-      return this;
-    }
-
-    public Builder buffered(Long value) {
-      this.buffered = value;
-      return this;
-    }
-
-    public Builder capacity(Long value) {
-      this.capacity = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceRingBufferStatsResponse build() {
-      return new PersistenceRingBufferStatsResponse(head, durableSeq, buffered, capacity);
-    }
+  /**
+   * A PersistenceRingBufferStatsResponse with every member given, in declared order.
+   */
+  public PersistenceRingBufferStatsResponse(Long head, Long durableSeq, Long buffered, Long capacity) {
+    this.head = head;
+    this.durableSeq = durableSeq;
+    this.buffered = buffered;
+    this.capacity = capacity;
   }
 
   static JsonNode encode(PersistenceRingBufferStatsResponse value) {

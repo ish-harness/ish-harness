@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceTraceListRequest(Optional<String> handle, Optional<Long> limit) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceTraceListRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   * @param limit Maximum rows to return
+   */
+  public PersistenceTraceListRequest(Optional<String> handle, Optional<Long> limit) {
+    this.handle = handle;
+    this.limit = limit;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).limit(limit.orElse(null));
-  }
-
-  /** Builds a PersistenceTraceListRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long limit;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Maximum rows to return */
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceTraceListRequest build() {
-      return new PersistenceTraceListRequest(Optional.ofNullable(handle), Optional.ofNullable(limit));
-    }
+  /**
+   * A PersistenceTraceListRequest with no member set: every member is absent.
+   */
+  public PersistenceTraceListRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceTraceListRequest value) {

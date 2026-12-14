@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EnvFingerprintRequest(Optional<String> baseDir, Optional<Long> maxFiles) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EnvFingerprintRequest with every member given, in declared order.
+   */
+  public EnvFingerprintRequest(Optional<String> baseDir, Optional<Long> maxFiles) {
+    this.baseDir = baseDir;
+    this.maxFiles = maxFiles;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().baseDir(baseDir.orElse(null)).maxFiles(maxFiles.orElse(null));
-  }
-
-  /** Builds a EnvFingerprintRequest: every member unset until given. */
-  public static final class Builder {
-    private String baseDir;
-    private Long maxFiles;
-
-    private Builder() {}
-
-    public Builder baseDir(String value) {
-      this.baseDir = value;
-      return this;
-    }
-
-    public Builder maxFiles(Long value) {
-      this.maxFiles = value;
-      return this;
-    }
-
-    /** The value. */
-    public EnvFingerprintRequest build() {
-      return new EnvFingerprintRequest(Optional.ofNullable(baseDir), Optional.ofNullable(maxFiles));
-    }
+  /**
+   * A EnvFingerprintRequest with no member set: every member is absent.
+   */
+  public EnvFingerprintRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EnvFingerprintRequest value) {

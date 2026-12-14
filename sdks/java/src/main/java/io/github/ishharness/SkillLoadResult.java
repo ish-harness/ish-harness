@@ -6,39 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillLoadResult(List<String> loaded, List<List<String>> diagnostics) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().loaded(loaded).diagnostics(diagnostics);
-  }
-
-  /** Builds a SkillLoadResult: every member unset until given. */
-  public static final class Builder {
-    private List<String> loaded;
-    private List<List<String>> diagnostics;
-
-    private Builder() {}
-
-    /** Names of skills loaded. */
-    public Builder loaded(List<String> value) {
-      this.loaded = value;
-      return this;
-    }
-
-    /** [path, message] pairs. */
-    public Builder diagnostics(List<List<String>> value) {
-      this.diagnostics = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillLoadResult build() {
-      return new SkillLoadResult(loaded, diagnostics);
-    }
+  /**
+   * A SkillLoadResult with every member given, in declared order.
+   * @param loaded Names of skills loaded.
+   * @param diagnostics [path, message] pairs.
+   */
+  public SkillLoadResult(List<String> loaded, List<List<String>> diagnostics) {
+    this.loaded = loaded;
+    this.diagnostics = diagnostics;
   }
 
   static JsonNode encode(SkillLoadResult value) {

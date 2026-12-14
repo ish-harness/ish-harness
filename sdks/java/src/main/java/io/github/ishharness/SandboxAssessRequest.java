@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxAssessRequest(Optional<Map<String, JsonNode>> profile, Optional<Map<String, JsonNode>> capabilities) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxAssessRequest with every member given, in declared order.
+   */
+  public SandboxAssessRequest(Optional<Map<String, JsonNode>> profile, Optional<Map<String, JsonNode>> capabilities) {
+    this.profile = profile;
+    this.capabilities = capabilities;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().profile(profile.orElse(null)).capabilities(capabilities.orElse(null));
-  }
-
-  /** Builds a SandboxAssessRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> profile;
-    private Map<String, JsonNode> capabilities;
-
-    private Builder() {}
-
-    public Builder profile(Map<String, JsonNode> value) {
-      this.profile = value;
-      return this;
-    }
-
-    public Builder capabilities(Map<String, JsonNode> value) {
-      this.capabilities = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxAssessRequest build() {
-      return new SandboxAssessRequest(Optional.ofNullable(profile), Optional.ofNullable(capabilities));
-    }
+  /**
+   * A SandboxAssessRequest with no member set: every member is absent.
+   */
+  public SandboxAssessRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxAssessRequest value) {

@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsPromptRequest(Optional<String> handle, Optional<Long> maxItems, Optional<SkillsPromptRequestCatalogFormat> catalogFormat) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsPromptRequest with every member given, in declared order.
+   * @param handle Handle returned by the matching create operation.
+   */
+  public SkillsPromptRequest(Optional<String> handle, Optional<Long> maxItems, Optional<SkillsPromptRequestCatalogFormat> catalogFormat) {
+    this.handle = handle;
+    this.maxItems = maxItems;
+    this.catalogFormat = catalogFormat;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).maxItems(maxItems.orElse(null)).catalogFormat(catalogFormat.orElse(null));
-  }
-
-  /** Builds a SkillsPromptRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long maxItems;
-    private SkillsPromptRequestCatalogFormat catalogFormat;
-
-    private Builder() {}
-
-    /** Handle returned by the matching create operation. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder maxItems(Long value) {
-      this.maxItems = value;
-      return this;
-    }
-
-    public Builder catalogFormat(SkillsPromptRequestCatalogFormat value) {
-      this.catalogFormat = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsPromptRequest build() {
-      return new SkillsPromptRequest(Optional.ofNullable(handle), Optional.ofNullable(maxItems), Optional.ofNullable(catalogFormat));
-    }
+  /**
+   * A SkillsPromptRequest with no member set: every member is absent.
+   */
+  public SkillsPromptRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsPromptRequest value) {

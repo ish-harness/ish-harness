@@ -7,46 +7,23 @@ import java.util.*;
 
 /** The host reports what kind of value it was given for a model argument (a HostModelProvider, a model configuration or name); Rust decides: a wire field (model, speculative_draft_model) refuses a host provider or anything that is not a configuration or name, a host field (model_provider, draft_model_provider) refuses a value that is neither a host provider nor a configuration. Both fail with code invalid_argument and one message in every SDK. */
 public record ModelArgumentCheckRequest(Optional<ModelArgumentCheckRequestField> field, Optional<Boolean> hostProvider, Optional<Boolean> config) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelArgumentCheckRequest with every member given, in declared order.
+   * @param field The model argument the value was given for.
+   * @param hostProvider The host fact: the value is a HostModelProvider.
+   * @param config The host fact: the value is a model configuration or name.
+   */
+  public ModelArgumentCheckRequest(Optional<ModelArgumentCheckRequestField> field, Optional<Boolean> hostProvider, Optional<Boolean> config) {
+    this.field = field;
+    this.hostProvider = hostProvider;
+    this.config = config;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().field(field.orElse(null)).hostProvider(hostProvider.orElse(null)).config(config.orElse(null));
-  }
-
-  /** Builds a ModelArgumentCheckRequest: every member unset until given. */
-  public static final class Builder {
-    private ModelArgumentCheckRequestField field;
-    private Boolean hostProvider;
-    private Boolean config;
-
-    private Builder() {}
-
-    /** The model argument the value was given for. */
-    public Builder field(ModelArgumentCheckRequestField value) {
-      this.field = value;
-      return this;
-    }
-
-    /** The host fact: the value is a HostModelProvider. */
-    public Builder hostProvider(Boolean value) {
-      this.hostProvider = value;
-      return this;
-    }
-
-    /** The host fact: the value is a model configuration or name. */
-    public Builder config(Boolean value) {
-      this.config = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelArgumentCheckRequest build() {
-      return new ModelArgumentCheckRequest(Optional.ofNullable(field), Optional.ofNullable(hostProvider), Optional.ofNullable(config));
-    }
+  /**
+   * A ModelArgumentCheckRequest with no member set: every member is absent.
+   */
+  public ModelArgumentCheckRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ModelArgumentCheckRequest value) {

@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsPublishBatchRequest(Optional<String> handle, Optional<List<EventsPublishBatchRequestEventsItem>> events, Optional<String> source) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsPublishBatchRequest with every member given, in declared order.
+   */
+  public EventsPublishBatchRequest(Optional<String> handle, Optional<List<EventsPublishBatchRequestEventsItem>> events, Optional<String> source) {
+    this.handle = handle;
+    this.events = events;
+    this.source = source;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).events(events.orElse(null)).source(source.orElse(null));
-  }
-
-  /** Builds a EventsPublishBatchRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private List<EventsPublishBatchRequestEventsItem> events;
-    private String source;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder events(List<EventsPublishBatchRequestEventsItem> value) {
-      this.events = value;
-      return this;
-    }
-
-    public Builder source(String value) {
-      this.source = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsPublishBatchRequest build() {
-      return new EventsPublishBatchRequest(Optional.ofNullable(handle), Optional.ofNullable(events), Optional.ofNullable(source));
-    }
+  /**
+   * A EventsPublishBatchRequest with no member set: every member is absent.
+   */
+  public EventsPublishBatchRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsPublishBatchRequest value) {

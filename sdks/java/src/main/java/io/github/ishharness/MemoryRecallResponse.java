@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryRecallResponse(String text) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().text(text);
-  }
-
-  /** Builds a MemoryRecallResponse: every member unset until given. */
-  public static final class Builder {
-    private String text;
-
-    private Builder() {}
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryRecallResponse build() {
-      return new MemoryRecallResponse(text);
-    }
+  /**
+   * A MemoryRecallResponse with every member given, in declared order.
+   */
+  public MemoryRecallResponse(String text) {
+    this.text = text;
   }
 
   static JsonNode encode(MemoryRecallResponse value) {

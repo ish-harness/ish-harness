@@ -6,39 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HostCallbackOpenResponse(String owner, String handler) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().owner(owner).handler(handler);
-  }
-
-  /** Builds a HostCallbackOpenResponse: every member unset until given. */
-  public static final class Builder {
-    private String owner;
-    private String handler;
-
-    private Builder() {}
-
-    /** The owner handle, as given. */
-    public Builder owner(String value) {
-      this.owner = value;
-      return this;
-    }
-
-    /** The handler name, as given. */
-    public Builder handler(String value) {
-      this.handler = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostCallbackOpenResponse build() {
-      return new HostCallbackOpenResponse(owner, handler);
-    }
+  /**
+   * A HostCallbackOpenResponse with every member given, in declared order.
+   * @param owner The owner handle, as given.
+   * @param handler The handler name, as given.
+   */
+  public HostCallbackOpenResponse(String owner, String handler) {
+    this.owner = owner;
+    this.handler = handler;
   }
 
   static JsonNode encode(HostCallbackOpenResponse value) {

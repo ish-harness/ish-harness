@@ -9,93 +9,30 @@ import java.util.*;
 public record PlanUpdateRequestStepsItem(Optional<String> id, Optional<String> step, Optional<String> stepId, Optional<String> title, Optional<String> description, Optional<String> name, Optional<String> task, Optional<String> status, Optional<String> notes, Optional<String> details, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("id", "step", "step_id", "title", "description", "name", "task", "status", "notes", "details");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PlanUpdateRequestStepsItem with every member given, in declared order.
+   * @param status pending|in_progress|completed; other values normalize to pending.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public PlanUpdateRequestStepsItem(Optional<String> id, Optional<String> step, Optional<String> stepId, Optional<String> title, Optional<String> description, Optional<String> name, Optional<String> task, Optional<String> status, Optional<String> notes, Optional<String> details, Map<String, JsonNode> extra) {
+    this.id = id;
+    this.step = step;
+    this.stepId = stepId;
+    this.title = title;
+    this.description = description;
+    this.name = name;
+    this.task = task;
+    this.status = status;
+    this.notes = notes;
+    this.details = details;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).step(step.orElse(null)).stepId(stepId.orElse(null)).title(title.orElse(null)).description(description.orElse(null)).name(name.orElse(null)).task(task.orElse(null)).status(status.orElse(null)).notes(notes.orElse(null)).details(details.orElse(null)).extra(extra);
-  }
-
-  /** Builds a PlanUpdateRequestStepsItem: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private String step;
-    private String stepId;
-    private String title;
-    private String description;
-    private String name;
-    private String task;
-    private String status;
-    private String notes;
-    private String details;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder step(String value) {
-      this.step = value;
-      return this;
-    }
-
-    public Builder stepId(String value) {
-      this.stepId = value;
-      return this;
-    }
-
-    public Builder title(String value) {
-      this.title = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder task(String value) {
-      this.task = value;
-      return this;
-    }
-
-    /** pending|in_progress|completed; other values normalize to pending. */
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder notes(String value) {
-      this.notes = value;
-      return this;
-    }
-
-    public Builder details(String value) {
-      this.details = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public PlanUpdateRequestStepsItem build() {
-      return new PlanUpdateRequestStepsItem(Optional.ofNullable(id), Optional.ofNullable(step), Optional.ofNullable(stepId), Optional.ofNullable(title), Optional.ofNullable(description), Optional.ofNullable(name), Optional.ofNullable(task), Optional.ofNullable(status), Optional.ofNullable(notes), Optional.ofNullable(details), extra);
-    }
+  /**
+   * A PlanUpdateRequestStepsItem with no member set: every member is absent.
+   */
+  public PlanUpdateRequestStepsItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(PlanUpdateRequestStepsItem value) {

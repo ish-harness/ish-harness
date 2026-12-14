@@ -7,104 +7,36 @@ import java.util.*;
 
 /** security.masker.unmask_nested for a host whose policy has its own sanitizer */
 public record SecurityMaskerUnmaskNestedHostRequest(Optional<String> handle, Optional<JsonNode> value, Optional<String> principal, Optional<String> targetTool, Optional<String> argumentPath, Optional<Boolean> failClosed, Optional<String> policyHandle, Optional<Boolean> skipPlainPolicySanitization, Optional<List<String>> secretInputPaths, Optional<JsonNode> toolSchema, Optional<List<List<JsonNode>>> opaquePaths, Optional<Boolean> hostSanitize) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityMaskerUnmaskNestedHostRequest with every member given, in declared order.
+   * @param value Any JSON value; strings are unmasked recursively (absent = null)
+   * @param policyHandle Optional data_policy handle; unknown handles are ignored
+   * @param skipPlainPolicySanitization Return strings without a [SECRET: token unchanged instead of policy-sanitizing them
+   * @param secretInputPaths Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise)
+   * @param toolSchema Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)
+   * @param opaquePaths Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+   * @param hostSanitize A host policy sanitizes: policy_handle is ignored and the response lists the strings to sanitize
+   */
+  public SecurityMaskerUnmaskNestedHostRequest(Optional<String> handle, Optional<JsonNode> value, Optional<String> principal, Optional<String> targetTool, Optional<String> argumentPath, Optional<Boolean> failClosed, Optional<String> policyHandle, Optional<Boolean> skipPlainPolicySanitization, Optional<List<String>> secretInputPaths, Optional<JsonNode> toolSchema, Optional<List<List<JsonNode>>> opaquePaths, Optional<Boolean> hostSanitize) {
+    this.handle = handle;
+    this.value = value;
+    this.principal = principal;
+    this.targetTool = targetTool;
+    this.argumentPath = argumentPath;
+    this.failClosed = failClosed;
+    this.policyHandle = policyHandle;
+    this.skipPlainPolicySanitization = skipPlainPolicySanitization;
+    this.secretInputPaths = secretInputPaths;
+    this.toolSchema = toolSchema;
+    this.opaquePaths = opaquePaths;
+    this.hostSanitize = hostSanitize;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).value(value.orElse(null)).principal(principal.orElse(null)).targetTool(targetTool.orElse(null)).argumentPath(argumentPath.orElse(null)).failClosed(failClosed.orElse(null)).policyHandle(policyHandle.orElse(null)).skipPlainPolicySanitization(skipPlainPolicySanitization.orElse(null)).secretInputPaths(secretInputPaths.orElse(null)).toolSchema(toolSchema.orElse(null)).opaquePaths(opaquePaths.orElse(null)).hostSanitize(hostSanitize.orElse(null));
-  }
-
-  /** Builds a SecurityMaskerUnmaskNestedHostRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private JsonNode value;
-    private String principal;
-    private String targetTool;
-    private String argumentPath;
-    private Boolean failClosed;
-    private String policyHandle;
-    private Boolean skipPlainPolicySanitization;
-    private List<String> secretInputPaths;
-    private JsonNode toolSchema;
-    private List<List<JsonNode>> opaquePaths;
-    private Boolean hostSanitize;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Any JSON value; strings are unmasked recursively (absent = null) */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    public Builder principal(String value) {
-      this.principal = value;
-      return this;
-    }
-
-    public Builder targetTool(String value) {
-      this.targetTool = value;
-      return this;
-    }
-
-    public Builder argumentPath(String value) {
-      this.argumentPath = value;
-      return this;
-    }
-
-    public Builder failClosed(Boolean value) {
-      this.failClosed = value;
-      return this;
-    }
-
-    /** Optional data_policy handle; unknown handles are ignored */
-    public Builder policyHandle(String value) {
-      this.policyHandle = value;
-      return this;
-    }
-
-    /** Return strings without a [SECRET: token unchanged instead of policy-sanitizing them */
-    public Builder skipPlainPolicySanitization(Boolean value) {
-      this.skipPlainPolicySanitization = value;
-      return this;
-    }
-
-    /** Tool-backend secret input paths. Giving this or tool_schema enables the strict tool-backend mode: every token must be issued and its argument path must be accepted by tool.accepts_secret_path (SecurityPolicyError otherwise) */
-    public Builder secretInputPaths(List<String> value) {
-      this.secretInputPaths = value;
-      return this;
-    }
-
-    /** Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths) */
-    public Builder toolSchema(JsonNode value) {
-      this.toolSchema = value;
-      return this;
-    }
-
-    /** Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged. */
-    public Builder opaquePaths(List<List<JsonNode>> value) {
-      this.opaquePaths = value;
-      return this;
-    }
-
-    /** A host policy sanitizes: policy_handle is ignored and the response lists the strings to sanitize */
-    public Builder hostSanitize(Boolean value) {
-      this.hostSanitize = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerUnmaskNestedHostRequest build() {
-      return new SecurityMaskerUnmaskNestedHostRequest(Optional.ofNullable(handle), Optional.ofNullable(value), Optional.ofNullable(principal), Optional.ofNullable(targetTool), Optional.ofNullable(argumentPath), Optional.ofNullable(failClosed), Optional.ofNullable(policyHandle), Optional.ofNullable(skipPlainPolicySanitization), Optional.ofNullable(secretInputPaths), Optional.ofNullable(toolSchema), Optional.ofNullable(opaquePaths), Optional.ofNullable(hostSanitize));
-    }
+  /**
+   * A SecurityMaskerUnmaskNestedHostRequest with no member set: every member is absent.
+   */
+  public SecurityMaskerUnmaskNestedHostRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecurityMaskerUnmaskNestedHostRequest value) {

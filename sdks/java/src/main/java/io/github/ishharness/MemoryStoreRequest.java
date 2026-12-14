@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryStoreRequest(Optional<String> handle, Optional<String> key, Optional<String> content, Optional<String> scope) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MemoryStoreRequest with every member given, in declared order.
+   */
+  public MemoryStoreRequest(Optional<String> handle, Optional<String> key, Optional<String> content, Optional<String> scope) {
+    this.handle = handle;
+    this.key = key;
+    this.content = content;
+    this.scope = scope;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).content(content.orElse(null)).scope(scope.orElse(null));
-  }
-
-  /** Builds a MemoryStoreRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private String content;
-    private String scope;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder scope(String value) {
-      this.scope = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryStoreRequest build() {
-      return new MemoryStoreRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(content), Optional.ofNullable(scope));
-    }
+  /**
+   * A MemoryStoreRequest with no member set: every member is absent.
+   */
+  public MemoryStoreRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(MemoryStoreRequest value) {

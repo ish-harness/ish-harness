@@ -7,53 +7,25 @@ import java.util.*;
 
 /** The host reports the neutral kind of a value it holds for a rule (and, for a value of its own classes, whether it is one the rule accepts); Rust decides: a value the rule refuses fails with code invalid_argument and the message '&lt;subject&gt; is required' for null, else '&lt;subject&gt; must be &lt;expected&gt;, not &lt;kind&gt;', the same in every SDK. */
 public record HostValueRequireRequest(Optional<String> rule, Optional<String> kind, Optional<String> name, Optional<Boolean> matches) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostValueRequireRequest with every member given, in declared order.
+   * @param rule What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule.
+   * @param kind The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other.
+   * @param name The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules.
+   * @param matches The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts.
+   */
+  public HostValueRequireRequest(Optional<String> rule, Optional<String> kind, Optional<String> name, Optional<Boolean> matches) {
+    this.rule = rule;
+    this.kind = kind;
+    this.name = name;
+    this.matches = matches;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().rule(rule.orElse(null)).kind(kind.orElse(null)).name(name.orElse(null)).matches(matches.orElse(null));
-  }
-
-  /** Builds a HostValueRequireRequest: every member unset until given. */
-  public static final class Builder {
-    private String rule;
-    private String kind;
-    private String name;
-    private Boolean matches;
-
-    private Builder() {}
-
-    /** What the value is for: present, callable, string, sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client or tool_result; Rust rejects any other rule. */
-    public Builder rule(String value) {
-      this.rule = value;
-      return this;
-    }
-
-    /** The host fact, in Rust's neutral kinds, never a language type name: null, bool, number, string, array, object, callable, handle or other. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The argument or registered primitive the message names; required by the present, callable, string and runner_primitive and tool_result rules. */
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** The host fact for a value of the host's own classes (sandbox_or_path, subagent, runner_primitive, runner_persistence, object_table, blob_table, client rules): whether the value is one the rule accepts. */
-    public Builder matches(Boolean value) {
-      this.matches = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostValueRequireRequest build() {
-      return new HostValueRequireRequest(Optional.ofNullable(rule), Optional.ofNullable(kind), Optional.ofNullable(name), Optional.ofNullable(matches));
-    }
+  /**
+   * A HostValueRequireRequest with no member set: every member is absent.
+   */
+  public HostValueRequireRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostValueRequireRequest value) {

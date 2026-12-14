@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentStreamEventResponse(Map<String, JsonNode> event) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().event(event);
-  }
-
-  /** Builds a AgentStreamEventResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> event;
-
-    private Builder() {}
-
-    /** A stream event, as Rust emits it. */
-    public Builder event(Map<String, JsonNode> value) {
-      this.event = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamEventResponse build() {
-      return new AgentStreamEventResponse(event);
-    }
+  /**
+   * A AgentStreamEventResponse with every member given, in declared order.
+   * @param event A stream event, as Rust emits it.
+   */
+  public AgentStreamEventResponse(Map<String, JsonNode> event) {
+    this.event = event;
   }
 
   static JsonNode encode(AgentStreamEventResponse value) {

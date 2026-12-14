@@ -6,49 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyDescribeResponseRulesItem(String agentPattern, String sourceToolPattern, String targetToolPattern, String mode) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().agentPattern(agentPattern).sourceToolPattern(sourceToolPattern).targetToolPattern(targetToolPattern).mode(mode);
-  }
-
-  /** Builds a DataPolicyDescribeResponseRulesItem: every member unset until given. */
-  public static final class Builder {
-    private String agentPattern;
-    private String sourceToolPattern;
-    private String targetToolPattern;
-    private String mode;
-
-    private Builder() {}
-
-    public Builder agentPattern(String value) {
-      this.agentPattern = value;
-      return this;
-    }
-
-    public Builder sourceToolPattern(String value) {
-      this.sourceToolPattern = value;
-      return this;
-    }
-
-    public Builder targetToolPattern(String value) {
-      this.targetToolPattern = value;
-      return this;
-    }
-
-    public Builder mode(String value) {
-      this.mode = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyDescribeResponseRulesItem build() {
-      return new DataPolicyDescribeResponseRulesItem(agentPattern, sourceToolPattern, targetToolPattern, mode);
-    }
+  /**
+   * A DataPolicyDescribeResponseRulesItem with every member given, in declared order.
+   */
+  public DataPolicyDescribeResponseRulesItem(String agentPattern, String sourceToolPattern, String targetToolPattern, String mode) {
+    this.agentPattern = agentPattern;
+    this.sourceToolPattern = sourceToolPattern;
+    this.targetToolPattern = targetToolPattern;
+    this.mode = mode;
   }
 
   static JsonNode encode(DataPolicyDescribeResponseRulesItem value) {

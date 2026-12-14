@@ -7,162 +7,44 @@ import java.util.*;
 
 /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
 public record ModelConfigRequest(Optional<ModelConfigRequestProvider> provider, Optional<String> model, Optional<String> baseUrl, Optional<String> apiKey, Optional<Double> temperature, Optional<Long> retryAttempts, Optional<Long> maxOutputTokens, Optional<Double> timeout, Optional<String> reasoningEffort, Optional<Boolean> store, Optional<Boolean> anthropicPromptCaching, Optional<Boolean> streamOptionsIncludeUsage, Optional<Double> promptCostPerMillionTokens, Optional<Double> completionCostPerMillionTokens, Optional<Double> cachedPromptCostPerMillionTokens, Optional<Double> cacheWriteCostPerMillionTokens, Optional<Map<String, JsonNode>> extraHeaders, Optional<Map<String, JsonNode>> extraBody, Optional<Double> connectTimeout, Optional<Double> retryBackoffBase, Optional<Double> retryBackoffMax, Optional<Long> sseMaxLineBytes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelConfigRequest with every member given, in declared order.
+   * @param model The model name, carried as the configuration's name.
+   * @param connectTimeout TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+   * @param retryBackoffBase First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+   * @param retryBackoffMax Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+   * @param sseMaxLineBytes Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+   */
+  public ModelConfigRequest(Optional<ModelConfigRequestProvider> provider, Optional<String> model, Optional<String> baseUrl, Optional<String> apiKey, Optional<Double> temperature, Optional<Long> retryAttempts, Optional<Long> maxOutputTokens, Optional<Double> timeout, Optional<String> reasoningEffort, Optional<Boolean> store, Optional<Boolean> anthropicPromptCaching, Optional<Boolean> streamOptionsIncludeUsage, Optional<Double> promptCostPerMillionTokens, Optional<Double> completionCostPerMillionTokens, Optional<Double> cachedPromptCostPerMillionTokens, Optional<Double> cacheWriteCostPerMillionTokens, Optional<Map<String, JsonNode>> extraHeaders, Optional<Map<String, JsonNode>> extraBody, Optional<Double> connectTimeout, Optional<Double> retryBackoffBase, Optional<Double> retryBackoffMax, Optional<Long> sseMaxLineBytes) {
+    this.provider = provider;
+    this.model = model;
+    this.baseUrl = baseUrl;
+    this.apiKey = apiKey;
+    this.temperature = temperature;
+    this.retryAttempts = retryAttempts;
+    this.maxOutputTokens = maxOutputTokens;
+    this.timeout = timeout;
+    this.reasoningEffort = reasoningEffort;
+    this.store = store;
+    this.anthropicPromptCaching = anthropicPromptCaching;
+    this.streamOptionsIncludeUsage = streamOptionsIncludeUsage;
+    this.promptCostPerMillionTokens = promptCostPerMillionTokens;
+    this.completionCostPerMillionTokens = completionCostPerMillionTokens;
+    this.cachedPromptCostPerMillionTokens = cachedPromptCostPerMillionTokens;
+    this.cacheWriteCostPerMillionTokens = cacheWriteCostPerMillionTokens;
+    this.extraHeaders = extraHeaders;
+    this.extraBody = extraBody;
+    this.connectTimeout = connectTimeout;
+    this.retryBackoffBase = retryBackoffBase;
+    this.retryBackoffMax = retryBackoffMax;
+    this.sseMaxLineBytes = sseMaxLineBytes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().provider(provider.orElse(null)).model(model.orElse(null)).baseUrl(baseUrl.orElse(null)).apiKey(apiKey.orElse(null)).temperature(temperature.orElse(null)).retryAttempts(retryAttempts.orElse(null)).maxOutputTokens(maxOutputTokens.orElse(null)).timeout(timeout.orElse(null)).reasoningEffort(reasoningEffort.orElse(null)).store(store.orElse(null)).anthropicPromptCaching(anthropicPromptCaching.orElse(null)).streamOptionsIncludeUsage(streamOptionsIncludeUsage.orElse(null)).promptCostPerMillionTokens(promptCostPerMillionTokens.orElse(null)).completionCostPerMillionTokens(completionCostPerMillionTokens.orElse(null)).cachedPromptCostPerMillionTokens(cachedPromptCostPerMillionTokens.orElse(null)).cacheWriteCostPerMillionTokens(cacheWriteCostPerMillionTokens.orElse(null)).extraHeaders(extraHeaders.orElse(null)).extraBody(extraBody.orElse(null)).connectTimeout(connectTimeout.orElse(null)).retryBackoffBase(retryBackoffBase.orElse(null)).retryBackoffMax(retryBackoffMax.orElse(null)).sseMaxLineBytes(sseMaxLineBytes.orElse(null));
-  }
-
-  /** Builds a ModelConfigRequest: every member unset until given. */
-  public static final class Builder {
-    private ModelConfigRequestProvider provider;
-    private String model;
-    private String baseUrl;
-    private String apiKey;
-    private Double temperature;
-    private Long retryAttempts;
-    private Long maxOutputTokens;
-    private Double timeout;
-    private String reasoningEffort;
-    private Boolean store;
-    private Boolean anthropicPromptCaching;
-    private Boolean streamOptionsIncludeUsage;
-    private Double promptCostPerMillionTokens;
-    private Double completionCostPerMillionTokens;
-    private Double cachedPromptCostPerMillionTokens;
-    private Double cacheWriteCostPerMillionTokens;
-    private Map<String, JsonNode> extraHeaders;
-    private Map<String, JsonNode> extraBody;
-    private Double connectTimeout;
-    private Double retryBackoffBase;
-    private Double retryBackoffMax;
-    private Long sseMaxLineBytes;
-
-    private Builder() {}
-
-    public Builder provider(ModelConfigRequestProvider value) {
-      this.provider = value;
-      return this;
-    }
-
-    /** The model name, carried as the configuration's name. */
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder baseUrl(String value) {
-      this.baseUrl = value;
-      return this;
-    }
-
-    public Builder apiKey(String value) {
-      this.apiKey = value;
-      return this;
-    }
-
-    public Builder temperature(Double value) {
-      this.temperature = value;
-      return this;
-    }
-
-    public Builder retryAttempts(Long value) {
-      this.retryAttempts = value;
-      return this;
-    }
-
-    public Builder maxOutputTokens(Long value) {
-      this.maxOutputTokens = value;
-      return this;
-    }
-
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    public Builder reasoningEffort(String value) {
-      this.reasoningEffort = value;
-      return this;
-    }
-
-    public Builder store(Boolean value) {
-      this.store = value;
-      return this;
-    }
-
-    public Builder anthropicPromptCaching(Boolean value) {
-      this.anthropicPromptCaching = value;
-      return this;
-    }
-
-    public Builder streamOptionsIncludeUsage(Boolean value) {
-      this.streamOptionsIncludeUsage = value;
-      return this;
-    }
-
-    public Builder promptCostPerMillionTokens(Double value) {
-      this.promptCostPerMillionTokens = value;
-      return this;
-    }
-
-    public Builder completionCostPerMillionTokens(Double value) {
-      this.completionCostPerMillionTokens = value;
-      return this;
-    }
-
-    public Builder cachedPromptCostPerMillionTokens(Double value) {
-      this.cachedPromptCostPerMillionTokens = value;
-      return this;
-    }
-
-    public Builder cacheWriteCostPerMillionTokens(Double value) {
-      this.cacheWriteCostPerMillionTokens = value;
-      return this;
-    }
-
-    public Builder extraHeaders(Map<String, JsonNode> value) {
-      this.extraHeaders = value;
-      return this;
-    }
-
-    public Builder extraBody(Map<String, JsonNode> value) {
-      this.extraBody = value;
-      return this;
-    }
-
-    /** TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15). */
-    public Builder connectTimeout(Double value) {
-      this.connectTimeout = value;
-      return this;
-    }
-
-    /** First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5). */
-    public Builder retryBackoffBase(Double value) {
-      this.retryBackoffBase = value;
-      return this;
-    }
-
-    /** Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60). */
-    public Builder retryBackoffMax(Double value) {
-      this.retryBackoffMax = value;
-      return this;
-    }
-
-    /** Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB). */
-    public Builder sseMaxLineBytes(Long value) {
-      this.sseMaxLineBytes = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelConfigRequest build() {
-      return new ModelConfigRequest(Optional.ofNullable(provider), Optional.ofNullable(model), Optional.ofNullable(baseUrl), Optional.ofNullable(apiKey), Optional.ofNullable(temperature), Optional.ofNullable(retryAttempts), Optional.ofNullable(maxOutputTokens), Optional.ofNullable(timeout), Optional.ofNullable(reasoningEffort), Optional.ofNullable(store), Optional.ofNullable(anthropicPromptCaching), Optional.ofNullable(streamOptionsIncludeUsage), Optional.ofNullable(promptCostPerMillionTokens), Optional.ofNullable(completionCostPerMillionTokens), Optional.ofNullable(cachedPromptCostPerMillionTokens), Optional.ofNullable(cacheWriteCostPerMillionTokens), Optional.ofNullable(extraHeaders), Optional.ofNullable(extraBody), Optional.ofNullable(connectTimeout), Optional.ofNullable(retryBackoffBase), Optional.ofNullable(retryBackoffMax), Optional.ofNullable(sseMaxLineBytes));
-    }
+  /**
+   * A ModelConfigRequest with no member set: every member is absent.
+   */
+  public ModelConfigRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ModelConfigRequest value) {

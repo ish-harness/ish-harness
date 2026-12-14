@@ -6,51 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphConfigureRequest(Optional<String> handle, Optional<String> entry, Optional<Long> maxSteps, Optional<Boolean> compensateOnFailure) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphConfigureRequest with every member given, in declared order.
+   * @param handle workflow_graph handle of workflow.graph.create.
+   * @param entry The entry node id.
+   */
+  public WorkflowGraphConfigureRequest(Optional<String> handle, Optional<String> entry, Optional<Long> maxSteps, Optional<Boolean> compensateOnFailure) {
+    this.handle = handle;
+    this.entry = entry;
+    this.maxSteps = maxSteps;
+    this.compensateOnFailure = compensateOnFailure;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).entry(entry.orElse(null)).maxSteps(maxSteps.orElse(null)).compensateOnFailure(compensateOnFailure.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphConfigureRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String entry;
-    private Long maxSteps;
-    private Boolean compensateOnFailure;
-
-    private Builder() {}
-
-    /** workflow_graph handle of workflow.graph.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The entry node id. */
-    public Builder entry(String value) {
-      this.entry = value;
-      return this;
-    }
-
-    public Builder maxSteps(Long value) {
-      this.maxSteps = value;
-      return this;
-    }
-
-    public Builder compensateOnFailure(Boolean value) {
-      this.compensateOnFailure = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphConfigureRequest build() {
-      return new WorkflowGraphConfigureRequest(Optional.ofNullable(handle), Optional.ofNullable(entry), Optional.ofNullable(maxSteps), Optional.ofNullable(compensateOnFailure));
-    }
+  /**
+   * A WorkflowGraphConfigureRequest with no member set: every member is absent.
+   */
+  public WorkflowGraphConfigureRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphConfigureRequest value) {

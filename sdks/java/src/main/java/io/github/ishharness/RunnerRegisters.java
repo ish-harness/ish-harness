@@ -54,8 +54,8 @@ public final class RunnerRegisters implements AutoCloseable {
   }
 
   public RunnerRegistersGetResponse get(RunnerRegistersGetRequest request) {
-    RunnerRegistersGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    RunnerRegistersGetRequest given = Optional.ofNullable(request).orElseGet(() -> new RunnerRegistersGetRequest());
+    RunnerRegistersGetRequest prepared = new RunnerRegistersGetRequest(Optional.ofNullable(handle.id()), given.register(), given.workerId());
     RunnerRegistersGetResponse response = client.call("runner.registers.get", Json.enc(prepared, RunnerRegistersGetRequest::encode), RunnerRegistersGetResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class RunnerRegisters implements AutoCloseable {
   }
 
   public void set(RunnerRegistersSetRequest request) {
-    RunnerRegistersSetRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersSetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    RunnerRegistersSetRequest given = Optional.ofNullable(request).orElseGet(() -> new RunnerRegistersSetRequest());
+    RunnerRegistersSetRequest prepared = new RunnerRegistersSetRequest(Optional.ofNullable(handle.id()), given.register(), given.workerId(), given.value());
     client.call("runner.registers.set", Json.enc(prepared, RunnerRegistersSetRequest::encode), RunnerRegistersSetResponse::decode);
   }
 
@@ -80,8 +80,8 @@ public final class RunnerRegisters implements AutoCloseable {
   }
 
   public RunnerRegistersPublishResponse publish(RunnerRegistersPublishRequest request) {
-    RunnerRegistersPublishRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersPublishRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    RunnerRegistersPublishRequest given = Optional.ofNullable(request).orElseGet(() -> new RunnerRegistersPublishRequest());
+    RunnerRegistersPublishRequest prepared = new RunnerRegistersPublishRequest(Optional.ofNullable(handle.id()), given.workerId(), given.key(), given.value());
     RunnerRegistersPublishResponse response = client.call("runner.registers.publish", Json.enc(prepared, RunnerRegistersPublishRequest::encode), RunnerRegistersPublishResponse::decode);
     return response;
   }
@@ -92,8 +92,8 @@ public final class RunnerRegisters implements AutoCloseable {
   }
 
   public RunnerRegistersDeferResponse defer(RunnerRegistersDeferRequest request) {
-    RunnerRegistersDeferRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersDeferRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    RunnerRegistersDeferRequest given = Optional.ofNullable(request).orElseGet(() -> new RunnerRegistersDeferRequest());
+    RunnerRegistersDeferRequest prepared = new RunnerRegistersDeferRequest(Optional.ofNullable(handle.id()), given.key(), given.value());
     RunnerRegistersDeferResponse response = client.call("runner.registers.defer", Json.enc(prepared, RunnerRegistersDeferRequest::encode), RunnerRegistersDeferResponse::decode);
     return response;
   }
@@ -104,8 +104,8 @@ public final class RunnerRegisters implements AutoCloseable {
   }
 
   public RunnerRegistersFinishResponse finish(RunnerRegistersFinishRequest request) {
-    RunnerRegistersFinishRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersFinishRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    RunnerRegistersFinishRequest given = Optional.ofNullable(request).orElseGet(() -> new RunnerRegistersFinishRequest());
+    RunnerRegistersFinishRequest prepared = new RunnerRegistersFinishRequest(Optional.ofNullable(handle.id()), given.workerId(), given.key(), given.publish());
     RunnerRegistersFinishResponse response = client.call("runner.registers.finish", Json.enc(prepared, RunnerRegistersFinishRequest::encode), RunnerRegistersFinishResponse::decode);
     return response;
   }
@@ -116,8 +116,8 @@ public final class RunnerRegisters implements AutoCloseable {
   }
 
   public RunnerRegistersCloneResponse copy(RunnerRegistersCloneRequest request) {
-    RunnerRegistersCloneRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerRegistersCloneRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    RunnerRegistersCloneRequest given = Optional.ofNullable(request).orElseGet(() -> new RunnerRegistersCloneRequest());
+    RunnerRegistersCloneRequest prepared = new RunnerRegistersCloneRequest(Optional.ofNullable(handle.id()));
     RunnerRegistersCloneResponse response = client.call("runner.registers.clone", Json.enc(prepared, RunnerRegistersCloneRequest::encode), RunnerRegistersCloneResponse::decode);
     return response;
   }

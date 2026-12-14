@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotGetResumeClaimResponse(Optional<PersistenceSnapshotGetResumeClaimResponseClaim> claim) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSnapshotGetResumeClaimResponse with every member given, in declared order.
+   */
+  public PersistenceSnapshotGetResumeClaimResponse(Optional<PersistenceSnapshotGetResumeClaimResponseClaim> claim) {
+    this.claim = claim;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().claim(claim.orElse(null));
-  }
-
-  /** Builds a PersistenceSnapshotGetResumeClaimResponse: every member unset until given. */
-  public static final class Builder {
-    private PersistenceSnapshotGetResumeClaimResponseClaim claim;
-
-    private Builder() {}
-
-    public Builder claim(PersistenceSnapshotGetResumeClaimResponseClaim value) {
-      this.claim = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotGetResumeClaimResponse build() {
-      return new PersistenceSnapshotGetResumeClaimResponse(Optional.ofNullable(claim));
-    }
+  /**
+   * A PersistenceSnapshotGetResumeClaimResponse with no member set: every member is absent.
+   */
+  public PersistenceSnapshotGetResumeClaimResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(PersistenceSnapshotGetResumeClaimResponse value) {

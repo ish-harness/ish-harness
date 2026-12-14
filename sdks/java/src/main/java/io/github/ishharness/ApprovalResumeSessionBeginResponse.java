@@ -6,71 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeSessionBeginResponse(String handle, String snapshotId, Map<String, JsonNode> snapshot, Map<String, JsonNode> plan, Long revision, String claimToken, Boolean finished) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).snapshotId(snapshotId).snapshot(snapshot).plan(plan).revision(revision).claimToken(claimToken).finished(finished);
-  }
-
-  /** Builds a ApprovalResumeSessionBeginResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private Map<String, JsonNode> snapshot;
-    private Map<String, JsonNode> plan;
-    private Long revision;
-    private String claimToken;
-    private Boolean finished;
-
-    private Builder() {}
-
-    /** Approval session handle; Rust holds the snapshot id, revision and claim token behind it. Release with handle.close. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The claimed snapshot id. */
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder snapshot(Map<String, JsonNode> value) {
-      this.snapshot = value;
-      return this;
-    }
-
-    public Builder plan(Map<String, JsonNode> value) {
-      this.plan = value;
-      return this;
-    }
-
-    /** The snapshot revision the session holds; save_progress advances it. */
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    /** True once finish succeeded. */
-    public Builder finished(Boolean value) {
-      this.finished = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSessionBeginResponse build() {
-      return new ApprovalResumeSessionBeginResponse(handle, snapshotId, snapshot, plan, revision, claimToken, finished);
-    }
+  /**
+   * A ApprovalResumeSessionBeginResponse with every member given, in declared order.
+   * @param handle Approval session handle; Rust holds the snapshot id, revision and claim token behind it. Release with handle.close.
+   * @param snapshotId The claimed snapshot id.
+   * @param revision The snapshot revision the session holds; save_progress advances it.
+   * @param finished True once finish succeeded.
+   */
+  public ApprovalResumeSessionBeginResponse(String handle, String snapshotId, Map<String, JsonNode> snapshot, Map<String, JsonNode> plan, Long revision, String claimToken, Boolean finished) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.snapshot = snapshot;
+    this.plan = plan;
+    this.revision = revision;
+    this.claimToken = claimToken;
+    this.finished = finished;
   }
 
   static JsonNode encode(ApprovalResumeSessionBeginResponse value) {

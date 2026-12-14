@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsPublishRequest(Optional<String> handle, Optional<String> topic, Optional<JsonNode> payload, Optional<String> source, Optional<String> payloadText) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsPublishRequest with every member given, in declared order.
+   * @param payloadText Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload
+   */
+  public EventsPublishRequest(Optional<String> handle, Optional<String> topic, Optional<JsonNode> payload, Optional<String> source, Optional<String> payloadText) {
+    this.handle = handle;
+    this.topic = topic;
+    this.payload = payload;
+    this.source = source;
+    this.payloadText = payloadText;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).topic(topic.orElse(null)).payload(payload.orElse(null)).source(source.orElse(null)).payloadText(payloadText.orElse(null));
-  }
-
-  /** Builds a EventsPublishRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String topic;
-    private JsonNode payload;
-    private String source;
-    private String payloadText;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder source(String value) {
-      this.source = value;
-      return this;
-    }
-
-    /** Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload */
-    public Builder payloadText(String value) {
-      this.payloadText = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsPublishRequest build() {
-      return new EventsPublishRequest(Optional.ofNullable(handle), Optional.ofNullable(topic), Optional.ofNullable(payload), Optional.ofNullable(source), Optional.ofNullable(payloadText));
-    }
+  /**
+   * A EventsPublishRequest with no member set: every member is absent.
+   */
+  public EventsPublishRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsPublishRequest value) {

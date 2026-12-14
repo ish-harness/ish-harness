@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersCloneResponse(String handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle);
-  }
-
-  /** Builds a RunnerRegistersCloneResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** A new runner registers handle holding a copy of both registers (every worker scope); deferred outputs are not copied. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersCloneResponse build() {
-      return new RunnerRegistersCloneResponse(handle);
-    }
+  /**
+   * A RunnerRegistersCloneResponse with every member given, in declared order.
+   * @param handle A new runner registers handle holding a copy of both registers (every worker scope); deferred outputs are not copied.
+   */
+  public RunnerRegistersCloneResponse(String handle) {
+    this.handle = handle;
   }
 
   static JsonNode encode(RunnerRegistersCloneResponse value) {

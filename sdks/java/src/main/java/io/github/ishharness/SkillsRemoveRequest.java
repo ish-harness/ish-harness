@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsRemoveRequest(Optional<String> handle, Optional<String> name) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsRemoveRequest with every member given, in declared order.
+   * @param handle Handle returned by the matching create operation.
+   */
+  public SkillsRemoveRequest(Optional<String> handle, Optional<String> name) {
+    this.handle = handle;
+    this.name = name;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null));
-  }
-
-  /** Builds a SkillsRemoveRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-
-    private Builder() {}
-
-    /** Handle returned by the matching create operation. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsRemoveRequest build() {
-      return new SkillsRemoveRequest(Optional.ofNullable(handle), Optional.ofNullable(name));
-    }
+  /**
+   * A SkillsRemoveRequest with no member set: every member is absent.
+   */
+  public SkillsRemoveRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsRemoveRequest value) {

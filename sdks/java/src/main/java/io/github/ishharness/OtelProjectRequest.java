@@ -8,44 +8,21 @@ import java.util.*;
 public record OtelProjectRequest(Optional<JsonNode> value, Optional<String> mode, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("value", "mode");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelProjectRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public OtelProjectRequest(Optional<JsonNode> value, Optional<String> mode, Map<String, JsonNode> extra) {
+    this.value = value;
+    this.mode = mode;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().value(value.orElse(null)).mode(mode.orElse(null)).extra(extra);
-  }
-
-  /** Builds a OtelProjectRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode value;
-    private String mode;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    public Builder mode(String value) {
-      this.mode = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelProjectRequest build() {
-      return new OtelProjectRequest(Optional.ofNullable(value), Optional.ofNullable(mode), extra);
-    }
+  /**
+   * A OtelProjectRequest with no member set: every member is absent.
+   */
+  public OtelProjectRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(OtelProjectRequest value) {

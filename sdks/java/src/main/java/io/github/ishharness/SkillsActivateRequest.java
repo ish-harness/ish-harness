@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsActivateRequest(Optional<String> handle, Optional<String> name, Optional<Long> maxActive) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsActivateRequest with every member given, in declared order.
+   */
+  public SkillsActivateRequest(Optional<String> handle, Optional<String> name, Optional<Long> maxActive) {
+    this.handle = handle;
+    this.name = name;
+    this.maxActive = maxActive;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null)).maxActive(maxActive.orElse(null));
-  }
-
-  /** Builds a SkillsActivateRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-    private Long maxActive;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder maxActive(Long value) {
-      this.maxActive = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsActivateRequest build() {
-      return new SkillsActivateRequest(Optional.ofNullable(handle), Optional.ofNullable(name), Optional.ofNullable(maxActive));
-    }
+  /**
+   * A SkillsActivateRequest with no member set: every member is absent.
+   */
+  public SkillsActivateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsActivateRequest value) {

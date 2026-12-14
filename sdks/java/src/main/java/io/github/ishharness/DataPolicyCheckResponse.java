@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyCheckResponse(Boolean allowed) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().allowed(allowed);
-  }
-
-  /** Builds a DataPolicyCheckResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean allowed;
-
-    private Builder() {}
-
-    public Builder allowed(Boolean value) {
-      this.allowed = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyCheckResponse build() {
-      return new DataPolicyCheckResponse(allowed);
-    }
+  /**
+   * A DataPolicyCheckResponse with every member given, in declared order.
+   */
+  public DataPolicyCheckResponse(Boolean allowed) {
+    this.allowed = allowed;
   }
 
   static JsonNode encode(DataPolicyCheckResponse value) {

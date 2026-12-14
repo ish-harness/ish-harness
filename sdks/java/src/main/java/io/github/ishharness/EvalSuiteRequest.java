@@ -6,64 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalSuiteRequest(Optional<String> handle, Optional<String> runId, Optional<List<EvalSuiteRequestCapturesItem>> captures, Optional<Boolean> captureArtifact, Optional<Boolean> captureInputs, Optional<List<EvalArtifactCase>> cases) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalSuiteRequest with every member given, in declared order.
+   * @param handle Optional persistence handle; provide together with run_id to store the generated artifact.
+   * @param runId Optional evaluation run ID; requires handle.
+   * @param captures Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization.
+   */
+  public EvalSuiteRequest(Optional<String> handle, Optional<String> runId, Optional<List<EvalSuiteRequestCapturesItem>> captures, Optional<Boolean> captureArtifact, Optional<Boolean> captureInputs, Optional<List<EvalArtifactCase>> cases) {
+    this.handle = handle;
+    this.runId = runId;
+    this.captures = captures;
+    this.captureArtifact = captureArtifact;
+    this.captureInputs = captureInputs;
+    this.cases = cases;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).runId(runId.orElse(null)).captures(captures.orElse(null)).captureArtifact(captureArtifact.orElse(null)).captureInputs(captureInputs.orElse(null)).cases(cases.orElse(null));
-  }
-
-  /** Builds a EvalSuiteRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String runId;
-    private List<EvalSuiteRequestCapturesItem> captures;
-    private Boolean captureArtifact;
-    private Boolean captureInputs;
-    private List<EvalArtifactCase> cases;
-
-    private Builder() {}
-
-    /** Optional persistence handle; provide together with run_id to store the generated artifact. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Optional evaluation run ID; requires handle. */
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    /** Host-executed case captures. When supplied, Rust restores input-case order and owns suite aggregation and optional artifact finalization. */
-    public Builder captures(List<EvalSuiteRequestCapturesItem> value) {
-      this.captures = value;
-      return this;
-    }
-
-    public Builder captureArtifact(Boolean value) {
-      this.captureArtifact = value;
-      return this;
-    }
-
-    public Builder captureInputs(Boolean value) {
-      this.captureInputs = value;
-      return this;
-    }
-
-    public Builder cases(List<EvalArtifactCase> value) {
-      this.cases = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalSuiteRequest build() {
-      return new EvalSuiteRequest(Optional.ofNullable(handle), Optional.ofNullable(runId), Optional.ofNullable(captures), Optional.ofNullable(captureArtifact), Optional.ofNullable(captureInputs), Optional.ofNullable(cases));
-    }
+  /**
+   * A EvalSuiteRequest with no member set: every member is absent.
+   */
+  public EvalSuiteRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalSuiteRequest value) {

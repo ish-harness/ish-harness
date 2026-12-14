@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsBindToolResponse(SkillsBindToolResponseTool tool) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tool(tool);
-  }
-
-  /** Builds a SkillsBindToolResponse: every member unset until given. */
-  public static final class Builder {
-    private SkillsBindToolResponseTool tool;
-
-    private Builder() {}
-
-    /** The tool with requires_skill and skill_catalog_handle set. */
-    public Builder tool(SkillsBindToolResponseTool value) {
-      this.tool = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsBindToolResponse build() {
-      return new SkillsBindToolResponse(tool);
-    }
+  /**
+   * A SkillsBindToolResponse with every member given, in declared order.
+   * @param tool The tool with requires_skill and skill_catalog_handle set.
+   */
+  public SkillsBindToolResponse(SkillsBindToolResponseTool tool) {
+    this.tool = tool;
   }
 
   static JsonNode encode(SkillsBindToolResponse value) {

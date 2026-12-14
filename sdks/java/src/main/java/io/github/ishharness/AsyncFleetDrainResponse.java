@@ -6,38 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetDrainResponse(Boolean idle, Long running) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().idle(idle).running(running);
-  }
-
-  /** Builds a AsyncFleetDrainResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean idle;
-    private Long running;
-
-    private Builder() {}
-
-    /** False when the timeout elapsed with jobs still running. */
-    public Builder idle(Boolean value) {
-      this.idle = value;
-      return this;
-    }
-
-    public Builder running(Long value) {
-      this.running = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetDrainResponse build() {
-      return new AsyncFleetDrainResponse(idle, running);
-    }
+  /**
+   * A AsyncFleetDrainResponse with every member given, in declared order.
+   * @param idle False when the timeout elapsed with jobs still running.
+   */
+  public AsyncFleetDrainResponse(Boolean idle, Long running) {
+    this.idle = idle;
+    this.running = running;
   }
 
   static JsonNode encode(AsyncFleetDrainResponse value) {

@@ -6,64 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsActivationFormatRequest(Optional<String> name, Optional<String> content, Optional<Boolean> includeContent, Optional<List<String>> tools, Optional<List<String>> subagents, Optional<Boolean> memory) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsActivationFormatRequest with every member given, in declared order.
+   * @param includeContent When false (or content empty) prompt_block is empty.
+   * @param tools Tool names; non-strings are silently dropped.
+   * @param subagents Subagent names; non-strings are silently dropped.
+   */
+  public SkillsActivationFormatRequest(Optional<String> name, Optional<String> content, Optional<Boolean> includeContent, Optional<List<String>> tools, Optional<List<String>> subagents, Optional<Boolean> memory) {
+    this.name = name;
+    this.content = content;
+    this.includeContent = includeContent;
+    this.tools = tools;
+    this.subagents = subagents;
+    this.memory = memory;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).content(content.orElse(null)).includeContent(includeContent.orElse(null)).tools(tools.orElse(null)).subagents(subagents.orElse(null)).memory(memory.orElse(null));
-  }
-
-  /** Builds a SkillsActivationFormatRequest: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String content;
-    private Boolean includeContent;
-    private List<String> tools;
-    private List<String> subagents;
-    private Boolean memory;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** When false (or content empty) prompt_block is empty. */
-    public Builder includeContent(Boolean value) {
-      this.includeContent = value;
-      return this;
-    }
-
-    /** Tool names; non-strings are silently dropped. */
-    public Builder tools(List<String> value) {
-      this.tools = value;
-      return this;
-    }
-
-    /** Subagent names; non-strings are silently dropped. */
-    public Builder subagents(List<String> value) {
-      this.subagents = value;
-      return this;
-    }
-
-    public Builder memory(Boolean value) {
-      this.memory = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsActivationFormatRequest build() {
-      return new SkillsActivationFormatRequest(Optional.ofNullable(name), Optional.ofNullable(content), Optional.ofNullable(includeContent), Optional.ofNullable(tools), Optional.ofNullable(subagents), Optional.ofNullable(memory));
-    }
+  /**
+   * A SkillsActivationFormatRequest with no member set: every member is absent.
+   */
+  public SkillsActivationFormatRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsActivationFormatRequest value) {

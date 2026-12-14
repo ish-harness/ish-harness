@@ -6,94 +6,31 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceStepSaveRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<String> status, Optional<JsonNode> input, Optional<JsonNode> output, Optional<String> error, Optional<Double> durationMs, Optional<Double> createdAt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceStepSaveRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   * @param snapshotId Generated when omitted
+   * @param createdAt Unix seconds; defaults to now
+   */
+  public PersistenceStepSaveRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<String> status, Optional<JsonNode> input, Optional<JsonNode> output, Optional<String> error, Optional<Double> durationMs, Optional<Double> createdAt) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.workflowId = workflowId;
+    this.stepName = stepName;
+    this.stepKey = stepKey;
+    this.status = status;
+    this.input = input;
+    this.output = output;
+    this.error = error;
+    this.durationMs = durationMs;
+    this.createdAt = createdAt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).workflowId(workflowId.orElse(null)).stepName(stepName.orElse(null)).stepKey(stepKey.orElse(null)).status(status.orElse(null)).input(input.orElse(null)).output(output.orElse(null)).error(error.orElse(null)).durationMs(durationMs.orElse(null)).createdAt(createdAt.orElse(null));
-  }
-
-  /** Builds a PersistenceStepSaveRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private String workflowId;
-    private String stepName;
-    private String stepKey;
-    private String status;
-    private JsonNode input;
-    private JsonNode output;
-    private String error;
-    private Double durationMs;
-    private Double createdAt;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Generated when omitted */
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder input(JsonNode value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    /** Unix seconds; defaults to now */
-    public Builder createdAt(Double value) {
-      this.createdAt = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceStepSaveRequest build() {
-      return new PersistenceStepSaveRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(workflowId), Optional.ofNullable(stepName), Optional.ofNullable(stepKey), Optional.ofNullable(status), Optional.ofNullable(input), Optional.ofNullable(output), Optional.ofNullable(error), Optional.ofNullable(durationMs), Optional.ofNullable(createdAt));
-    }
+  /**
+   * A PersistenceStepSaveRequest with no member set: every member is absent.
+   */
+  public PersistenceStepSaveRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceStepSaveRequest value) {

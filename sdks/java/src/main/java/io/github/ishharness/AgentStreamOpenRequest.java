@@ -7,25 +7,10 @@ import java.util.*;
 
 /** Open a Rust-owned bounded agent stream (capacity 64 events). Pass the handle as stream_handle of an agent run request; release it with handle.close. */
 public record AgentStreamOpenRequest() {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder();
-  }
-
-  /** Builds a AgentStreamOpenRequest: every member unset until given. */
-  public static final class Builder {
-
-    private Builder() {}
-
-    /** The value. */
-    public AgentStreamOpenRequest build() {
-      return new AgentStreamOpenRequest();
-    }
+  /**
+   * A AgentStreamOpenRequest with every member given, in declared order.
+   */
+  public AgentStreamOpenRequest() {
   }
 
   static JsonNode encode(AgentStreamOpenRequest value) {

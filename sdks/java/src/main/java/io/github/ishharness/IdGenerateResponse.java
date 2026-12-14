@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record IdGenerateResponse(String id) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id);
-  }
-
-  /** Builds a IdGenerateResponse: every member unset until given. */
-  public static final class Builder {
-    private String id;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    /** The value. */
-    public IdGenerateResponse build() {
-      return new IdGenerateResponse(id);
-    }
+  /**
+   * A IdGenerateResponse with every member given, in declared order.
+   */
+  public IdGenerateResponse(String id) {
+    this.id = id;
   }
 
   static JsonNode encode(IdGenerateResponse value) {

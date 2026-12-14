@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceWorkflowStepsResponse(List<PersistenceWorkflowStepsResponseStepsItem> steps, List<PersistenceWorkflowStepsResponseExecutionClaimsItem> executionClaims) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().steps(steps).executionClaims(executionClaims);
-  }
-
-  /** Builds a PersistenceWorkflowStepsResponse: every member unset until given. */
-  public static final class Builder {
-    private List<PersistenceWorkflowStepsResponseStepsItem> steps;
-    private List<PersistenceWorkflowStepsResponseExecutionClaimsItem> executionClaims;
-
-    private Builder() {}
-
-    public Builder steps(List<PersistenceWorkflowStepsResponseStepsItem> value) {
-      this.steps = value;
-      return this;
-    }
-
-    public Builder executionClaims(List<PersistenceWorkflowStepsResponseExecutionClaimsItem> value) {
-      this.executionClaims = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceWorkflowStepsResponse build() {
-      return new PersistenceWorkflowStepsResponse(steps, executionClaims);
-    }
+  /**
+   * A PersistenceWorkflowStepsResponse with every member given, in declared order.
+   */
+  public PersistenceWorkflowStepsResponse(List<PersistenceWorkflowStepsResponseStepsItem> steps, List<PersistenceWorkflowStepsResponseExecutionClaimsItem> executionClaims) {
+    this.steps = steps;
+    this.executionClaims = executionClaims;
   }
 
   static JsonNode encode(PersistenceWorkflowStepsResponse value) {

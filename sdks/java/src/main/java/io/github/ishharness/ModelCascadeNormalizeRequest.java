@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelCascadeNormalizeRequest(Optional<List<Map<String, JsonNode>>> providers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelCascadeNormalizeRequest with every member given, in declared order.
+   */
+  public ModelCascadeNormalizeRequest(Optional<List<Map<String, JsonNode>>> providers) {
+    this.providers = providers;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().providers(providers.orElse(null));
-  }
-
-  /** Builds a ModelCascadeNormalizeRequest: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> providers;
-
-    private Builder() {}
-
-    public Builder providers(List<Map<String, JsonNode>> value) {
-      this.providers = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelCascadeNormalizeRequest build() {
-      return new ModelCascadeNormalizeRequest(Optional.ofNullable(providers));
-    }
+  /**
+   * A ModelCascadeNormalizeRequest with no member set: every member is absent.
+   */
+  public ModelCascadeNormalizeRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ModelCascadeNormalizeRequest value) {

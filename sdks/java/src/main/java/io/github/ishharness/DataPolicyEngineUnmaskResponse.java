@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyEngineUnmaskResponse(JsonNode value) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().value(value);
-  }
-
-  /** Builds a DataPolicyEngineUnmaskResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode value;
-
-    private Builder() {}
-
-    /** The value with secrets unmasked and sanitized; same JSON shape as the input. */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyEngineUnmaskResponse build() {
-      return new DataPolicyEngineUnmaskResponse(value);
-    }
+  /**
+   * A DataPolicyEngineUnmaskResponse with every member given, in declared order.
+   * @param value The value with secrets unmasked and sanitized; same JSON shape as the input.
+   */
+  public DataPolicyEngineUnmaskResponse(JsonNode value) {
+    this.value = value;
   }
 
   static JsonNode encode(DataPolicyEngineUnmaskResponse value) {

@@ -8,50 +8,22 @@ import java.util.*;
 public record ApprovalResumePersistReapprovalRequestAction(Optional<String> id, Optional<String> name, Optional<Map<String, JsonNode>> arguments, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("id", "name", "arguments");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumePersistReapprovalRequestAction with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ApprovalResumePersistReapprovalRequestAction(Optional<String> id, Optional<String> name, Optional<Map<String, JsonNode>> arguments, Map<String, JsonNode> extra) {
+    this.id = id;
+    this.name = name;
+    this.arguments = arguments;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).name(name.orElse(null)).arguments(arguments.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ApprovalResumePersistReapprovalRequestAction: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private String name;
-    private Map<String, JsonNode> arguments;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumePersistReapprovalRequestAction build() {
-      return new ApprovalResumePersistReapprovalRequestAction(Optional.ofNullable(id), Optional.ofNullable(name), Optional.ofNullable(arguments), extra);
-    }
+  /**
+   * A ApprovalResumePersistReapprovalRequestAction with no member set: every member is absent.
+   */
+  public ApprovalResumePersistReapprovalRequestAction() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ApprovalResumePersistReapprovalRequestAction value) {

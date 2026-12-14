@@ -8,38 +8,20 @@ import java.util.*;
 public record WorkflowPositionsNextResponse(Optional<Long> position, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("position");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowPositionsNextResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public WorkflowPositionsNextResponse(Optional<Long> position, Map<String, JsonNode> extra) {
+    this.position = position;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().position(position.orElse(null)).extra(extra);
-  }
-
-  /** Builds a WorkflowPositionsNextResponse: every member unset until given. */
-  public static final class Builder {
-    private Long position;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder position(Long value) {
-      this.position = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowPositionsNextResponse build() {
-      return new WorkflowPositionsNextResponse(Optional.ofNullable(position), extra);
-    }
+  /**
+   * A WorkflowPositionsNextResponse with no member set: every member is absent.
+   */
+  public WorkflowPositionsNextResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(WorkflowPositionsNextResponse value) {

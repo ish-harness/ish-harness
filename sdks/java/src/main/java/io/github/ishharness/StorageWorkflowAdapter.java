@@ -9,44 +9,21 @@ import java.util.*;
 public record StorageWorkflowAdapter(Optional<String> op, Optional<StorageWorkflowAdapterMethod> method, Optional<Map<String, JsonNode>> arguments) implements StorageRequest {
   private static final Set<String> KNOWN = Set.of("op", "method", "arguments");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StorageWorkflowAdapter with every member given, in declared order.
+   * @param arguments Rust-built step record with the shared workflow field names.
+   */
+  public StorageWorkflowAdapter(Optional<String> op, Optional<StorageWorkflowAdapterMethod> method, Optional<Map<String, JsonNode>> arguments) {
+    this.op = op;
+    this.method = method;
+    this.arguments = arguments;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op.orElse(null)).method(method.orElse(null)).arguments(arguments.orElse(null));
-  }
-
-  /** Builds a StorageWorkflowAdapter: every member unset until given. */
-  public static final class Builder {
-    private String op;
-    private StorageWorkflowAdapterMethod method;
-    private Map<String, JsonNode> arguments;
-
-    private Builder() {}
-
-    public Builder op(String value) {
-      this.op = value;
-      return this;
-    }
-
-    public Builder method(StorageWorkflowAdapterMethod value) {
-      this.method = value;
-      return this;
-    }
-
-    /** Rust-built step record with the shared workflow field names. */
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** The value. */
-    public StorageWorkflowAdapter build() {
-      return new StorageWorkflowAdapter(Optional.ofNullable(op), Optional.ofNullable(method), Optional.ofNullable(arguments));
-    }
+  /**
+   * A StorageWorkflowAdapter with no member set: every member is absent.
+   */
+  public StorageWorkflowAdapter() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(StorageWorkflowAdapter value) {

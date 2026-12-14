@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextGetRequest(Optional<String> handle, Optional<String> key) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextGetRequest with every member given, in declared order.
+   */
+  public ContextGetRequest(Optional<String> handle, Optional<String> key) {
+    this.handle = handle;
+    this.key = key;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null));
-  }
-
-  /** Builds a ContextGetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextGetRequest build() {
-      return new ContextGetRequest(Optional.ofNullable(handle), Optional.ofNullable(key));
-    }
+  /**
+   * A ContextGetRequest with no member set: every member is absent.
+   */
+  public ContextGetRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextGetRequest value) {

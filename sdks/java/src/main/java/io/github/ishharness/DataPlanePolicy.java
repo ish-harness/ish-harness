@@ -61,8 +61,8 @@ public final class DataPlanePolicy implements AutoCloseable {
   }
 
   public DataPolicyCheckResponse check(DataPolicyCheckRequest request) {
-    DataPolicyCheckRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicyCheckRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataPolicyCheckRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicyCheckRequest());
+    DataPolicyCheckRequest prepared = new DataPolicyCheckRequest(Optional.ofNullable(handle.id()), given.agentName(), given.sourceTool(), given.targetTool());
     DataPolicyCheckResponse response = client.call("data_policy.check", Json.enc(prepared, DataPolicyCheckRequest::encode), DataPolicyCheckResponse::decode);
     return response;
   }
@@ -73,8 +73,8 @@ public final class DataPlanePolicy implements AutoCloseable {
   }
 
   public DataPolicySanitizeResponse sanitize(DataPolicySanitizeRequest request) {
-    DataPolicySanitizeRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicySanitizeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataPolicySanitizeRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicySanitizeRequest());
+    DataPolicySanitizeRequest prepared = new DataPolicySanitizeRequest(Optional.ofNullable(handle.id()), given.payload());
     DataPolicySanitizeResponse response = client.call("data_policy.sanitize", Json.enc(prepared, DataPolicySanitizeRequest::encode), DataPolicySanitizeResponse::decode);
     return response;
   }
@@ -85,8 +85,8 @@ public final class DataPlanePolicy implements AutoCloseable {
   }
 
   public DataPolicySanitizeNestedResponse sanitizeNested(DataPolicySanitizeNestedRequest request) {
-    DataPolicySanitizeNestedRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicySanitizeNestedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataPolicySanitizeNestedRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicySanitizeNestedRequest());
+    DataPolicySanitizeNestedRequest prepared = new DataPolicySanitizeNestedRequest(Optional.ofNullable(handle.id()), given.value(), given.opaquePaths());
     DataPolicySanitizeNestedResponse response = client.call("data_policy.sanitize_nested", Json.enc(prepared, DataPolicySanitizeNestedRequest::encode), DataPolicySanitizeNestedResponse::decode);
     return response;
   }
@@ -117,8 +117,8 @@ public final class DataPlanePolicy implements AutoCloseable {
   }
 
   public DataPolicyDescribeResponse describe(DataPolicyDescribeRequest request) {
-    DataPolicyDescribeRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicyDescribeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataPolicyDescribeRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicyDescribeRequest());
+    DataPolicyDescribeRequest prepared = new DataPolicyDescribeRequest(Optional.ofNullable(handle.id()));
     DataPolicyDescribeResponse response = client.call("data_policy.describe", Json.enc(prepared, DataPolicyDescribeRequest::encode), DataPolicyDescribeResponse::decode);
     return response;
   }
@@ -129,8 +129,8 @@ public final class DataPlanePolicy implements AutoCloseable {
   }
 
   private DataPolicyEngineCheckResponse checkWithEngineImpl(DataPolicyEngineCheckRequest request, ToolHandler policyEngine, Cancellation cancel, boolean allowAsync) {
-    DataPolicyEngineCheckRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicyEngineCheckRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataPolicyEngineCheckRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicyEngineCheckRequest());
+    DataPolicyEngineCheckRequest prepared = new DataPolicyEngineCheckRequest(Optional.ofNullable(handle.id()), given.agentName(), given.sourceTool(), given.targetTool(), given.payload(), given.registeredHandlers());
     Map<String, ToolHandler> handlers = new LinkedHashMap<>();
     Client.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
     DataPolicyEngineCheckResponse response = DataPolicyEngineCheckResponse.decode(client.runHandlers("data_policy.engine.check", Json.enc(prepared, DataPolicyEngineCheckRequest::encode), handlers, cancel, allowAsync));
@@ -158,8 +158,8 @@ public final class DataPlanePolicy implements AutoCloseable {
   }
 
   private DataPolicyEngineSanitizeResponse sanitizeWithEngineImpl(DataPolicyEngineSanitizeRequest request, ToolHandler policyEngine, Cancellation cancel, boolean allowAsync) {
-    DataPolicyEngineSanitizeRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicyEngineSanitizeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataPolicyEngineSanitizeRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicyEngineSanitizeRequest());
+    DataPolicyEngineSanitizeRequest prepared = new DataPolicyEngineSanitizeRequest(Optional.ofNullable(handle.id()), given.payload(), given.agentName(), given.sourceTool(), given.targetTool(), given.registeredHandlers());
     Map<String, ToolHandler> handlers = new LinkedHashMap<>();
     Client.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
     DataPolicyEngineSanitizeResponse response = DataPolicyEngineSanitizeResponse.decode(client.runHandlers("data_policy.engine.sanitize", Json.enc(prepared, DataPolicyEngineSanitizeRequest::encode), handlers, cancel, allowAsync));
@@ -187,8 +187,8 @@ public final class DataPlanePolicy implements AutoCloseable {
   }
 
   private DataPolicyEngineUnmaskResponse unmaskWithEngineImpl(DataPolicyEngineUnmaskRequest request, ToolHandler policyEngine, Cancellation cancel, boolean allowAsync) {
-    DataPolicyEngineUnmaskRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataPolicyEngineUnmaskRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataPolicyEngineUnmaskRequest given = Optional.ofNullable(request).orElseGet(() -> new DataPolicyEngineUnmaskRequest());
+    DataPolicyEngineUnmaskRequest prepared = new DataPolicyEngineUnmaskRequest(Optional.ofNullable(handle.id()), given.maskerHandle(), given.value(), given.principal(), given.targetTool(), given.argumentPath(), given.failClosed(), given.registeredHandlers());
     Map<String, ToolHandler> handlers = new LinkedHashMap<>();
     Client.put(handlers, "policy_engine", Optional.ofNullable(policyEngine).or(() -> Optional.ofNullable(engine)).orElse(null));
     DataPolicyEngineUnmaskResponse response = DataPolicyEngineUnmaskResponse.decode(client.runHandlers("data_policy.engine.unmask", Json.enc(prepared, DataPolicyEngineUnmaskRequest::encode), handlers, cancel, allowAsync));

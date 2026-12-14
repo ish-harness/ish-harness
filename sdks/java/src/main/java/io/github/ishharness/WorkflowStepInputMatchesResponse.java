@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowStepInputMatchesResponse(Boolean matches) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().matches(matches);
-  }
-
-  /** Builds a WorkflowStepInputMatchesResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean matches;
-
-    private Builder() {}
-
-    public Builder matches(Boolean value) {
-      this.matches = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowStepInputMatchesResponse build() {
-      return new WorkflowStepInputMatchesResponse(matches);
-    }
+  /**
+   * A WorkflowStepInputMatchesResponse with every member given, in declared order.
+   */
+  public WorkflowStepInputMatchesResponse(Boolean matches) {
+    this.matches = matches;
   }
 
   static JsonNode encode(WorkflowStepInputMatchesResponse value) {

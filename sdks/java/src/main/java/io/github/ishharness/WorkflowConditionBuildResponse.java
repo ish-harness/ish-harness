@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowConditionBuildResponse(Map<String, JsonNode> condition) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().condition(condition);
-  }
-
-  /** Builds a WorkflowConditionBuildResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> condition;
-
-    private Builder() {}
-
-    public Builder condition(Map<String, JsonNode> value) {
-      this.condition = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowConditionBuildResponse build() {
-      return new WorkflowConditionBuildResponse(condition);
-    }
+  /**
+   * A WorkflowConditionBuildResponse with every member given, in declared order.
+   */
+  public WorkflowConditionBuildResponse(Map<String, JsonNode> condition) {
+    this.condition = condition;
   }
 
   static JsonNode encode(WorkflowConditionBuildResponse value) {

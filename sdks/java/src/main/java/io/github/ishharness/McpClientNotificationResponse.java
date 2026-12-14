@@ -8,50 +8,22 @@ import java.util.*;
 public record McpClientNotificationResponse(String jsonrpc, Optional<String> method, JsonNode params, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("jsonrpc", "method", "params");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientNotificationResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public McpClientNotificationResponse(String jsonrpc, Optional<String> method, JsonNode params, Map<String, JsonNode> extra) {
+    this.jsonrpc = jsonrpc;
+    this.method = method;
+    this.params = params;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().jsonrpc(jsonrpc).method(method.orElse(null)).params(params).extra(extra);
-  }
-
-  /** Builds a McpClientNotificationResponse: every member unset until given. */
-  public static final class Builder {
-    private String jsonrpc;
-    private String method;
-    private JsonNode params;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder jsonrpc(String value) {
-      this.jsonrpc = value;
-      return this;
-    }
-
-    public Builder method(String value) {
-      this.method = value;
-      return this;
-    }
-
-    public Builder params(JsonNode value) {
-      this.params = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientNotificationResponse build() {
-      return new McpClientNotificationResponse(jsonrpc, Optional.ofNullable(method), params, extra);
-    }
+  /**
+   * A McpClientNotificationResponse with only its required members; every optional member is absent.
+   */
+  public McpClientNotificationResponse(String jsonrpc, JsonNode params) {
+    this(jsonrpc, Optional.empty(), params, Map.of());
   }
 
   static JsonNode encode(McpClientNotificationResponse value) {

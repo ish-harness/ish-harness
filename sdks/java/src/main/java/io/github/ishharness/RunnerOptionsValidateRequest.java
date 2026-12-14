@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerOptionsValidateRequest(Optional<Long> workerId, Optional<Double> timeoutSeconds) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerOptionsValidateRequest with every member given, in declared order.
+   * @param timeoutSeconds Positive finite seconds, or null.
+   */
+  public RunnerOptionsValidateRequest(Optional<Long> workerId, Optional<Double> timeoutSeconds) {
+    this.workerId = workerId;
+    this.timeoutSeconds = timeoutSeconds;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().workerId(workerId.orElse(null)).timeoutSeconds(timeoutSeconds.orElse(null));
-  }
-
-  /** Builds a RunnerOptionsValidateRequest: every member unset until given. */
-  public static final class Builder {
-    private Long workerId;
-    private Double timeoutSeconds;
-
-    private Builder() {}
-
-    public Builder workerId(Long value) {
-      this.workerId = value;
-      return this;
-    }
-
-    /** Positive finite seconds, or null. */
-    public Builder timeoutSeconds(Double value) {
-      this.timeoutSeconds = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerOptionsValidateRequest build() {
-      return new RunnerOptionsValidateRequest(Optional.ofNullable(workerId), Optional.ofNullable(timeoutSeconds));
-    }
+  /**
+   * A RunnerOptionsValidateRequest with no member set: every member is absent.
+   */
+  public RunnerOptionsValidateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerOptionsValidateRequest value) {

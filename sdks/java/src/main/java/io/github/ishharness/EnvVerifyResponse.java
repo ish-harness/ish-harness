@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EnvVerifyResponse(Map<String, JsonNode> drift) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().drift(drift);
-  }
-
-  /** Builds a EnvVerifyResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> drift;
-
-    private Builder() {}
-
-    /** Map of drifted relative path to [expected_hash, actual_hash_or_'DELETED']. */
-    public Builder drift(Map<String, JsonNode> value) {
-      this.drift = value;
-      return this;
-    }
-
-    /** The value. */
-    public EnvVerifyResponse build() {
-      return new EnvVerifyResponse(drift);
-    }
+  /**
+   * A EnvVerifyResponse with every member given, in declared order.
+   * @param drift Map of drifted relative path to [expected_hash, actual_hash_or_'DELETED'].
+   */
+  public EnvVerifyResponse(Map<String, JsonNode> drift) {
+    this.drift = drift;
   }
 
   static JsonNode encode(EnvVerifyResponse value) {

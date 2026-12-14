@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalFormatScoreboardResponse(String scoreboard) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().scoreboard(scoreboard);
-  }
-
-  /** Builds a EvalFormatScoreboardResponse: every member unset until given. */
-  public static final class Builder {
-    private String scoreboard;
-
-    private Builder() {}
-
-    public Builder scoreboard(String value) {
-      this.scoreboard = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalFormatScoreboardResponse build() {
-      return new EvalFormatScoreboardResponse(scoreboard);
-    }
+  /**
+   * A EvalFormatScoreboardResponse with every member given, in declared order.
+   */
+  public EvalFormatScoreboardResponse(String scoreboard) {
+    this.scoreboard = scoreboard;
   }
 
   static JsonNode encode(EvalFormatScoreboardResponse value) {

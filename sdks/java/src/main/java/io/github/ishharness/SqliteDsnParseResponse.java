@@ -8,44 +8,21 @@ import java.util.*;
 public record SqliteDsnParseResponse(String scheme, Optional<String> path, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("scheme", "path");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SqliteDsnParseResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SqliteDsnParseResponse(String scheme, Optional<String> path, Map<String, JsonNode> extra) {
+    this.scheme = scheme;
+    this.path = path;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().scheme(scheme).path(path.orElse(null)).extra(extra);
-  }
-
-  /** Builds a SqliteDsnParseResponse: every member unset until given. */
-  public static final class Builder {
-    private String scheme;
-    private String path;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder scheme(String value) {
-      this.scheme = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SqliteDsnParseResponse build() {
-      return new SqliteDsnParseResponse(scheme, Optional.ofNullable(path), extra);
-    }
+  /**
+   * A SqliteDsnParseResponse with only its required members; every optional member is absent.
+   */
+  public SqliteDsnParseResponse(String scheme) {
+    this(scheme, Optional.empty(), Map.of());
   }
 
   static JsonNode encode(SqliteDsnParseResponse value) {

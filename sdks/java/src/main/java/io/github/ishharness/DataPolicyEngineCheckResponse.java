@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyEngineCheckResponse(Boolean allowed, Optional<String> reason) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPolicyEngineCheckResponse with every member given, in declared order.
+   */
+  public DataPolicyEngineCheckResponse(Boolean allowed, Optional<String> reason) {
+    this.allowed = allowed;
+    this.reason = reason;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().allowed(allowed).reason(reason.orElse(null));
-  }
-
-  /** Builds a DataPolicyEngineCheckResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean allowed;
-    private String reason;
-
-    private Builder() {}
-
-    public Builder allowed(Boolean value) {
-      this.allowed = value;
-      return this;
-    }
-
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyEngineCheckResponse build() {
-      return new DataPolicyEngineCheckResponse(allowed, Optional.ofNullable(reason));
-    }
+  /**
+   * A DataPolicyEngineCheckResponse with only its required members; every optional member is absent.
+   */
+  public DataPolicyEngineCheckResponse(Boolean allowed) {
+    this(allowed, Optional.empty());
   }
 
   static JsonNode encode(DataPolicyEngineCheckResponse value) {

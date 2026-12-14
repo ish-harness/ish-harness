@@ -6,121 +6,33 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalSuiteResponse(Optional<Long> total, Optional<Long> passed, Optional<Long> failed, Optional<Double> accuracyPct, Optional<Double> avgDurationMs, Optional<Long> totalTokens, Optional<Double> totalCostUsd, Optional<List<Map<String, JsonNode>>> results, Optional<Map<String, JsonNode>> artifact, Optional<String> runId, Optional<JsonNode> artifactVersion, Optional<String> inputSha256, Optional<String> reportSha256, Optional<List<Map<String, JsonNode>>> sourceCases, Optional<Map<String, JsonNode>> aggregate, Optional<List<EvalSuiteResponseCasesItem>> cases) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalSuiteResponse with every member given, in declared order.
+   */
+  public EvalSuiteResponse(Optional<Long> total, Optional<Long> passed, Optional<Long> failed, Optional<Double> accuracyPct, Optional<Double> avgDurationMs, Optional<Long> totalTokens, Optional<Double> totalCostUsd, Optional<List<Map<String, JsonNode>>> results, Optional<Map<String, JsonNode>> artifact, Optional<String> runId, Optional<JsonNode> artifactVersion, Optional<String> inputSha256, Optional<String> reportSha256, Optional<List<Map<String, JsonNode>>> sourceCases, Optional<Map<String, JsonNode>> aggregate, Optional<List<EvalSuiteResponseCasesItem>> cases) {
+    this.total = total;
+    this.passed = passed;
+    this.failed = failed;
+    this.accuracyPct = accuracyPct;
+    this.avgDurationMs = avgDurationMs;
+    this.totalTokens = totalTokens;
+    this.totalCostUsd = totalCostUsd;
+    this.results = results;
+    this.artifact = artifact;
+    this.runId = runId;
+    this.artifactVersion = artifactVersion;
+    this.inputSha256 = inputSha256;
+    this.reportSha256 = reportSha256;
+    this.sourceCases = sourceCases;
+    this.aggregate = aggregate;
+    this.cases = cases;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().total(total.orElse(null)).passed(passed.orElse(null)).failed(failed.orElse(null)).accuracyPct(accuracyPct.orElse(null)).avgDurationMs(avgDurationMs.orElse(null)).totalTokens(totalTokens.orElse(null)).totalCostUsd(totalCostUsd.orElse(null)).results(results.orElse(null)).artifact(artifact.orElse(null)).runId(runId.orElse(null)).artifactVersion(artifactVersion.orElse(null)).inputSha256(inputSha256.orElse(null)).reportSha256(reportSha256.orElse(null)).sourceCases(sourceCases.orElse(null)).aggregate(aggregate.orElse(null)).cases(cases.orElse(null));
-  }
-
-  /** Builds a EvalSuiteResponse: every member unset until given. */
-  public static final class Builder {
-    private Long total;
-    private Long passed;
-    private Long failed;
-    private Double accuracyPct;
-    private Double avgDurationMs;
-    private Long totalTokens;
-    private Double totalCostUsd;
-    private List<Map<String, JsonNode>> results;
-    private Map<String, JsonNode> artifact;
-    private String runId;
-    private JsonNode artifactVersion;
-    private String inputSha256;
-    private String reportSha256;
-    private List<Map<String, JsonNode>> sourceCases;
-    private Map<String, JsonNode> aggregate;
-    private List<EvalSuiteResponseCasesItem> cases;
-
-    private Builder() {}
-
-    public Builder total(Long value) {
-      this.total = value;
-      return this;
-    }
-
-    public Builder passed(Long value) {
-      this.passed = value;
-      return this;
-    }
-
-    public Builder failed(Long value) {
-      this.failed = value;
-      return this;
-    }
-
-    public Builder accuracyPct(Double value) {
-      this.accuracyPct = value;
-      return this;
-    }
-
-    public Builder avgDurationMs(Double value) {
-      this.avgDurationMs = value;
-      return this;
-    }
-
-    public Builder totalTokens(Long value) {
-      this.totalTokens = value;
-      return this;
-    }
-
-    public Builder totalCostUsd(Double value) {
-      this.totalCostUsd = value;
-      return this;
-    }
-
-    public Builder results(List<Map<String, JsonNode>> value) {
-      this.results = value;
-      return this;
-    }
-
-    public Builder artifact(Map<String, JsonNode> value) {
-      this.artifact = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    public Builder artifactVersion(JsonNode value) {
-      this.artifactVersion = value;
-      return this;
-    }
-
-    public Builder inputSha256(String value) {
-      this.inputSha256 = value;
-      return this;
-    }
-
-    public Builder reportSha256(String value) {
-      this.reportSha256 = value;
-      return this;
-    }
-
-    public Builder sourceCases(List<Map<String, JsonNode>> value) {
-      this.sourceCases = value;
-      return this;
-    }
-
-    public Builder aggregate(Map<String, JsonNode> value) {
-      this.aggregate = value;
-      return this;
-    }
-
-    public Builder cases(List<EvalSuiteResponseCasesItem> value) {
-      this.cases = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalSuiteResponse build() {
-      return new EvalSuiteResponse(Optional.ofNullable(total), Optional.ofNullable(passed), Optional.ofNullable(failed), Optional.ofNullable(accuracyPct), Optional.ofNullable(avgDurationMs), Optional.ofNullable(totalTokens), Optional.ofNullable(totalCostUsd), Optional.ofNullable(results), Optional.ofNullable(artifact), Optional.ofNullable(runId), Optional.ofNullable(artifactVersion), Optional.ofNullable(inputSha256), Optional.ofNullable(reportSha256), Optional.ofNullable(sourceCases), Optional.ofNullable(aggregate), Optional.ofNullable(cases));
-    }
+  /**
+   * A EvalSuiteResponse with no member set: every member is absent.
+   */
+  public EvalSuiteResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalSuiteResponse value) {

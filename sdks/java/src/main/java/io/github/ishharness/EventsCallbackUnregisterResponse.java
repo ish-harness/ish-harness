@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsCallbackUnregisterResponse(Boolean unregistered) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().unregistered(unregistered);
-  }
-
-  /** Builds a EventsCallbackUnregisterResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean unregistered;
-
-    private Builder() {}
-
-    public Builder unregistered(Boolean value) {
-      this.unregistered = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsCallbackUnregisterResponse build() {
-      return new EventsCallbackUnregisterResponse(unregistered);
-    }
+  /**
+   * A EventsCallbackUnregisterResponse with every member given, in declared order.
+   */
+  public EventsCallbackUnregisterResponse(Boolean unregistered) {
+    this.unregistered = unregistered;
   }
 
   static JsonNode encode(EventsCallbackUnregisterResponse value) {

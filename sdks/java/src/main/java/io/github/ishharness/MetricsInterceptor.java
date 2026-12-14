@@ -54,8 +54,8 @@ public final class MetricsInterceptor implements AutoCloseable {
   }
 
   public void onLifecycle(MetricsOnLifecycleRequest request) {
-    MetricsOnLifecycleRequest prepared = Optional.ofNullable(request).orElseGet(() -> MetricsOnLifecycleRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MetricsOnLifecycleRequest given = Optional.ofNullable(request).orElseGet(() -> new MetricsOnLifecycleRequest());
+    MetricsOnLifecycleRequest prepared = new MetricsOnLifecycleRequest(Optional.ofNullable(handle.id()), given.request());
     client.call("metrics.on_lifecycle", Json.enc(prepared, MetricsOnLifecycleRequest::encode), MetricsOnLifecycleResponse::decode);
   }
 
@@ -68,8 +68,8 @@ public final class MetricsInterceptor implements AutoCloseable {
   }
 
   public void recordCall(MetricsRecordCallRequest request) {
-    MetricsRecordCallRequest prepared = Optional.ofNullable(request).orElseGet(() -> MetricsRecordCallRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MetricsRecordCallRequest given = Optional.ofNullable(request).orElseGet(() -> new MetricsRecordCallRequest());
+    MetricsRecordCallRequest prepared = new MetricsRecordCallRequest(Optional.ofNullable(handle.id()), given.entityType(), given.durationMs());
     client.call("metrics.record_call", Json.enc(prepared, MetricsRecordCallRequest::encode), MetricsRecordCallResponse::decode);
   }
 
@@ -82,8 +82,8 @@ public final class MetricsInterceptor implements AutoCloseable {
   }
 
   public void recordError(MetricsRecordErrorRequest request) {
-    MetricsRecordErrorRequest prepared = Optional.ofNullable(request).orElseGet(() -> MetricsRecordErrorRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MetricsRecordErrorRequest given = Optional.ofNullable(request).orElseGet(() -> new MetricsRecordErrorRequest());
+    MetricsRecordErrorRequest prepared = new MetricsRecordErrorRequest(Optional.ofNullable(handle.id()));
     client.call("metrics.record_error", Json.enc(prepared, MetricsRecordErrorRequest::encode), MetricsRecordErrorResponse::decode);
   }
 
@@ -96,8 +96,8 @@ public final class MetricsInterceptor implements AutoCloseable {
   }
 
   public MetricsSnapshotResponse snapshot(MetricsSnapshotRequest request) {
-    MetricsSnapshotRequest prepared = Optional.ofNullable(request).orElseGet(() -> MetricsSnapshotRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MetricsSnapshotRequest given = Optional.ofNullable(request).orElseGet(() -> new MetricsSnapshotRequest());
+    MetricsSnapshotRequest prepared = new MetricsSnapshotRequest(Optional.ofNullable(handle.id()));
     MetricsSnapshotResponse response = client.call("metrics.snapshot", Json.enc(prepared, MetricsSnapshotRequest::encode), MetricsSnapshotResponse::decode);
     return response;
   }
@@ -109,8 +109,8 @@ public final class MetricsInterceptor implements AutoCloseable {
 
   /** The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type). */
   public MetricsObserverResponse observer(MetricsObserverRequest request) {
-    MetricsObserverRequest prepared = Optional.ofNullable(request).orElseGet(() -> MetricsObserverRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    MetricsObserverRequest given = Optional.ofNullable(request).orElseGet(() -> new MetricsObserverRequest());
+    MetricsObserverRequest prepared = new MetricsObserverRequest(Optional.ofNullable(handle.id()), given.events(), given.entityTypes());
     MetricsObserverResponse response = client.call("metrics.observer", Json.enc(prepared, MetricsObserverRequest::encode), MetricsObserverResponse::decode);
     return response;
   }

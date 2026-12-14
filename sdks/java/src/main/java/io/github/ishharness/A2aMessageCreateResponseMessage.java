@@ -6,67 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aMessageCreateResponseMessage(String sender, String recipient, String action, JsonNode payload, String messageId, Optional<String> correlationId, Double timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aMessageCreateResponseMessage with every member given, in declared order.
+   */
+  public A2aMessageCreateResponseMessage(String sender, String recipient, String action, JsonNode payload, String messageId, Optional<String> correlationId, Double timestamp) {
+    this.sender = sender;
+    this.recipient = recipient;
+    this.action = action;
+    this.payload = payload;
+    this.messageId = messageId;
+    this.correlationId = correlationId;
+    this.timestamp = timestamp;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sender(sender).recipient(recipient).action(action).payload(payload).messageId(messageId).correlationId(correlationId.orElse(null)).timestamp(timestamp);
-  }
-
-  /** Builds a A2aMessageCreateResponseMessage: every member unset until given. */
-  public static final class Builder {
-    private String sender;
-    private String recipient;
-    private String action;
-    private JsonNode payload;
-    private String messageId;
-    private String correlationId;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder sender(String value) {
-      this.sender = value;
-      return this;
-    }
-
-    public Builder recipient(String value) {
-      this.recipient = value;
-      return this;
-    }
-
-    public Builder action(String value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder messageId(String value) {
-      this.messageId = value;
-      return this;
-    }
-
-    public Builder correlationId(String value) {
-      this.correlationId = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aMessageCreateResponseMessage build() {
-      return new A2aMessageCreateResponseMessage(sender, recipient, action, payload, messageId, Optional.ofNullable(correlationId), timestamp);
-    }
+  /**
+   * A A2aMessageCreateResponseMessage with only its required members; every optional member is absent.
+   */
+  public A2aMessageCreateResponseMessage(String sender, String recipient, String action, JsonNode payload, String messageId, Double timestamp) {
+    this(sender, recipient, action, payload, messageId, Optional.empty(), timestamp);
   }
 
   static JsonNode encode(A2aMessageCreateResponseMessage value) {

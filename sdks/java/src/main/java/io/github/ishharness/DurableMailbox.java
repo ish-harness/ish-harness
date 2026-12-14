@@ -54,8 +54,8 @@ public final class DurableMailbox implements AutoCloseable {
   }
 
   public EventsDurableMailboxSendResponse send(EventsDurableMailboxSendRequest request) {
-    EventsDurableMailboxSendRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxSendRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsDurableMailboxSendRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsDurableMailboxSendRequest());
+    EventsDurableMailboxSendRequest prepared = new EventsDurableMailboxSendRequest(Optional.ofNullable(handle.id()), given.topic(), given.payload());
     EventsDurableMailboxSendResponse response = client.call("events.durable_mailbox.send", Json.enc(prepared, EventsDurableMailboxSendRequest::encode), EventsDurableMailboxSendResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class DurableMailbox implements AutoCloseable {
   }
 
   public EventsDurableMailboxPopResponse pop(EventsDurableMailboxPopRequest request) {
-    EventsDurableMailboxPopRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxPopRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsDurableMailboxPopRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsDurableMailboxPopRequest());
+    EventsDurableMailboxPopRequest prepared = new EventsDurableMailboxPopRequest(Optional.ofNullable(handle.id()));
     EventsDurableMailboxPopResponse response = client.call("events.durable_mailbox.pop", Json.enc(prepared, EventsDurableMailboxPopRequest::encode), EventsDurableMailboxPopResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class DurableMailbox implements AutoCloseable {
   }
 
   public EventsDurableMailboxClaimResponse claim(EventsDurableMailboxClaimRequest request) {
-    EventsDurableMailboxClaimRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxClaimRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsDurableMailboxClaimRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsDurableMailboxClaimRequest());
+    EventsDurableMailboxClaimRequest prepared = new EventsDurableMailboxClaimRequest(Optional.ofNullable(handle.id()), given.leaseSeconds());
     EventsDurableMailboxClaimResponse response = client.call("events.durable_mailbox.claim", Json.enc(prepared, EventsDurableMailboxClaimRequest::encode), EventsDurableMailboxClaimResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class DurableMailbox implements AutoCloseable {
   }
 
   public EventsDurableMailboxAckResponse ack(EventsDurableMailboxAckRequest request) {
-    EventsDurableMailboxAckRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxAckRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsDurableMailboxAckRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsDurableMailboxAckRequest());
+    EventsDurableMailboxAckRequest prepared = new EventsDurableMailboxAckRequest(Optional.ofNullable(handle.id()), given.seq(), given.leaseToken());
     EventsDurableMailboxAckResponse response = client.call("events.durable_mailbox.ack", Json.enc(prepared, EventsDurableMailboxAckRequest::encode), EventsDurableMailboxAckResponse::decode);
     return response;
   }
@@ -102,8 +102,8 @@ public final class DurableMailbox implements AutoCloseable {
   }
 
   public EventsDurableMailboxStatsResponse stats(EventsDurableMailboxStatsRequest request) {
-    EventsDurableMailboxStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsDurableMailboxStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsDurableMailboxStatsRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsDurableMailboxStatsRequest());
+    EventsDurableMailboxStatsRequest prepared = new EventsDurableMailboxStatsRequest(Optional.ofNullable(handle.id()));
     EventsDurableMailboxStatsResponse response = client.call("events.durable_mailbox.stats", Json.enc(prepared, EventsDurableMailboxStatsRequest::encode), EventsDurableMailboxStatsResponse::decode);
     return response;
   }

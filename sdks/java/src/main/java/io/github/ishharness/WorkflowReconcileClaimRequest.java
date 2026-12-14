@@ -6,73 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowReconcileClaimRequest(Optional<String> handle, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<WorkflowReconcileClaimRequestResolution> resolution, Optional<JsonNode> output, Optional<Boolean> processStopped, Optional<Boolean> safeToRetry) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowReconcileClaimRequest with every member given, in declared order.
+   */
+  public WorkflowReconcileClaimRequest(Optional<String> handle, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<WorkflowReconcileClaimRequestResolution> resolution, Optional<JsonNode> output, Optional<Boolean> processStopped, Optional<Boolean> safeToRetry) {
+    this.handle = handle;
+    this.workflowId = workflowId;
+    this.stepName = stepName;
+    this.stepKey = stepKey;
+    this.resolution = resolution;
+    this.output = output;
+    this.processStopped = processStopped;
+    this.safeToRetry = safeToRetry;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).workflowId(workflowId.orElse(null)).stepName(stepName.orElse(null)).stepKey(stepKey.orElse(null)).resolution(resolution.orElse(null)).output(output.orElse(null)).processStopped(processStopped.orElse(null)).safeToRetry(safeToRetry.orElse(null));
-  }
-
-  /** Builds a WorkflowReconcileClaimRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String workflowId;
-    private String stepName;
-    private String stepKey;
-    private WorkflowReconcileClaimRequestResolution resolution;
-    private JsonNode output;
-    private Boolean processStopped;
-    private Boolean safeToRetry;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    public Builder resolution(WorkflowReconcileClaimRequestResolution value) {
-      this.resolution = value;
-      return this;
-    }
-
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder processStopped(Boolean value) {
-      this.processStopped = value;
-      return this;
-    }
-
-    public Builder safeToRetry(Boolean value) {
-      this.safeToRetry = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowReconcileClaimRequest build() {
-      return new WorkflowReconcileClaimRequest(Optional.ofNullable(handle), Optional.ofNullable(workflowId), Optional.ofNullable(stepName), Optional.ofNullable(stepKey), Optional.ofNullable(resolution), Optional.ofNullable(output), Optional.ofNullable(processStopped), Optional.ofNullable(safeToRetry));
-    }
+  /**
+   * A WorkflowReconcileClaimRequest with no member set: every member is absent.
+   */
+  public WorkflowReconcileClaimRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowReconcileClaimRequest value) {

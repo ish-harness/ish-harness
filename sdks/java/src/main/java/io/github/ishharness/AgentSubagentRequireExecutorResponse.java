@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentSubagentRequireExecutorResponse(Boolean execute, Boolean agent) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().execute(execute).agent(agent);
-  }
-
-  /** Builds a AgentSubagentRequireExecutorResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean execute;
-    private Boolean agent;
-
-    private Builder() {}
-
-    public Builder execute(Boolean value) {
-      this.execute = value;
-      return this;
-    }
-
-    public Builder agent(Boolean value) {
-      this.agent = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentSubagentRequireExecutorResponse build() {
-      return new AgentSubagentRequireExecutorResponse(execute, agent);
-    }
+  /**
+   * A AgentSubagentRequireExecutorResponse with every member given, in declared order.
+   */
+  public AgentSubagentRequireExecutorResponse(Boolean execute, Boolean agent) {
+    this.execute = execute;
+    this.agent = agent;
   }
 
   static JsonNode encode(AgentSubagentRequireExecutorResponse value) {

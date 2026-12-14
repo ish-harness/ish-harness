@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HostValueRequireResponse(String rule, String kind) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().rule(rule).kind(kind);
-  }
-
-  /** Builds a HostValueRequireResponse: every member unset until given. */
-  public static final class Builder {
-    private String rule;
-    private String kind;
-
-    private Builder() {}
-
-    public Builder rule(String value) {
-      this.rule = value;
-      return this;
-    }
-
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostValueRequireResponse build() {
-      return new HostValueRequireResponse(rule, kind);
-    }
+  /**
+   * A HostValueRequireResponse with every member given, in declared order.
+   */
+  public HostValueRequireResponse(String rule, String kind) {
+    this.rule = rule;
+    this.kind = kind;
   }
 
   static JsonNode encode(HostValueRequireResponse value) {

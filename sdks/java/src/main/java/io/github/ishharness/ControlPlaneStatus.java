@@ -6,74 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ControlPlaneStatus(String handle, String host, Long port, String address, String url, Boolean running, Double uptimeSeconds) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).host(host).port(port).address(address).url(url).running(running).uptimeSeconds(uptimeSeconds);
-  }
-
-  /** Builds a ControlPlaneStatus: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String host;
-    private Long port;
-    private String address;
-    private String url;
-    private Boolean running;
-    private Double uptimeSeconds;
-
-    private Builder() {}
-
-    /** Control plane handle (pass to control_plane.status / control_plane.stop). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Bound IP address. */
-    public Builder host(String value) {
-      this.host = value;
-      return this;
-    }
-
-    /** Bound port (the actual port when 0 was requested). */
-    public Builder port(Long value) {
-      this.port = value;
-      return this;
-    }
-
-    /** Bound socket address, host:port. */
-    public Builder address(String value) {
-      this.address = value;
-      return this;
-    }
-
-    /** http://host:port of the control plane. */
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    /** True while the server thread is accepting connections. */
-    public Builder running(Boolean value) {
-      this.running = value;
-      return this;
-    }
-
-    /** Seconds since the control plane started. */
-    public Builder uptimeSeconds(Double value) {
-      this.uptimeSeconds = value;
-      return this;
-    }
-
-    /** The value. */
-    public ControlPlaneStatus build() {
-      return new ControlPlaneStatus(handle, host, port, address, url, running, uptimeSeconds);
-    }
+  /**
+   * A ControlPlaneStatus with every member given, in declared order.
+   * @param handle Control plane handle (pass to control_plane.status / control_plane.stop).
+   * @param host Bound IP address.
+   * @param port Bound port (the actual port when 0 was requested).
+   * @param address Bound socket address, host:port.
+   * @param url http://host:port of the control plane.
+   * @param running True while the server thread is accepting connections.
+   * @param uptimeSeconds Seconds since the control plane started.
+   */
+  public ControlPlaneStatus(String handle, String host, Long port, String address, String url, Boolean running, Double uptimeSeconds) {
+    this.handle = handle;
+    this.host = host;
+    this.port = port;
+    this.address = address;
+    this.url = url;
+    this.running = running;
+    this.uptimeSeconds = uptimeSeconds;
   }
 
   static JsonNode encode(ControlPlaneStatus value) {

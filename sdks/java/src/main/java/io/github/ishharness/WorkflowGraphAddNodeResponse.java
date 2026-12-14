@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphAddNodeResponse(String id, String handler) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id).handler(handler);
-  }
-
-  /** Builds a WorkflowGraphAddNodeResponse: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private String handler;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder handler(String value) {
-      this.handler = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphAddNodeResponse build() {
-      return new WorkflowGraphAddNodeResponse(id, handler);
-    }
+  /**
+   * A WorkflowGraphAddNodeResponse with every member given, in declared order.
+   */
+  public WorkflowGraphAddNodeResponse(String id, String handler) {
+    this.id = id;
+    this.handler = handler;
   }
 
   static JsonNode encode(WorkflowGraphAddNodeResponse value) {

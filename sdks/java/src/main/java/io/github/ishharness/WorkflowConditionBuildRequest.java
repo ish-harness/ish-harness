@@ -6,60 +6,27 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowConditionBuildRequest(Optional<WorkflowConditionBuildRequestOp> op, Optional<String> path, Optional<JsonNode> value, Optional<List<Map<String, JsonNode>>> conditions, Optional<Map<String, JsonNode>> condition) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowConditionBuildRequest with every member given, in declared order.
+   * @param op A comparison, a unary test (no value) or a combinator.
+   * @param path Dotted state path (comparisons and unary tests).
+   * @param value The literal of a comparison; a present value is kept, null included; absent means null.
+   * @param conditions all and any: the conditions.
+   * @param condition not: the condition.
+   */
+  public WorkflowConditionBuildRequest(Optional<WorkflowConditionBuildRequestOp> op, Optional<String> path, Optional<JsonNode> value, Optional<List<Map<String, JsonNode>>> conditions, Optional<Map<String, JsonNode>> condition) {
+    this.op = op;
+    this.path = path;
+    this.value = value;
+    this.conditions = conditions;
+    this.condition = condition;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op.orElse(null)).path(path.orElse(null)).value(value.orElse(null)).conditions(conditions.orElse(null)).condition(condition.orElse(null));
-  }
-
-  /** Builds a WorkflowConditionBuildRequest: every member unset until given. */
-  public static final class Builder {
-    private WorkflowConditionBuildRequestOp op;
-    private String path;
-    private JsonNode value;
-    private List<Map<String, JsonNode>> conditions;
-    private Map<String, JsonNode> condition;
-
-    private Builder() {}
-
-    /** A comparison, a unary test (no value) or a combinator. */
-    public Builder op(WorkflowConditionBuildRequestOp value) {
-      this.op = value;
-      return this;
-    }
-
-    /** Dotted state path (comparisons and unary tests). */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The literal of a comparison; a present value is kept, null included; absent means null. */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    /** all and any: the conditions. */
-    public Builder conditions(List<Map<String, JsonNode>> value) {
-      this.conditions = value;
-      return this;
-    }
-
-    /** not: the condition. */
-    public Builder condition(Map<String, JsonNode> value) {
-      this.condition = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowConditionBuildRequest build() {
-      return new WorkflowConditionBuildRequest(Optional.ofNullable(op), Optional.ofNullable(path), Optional.ofNullable(value), Optional.ofNullable(conditions), Optional.ofNullable(condition));
-    }
+  /**
+   * A WorkflowConditionBuildRequest with no member set: every member is absent.
+   */
+  public WorkflowConditionBuildRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowConditionBuildRequest value) {

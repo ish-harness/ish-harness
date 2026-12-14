@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotClaimResumeRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> claimToken, Optional<Long> expectedRevision) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSnapshotClaimResumeRequest with every member given, in declared order.
+   */
+  public PersistenceSnapshotClaimResumeRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> claimToken, Optional<Long> expectedRevision) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.claimToken = claimToken;
+    this.expectedRevision = expectedRevision;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).claimToken(claimToken.orElse(null)).expectedRevision(expectedRevision.orElse(null));
-  }
-
-  /** Builds a PersistenceSnapshotClaimResumeRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private String claimToken;
-    private Long expectedRevision;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    public Builder expectedRevision(Long value) {
-      this.expectedRevision = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotClaimResumeRequest build() {
-      return new PersistenceSnapshotClaimResumeRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(claimToken), Optional.ofNullable(expectedRevision));
-    }
+  /**
+   * A PersistenceSnapshotClaimResumeRequest with no member set: every member is absent.
+   */
+  public PersistenceSnapshotClaimResumeRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSnapshotClaimResumeRequest value) {

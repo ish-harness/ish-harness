@@ -8,52 +8,24 @@ import java.util.*;
 public record CryptoSha256Request(Optional<String> text, Optional<String> dataB64, Optional<CryptoSha256RequestForcedBackend> forcedBackend, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("text", "data_b64", "forced_backend");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CryptoSha256Request with every member given, in declared order.
+   * @param dataB64 Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned.
+   * @param forcedBackend Force a hashing backend; backend details are returned.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public CryptoSha256Request(Optional<String> text, Optional<String> dataB64, Optional<CryptoSha256RequestForcedBackend> forcedBackend, Map<String, JsonNode> extra) {
+    this.text = text;
+    this.dataB64 = dataB64;
+    this.forcedBackend = forcedBackend;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().text(text.orElse(null)).dataB64(dataB64.orElse(null)).forcedBackend(forcedBackend.orElse(null)).extra(extra);
-  }
-
-  /** Builds a CryptoSha256Request: every member unset until given. */
-  public static final class Builder {
-    private String text;
-    private String dataB64;
-    private CryptoSha256RequestForcedBackend forcedBackend;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** Raw bytes to hash (standard base64). When present, text is ignored and backend details are returned. */
-    public Builder dataB64(String value) {
-      this.dataB64 = value;
-      return this;
-    }
-
-    /** Force a hashing backend; backend details are returned. */
-    public Builder forcedBackend(CryptoSha256RequestForcedBackend value) {
-      this.forcedBackend = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public CryptoSha256Request build() {
-      return new CryptoSha256Request(Optional.ofNullable(text), Optional.ofNullable(dataB64), Optional.ofNullable(forcedBackend), extra);
-    }
+  /**
+   * A CryptoSha256Request with no member set: every member is absent.
+   */
+  public CryptoSha256Request() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(CryptoSha256Request value) {

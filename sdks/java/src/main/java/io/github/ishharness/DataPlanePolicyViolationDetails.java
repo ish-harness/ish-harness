@@ -7,76 +7,33 @@ import java.util.*;
 
 /** The details members of a DataPlanePolicyViolation error: each is present when Rust sent it and it has its type. */
 public record DataPlanePolicyViolationDetails(Optional<String> kind, Optional<String> access, Optional<String> callingAgent, Optional<String> targetTool, Optional<String> resource, Optional<String> handle, Optional<String> errorClass, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPlanePolicyViolationDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param access The `access` detail.
+   * @param callingAgent The `calling_agent` detail.
+   * @param targetTool The `target_tool` detail.
+   * @param resource The `resource` detail.
+   * @param handle The `handle` detail.
+   * @param errorClass The `error_class` detail.
+   * @param message The `message` detail.
+   */
+  public DataPlanePolicyViolationDetails(Optional<String> kind, Optional<String> access, Optional<String> callingAgent, Optional<String> targetTool, Optional<String> resource, Optional<String> handle, Optional<String> errorClass, Optional<String> message) {
+    this.kind = kind;
+    this.access = access;
+    this.callingAgent = callingAgent;
+    this.targetTool = targetTool;
+    this.resource = resource;
+    this.handle = handle;
+    this.errorClass = errorClass;
+    this.message = message;
   }
 
-  /** Builds DataPlanePolicyViolationDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String access;
-    private String callingAgent;
-    private String targetTool;
-    private String resource;
-    private String handle;
-    private String errorClass;
-    private String message;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `access` detail. */
-    public Builder access(String value) {
-      this.access = value;
-      return this;
-    }
-
-    /** The `calling_agent` detail. */
-    public Builder callingAgent(String value) {
-      this.callingAgent = value;
-      return this;
-    }
-
-    /** The `target_tool` detail. */
-    public Builder targetTool(String value) {
-      this.targetTool = value;
-      return this;
-    }
-
-    /** The `resource` detail. */
-    public Builder resource(String value) {
-      this.resource = value;
-      return this;
-    }
-
-    /** The `handle` detail. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The `error_class` detail. */
-    public Builder errorClass(String value) {
-      this.errorClass = value;
-      return this;
-    }
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPlanePolicyViolationDetails build() {
-      return new DataPlanePolicyViolationDetails(Optional.ofNullable(kind), Optional.ofNullable(access), Optional.ofNullable(callingAgent), Optional.ofNullable(targetTool), Optional.ofNullable(resource), Optional.ofNullable(handle), Optional.ofNullable(errorClass), Optional.ofNullable(message));
-    }
+  /**
+   * A DataPlanePolicyViolationDetails with no member set: every member is absent.
+   */
+  public DataPlanePolicyViolationDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataPlanePolicyViolationDetails value) {

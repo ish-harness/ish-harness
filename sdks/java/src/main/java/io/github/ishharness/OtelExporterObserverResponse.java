@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelExporterObserverResponse(LifecycleObserver observer) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().observer(observer);
-  }
-
-  /** Builds a OtelExporterObserverResponse: every member unset until given. */
-  public static final class Builder {
-    private LifecycleObserver observer;
-
-    private Builder() {}
-
-    public Builder observer(LifecycleObserver value) {
-      this.observer = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelExporterObserverResponse build() {
-      return new OtelExporterObserverResponse(observer);
-    }
+  /**
+   * A OtelExporterObserverResponse with every member given, in declared order.
+   */
+  public OtelExporterObserverResponse(LifecycleObserver observer) {
+    this.observer = observer;
   }
 
   static JsonNode encode(OtelExporterObserverResponse value) {

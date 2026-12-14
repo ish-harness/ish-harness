@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphAddParallelRequest(Optional<String> handle, Optional<String> from, Optional<List<String>> targets) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphAddParallelRequest with every member given, in declared order.
+   * @param handle workflow_graph handle of workflow.graph.create.
+   * @param from Source node id.
+   * @param targets The fan-out targets; replaces the source's earlier parallel edges.
+   */
+  public WorkflowGraphAddParallelRequest(Optional<String> handle, Optional<String> from, Optional<List<String>> targets) {
+    this.handle = handle;
+    this.from = from;
+    this.targets = targets;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).from(from.orElse(null)).targets(targets.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphAddParallelRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String from;
-    private List<String> targets;
-
-    private Builder() {}
-
-    /** workflow_graph handle of workflow.graph.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Source node id. */
-    public Builder from(String value) {
-      this.from = value;
-      return this;
-    }
-
-    /** The fan-out targets; replaces the source's earlier parallel edges. */
-    public Builder targets(List<String> value) {
-      this.targets = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphAddParallelRequest build() {
-      return new WorkflowGraphAddParallelRequest(Optional.ofNullable(handle), Optional.ofNullable(from), Optional.ofNullable(targets));
-    }
+  /**
+   * A WorkflowGraphAddParallelRequest with no member set: every member is absent.
+   */
+  public WorkflowGraphAddParallelRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphAddParallelRequest value) {

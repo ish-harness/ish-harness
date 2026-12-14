@@ -8,74 +8,26 @@ import java.util.*;
 public record EvalRunPrepareResponse(List<Map<String, JsonNode>> cases, Long concurrency, Boolean captureArtifact, Boolean captureInputs, Boolean claimed, Optional<String> runHandle, Optional<List<EvalRunPrepareResponseAssignmentsItem>> assignments, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("cases", "concurrency", "capture_artifact", "capture_inputs", "claimed", "run_handle", "assignments");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunPrepareResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalRunPrepareResponse(List<Map<String, JsonNode>> cases, Long concurrency, Boolean captureArtifact, Boolean captureInputs, Boolean claimed, Optional<String> runHandle, Optional<List<EvalRunPrepareResponseAssignmentsItem>> assignments, Map<String, JsonNode> extra) {
+    this.cases = cases;
+    this.concurrency = concurrency;
+    this.captureArtifact = captureArtifact;
+    this.captureInputs = captureInputs;
+    this.claimed = claimed;
+    this.runHandle = runHandle;
+    this.assignments = assignments;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cases(cases).concurrency(concurrency).captureArtifact(captureArtifact).captureInputs(captureInputs).claimed(claimed).runHandle(runHandle.orElse(null)).assignments(assignments.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalRunPrepareResponse: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> cases;
-    private Long concurrency;
-    private Boolean captureArtifact;
-    private Boolean captureInputs;
-    private Boolean claimed;
-    private String runHandle;
-    private List<EvalRunPrepareResponseAssignmentsItem> assignments;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder cases(List<Map<String, JsonNode>> value) {
-      this.cases = value;
-      return this;
-    }
-
-    public Builder concurrency(Long value) {
-      this.concurrency = value;
-      return this;
-    }
-
-    public Builder captureArtifact(Boolean value) {
-      this.captureArtifact = value;
-      return this;
-    }
-
-    public Builder captureInputs(Boolean value) {
-      this.captureInputs = value;
-      return this;
-    }
-
-    public Builder claimed(Boolean value) {
-      this.claimed = value;
-      return this;
-    }
-
-    public Builder runHandle(String value) {
-      this.runHandle = value;
-      return this;
-    }
-
-    public Builder assignments(List<EvalRunPrepareResponseAssignmentsItem> value) {
-      this.assignments = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunPrepareResponse build() {
-      return new EvalRunPrepareResponse(cases, concurrency, captureArtifact, captureInputs, claimed, Optional.ofNullable(runHandle), Optional.ofNullable(assignments), extra);
-    }
+  /**
+   * A EvalRunPrepareResponse with only its required members; every optional member is absent.
+   */
+  public EvalRunPrepareResponse(List<Map<String, JsonNode>> cases, Long concurrency, Boolean captureArtifact, Boolean captureInputs, Boolean claimed) {
+    this(cases, concurrency, captureArtifact, captureInputs, claimed, Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalRunPrepareResponse value) {

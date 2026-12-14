@@ -7,83 +7,35 @@ import java.util.*;
 
 /** The details members of a ApprovalRequired error: each is present when Rust sent it and it has its type. */
 public record ApprovalRequiredDetails(Optional<String> kind, Optional<String> reason, Optional<String> snapshotId, Optional<Map<String, JsonNode>> action, Optional<List<JsonNode>> history, Optional<Map<String, JsonNode>> sourceData, Optional<Map<String, JsonNode>> inheritedSourceData, Optional<String> stepName, Optional<JsonNode> state) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalRequiredDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param reason The `reason` detail.
+   * @param snapshotId The `snapshot_id` detail.
+   * @param action The `action` detail.
+   * @param history The `history` detail.
+   * @param sourceData The `source_data` detail.
+   * @param inheritedSourceData The `inherited_source_data` detail.
+   * @param stepName The `step_name` detail.
+   * @param state The `state` detail.
+   */
+  public ApprovalRequiredDetails(Optional<String> kind, Optional<String> reason, Optional<String> snapshotId, Optional<Map<String, JsonNode>> action, Optional<List<JsonNode>> history, Optional<Map<String, JsonNode>> sourceData, Optional<Map<String, JsonNode>> inheritedSourceData, Optional<String> stepName, Optional<JsonNode> state) {
+    this.kind = kind;
+    this.reason = reason;
+    this.snapshotId = snapshotId;
+    this.action = action;
+    this.history = history;
+    this.sourceData = sourceData;
+    this.inheritedSourceData = inheritedSourceData;
+    this.stepName = stepName;
+    this.state = state;
   }
 
-  /** Builds ApprovalRequiredDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String reason;
-    private String snapshotId;
-    private Map<String, JsonNode> action;
-    private List<JsonNode> history;
-    private Map<String, JsonNode> sourceData;
-    private Map<String, JsonNode> inheritedSourceData;
-    private String stepName;
-    private JsonNode state;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `reason` detail. */
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    /** The `snapshot_id` detail. */
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    /** The `action` detail. */
-    public Builder action(Map<String, JsonNode> value) {
-      this.action = value;
-      return this;
-    }
-
-    /** The `history` detail. */
-    public Builder history(List<JsonNode> value) {
-      this.history = value;
-      return this;
-    }
-
-    /** The `source_data` detail. */
-    public Builder sourceData(Map<String, JsonNode> value) {
-      this.sourceData = value;
-      return this;
-    }
-
-    /** The `inherited_source_data` detail. */
-    public Builder inheritedSourceData(Map<String, JsonNode> value) {
-      this.inheritedSourceData = value;
-      return this;
-    }
-
-    /** The `step_name` detail. */
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    /** The `state` detail. */
-    public Builder state(JsonNode value) {
-      this.state = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalRequiredDetails build() {
-      return new ApprovalRequiredDetails(Optional.ofNullable(kind), Optional.ofNullable(reason), Optional.ofNullable(snapshotId), Optional.ofNullable(action), Optional.ofNullable(history), Optional.ofNullable(sourceData), Optional.ofNullable(inheritedSourceData), Optional.ofNullable(stepName), Optional.ofNullable(state));
-    }
+  /**
+   * A ApprovalRequiredDetails with no member set: every member is absent.
+   */
+  public ApprovalRequiredDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalRequiredDetails value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolAcceptsSecretPathResponse(Boolean accepted) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().accepted(accepted);
-  }
-
-  /** Builds a ToolAcceptsSecretPathResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean accepted;
-
-    private Builder() {}
-
-    public Builder accepted(Boolean value) {
-      this.accepted = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolAcceptsSecretPathResponse build() {
-      return new ToolAcceptsSecretPathResponse(accepted);
-    }
+  /**
+   * A ToolAcceptsSecretPathResponse with every member given, in declared order.
+   */
+  public ToolAcceptsSecretPathResponse(Boolean accepted) {
+    this.accepted = accepted;
   }
 
   static JsonNode encode(ToolAcceptsSecretPathResponse value) {

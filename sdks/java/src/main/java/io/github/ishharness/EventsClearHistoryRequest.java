@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsClearHistoryRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsClearHistoryRequest with every member given, in declared order.
+   */
+  public EventsClearHistoryRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a EventsClearHistoryRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsClearHistoryRequest build() {
-      return new EventsClearHistoryRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A EventsClearHistoryRequest with no member set: every member is absent.
+   */
+  public EventsClearHistoryRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EventsClearHistoryRequest value) {

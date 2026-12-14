@@ -6,79 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumePersistReapprovalRequest(Optional<String> handle, Optional<String> previousSnapshotId, Optional<String> claimToken, Optional<String> snapshotId, Optional<String> traceId, Optional<List<Map<String, JsonNode>>> history, Optional<ApprovalResumePersistReapprovalRequestAction> action, Optional<Map<String, JsonNode>> sourceData, Optional<Map<String, JsonNode>> inheritedSourceData) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumePersistReapprovalRequest with every member given, in declared order.
+   */
+  public ApprovalResumePersistReapprovalRequest(Optional<String> handle, Optional<String> previousSnapshotId, Optional<String> claimToken, Optional<String> snapshotId, Optional<String> traceId, Optional<List<Map<String, JsonNode>>> history, Optional<ApprovalResumePersistReapprovalRequestAction> action, Optional<Map<String, JsonNode>> sourceData, Optional<Map<String, JsonNode>> inheritedSourceData) {
+    this.handle = handle;
+    this.previousSnapshotId = previousSnapshotId;
+    this.claimToken = claimToken;
+    this.snapshotId = snapshotId;
+    this.traceId = traceId;
+    this.history = history;
+    this.action = action;
+    this.sourceData = sourceData;
+    this.inheritedSourceData = inheritedSourceData;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).previousSnapshotId(previousSnapshotId.orElse(null)).claimToken(claimToken.orElse(null)).snapshotId(snapshotId.orElse(null)).traceId(traceId.orElse(null)).history(history.orElse(null)).action(action.orElse(null)).sourceData(sourceData.orElse(null)).inheritedSourceData(inheritedSourceData.orElse(null));
-  }
-
-  /** Builds a ApprovalResumePersistReapprovalRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String previousSnapshotId;
-    private String claimToken;
-    private String snapshotId;
-    private String traceId;
-    private List<Map<String, JsonNode>> history;
-    private ApprovalResumePersistReapprovalRequestAction action;
-    private Map<String, JsonNode> sourceData;
-    private Map<String, JsonNode> inheritedSourceData;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder previousSnapshotId(String value) {
-      this.previousSnapshotId = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder history(List<Map<String, JsonNode>> value) {
-      this.history = value;
-      return this;
-    }
-
-    public Builder action(ApprovalResumePersistReapprovalRequestAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder sourceData(Map<String, JsonNode> value) {
-      this.sourceData = value;
-      return this;
-    }
-
-    public Builder inheritedSourceData(Map<String, JsonNode> value) {
-      this.inheritedSourceData = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumePersistReapprovalRequest build() {
-      return new ApprovalResumePersistReapprovalRequest(Optional.ofNullable(handle), Optional.ofNullable(previousSnapshotId), Optional.ofNullable(claimToken), Optional.ofNullable(snapshotId), Optional.ofNullable(traceId), Optional.ofNullable(history), Optional.ofNullable(action), Optional.ofNullable(sourceData), Optional.ofNullable(inheritedSourceData));
-    }
+  /**
+   * A ApprovalResumePersistReapprovalRequest with no member set: every member is absent.
+   */
+  public ApprovalResumePersistReapprovalRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumePersistReapprovalRequest value) {

@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerCheckpointGetRequest(Optional<String> handle, Optional<String> runId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerCheckpointGetRequest with every member given, in declared order.
+   */
+  public RunnerCheckpointGetRequest(Optional<String> handle, Optional<String> runId) {
+    this.handle = handle;
+    this.runId = runId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).runId(runId.orElse(null));
-  }
-
-  /** Builds a RunnerCheckpointGetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String runId;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerCheckpointGetRequest build() {
-      return new RunnerCheckpointGetRequest(Optional.ofNullable(handle), Optional.ofNullable(runId));
-    }
+  /**
+   * A RunnerCheckpointGetRequest with no member set: every member is absent.
+   */
+  public RunnerCheckpointGetRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerCheckpointGetRequest value) {

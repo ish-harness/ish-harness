@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DocumentIndexCompareRequest(Optional<String> handle, Optional<List<DocumentIndexCompareRequestQueriesItem>> queries, Optional<Long> limitEach) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DocumentIndexCompareRequest with every member given, in declared order.
+   */
+  public DocumentIndexCompareRequest(Optional<String> handle, Optional<List<DocumentIndexCompareRequestQueriesItem>> queries, Optional<Long> limitEach) {
+    this.handle = handle;
+    this.queries = queries;
+    this.limitEach = limitEach;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).queries(queries.orElse(null)).limitEach(limitEach.orElse(null));
-  }
-
-  /** Builds a DocumentIndexCompareRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private List<DocumentIndexCompareRequestQueriesItem> queries;
-    private Long limitEach;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder queries(List<DocumentIndexCompareRequestQueriesItem> value) {
-      this.queries = value;
-      return this;
-    }
-
-    public Builder limitEach(Long value) {
-      this.limitEach = value;
-      return this;
-    }
-
-    /** The value. */
-    public DocumentIndexCompareRequest build() {
-      return new DocumentIndexCompareRequest(Optional.ofNullable(handle), Optional.ofNullable(queries), Optional.ofNullable(limitEach));
-    }
+  /**
+   * A DocumentIndexCompareRequest with no member set: every member is absent.
+   */
+  public DocumentIndexCompareRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DocumentIndexCompareRequest value) {

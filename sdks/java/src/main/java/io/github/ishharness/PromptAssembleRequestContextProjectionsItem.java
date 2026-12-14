@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PromptAssembleRequestContextProjectionsItem(Optional<String> key, Optional<String> value) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PromptAssembleRequestContextProjectionsItem with every member given, in declared order.
+   */
+  public PromptAssembleRequestContextProjectionsItem(Optional<String> key, Optional<String> value) {
+    this.key = key;
+    this.value = value;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().key(key.orElse(null)).value(value.orElse(null));
-  }
-
-  /** Builds a PromptAssembleRequestContextProjectionsItem: every member unset until given. */
-  public static final class Builder {
-    private String key;
-    private String value;
-
-    private Builder() {}
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder value(String value) {
-      this.value = value;
-      return this;
-    }
-
-    /** The value. */
-    public PromptAssembleRequestContextProjectionsItem build() {
-      return new PromptAssembleRequestContextProjectionsItem(Optional.ofNullable(key), Optional.ofNullable(value));
-    }
+  /**
+   * A PromptAssembleRequestContextProjectionsItem with no member set: every member is absent.
+   */
+  public PromptAssembleRequestContextProjectionsItem() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PromptAssembleRequestContextProjectionsItem value) {

@@ -8,68 +8,25 @@ import java.util.*;
 public record OtelLifecycleSpanRequest(Optional<String> serviceName, Optional<String> mode, Optional<Map<String, JsonNode>> context, Optional<Boolean> genai, Optional<Map<String, JsonNode>> attributes, Optional<Long> nowNs, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("service_name", "mode", "context", "genai", "attributes", "now_ns");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelLifecycleSpanRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public OtelLifecycleSpanRequest(Optional<String> serviceName, Optional<String> mode, Optional<Map<String, JsonNode>> context, Optional<Boolean> genai, Optional<Map<String, JsonNode>> attributes, Optional<Long> nowNs, Map<String, JsonNode> extra) {
+    this.serviceName = serviceName;
+    this.mode = mode;
+    this.context = context;
+    this.genai = genai;
+    this.attributes = attributes;
+    this.nowNs = nowNs;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().serviceName(serviceName.orElse(null)).mode(mode.orElse(null)).context(context.orElse(null)).genai(genai.orElse(null)).attributes(attributes.orElse(null)).nowNs(nowNs.orElse(null)).extra(extra);
-  }
-
-  /** Builds a OtelLifecycleSpanRequest: every member unset until given. */
-  public static final class Builder {
-    private String serviceName;
-    private String mode;
-    private Map<String, JsonNode> context;
-    private Boolean genai;
-    private Map<String, JsonNode> attributes;
-    private Long nowNs;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder serviceName(String value) {
-      this.serviceName = value;
-      return this;
-    }
-
-    public Builder mode(String value) {
-      this.mode = value;
-      return this;
-    }
-
-    public Builder context(Map<String, JsonNode> value) {
-      this.context = value;
-      return this;
-    }
-
-    public Builder genai(Boolean value) {
-      this.genai = value;
-      return this;
-    }
-
-    public Builder attributes(Map<String, JsonNode> value) {
-      this.attributes = value;
-      return this;
-    }
-
-    public Builder nowNs(Long value) {
-      this.nowNs = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelLifecycleSpanRequest build() {
-      return new OtelLifecycleSpanRequest(Optional.ofNullable(serviceName), Optional.ofNullable(mode), Optional.ofNullable(context), Optional.ofNullable(genai), Optional.ofNullable(attributes), Optional.ofNullable(nowNs), extra);
-    }
+  /**
+   * A OtelLifecycleSpanRequest with no member set: every member is absent.
+   */
+  public OtelLifecycleSpanRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(OtelLifecycleSpanRequest value) {

@@ -8,50 +8,22 @@ import java.util.*;
 public record A2aEndpointRegisterRequest(Optional<String> handle, Optional<Boolean> hasHandler, Optional<String> name, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "has_handler", "name");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aEndpointRegisterRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public A2aEndpointRegisterRequest(Optional<String> handle, Optional<Boolean> hasHandler, Optional<String> name, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.hasHandler = hasHandler;
+    this.name = name;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).hasHandler(hasHandler.orElse(null)).name(name.orElse(null)).extra(extra);
-  }
-
-  /** Builds a A2aEndpointRegisterRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Boolean hasHandler;
-    private String name;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder hasHandler(Boolean value) {
-      this.hasHandler = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aEndpointRegisterRequest build() {
-      return new A2aEndpointRegisterRequest(Optional.ofNullable(handle), Optional.ofNullable(hasHandler), Optional.ofNullable(name), extra);
-    }
+  /**
+   * A A2aEndpointRegisterRequest with no member set: every member is absent.
+   */
+  public A2aEndpointRegisterRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(A2aEndpointRegisterRequest value) {

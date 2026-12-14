@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentRequestComposeRequestHostModelArgumentsItem(Optional<String> field, Optional<Boolean> hostProvider, Optional<Boolean> config) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRequestComposeRequestHostModelArgumentsItem with every member given, in declared order.
+   */
+  public AgentRequestComposeRequestHostModelArgumentsItem(Optional<String> field, Optional<Boolean> hostProvider, Optional<Boolean> config) {
+    this.field = field;
+    this.hostProvider = hostProvider;
+    this.config = config;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().field(field.orElse(null)).hostProvider(hostProvider.orElse(null)).config(config.orElse(null));
-  }
-
-  /** Builds a AgentRequestComposeRequestHostModelArgumentsItem: every member unset until given. */
-  public static final class Builder {
-    private String field;
-    private Boolean hostProvider;
-    private Boolean config;
-
-    private Builder() {}
-
-    public Builder field(String value) {
-      this.field = value;
-      return this;
-    }
-
-    public Builder hostProvider(Boolean value) {
-      this.hostProvider = value;
-      return this;
-    }
-
-    public Builder config(Boolean value) {
-      this.config = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRequestComposeRequestHostModelArgumentsItem build() {
-      return new AgentRequestComposeRequestHostModelArgumentsItem(Optional.ofNullable(field), Optional.ofNullable(hostProvider), Optional.ofNullable(config));
-    }
+  /**
+   * A AgentRequestComposeRequestHostModelArgumentsItem with no member set: every member is absent.
+   */
+  public AgentRequestComposeRequestHostModelArgumentsItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentRequestComposeRequestHostModelArgumentsItem value) {

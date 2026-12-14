@@ -6,46 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsOpenFleetResponse(String handle, String storeHandle, Optional<Long> maxConcurrency) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsOpenFleetResponse with every member given, in declared order.
+   * @param handle The fleet handle of the async_fleet.* operations; handle.close closes it.
+   * @param storeHandle The fleet's job store, usable with the async_jobs.* operations until the fleet closes.
+   * @param maxConcurrency Effective handler concurrency bound; null means unbounded.
+   */
+  public AsyncJobsOpenFleetResponse(String handle, String storeHandle, Optional<Long> maxConcurrency) {
+    this.handle = handle;
+    this.storeHandle = storeHandle;
+    this.maxConcurrency = maxConcurrency;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).storeHandle(storeHandle).maxConcurrency(maxConcurrency.orElse(null));
-  }
-
-  /** Builds a AsyncJobsOpenFleetResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String storeHandle;
-    private Long maxConcurrency;
-
-    private Builder() {}
-
-    /** The fleet handle of the async_fleet.* operations; handle.close closes it. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The fleet's job store, usable with the async_jobs.* operations until the fleet closes. */
-    public Builder storeHandle(String value) {
-      this.storeHandle = value;
-      return this;
-    }
-
-    /** Effective handler concurrency bound; null means unbounded. */
-    public Builder maxConcurrency(Long value) {
-      this.maxConcurrency = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsOpenFleetResponse build() {
-      return new AsyncJobsOpenFleetResponse(handle, storeHandle, Optional.ofNullable(maxConcurrency));
-    }
+  /**
+   * A AsyncJobsOpenFleetResponse with only its required members; every optional member is absent.
+   * @param handle The fleet handle of the async_fleet.* operations; handle.close closes it.
+   * @param storeHandle The fleet's job store, usable with the async_jobs.* operations until the fleet closes.
+   */
+  public AsyncJobsOpenFleetResponse(String handle, String storeHandle) {
+    this(handle, storeHandle, Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsOpenFleetResponse value) {

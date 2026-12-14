@@ -6,39 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentStreamDemandResponse(Long requested, Long pending) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().requested(requested).pending(pending);
-  }
-
-  /** Builds a AgentStreamDemandResponse: every member unset until given. */
-  public static final class Builder {
-    private Long requested;
-    private Long pending;
-
-    private Builder() {}
-
-    /** n, as accepted. */
-    public Builder requested(Long value) {
-      this.requested = value;
-      return this;
-    }
-
-    /** The demand outstanding after this request, saturating at 9223372036854775807. */
-    public Builder pending(Long value) {
-      this.pending = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamDemandResponse build() {
-      return new AgentStreamDemandResponse(requested, pending);
-    }
+  /**
+   * A AgentStreamDemandResponse with every member given, in declared order.
+   * @param requested n, as accepted.
+   * @param pending The demand outstanding after this request, saturating at 9223372036854775807.
+   */
+  public AgentStreamDemandResponse(Long requested, Long pending) {
+    this.requested = requested;
+    this.pending = pending;
   }
 
   static JsonNode encode(AgentStreamDemandResponse value) {

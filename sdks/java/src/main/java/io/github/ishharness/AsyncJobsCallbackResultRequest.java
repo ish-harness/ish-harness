@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsCallbackResultRequest(Optional<String> handle, Optional<String> jobId, Optional<String> result, Optional<String> error, Optional<Boolean> cancelled) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsCallbackResultRequest with every member given, in declared order.
+   */
+  public AsyncJobsCallbackResultRequest(Optional<String> handle, Optional<String> jobId, Optional<String> result, Optional<String> error, Optional<Boolean> cancelled) {
+    this.handle = handle;
+    this.jobId = jobId;
+    this.result = result;
+    this.error = error;
+    this.cancelled = cancelled;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).jobId(jobId.orElse(null)).result(result.orElse(null)).error(error.orElse(null)).cancelled(cancelled.orElse(null));
-  }
-
-  /** Builds a AsyncJobsCallbackResultRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String jobId;
-    private String result;
-    private String error;
-    private Boolean cancelled;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    public Builder result(String value) {
-      this.result = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    public Builder cancelled(Boolean value) {
-      this.cancelled = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsCallbackResultRequest build() {
-      return new AsyncJobsCallbackResultRequest(Optional.ofNullable(handle), Optional.ofNullable(jobId), Optional.ofNullable(result), Optional.ofNullable(error), Optional.ofNullable(cancelled));
-    }
+  /**
+   * A AsyncJobsCallbackResultRequest with no member set: every member is absent.
+   */
+  public AsyncJobsCallbackResultRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsCallbackResultRequest value) {

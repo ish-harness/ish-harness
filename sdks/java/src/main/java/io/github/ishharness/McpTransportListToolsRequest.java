@@ -7,32 +7,19 @@ import java.util.*;
 
 /** The server's tools (tools/list, every page). */
 public record McpTransportListToolsRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportListToolsRequest with every member given, in declared order.
+   * @param handle An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   */
+  public McpTransportListToolsRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a McpTransportListToolsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** An MCP transport handle from mcp.transport.start (or start_stdio / start_http). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportListToolsRequest build() {
-      return new McpTransportListToolsRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A McpTransportListToolsRequest with no member set: every member is absent.
+   */
+  public McpTransportListToolsRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(McpTransportListToolsRequest value) {

@@ -19,9 +19,11 @@ Open an explicit client and call any Rust operation through its typed method. Th
 import io.github.ishharness.ClientOptions;
 import io.github.ishharness.CryptoSha256Request;
 import io.github.ishharness.Client;
+import java.util.Map;
+import java.util.Optional;
 
-try (Client ish = Client.open(ClientOptions.builder().build())) {
-    var digest = ish.cryptoSha256(CryptoSha256Request.builder().text("hello").build());
+try (Client ish = Client.open(new ClientOptions())) {
+    var digest = ish.cryptoSha256(new CryptoSha256Request(Optional.of("hello"), Optional.empty(), Optional.empty(), Map.of()));
     System.out.println(digest.sha256());
 }
 ```
@@ -37,13 +39,54 @@ import io.github.ishharness.HostTool;
 import io.github.ishharness.Client;
 import io.github.ishharness.ToolDescriptor;
 import io.github.ishharness.ToolHandler;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
-try (Client ish = Client.open(ClientOptions.builder().build())) {
+try (Client ish = Client.open(new ClientOptions())) {
     ToolHandler weather = ToolHandler.blocking((name, arguments, cancel) -> new ObjectMapper().valueToTree("Sunny"));
-    AgentHandlers handlers = AgentHandlers.builder()
-        .tools(List.of(new HostTool(ToolDescriptor.builder().name("weather").description("Look up the weather").build(), weather)))
-        .build();
-    var response = ish.agentRun(AgentRunRequest.builder().userPrompt("Weather in Paris?").build(), handlers, null);
+    ToolDescriptor descriptor = new ToolDescriptor(
+        Optional.of("weather"), // name
+        Optional.empty(), // operation
+        Optional.of("Look up the weather"), // description
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // parameters, basePayload, argumentsField, requiresApproval
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // secretInputs, rawHandles, exposedToModel, readOnly
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // returnDirect, parallelSafe, mutates, staged
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // unfoldable, unfoldStrategy, requiresSkill, skillCatalogHandle
+        Optional.empty(), Optional.empty(), Map.of() // resultTextField, entityType, extra
+    );
+    AgentHandlers handlers = new AgentHandlers(
+        List.of(new HostTool(descriptor, weather)), // tools
+        List.of(), List.of(), Map.of(), Optional.empty(), // workflows, hostSubagents, hostPersistence, stream
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // lifecycle, model, draftModel, policyDecision
+        Optional.empty() // toolStages
+    );
+    AgentRunRequest request = new AgentRunRequest(
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // circuitBreakerThreshold, lifecycleObservers, model, reasoningEffort
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // tools, workflows, maxTurns, agentName
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // preset, sovereign, speculativeDraftModel, speculativeGate
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // subagents, maxDepth, passByReference, traceId
+        Optional.empty(), // systemPrompt
+        Optional.of("Weather in Paris?"), // userPrompt
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // history, approvedActions, timeout, maxCostUsd
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // costRateProvenance, promptCostPerMillionTokens, completionCostPerMillionTokens, cachedPromptCostPerMillionTokens
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // cacheWriteCostPerMillionTokens, maxTotalTokens, structuredOutputSchema, structuredOutputRetries
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // onBudgetExceeded, toolErrors, autoVirtualize, virtualizeThreshold
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // contextOffload, tombstoneObservations, tombstoneThreshold, contextCompaction
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // compactionTurnThreshold, enableCircuitBreaker, skipRustDeref, resolveSourceDataInRust
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // sanitizeLiteralArguments, maxUnfoldedCalls, knownSecrets, expectedArtifacts
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // artifactBarrier, maxArtifactRetries, initialSourceData, inheritedSourceData
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // workerId, guardrails, blobTableHandle, objectTableHandle
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // persistenceHandle, sessionId, hostPersistence, dataPolicyHandle
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // secretMaskerHandle, dataPlanePolicy, checkpointRunId, resumeCheckpoint
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // executionFingerprint, traceContext, contextWindowTokens, skillCatalogHandle
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // instructions, hostSubagents, registeredTools, delegation
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // contextHandle, contextKeys, contextStorageDir, contextDefaultKey
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // maxActiveSkills, maxSkillPromptItems, catalogFormat, streamHandle
+        Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), // contextTools, contextHostEntries, contextProjections, contextPrompt
+        Optional.empty(), Optional.empty(), Map.of() // skillPrompt, hostWarnings, extra
+    );
+    var response = ish.agentRun(request, handlers, null);
     System.out.println(response.content());
 }
 ```
@@ -52,7 +95,7 @@ try (Client ish = Client.open(ClientOptions.builder().build())) {
 
 Every SDK (Python, TypeScript, Go, C#, Java and Rust) is generated from the same description, so they have the same public surface and behaviour. Only casing, the async primitive and the cancellation primitive differ.
 
-- One typed request in, one typed response out. A request or response is a record with `Optional` members and a builder.
+- One typed request in, one typed response out. A request or response is a record with `Optional` members, built with its plain constructors: one takes every member in declared order, and one takes only the required members when there are optional ones.
 - Every call has a blocking form `name` and an async form `nameAsync` that returns a `CompletableFuture`.
 - The client is explicit. `close()` is idempotent and every later call fails with Rust's `client_closed` error.
 - Enums are open string-backed value types and Rust validates them.

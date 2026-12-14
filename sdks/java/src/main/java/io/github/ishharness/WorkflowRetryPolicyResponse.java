@@ -8,45 +8,22 @@ import java.util.*;
 public record WorkflowRetryPolicyResponse(Long maxAttempts, Optional<Double> delayAfterFailure, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("max_attempts", "delay_after_failure");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowRetryPolicyResponse with every member given, in declared order.
+   * @param delayAfterFailure Seconds (clamped to 0..60); null when no further retry or failed_attempt absent
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public WorkflowRetryPolicyResponse(Long maxAttempts, Optional<Double> delayAfterFailure, Map<String, JsonNode> extra) {
+    this.maxAttempts = maxAttempts;
+    this.delayAfterFailure = delayAfterFailure;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxAttempts(maxAttempts).delayAfterFailure(delayAfterFailure.orElse(null)).extra(extra);
-  }
-
-  /** Builds a WorkflowRetryPolicyResponse: every member unset until given. */
-  public static final class Builder {
-    private Long maxAttempts;
-    private Double delayAfterFailure;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder maxAttempts(Long value) {
-      this.maxAttempts = value;
-      return this;
-    }
-
-    /** Seconds (clamped to 0..60); null when no further retry or failed_attempt absent */
-    public Builder delayAfterFailure(Double value) {
-      this.delayAfterFailure = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowRetryPolicyResponse build() {
-      return new WorkflowRetryPolicyResponse(maxAttempts, Optional.ofNullable(delayAfterFailure), extra);
-    }
+  /**
+   * A WorkflowRetryPolicyResponse with only its required members; every optional member is absent.
+   */
+  public WorkflowRetryPolicyResponse(Long maxAttempts) {
+    this(maxAttempts, Optional.empty(), Map.of());
   }
 
   static JsonNode encode(WorkflowRetryPolicyResponse value) {

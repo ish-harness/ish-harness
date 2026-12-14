@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataBlobGetResponse(List<Long> bytes, Optional<String> text) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobGetResponse with every member given, in declared order.
+   * @param text UTF-8 decoding of bytes, null if not valid UTF-8.
+   */
+  public DataBlobGetResponse(List<Long> bytes, Optional<String> text) {
+    this.bytes = bytes;
+    this.text = text;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().bytes(bytes).text(text.orElse(null));
-  }
-
-  /** Builds a DataBlobGetResponse: every member unset until given. */
-  public static final class Builder {
-    private List<Long> bytes;
-    private String text;
-
-    private Builder() {}
-
-    public Builder bytes(List<Long> value) {
-      this.bytes = value;
-      return this;
-    }
-
-    /** UTF-8 decoding of bytes, null if not valid UTF-8. */
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobGetResponse build() {
-      return new DataBlobGetResponse(bytes, Optional.ofNullable(text));
-    }
+  /**
+   * A DataBlobGetResponse with only its required members; every optional member is absent.
+   */
+  public DataBlobGetResponse(List<Long> bytes) {
+    this(bytes, Optional.empty());
   }
 
   static JsonNode encode(DataBlobGetResponse value) {

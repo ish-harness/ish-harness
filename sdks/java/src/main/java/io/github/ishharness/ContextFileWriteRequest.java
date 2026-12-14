@@ -6,51 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextFileWriteRequest(Optional<String> handle, Optional<String> storageDir, Optional<String> filename, Optional<String> content) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextFileWriteRequest with every member given, in declared order.
+   * @param handle Context handle; supplies storage_dir when the request omits it.
+   * @param storageDir Overrides the handle's storage directory.
+   */
+  public ContextFileWriteRequest(Optional<String> handle, Optional<String> storageDir, Optional<String> filename, Optional<String> content) {
+    this.handle = handle;
+    this.storageDir = storageDir;
+    this.filename = filename;
+    this.content = content;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).storageDir(storageDir.orElse(null)).filename(filename.orElse(null)).content(content.orElse(null));
-  }
-
-  /** Builds a ContextFileWriteRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String storageDir;
-    private String filename;
-    private String content;
-
-    private Builder() {}
-
-    /** Context handle; supplies storage_dir when the request omits it. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Overrides the handle's storage directory. */
-    public Builder storageDir(String value) {
-      this.storageDir = value;
-      return this;
-    }
-
-    public Builder filename(String value) {
-      this.filename = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextFileWriteRequest build() {
-      return new ContextFileWriteRequest(Optional.ofNullable(handle), Optional.ofNullable(storageDir), Optional.ofNullable(filename), Optional.ofNullable(content));
-    }
+  /**
+   * A ContextFileWriteRequest with no member set: every member is absent.
+   */
+  public ContextFileWriteRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextFileWriteRequest value) {

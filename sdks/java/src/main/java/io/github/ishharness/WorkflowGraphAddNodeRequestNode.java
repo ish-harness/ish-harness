@@ -6,90 +6,32 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphAddNodeRequestNode(Optional<String> id, Optional<WorkflowGraphAddNodeRequestNodeKind> kind, Optional<String> handler, Optional<String> outputKey, Optional<String> itemsPath, Optional<Long> maxConcurrency, Optional<Long> maxVisits, Optional<Boolean> requiresApproval, Optional<String> compensate, Optional<Boolean> join) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphAddNodeRequestNode with every member given, in declared order.
+   * @param handler Host handler name Rust calls for this node; omitted: the node id.
+   * @param outputKey State key that receives a map_fan_out result.
+   * @param itemsPath Dotted state path of the items a map_fan_out node maps over.
+   * @param compensate Handler name called to undo this node when compensate_on_failure is set.
+   * @param join Marks the join node of a parallel fan-out.
+   */
+  public WorkflowGraphAddNodeRequestNode(Optional<String> id, Optional<WorkflowGraphAddNodeRequestNodeKind> kind, Optional<String> handler, Optional<String> outputKey, Optional<String> itemsPath, Optional<Long> maxConcurrency, Optional<Long> maxVisits, Optional<Boolean> requiresApproval, Optional<String> compensate, Optional<Boolean> join) {
+    this.id = id;
+    this.kind = kind;
+    this.handler = handler;
+    this.outputKey = outputKey;
+    this.itemsPath = itemsPath;
+    this.maxConcurrency = maxConcurrency;
+    this.maxVisits = maxVisits;
+    this.requiresApproval = requiresApproval;
+    this.compensate = compensate;
+    this.join = join;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).kind(kind.orElse(null)).handler(handler.orElse(null)).outputKey(outputKey.orElse(null)).itemsPath(itemsPath.orElse(null)).maxConcurrency(maxConcurrency.orElse(null)).maxVisits(maxVisits.orElse(null)).requiresApproval(requiresApproval.orElse(null)).compensate(compensate.orElse(null)).join(join.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphAddNodeRequestNode: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private WorkflowGraphAddNodeRequestNodeKind kind;
-    private String handler;
-    private String outputKey;
-    private String itemsPath;
-    private Long maxConcurrency;
-    private Long maxVisits;
-    private Boolean requiresApproval;
-    private String compensate;
-    private Boolean join;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder kind(WorkflowGraphAddNodeRequestNodeKind value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** Host handler name Rust calls for this node; omitted: the node id. */
-    public Builder handler(String value) {
-      this.handler = value;
-      return this;
-    }
-
-    /** State key that receives a map_fan_out result. */
-    public Builder outputKey(String value) {
-      this.outputKey = value;
-      return this;
-    }
-
-    /** Dotted state path of the items a map_fan_out node maps over. */
-    public Builder itemsPath(String value) {
-      this.itemsPath = value;
-      return this;
-    }
-
-    public Builder maxConcurrency(Long value) {
-      this.maxConcurrency = value;
-      return this;
-    }
-
-    public Builder maxVisits(Long value) {
-      this.maxVisits = value;
-      return this;
-    }
-
-    public Builder requiresApproval(Boolean value) {
-      this.requiresApproval = value;
-      return this;
-    }
-
-    /** Handler name called to undo this node when compensate_on_failure is set. */
-    public Builder compensate(String value) {
-      this.compensate = value;
-      return this;
-    }
-
-    /** Marks the join node of a parallel fan-out. */
-    public Builder join(Boolean value) {
-      this.join = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphAddNodeRequestNode build() {
-      return new WorkflowGraphAddNodeRequestNode(Optional.ofNullable(id), Optional.ofNullable(kind), Optional.ofNullable(handler), Optional.ofNullable(outputKey), Optional.ofNullable(itemsPath), Optional.ofNullable(maxConcurrency), Optional.ofNullable(maxVisits), Optional.ofNullable(requiresApproval), Optional.ofNullable(compensate), Optional.ofNullable(join));
-    }
+  /**
+   * A WorkflowGraphAddNodeRequestNode with no member set: every member is absent.
+   */
+  public WorkflowGraphAddNodeRequestNode() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphAddNodeRequestNode value) {

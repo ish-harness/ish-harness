@@ -6,74 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSpanListResponseSpansItem(String spanId, String traceId, Optional<String> parentSpanId, String name, String entityType, Optional<String> outputJson, Double durationMs, Optional<PersistenceSpanListResponseSpansItemStatus> status) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSpanListResponseSpansItem with every member given, in declared order.
+   * @param status A logged span is a completed span (the status 0.1.2 reported)
+   */
+  public PersistenceSpanListResponseSpansItem(String spanId, String traceId, Optional<String> parentSpanId, String name, String entityType, Optional<String> outputJson, Double durationMs, Optional<PersistenceSpanListResponseSpansItemStatus> status) {
+    this.spanId = spanId;
+    this.traceId = traceId;
+    this.parentSpanId = parentSpanId;
+    this.name = name;
+    this.entityType = entityType;
+    this.outputJson = outputJson;
+    this.durationMs = durationMs;
+    this.status = status;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().spanId(spanId).traceId(traceId).parentSpanId(parentSpanId.orElse(null)).name(name).entityType(entityType).outputJson(outputJson.orElse(null)).durationMs(durationMs).status(status.orElse(null));
-  }
-
-  /** Builds a PersistenceSpanListResponseSpansItem: every member unset until given. */
-  public static final class Builder {
-    private String spanId;
-    private String traceId;
-    private String parentSpanId;
-    private String name;
-    private String entityType;
-    private String outputJson;
-    private Double durationMs;
-    private PersistenceSpanListResponseSpansItemStatus status;
-
-    private Builder() {}
-
-    public Builder spanId(String value) {
-      this.spanId = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder parentSpanId(String value) {
-      this.parentSpanId = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder entityType(String value) {
-      this.entityType = value;
-      return this;
-    }
-
-    public Builder outputJson(String value) {
-      this.outputJson = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    /** A logged span is a completed span (the status 0.1.2 reported) */
-    public Builder status(PersistenceSpanListResponseSpansItemStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSpanListResponseSpansItem build() {
-      return new PersistenceSpanListResponseSpansItem(spanId, traceId, Optional.ofNullable(parentSpanId), name, entityType, Optional.ofNullable(outputJson), durationMs, Optional.ofNullable(status));
-    }
+  /**
+   * A PersistenceSpanListResponseSpansItem with only its required members; every optional member is absent.
+   */
+  public PersistenceSpanListResponseSpansItem(String spanId, String traceId, String name, String entityType, Double durationMs) {
+    this(spanId, traceId, Optional.empty(), name, entityType, Optional.empty(), durationMs, Optional.empty());
   }
 
   static JsonNode encode(PersistenceSpanListResponseSpansItem value) {

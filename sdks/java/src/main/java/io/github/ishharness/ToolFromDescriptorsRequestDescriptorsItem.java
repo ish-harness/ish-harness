@@ -8,38 +8,20 @@ import java.util.*;
 public record ToolFromDescriptorsRequestDescriptorsItem(Optional<String> name, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("name");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolFromDescriptorsRequestDescriptorsItem with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ToolFromDescriptorsRequestDescriptorsItem(Optional<String> name, Map<String, JsonNode> extra) {
+    this.name = name;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ToolFromDescriptorsRequestDescriptorsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolFromDescriptorsRequestDescriptorsItem build() {
-      return new ToolFromDescriptorsRequestDescriptorsItem(Optional.ofNullable(name), extra);
-    }
+  /**
+   * A ToolFromDescriptorsRequestDescriptorsItem with no member set: every member is absent.
+   */
+  public ToolFromDescriptorsRequestDescriptorsItem() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ToolFromDescriptorsRequestDescriptorsItem value) {

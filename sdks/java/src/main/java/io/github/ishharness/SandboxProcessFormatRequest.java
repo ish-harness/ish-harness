@@ -8,80 +8,27 @@ import java.util.*;
 public record SandboxProcessFormatRequest(Optional<Long> exitCode, Optional<String> stderr, Optional<String> stdout, Optional<String> style, Optional<Boolean> timedOut, Optional<Double> timeoutSeconds, Optional<String> errorType, Optional<String> errorMessage, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("exit_code", "stderr", "stdout", "style", "timed_out", "timeout_seconds", "error_type", "error_message");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxProcessFormatRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SandboxProcessFormatRequest(Optional<Long> exitCode, Optional<String> stderr, Optional<String> stdout, Optional<String> style, Optional<Boolean> timedOut, Optional<Double> timeoutSeconds, Optional<String> errorType, Optional<String> errorMessage, Map<String, JsonNode> extra) {
+    this.exitCode = exitCode;
+    this.stderr = stderr;
+    this.stdout = stdout;
+    this.style = style;
+    this.timedOut = timedOut;
+    this.timeoutSeconds = timeoutSeconds;
+    this.errorType = errorType;
+    this.errorMessage = errorMessage;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().exitCode(exitCode.orElse(null)).stderr(stderr.orElse(null)).stdout(stdout.orElse(null)).style(style.orElse(null)).timedOut(timedOut.orElse(null)).timeoutSeconds(timeoutSeconds.orElse(null)).errorType(errorType.orElse(null)).errorMessage(errorMessage.orElse(null)).extra(extra);
-  }
-
-  /** Builds a SandboxProcessFormatRequest: every member unset until given. */
-  public static final class Builder {
-    private Long exitCode;
-    private String stderr;
-    private String stdout;
-    private String style;
-    private Boolean timedOut;
-    private Double timeoutSeconds;
-    private String errorType;
-    private String errorMessage;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder exitCode(Long value) {
-      this.exitCode = value;
-      return this;
-    }
-
-    public Builder stderr(String value) {
-      this.stderr = value;
-      return this;
-    }
-
-    public Builder stdout(String value) {
-      this.stdout = value;
-      return this;
-    }
-
-    public Builder style(String value) {
-      this.style = value;
-      return this;
-    }
-
-    public Builder timedOut(Boolean value) {
-      this.timedOut = value;
-      return this;
-    }
-
-    public Builder timeoutSeconds(Double value) {
-      this.timeoutSeconds = value;
-      return this;
-    }
-
-    public Builder errorType(String value) {
-      this.errorType = value;
-      return this;
-    }
-
-    public Builder errorMessage(String value) {
-      this.errorMessage = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxProcessFormatRequest build() {
-      return new SandboxProcessFormatRequest(Optional.ofNullable(exitCode), Optional.ofNullable(stderr), Optional.ofNullable(stdout), Optional.ofNullable(style), Optional.ofNullable(timedOut), Optional.ofNullable(timeoutSeconds), Optional.ofNullable(errorType), Optional.ofNullable(errorMessage), extra);
-    }
+  /**
+   * A SandboxProcessFormatRequest with no member set: every member is absent.
+   */
+  public SandboxProcessFormatRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(SandboxProcessFormatRequest value) {

@@ -116,9 +116,9 @@ def groups_of(items: dict, same) -> list[list[str]]:
 
 # Types that are a language's own async / cancellation primitive or value wrapper, not part of the described API: the async
 # primitive (Go `Future`, Rust `BoxFuture`, the nested `Async`/`Blocking` handler interfaces of Java), the cancellation primitive
-# (Python/Java `Cancellation`, Rust `CancellationToken`), Java's `Builder` and Rust's `Float`/`Json` wrappers of the number and JSON
+# (Python/Java `Cancellation`, Rust `CancellationToken`) and Rust's `Float`/`Json` wrappers of the number and JSON
 # value types. Only casing, the async primitive and the cancellation primitive may differ, so these are not compared.
-NATIVE_TYPES = {"async", "blocking", "builder", "boxfuture", "future", "cancellation", "cancellationtoken", "float", "json"}
+NATIVE_TYPES = {"async", "blocking", "boxfuture", "future", "cancellation", "cancellationtoken", "float", "json"}
 
 
 def holder_move(models: dict) -> None:

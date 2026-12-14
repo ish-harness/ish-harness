@@ -8,31 +8,18 @@ import java.util.*;
 public record ConditionNot(Optional<Condition> not) implements Condition {
   private static final Set<String> KNOWN = Set.of("not");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ConditionNot with every member given, in declared order.
+   */
+  public ConditionNot(Optional<Condition> not) {
+    this.not = not;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().not(not.orElse(null));
-  }
-
-  /** Builds a ConditionNot: every member unset until given. */
-  public static final class Builder {
-    private Condition not;
-
-    private Builder() {}
-
-    public Builder not(Condition value) {
-      this.not = value;
-      return this;
-    }
-
-    /** The value. */
-    public ConditionNot build() {
-      return new ConditionNot(Optional.ofNullable(not));
-    }
+  /**
+   * A ConditionNot with no member set: every member is absent.
+   */
+  public ConditionNot() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ConditionNot value) {

@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelSupportsTemperatureRequest(Optional<String> model) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelSupportsTemperatureRequest with every member given, in declared order.
+   */
+  public ModelSupportsTemperatureRequest(Optional<String> model) {
+    this.model = model;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().model(model.orElse(null));
-  }
-
-  /** Builds a ModelSupportsTemperatureRequest: every member unset until given. */
-  public static final class Builder {
-    private String model;
-
-    private Builder() {}
-
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelSupportsTemperatureRequest build() {
-      return new ModelSupportsTemperatureRequest(Optional.ofNullable(model));
-    }
+  /**
+   * A ModelSupportsTemperatureRequest with no member set: every member is absent.
+   */
+  public ModelSupportsTemperatureRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ModelSupportsTemperatureRequest value) {

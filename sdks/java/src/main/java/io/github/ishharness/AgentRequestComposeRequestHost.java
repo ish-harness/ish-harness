@@ -7,67 +7,24 @@ import java.util.*;
 
 /** The facts the host reports about what it was given; Rust decides from them. primitives: [{kind: tool|workflow|subagent_definition|host_subagent|other, name, has_executor (the host has a callable for a tool, workflow or host subagent), has_agent (a host subagent is an agent instance), accepts_context, function_name, agent_name, descriptor}] are partitioned into tools, workflows, subagents and host_subagents (a host subagent is named by its descriptor name, else name, function_name, agent_name, else 'subagent', and defaults description '', return_direct false, requires_approval false; a duplicate name, a name-less tool, a host subagent with neither an executor nor an agent and a kind 'other' are refused); registered_tools becomes the names the host serves, in Rust's order. model_arguments: [{field, host_provider, config}] (the facts of model.argument.check) with model_provider_options replace model by the provider's options and speculative_draft_model by {host:true} for a draft provider; an unset model is {}. persistence_hooks: the hooks a persistence object implements, sent as host_persistence.hooks in Rust's order. ambient_delegation fills an unset delegation. context {handle, storage_dir} fills unset context_handle and context_storage_dir. handles {&lt;handle field&gt;: handle} fill unset handle fields. system_prompt wins over its alias instructions. */
 public record AgentRequestComposeRequestHost(Optional<List<AgentRequestComposeRequestHostPrimitivesItem>> primitives, Optional<List<AgentRequestComposeRequestHostModelArgumentsItem>> modelArguments, Optional<Map<String, JsonNode>> modelProviderOptions, Optional<List<String>> persistenceHooks, Optional<JsonNode> ambientDelegation, Optional<AgentRequestComposeRequestHostContext> context, Optional<Map<String, String>> handles) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRequestComposeRequestHost with every member given, in declared order.
+   */
+  public AgentRequestComposeRequestHost(Optional<List<AgentRequestComposeRequestHostPrimitivesItem>> primitives, Optional<List<AgentRequestComposeRequestHostModelArgumentsItem>> modelArguments, Optional<Map<String, JsonNode>> modelProviderOptions, Optional<List<String>> persistenceHooks, Optional<JsonNode> ambientDelegation, Optional<AgentRequestComposeRequestHostContext> context, Optional<Map<String, String>> handles) {
+    this.primitives = primitives;
+    this.modelArguments = modelArguments;
+    this.modelProviderOptions = modelProviderOptions;
+    this.persistenceHooks = persistenceHooks;
+    this.ambientDelegation = ambientDelegation;
+    this.context = context;
+    this.handles = handles;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().primitives(primitives.orElse(null)).modelArguments(modelArguments.orElse(null)).modelProviderOptions(modelProviderOptions.orElse(null)).persistenceHooks(persistenceHooks.orElse(null)).ambientDelegation(ambientDelegation.orElse(null)).context(context.orElse(null)).handles(handles.orElse(null));
-  }
-
-  /** Builds a AgentRequestComposeRequestHost: every member unset until given. */
-  public static final class Builder {
-    private List<AgentRequestComposeRequestHostPrimitivesItem> primitives;
-    private List<AgentRequestComposeRequestHostModelArgumentsItem> modelArguments;
-    private Map<String, JsonNode> modelProviderOptions;
-    private List<String> persistenceHooks;
-    private JsonNode ambientDelegation;
-    private AgentRequestComposeRequestHostContext context;
-    private Map<String, String> handles;
-
-    private Builder() {}
-
-    public Builder primitives(List<AgentRequestComposeRequestHostPrimitivesItem> value) {
-      this.primitives = value;
-      return this;
-    }
-
-    public Builder modelArguments(List<AgentRequestComposeRequestHostModelArgumentsItem> value) {
-      this.modelArguments = value;
-      return this;
-    }
-
-    public Builder modelProviderOptions(Map<String, JsonNode> value) {
-      this.modelProviderOptions = value;
-      return this;
-    }
-
-    public Builder persistenceHooks(List<String> value) {
-      this.persistenceHooks = value;
-      return this;
-    }
-
-    public Builder ambientDelegation(JsonNode value) {
-      this.ambientDelegation = value;
-      return this;
-    }
-
-    public Builder context(AgentRequestComposeRequestHostContext value) {
-      this.context = value;
-      return this;
-    }
-
-    public Builder handles(Map<String, String> value) {
-      this.handles = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRequestComposeRequestHost build() {
-      return new AgentRequestComposeRequestHost(Optional.ofNullable(primitives), Optional.ofNullable(modelArguments), Optional.ofNullable(modelProviderOptions), Optional.ofNullable(persistenceHooks), Optional.ofNullable(ambientDelegation), Optional.ofNullable(context), Optional.ofNullable(handles));
-    }
+  /**
+   * A AgentRequestComposeRequestHost with no member set: every member is absent.
+   */
+  public AgentRequestComposeRequestHost() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentRequestComposeRequestHost value) {

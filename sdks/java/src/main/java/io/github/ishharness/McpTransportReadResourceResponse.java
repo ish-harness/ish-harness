@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpTransportReadResourceResponse(JsonNode resource) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().resource(resource);
-  }
-
-  /** Builds a McpTransportReadResourceResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode resource;
-
-    private Builder() {}
-
-    public Builder resource(JsonNode value) {
-      this.resource = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportReadResourceResponse build() {
-      return new McpTransportReadResourceResponse(resource);
-    }
+  /**
+   * A McpTransportReadResourceResponse with every member given, in declared order.
+   */
+  public McpTransportReadResourceResponse(JsonNode resource) {
+    this.resource = resource;
   }
 
   static JsonNode encode(McpTransportReadResourceResponse value) {

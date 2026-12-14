@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextPromptRequest(Optional<String> handle, Optional<Boolean> includeContext, Optional<String> storageDir) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextPromptRequest with every member given, in declared order.
+   * @param storageDir If set, appends a [Context Files: ...] line listing up to 10 files Defaults to the directory the handle was created with.
+   */
+  public ContextPromptRequest(Optional<String> handle, Optional<Boolean> includeContext, Optional<String> storageDir) {
+    this.handle = handle;
+    this.includeContext = includeContext;
+    this.storageDir = storageDir;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).includeContext(includeContext.orElse(null)).storageDir(storageDir.orElse(null));
-  }
-
-  /** Builds a ContextPromptRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Boolean includeContext;
-    private String storageDir;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder includeContext(Boolean value) {
-      this.includeContext = value;
-      return this;
-    }
-
-    /** If set, appends a [Context Files: ...] line listing up to 10 files Defaults to the directory the handle was created with. */
-    public Builder storageDir(String value) {
-      this.storageDir = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextPromptRequest build() {
-      return new ContextPromptRequest(Optional.ofNullable(handle), Optional.ofNullable(includeContext), Optional.ofNullable(storageDir));
-    }
+  /**
+   * A ContextPromptRequest with no member set: every member is absent.
+   */
+  public ContextPromptRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextPromptRequest value) {

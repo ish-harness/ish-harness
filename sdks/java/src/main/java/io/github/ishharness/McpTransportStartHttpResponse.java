@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpTransportStartHttpResponse(Optional<Long> maxCatalogPages, String handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportStartHttpResponse with every member given, in declared order.
+   * @param maxCatalogPages Effective catalog page limit.
+   */
+  public McpTransportStartHttpResponse(Optional<Long> maxCatalogPages, String handle) {
+    this.maxCatalogPages = maxCatalogPages;
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxCatalogPages(maxCatalogPages.orElse(null)).handle(handle);
-  }
-
-  /** Builds a McpTransportStartHttpResponse: every member unset until given. */
-  public static final class Builder {
-    private Long maxCatalogPages;
-    private String handle;
-
-    private Builder() {}
-
-    /** Effective catalog page limit. */
-    public Builder maxCatalogPages(Long value) {
-      this.maxCatalogPages = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportStartHttpResponse build() {
-      return new McpTransportStartHttpResponse(Optional.ofNullable(maxCatalogPages), handle);
-    }
+  /**
+   * A McpTransportStartHttpResponse with only its required members; every optional member is absent.
+   */
+  public McpTransportStartHttpResponse(String handle) {
+    this(Optional.empty(), handle);
   }
 
   static JsonNode encode(McpTransportStartHttpResponse value) {

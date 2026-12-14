@@ -8,38 +8,20 @@ import java.util.*;
 public record SecuritySanitizeResponse(String sanitized, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("sanitized");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecuritySanitizeResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SecuritySanitizeResponse(String sanitized, Map<String, JsonNode> extra) {
+    this.sanitized = sanitized;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sanitized(sanitized).extra(extra);
-  }
-
-  /** Builds a SecuritySanitizeResponse: every member unset until given. */
-  public static final class Builder {
-    private String sanitized;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder sanitized(String value) {
-      this.sanitized = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecuritySanitizeResponse build() {
-      return new SecuritySanitizeResponse(sanitized, extra);
-    }
+  /**
+   * A SecuritySanitizeResponse with only its required members; every optional member is absent.
+   */
+  public SecuritySanitizeResponse(String sanitized) {
+    this(sanitized, Map.of());
   }
 
   static JsonNode encode(SecuritySanitizeResponse value) {

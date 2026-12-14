@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsToolActionRequest(Optional<String> handle, Optional<AsyncJobsToolActionRequestToolName> toolName, Optional<Map<String, JsonNode>> arguments, Optional<List<String>> subagents) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsToolActionRequest with every member given, in declared order.
+   */
+  public AsyncJobsToolActionRequest(Optional<String> handle, Optional<AsyncJobsToolActionRequestToolName> toolName, Optional<Map<String, JsonNode>> arguments, Optional<List<String>> subagents) {
+    this.handle = handle;
+    this.toolName = toolName;
+    this.arguments = arguments;
+    this.subagents = subagents;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).toolName(toolName.orElse(null)).arguments(arguments.orElse(null)).subagents(subagents.orElse(null));
-  }
-
-  /** Builds a AsyncJobsToolActionRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private AsyncJobsToolActionRequestToolName toolName;
-    private Map<String, JsonNode> arguments;
-    private List<String> subagents;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder toolName(AsyncJobsToolActionRequestToolName value) {
-      this.toolName = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    public Builder subagents(List<String> value) {
-      this.subagents = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsToolActionRequest build() {
-      return new AsyncJobsToolActionRequest(Optional.ofNullable(handle), Optional.ofNullable(toolName), Optional.ofNullable(arguments), Optional.ofNullable(subagents));
-    }
+  /**
+   * A AsyncJobsToolActionRequest with no member set: every member is absent.
+   */
+  public AsyncJobsToolActionRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsToolActionRequest value) {

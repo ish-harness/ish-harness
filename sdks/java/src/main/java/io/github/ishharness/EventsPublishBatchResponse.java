@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsPublishBatchResponse(Long delivered, List<EventsPublishBatchResponseEventsItem> events) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().delivered(delivered).events(events);
-  }
-
-  /** Builds a EventsPublishBatchResponse: every member unset until given. */
-  public static final class Builder {
-    private Long delivered;
-    private List<EventsPublishBatchResponseEventsItem> events;
-
-    private Builder() {}
-
-    public Builder delivered(Long value) {
-      this.delivered = value;
-      return this;
-    }
-
-    public Builder events(List<EventsPublishBatchResponseEventsItem> value) {
-      this.events = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsPublishBatchResponse build() {
-      return new EventsPublishBatchResponse(delivered, events);
-    }
+  /**
+   * A EventsPublishBatchResponse with every member given, in declared order.
+   */
+  public EventsPublishBatchResponse(Long delivered, List<EventsPublishBatchResponseEventsItem> events) {
+    this.delivered = delivered;
+    this.events = events;
   }
 
   static JsonNode encode(EventsPublishBatchResponse value) {

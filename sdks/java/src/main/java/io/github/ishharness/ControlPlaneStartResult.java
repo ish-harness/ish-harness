@@ -6,81 +6,40 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ControlPlaneStartResult(String handle, String host, Long port, String address, String url, String databasePath, String workspace, Optional<String> adminApiKey) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ControlPlaneStartResult with every member given, in declared order.
+   * @param handle Control plane handle (pass to control_plane.status / control_plane.stop).
+   * @param host Bound IP address.
+   * @param port Bound port (the actual port when 0 was requested).
+   * @param address Bound socket address, host:port.
+   * @param url http://host:port of the control plane.
+   * @param databasePath Resolved database path.
+   * @param workspace Resolved workspace directory.
+   * @param adminApiKey The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key.
+   */
+  public ControlPlaneStartResult(String handle, String host, Long port, String address, String url, String databasePath, String workspace, Optional<String> adminApiKey) {
+    this.handle = handle;
+    this.host = host;
+    this.port = port;
+    this.address = address;
+    this.url = url;
+    this.databasePath = databasePath;
+    this.workspace = workspace;
+    this.adminApiKey = adminApiKey;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).host(host).port(port).address(address).url(url).databasePath(databasePath).workspace(workspace).adminApiKey(adminApiKey.orElse(null));
-  }
-
-  /** Builds a ControlPlaneStartResult: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String host;
-    private Long port;
-    private String address;
-    private String url;
-    private String databasePath;
-    private String workspace;
-    private String adminApiKey;
-
-    private Builder() {}
-
-    /** Control plane handle (pass to control_plane.status / control_plane.stop). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Bound IP address. */
-    public Builder host(String value) {
-      this.host = value;
-      return this;
-    }
-
-    /** Bound port (the actual port when 0 was requested). */
-    public Builder port(Long value) {
-      this.port = value;
-      return this;
-    }
-
-    /** Bound socket address, host:port. */
-    public Builder address(String value) {
-      this.address = value;
-      return this;
-    }
-
-    /** http://host:port of the control plane. */
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    /** Resolved database path. */
-    public Builder databasePath(String value) {
-      this.databasePath = value;
-      return this;
-    }
-
-    /** Resolved workspace directory. */
-    public Builder workspace(String value) {
-      this.workspace = value;
-      return this;
-    }
-
-    /** The admin API key Rust generated because the request had no admin_api_key and ISH_ADMIN_API_KEY was unset; send it as the bearer token. Absent when the caller supplied the key. */
-    public Builder adminApiKey(String value) {
-      this.adminApiKey = value;
-      return this;
-    }
-
-    /** The value. */
-    public ControlPlaneStartResult build() {
-      return new ControlPlaneStartResult(handle, host, port, address, url, databasePath, workspace, Optional.ofNullable(adminApiKey));
-    }
+  /**
+   * A ControlPlaneStartResult with only its required members; every optional member is absent.
+   * @param handle Control plane handle (pass to control_plane.status / control_plane.stop).
+   * @param host Bound IP address.
+   * @param port Bound port (the actual port when 0 was requested).
+   * @param address Bound socket address, host:port.
+   * @param url http://host:port of the control plane.
+   * @param databasePath Resolved database path.
+   * @param workspace Resolved workspace directory.
+   */
+  public ControlPlaneStartResult(String handle, String host, Long port, String address, String url, String databasePath, String workspace) {
+    this(handle, host, port, address, url, databasePath, workspace, Optional.empty());
   }
 
   static JsonNode encode(ControlPlaneStartResult value) {

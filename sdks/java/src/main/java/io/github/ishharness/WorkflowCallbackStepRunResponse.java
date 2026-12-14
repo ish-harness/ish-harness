@@ -6,50 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowCallbackStepRunResponse(String status, Optional<JsonNode> output, Optional<String> snapshotId, Optional<String> error) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowCallbackStepRunResponse with every member given, in declared order.
+   * @param output Callback output, or the replayed output; null when none.
+   */
+  public WorkflowCallbackStepRunResponse(String status, Optional<JsonNode> output, Optional<String> snapshotId, Optional<String> error) {
+    this.status = status;
+    this.output = output;
+    this.snapshotId = snapshotId;
+    this.error = error;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status).output(output.orElse(null)).snapshotId(snapshotId.orElse(null)).error(error.orElse(null));
-  }
-
-  /** Builds a WorkflowCallbackStepRunResponse: every member unset until given. */
-  public static final class Builder {
-    private String status;
-    private JsonNode output;
-    private String snapshotId;
-    private String error;
-
-    private Builder() {}
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    /** Callback output, or the replayed output; null when none. */
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowCallbackStepRunResponse build() {
-      return new WorkflowCallbackStepRunResponse(status, Optional.ofNullable(output), Optional.ofNullable(snapshotId), Optional.ofNullable(error));
-    }
+  /**
+   * A WorkflowCallbackStepRunResponse with only its required members; every optional member is absent.
+   */
+  public WorkflowCallbackStepRunResponse(String status) {
+    this(status, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowCallbackStepRunResponse value) {

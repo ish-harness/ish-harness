@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxEvalExpressionRequest(Optional<String> code) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxEvalExpressionRequest with every member given, in declared order.
+   */
+  public SandboxEvalExpressionRequest(Optional<String> code) {
+    this.code = code;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().code(code.orElse(null));
-  }
-
-  /** Builds a SandboxEvalExpressionRequest: every member unset until given. */
-  public static final class Builder {
-    private String code;
-
-    private Builder() {}
-
-    public Builder code(String value) {
-      this.code = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxEvalExpressionRequest build() {
-      return new SandboxEvalExpressionRequest(Optional.ofNullable(code));
-    }
+  /**
+   * A SandboxEvalExpressionRequest with no member set: every member is absent.
+   */
+  public SandboxEvalExpressionRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(SandboxEvalExpressionRequest value) {

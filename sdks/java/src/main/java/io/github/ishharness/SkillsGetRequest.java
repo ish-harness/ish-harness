@@ -6,64 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsGetRequest(Optional<String> handle, Optional<String> name, Optional<String> filePath, Optional<Boolean> includeDirectory, Optional<String> skillDir, Optional<Boolean> record) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsGetRequest with every member given, in declared order.
+   * @param filePath Optional relative path to a reference file in the named skill
+   * @param includeDirectory Include the discovered skill directory for host-only adapters.
+   * @param record Also return `record`: the named skill as a {name, description, content, directory} record, null when the catalog does not hold it.
+   */
+  public SkillsGetRequest(Optional<String> handle, Optional<String> name, Optional<String> filePath, Optional<Boolean> includeDirectory, Optional<String> skillDir, Optional<Boolean> record) {
+    this.handle = handle;
+    this.name = name;
+    this.filePath = filePath;
+    this.includeDirectory = includeDirectory;
+    this.skillDir = skillDir;
+    this.record = record;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null)).filePath(filePath.orElse(null)).includeDirectory(includeDirectory.orElse(null)).skillDir(skillDir.orElse(null)).record(record.orElse(null));
-  }
-
-  /** Builds a SkillsGetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-    private String filePath;
-    private Boolean includeDirectory;
-    private String skillDir;
-    private Boolean record;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** Optional relative path to a reference file in the named skill */
-    public Builder filePath(String value) {
-      this.filePath = value;
-      return this;
-    }
-
-    /** Include the discovered skill directory for host-only adapters. */
-    public Builder includeDirectory(Boolean value) {
-      this.includeDirectory = value;
-      return this;
-    }
-
-    public Builder skillDir(String value) {
-      this.skillDir = value;
-      return this;
-    }
-
-    /** Also return `record`: the named skill as a {name, description, content, directory} record, null when the catalog does not hold it. */
-    public Builder record(Boolean value) {
-      this.record = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsGetRequest build() {
-      return new SkillsGetRequest(Optional.ofNullable(handle), Optional.ofNullable(name), Optional.ofNullable(filePath), Optional.ofNullable(includeDirectory), Optional.ofNullable(skillDir), Optional.ofNullable(record));
-    }
+  /**
+   * A SkillsGetRequest with no member set: every member is absent.
+   */
+  public SkillsGetRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsGetRequest value) {

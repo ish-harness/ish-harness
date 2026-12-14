@@ -7,116 +7,43 @@ import java.util.*;
 
 /** The options of an agent HTTP server; every omitted field takes Rust's default. */
 public record HttpServerOptions(Optional<String> host, Optional<Long> port, Optional<String> authToken, Optional<Long> maxBodyBytes, Optional<Double> requestTimeoutSeconds, Optional<Long> handlerTimeoutMs, Optional<Double> keepaliveSeconds, Optional<String> publicBaseUrl, Optional<String> webhookUrl, Optional<Double> webhookTimeoutSeconds, Optional<Long> webhookMaxRedirects, Optional<Boolean> streamEvents, Optional<Boolean> allowPrivateWebhooks) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HttpServerOptions with every member given, in declared order.
+   * @param host Interface to bind; default 127.0.0.1. Binding beyond loopback needs auth_token.
+   * @param port Port to bind; default 8000, 0 picks a free port (see http_server.start).
+   * @param authToken Bearer token every request must carry; null: no authentication (loopback only).
+   * @param maxBodyBytes Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body.
+   * @param requestTimeoutSeconds How long a connection may stay silent before a request and how long one request may take to arrive once it started; default 15, at least 0.1. A partial request head or body still missing then is answered 408; it is also the default handler deadline.
+   * @param handlerTimeoutMs Hard per-request handler timeout in milliseconds, answered 504 handler_timeout; 0 disables every handler bound. Null or omitted: the default handler deadline (the request timeout) applies instead.
+   * @param keepaliveSeconds SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event); null or 0 selects 15.
+   * @param publicBaseUrl Base URL of the resume_url in approval responses and webhooks; empty is the same as null.
+   * @param webhookUrl URL Rust posts the approval notification to; empty is the same as null.
+   * @param webhookTimeoutSeconds Timeout of the approval webhook request.
+   * @param webhookMaxRedirects Redirects the approval webhook may follow (each target checked again); default and maximum 5, 0 follows none.
+   * @param streamEvents The stream producer yields agent StreamEvent records: Rust frames SSE items in the StreamEvent shape instead of using their event_type as the event name.
+   * @param allowPrivateWebhooks Test only: let the approval webhook reach loopback and private addresses.
+   */
+  public HttpServerOptions(Optional<String> host, Optional<Long> port, Optional<String> authToken, Optional<Long> maxBodyBytes, Optional<Double> requestTimeoutSeconds, Optional<Long> handlerTimeoutMs, Optional<Double> keepaliveSeconds, Optional<String> publicBaseUrl, Optional<String> webhookUrl, Optional<Double> webhookTimeoutSeconds, Optional<Long> webhookMaxRedirects, Optional<Boolean> streamEvents, Optional<Boolean> allowPrivateWebhooks) {
+    this.host = host;
+    this.port = port;
+    this.authToken = authToken;
+    this.maxBodyBytes = maxBodyBytes;
+    this.requestTimeoutSeconds = requestTimeoutSeconds;
+    this.handlerTimeoutMs = handlerTimeoutMs;
+    this.keepaliveSeconds = keepaliveSeconds;
+    this.publicBaseUrl = publicBaseUrl;
+    this.webhookUrl = webhookUrl;
+    this.webhookTimeoutSeconds = webhookTimeoutSeconds;
+    this.webhookMaxRedirects = webhookMaxRedirects;
+    this.streamEvents = streamEvents;
+    this.allowPrivateWebhooks = allowPrivateWebhooks;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().host(host.orElse(null)).port(port.orElse(null)).authToken(authToken.orElse(null)).maxBodyBytes(maxBodyBytes.orElse(null)).requestTimeoutSeconds(requestTimeoutSeconds.orElse(null)).handlerTimeoutMs(handlerTimeoutMs.orElse(null)).keepaliveSeconds(keepaliveSeconds.orElse(null)).publicBaseUrl(publicBaseUrl.orElse(null)).webhookUrl(webhookUrl.orElse(null)).webhookTimeoutSeconds(webhookTimeoutSeconds.orElse(null)).webhookMaxRedirects(webhookMaxRedirects.orElse(null)).streamEvents(streamEvents.orElse(null)).allowPrivateWebhooks(allowPrivateWebhooks.orElse(null));
-  }
-
-  /** Builds a HttpServerOptions: every member unset until given. */
-  public static final class Builder {
-    private String host;
-    private Long port;
-    private String authToken;
-    private Long maxBodyBytes;
-    private Double requestTimeoutSeconds;
-    private Long handlerTimeoutMs;
-    private Double keepaliveSeconds;
-    private String publicBaseUrl;
-    private String webhookUrl;
-    private Double webhookTimeoutSeconds;
-    private Long webhookMaxRedirects;
-    private Boolean streamEvents;
-    private Boolean allowPrivateWebhooks;
-
-    private Builder() {}
-
-    /** Interface to bind; default 127.0.0.1. Binding beyond loopback needs auth_token. */
-    public Builder host(String value) {
-      this.host = value;
-      return this;
-    }
-
-    /** Port to bind; default 8000, 0 picks a free port (see http_server.start). */
-    public Builder port(Long value) {
-      this.port = value;
-      return this;
-    }
-
-    /** Bearer token every request must carry; null: no authentication (loopback only). */
-    public Builder authToken(String value) {
-      this.authToken = value;
-      return this;
-    }
-
-    /** Request body limit in bytes; default 1048576. 0 is literal and refuses every non-empty body. */
-    public Builder maxBodyBytes(Long value) {
-      this.maxBodyBytes = value;
-      return this;
-    }
-
-    /** How long a connection may stay silent before a request and how long one request may take to arrive once it started; default 15, at least 0.1. A partial request head or body still missing then is answered 408; it is also the default handler deadline. */
-    public Builder requestTimeoutSeconds(Double value) {
-      this.requestTimeoutSeconds = value;
-      return this;
-    }
-
-    /** Hard per-request handler timeout in milliseconds, answered 504 handler_timeout; 0 disables every handler bound. Null or omitted: the default handler deadline (the request timeout) applies instead. */
-    public Builder handlerTimeoutMs(Long value) {
-      this.handlerTimeoutMs = value;
-      return this;
-    }
-
-    /** SSE keepalive interval of the events route (a ': keepalive' comment after that long without an event); null or 0 selects 15. */
-    public Builder keepaliveSeconds(Double value) {
-      this.keepaliveSeconds = value;
-      return this;
-    }
-
-    /** Base URL of the resume_url in approval responses and webhooks; empty is the same as null. */
-    public Builder publicBaseUrl(String value) {
-      this.publicBaseUrl = value;
-      return this;
-    }
-
-    /** URL Rust posts the approval notification to; empty is the same as null. */
-    public Builder webhookUrl(String value) {
-      this.webhookUrl = value;
-      return this;
-    }
-
-    /** Timeout of the approval webhook request. */
-    public Builder webhookTimeoutSeconds(Double value) {
-      this.webhookTimeoutSeconds = value;
-      return this;
-    }
-
-    /** Redirects the approval webhook may follow (each target checked again); default and maximum 5, 0 follows none. */
-    public Builder webhookMaxRedirects(Long value) {
-      this.webhookMaxRedirects = value;
-      return this;
-    }
-
-    /** The stream producer yields agent StreamEvent records: Rust frames SSE items in the StreamEvent shape instead of using their event_type as the event name. */
-    public Builder streamEvents(Boolean value) {
-      this.streamEvents = value;
-      return this;
-    }
-
-    /** Test only: let the approval webhook reach loopback and private addresses. */
-    public Builder allowPrivateWebhooks(Boolean value) {
-      this.allowPrivateWebhooks = value;
-      return this;
-    }
-
-    /** The value. */
-    public HttpServerOptions build() {
-      return new HttpServerOptions(Optional.ofNullable(host), Optional.ofNullable(port), Optional.ofNullable(authToken), Optional.ofNullable(maxBodyBytes), Optional.ofNullable(requestTimeoutSeconds), Optional.ofNullable(handlerTimeoutMs), Optional.ofNullable(keepaliveSeconds), Optional.ofNullable(publicBaseUrl), Optional.ofNullable(webhookUrl), Optional.ofNullable(webhookTimeoutSeconds), Optional.ofNullable(webhookMaxRedirects), Optional.ofNullable(streamEvents), Optional.ofNullable(allowPrivateWebhooks));
-    }
+  /**
+   * A HttpServerOptions with no member set: every member is absent.
+   */
+  public HttpServerOptions() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HttpServerOptions value) {

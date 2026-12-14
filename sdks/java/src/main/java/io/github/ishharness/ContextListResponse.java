@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextListResponse(List<ContextListResponseEntriesItem> entries) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().entries(entries);
-  }
-
-  /** Builds a ContextListResponse: every member unset until given. */
-  public static final class Builder {
-    private List<ContextListResponseEntriesItem> entries;
-
-    private Builder() {}
-
-    public Builder entries(List<ContextListResponseEntriesItem> value) {
-      this.entries = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextListResponse build() {
-      return new ContextListResponse(entries);
-    }
+  /**
+   * A ContextListResponse with every member given, in declared order.
+   */
+  public ContextListResponse(List<ContextListResponseEntriesItem> entries) {
+    this.entries = entries;
   }
 
   static JsonNode encode(ContextListResponse value) {

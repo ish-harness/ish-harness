@@ -7,48 +7,25 @@ import java.util.*;
 
 /** The details members of a CircularDelegation error: each is present when Rust sent it and it has its type. */
 public record CircularDelegationDetails(Optional<Long> depth, Optional<Long> maxDepth, Optional<List<JsonNode>> chain, Optional<String> targetAgent) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CircularDelegationDetails with every member given, in declared order.
+   * @param depth The `depth` detail.
+   * @param maxDepth The `max_depth` detail.
+   * @param chain The `chain` detail.
+   * @param targetAgent The `target_agent` detail.
+   */
+  public CircularDelegationDetails(Optional<Long> depth, Optional<Long> maxDepth, Optional<List<JsonNode>> chain, Optional<String> targetAgent) {
+    this.depth = depth;
+    this.maxDepth = maxDepth;
+    this.chain = chain;
+    this.targetAgent = targetAgent;
   }
 
-  /** Builds CircularDelegationDetails: every member unset until given. */
-  public static final class Builder {
-    private Long depth;
-    private Long maxDepth;
-    private List<JsonNode> chain;
-    private String targetAgent;
-
-    private Builder() {}
-
-    /** The `depth` detail. */
-    public Builder depth(Long value) {
-      this.depth = value;
-      return this;
-    }
-
-    /** The `max_depth` detail. */
-    public Builder maxDepth(Long value) {
-      this.maxDepth = value;
-      return this;
-    }
-
-    /** The `chain` detail. */
-    public Builder chain(List<JsonNode> value) {
-      this.chain = value;
-      return this;
-    }
-
-    /** The `target_agent` detail. */
-    public Builder targetAgent(String value) {
-      this.targetAgent = value;
-      return this;
-    }
-
-    /** The value. */
-    public CircularDelegationDetails build() {
-      return new CircularDelegationDetails(Optional.ofNullable(depth), Optional.ofNullable(maxDepth), Optional.ofNullable(chain), Optional.ofNullable(targetAgent));
-    }
+  /**
+   * A CircularDelegationDetails with no member set: every member is absent.
+   */
+  public CircularDelegationDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(CircularDelegationDetails value) {

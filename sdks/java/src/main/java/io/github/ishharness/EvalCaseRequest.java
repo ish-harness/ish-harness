@@ -8,160 +8,47 @@ import java.util.*;
 public record EvalCaseRequest(Optional<Map<String, JsonNode>> case_, Optional<Map<String, JsonNode>> result, Optional<String> content, Optional<String> caseId, Optional<String> executionError, Optional<Boolean> cancelled, Optional<List<Map<String, JsonNode>>> history, Optional<Double> durationMs, Optional<Long> totalTokens, Optional<Double> totalCostUsd, Optional<List<String>> expectedTools, Optional<List<String>> expectedToolSequence, Optional<List<EvalCaseRequestExpectedToolCallsItem>> expectedToolCalls, Optional<List<String>> forbiddenTools, Optional<String> expectedOutputContains, Optional<String> expectedRegex, Optional<Map<String, JsonNode>> expectedOutputSchema, Optional<Long> maxTurns, Optional<Long> maxTokens, Optional<Map<String, JsonNode>> agentResult, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("case", "result", "content", "case_id", "execution_error", "cancelled", "history", "duration_ms", "total_tokens", "total_cost_usd", "expected_tools", "expected_tool_sequence", "expected_tool_calls", "forbidden_tools", "expected_output_contains", "expected_regex", "expected_output_schema", "max_turns", "max_tokens", "agent_result");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalCaseRequest with every member given, in declared order.
+   * @param case_ Raw evaluation case definition including its ID and expected assertions.
+   * @param result Raw AgentResult fields or an execution_error payload.
+   * @param caseId Optional case ID included in execution-failure results.
+   * @param executionError When present, construct a standardized failed result for an agent execution exception.
+   * @param cancelled When true on the raw agent result, Rust records the canonical evaluation-cancelled failure.
+   * @param expectedToolSequence Exact ordered sequence of tool calls expected in the run.
+   * @param expectedToolCalls Exact ordered tool call names and JSON arguments; generated call IDs are ignored.
+   * @param expectedOutputSchema JSON Schema subset checked against the output parsed as JSON.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalCaseRequest(Optional<Map<String, JsonNode>> case_, Optional<Map<String, JsonNode>> result, Optional<String> content, Optional<String> caseId, Optional<String> executionError, Optional<Boolean> cancelled, Optional<List<Map<String, JsonNode>>> history, Optional<Double> durationMs, Optional<Long> totalTokens, Optional<Double> totalCostUsd, Optional<List<String>> expectedTools, Optional<List<String>> expectedToolSequence, Optional<List<EvalCaseRequestExpectedToolCallsItem>> expectedToolCalls, Optional<List<String>> forbiddenTools, Optional<String> expectedOutputContains, Optional<String> expectedRegex, Optional<Map<String, JsonNode>> expectedOutputSchema, Optional<Long> maxTurns, Optional<Long> maxTokens, Optional<Map<String, JsonNode>> agentResult, Map<String, JsonNode> extra) {
+    this.case_ = case_;
+    this.result = result;
+    this.content = content;
+    this.caseId = caseId;
+    this.executionError = executionError;
+    this.cancelled = cancelled;
+    this.history = history;
+    this.durationMs = durationMs;
+    this.totalTokens = totalTokens;
+    this.totalCostUsd = totalCostUsd;
+    this.expectedTools = expectedTools;
+    this.expectedToolSequence = expectedToolSequence;
+    this.expectedToolCalls = expectedToolCalls;
+    this.forbiddenTools = forbiddenTools;
+    this.expectedOutputContains = expectedOutputContains;
+    this.expectedRegex = expectedRegex;
+    this.expectedOutputSchema = expectedOutputSchema;
+    this.maxTurns = maxTurns;
+    this.maxTokens = maxTokens;
+    this.agentResult = agentResult;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().case_(case_.orElse(null)).result(result.orElse(null)).content(content.orElse(null)).caseId(caseId.orElse(null)).executionError(executionError.orElse(null)).cancelled(cancelled.orElse(null)).history(history.orElse(null)).durationMs(durationMs.orElse(null)).totalTokens(totalTokens.orElse(null)).totalCostUsd(totalCostUsd.orElse(null)).expectedTools(expectedTools.orElse(null)).expectedToolSequence(expectedToolSequence.orElse(null)).expectedToolCalls(expectedToolCalls.orElse(null)).forbiddenTools(forbiddenTools.orElse(null)).expectedOutputContains(expectedOutputContains.orElse(null)).expectedRegex(expectedRegex.orElse(null)).expectedOutputSchema(expectedOutputSchema.orElse(null)).maxTurns(maxTurns.orElse(null)).maxTokens(maxTokens.orElse(null)).agentResult(agentResult.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalCaseRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> case_;
-    private Map<String, JsonNode> result;
-    private String content;
-    private String caseId;
-    private String executionError;
-    private Boolean cancelled;
-    private List<Map<String, JsonNode>> history;
-    private Double durationMs;
-    private Long totalTokens;
-    private Double totalCostUsd;
-    private List<String> expectedTools;
-    private List<String> expectedToolSequence;
-    private List<EvalCaseRequestExpectedToolCallsItem> expectedToolCalls;
-    private List<String> forbiddenTools;
-    private String expectedOutputContains;
-    private String expectedRegex;
-    private Map<String, JsonNode> expectedOutputSchema;
-    private Long maxTurns;
-    private Long maxTokens;
-    private Map<String, JsonNode> agentResult;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** Raw evaluation case definition including its ID and expected assertions. */
-    public Builder case_(Map<String, JsonNode> value) {
-      this.case_ = value;
-      return this;
-    }
-
-    /** Raw AgentResult fields or an execution_error payload. */
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** Optional case ID included in execution-failure results. */
-    public Builder caseId(String value) {
-      this.caseId = value;
-      return this;
-    }
-
-    /** When present, construct a standardized failed result for an agent execution exception. */
-    public Builder executionError(String value) {
-      this.executionError = value;
-      return this;
-    }
-
-    /** When true on the raw agent result, Rust records the canonical evaluation-cancelled failure. */
-    public Builder cancelled(Boolean value) {
-      this.cancelled = value;
-      return this;
-    }
-
-    public Builder history(List<Map<String, JsonNode>> value) {
-      this.history = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    public Builder totalTokens(Long value) {
-      this.totalTokens = value;
-      return this;
-    }
-
-    public Builder totalCostUsd(Double value) {
-      this.totalCostUsd = value;
-      return this;
-    }
-
-    public Builder expectedTools(List<String> value) {
-      this.expectedTools = value;
-      return this;
-    }
-
-    /** Exact ordered sequence of tool calls expected in the run. */
-    public Builder expectedToolSequence(List<String> value) {
-      this.expectedToolSequence = value;
-      return this;
-    }
-
-    /** Exact ordered tool call names and JSON arguments; generated call IDs are ignored. */
-    public Builder expectedToolCalls(List<EvalCaseRequestExpectedToolCallsItem> value) {
-      this.expectedToolCalls = value;
-      return this;
-    }
-
-    public Builder forbiddenTools(List<String> value) {
-      this.forbiddenTools = value;
-      return this;
-    }
-
-    public Builder expectedOutputContains(String value) {
-      this.expectedOutputContains = value;
-      return this;
-    }
-
-    public Builder expectedRegex(String value) {
-      this.expectedRegex = value;
-      return this;
-    }
-
-    /** JSON Schema subset checked against the output parsed as JSON. */
-    public Builder expectedOutputSchema(Map<String, JsonNode> value) {
-      this.expectedOutputSchema = value;
-      return this;
-    }
-
-    public Builder maxTurns(Long value) {
-      this.maxTurns = value;
-      return this;
-    }
-
-    public Builder maxTokens(Long value) {
-      this.maxTokens = value;
-      return this;
-    }
-
-    public Builder agentResult(Map<String, JsonNode> value) {
-      this.agentResult = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalCaseRequest build() {
-      return new EvalCaseRequest(Optional.ofNullable(case_), Optional.ofNullable(result), Optional.ofNullable(content), Optional.ofNullable(caseId), Optional.ofNullable(executionError), Optional.ofNullable(cancelled), Optional.ofNullable(history), Optional.ofNullable(durationMs), Optional.ofNullable(totalTokens), Optional.ofNullable(totalCostUsd), Optional.ofNullable(expectedTools), Optional.ofNullable(expectedToolSequence), Optional.ofNullable(expectedToolCalls), Optional.ofNullable(forbiddenTools), Optional.ofNullable(expectedOutputContains), Optional.ofNullable(expectedRegex), Optional.ofNullable(expectedOutputSchema), Optional.ofNullable(maxTurns), Optional.ofNullable(maxTokens), Optional.ofNullable(agentResult), extra);
-    }
+  /**
+   * A EvalCaseRequest with no member set: every member is absent.
+   */
+  public EvalCaseRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalCaseRequest value) {

@@ -8,86 +8,28 @@ import java.util.*;
 public record PersistenceStepResultResponseStep(Optional<String> snapshotId, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<String> status, Optional<String> inputJson, Optional<String> outputJson, Optional<String> error, Optional<Double> durationMs, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("snapshot_id", "workflow_id", "step_name", "step_key", "status", "input_json", "output_json", "error", "duration_ms");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceStepResultResponseStep with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public PersistenceStepResultResponseStep(Optional<String> snapshotId, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<String> status, Optional<String> inputJson, Optional<String> outputJson, Optional<String> error, Optional<Double> durationMs, Map<String, JsonNode> extra) {
+    this.snapshotId = snapshotId;
+    this.workflowId = workflowId;
+    this.stepName = stepName;
+    this.stepKey = stepKey;
+    this.status = status;
+    this.inputJson = inputJson;
+    this.outputJson = outputJson;
+    this.error = error;
+    this.durationMs = durationMs;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().snapshotId(snapshotId.orElse(null)).workflowId(workflowId.orElse(null)).stepName(stepName.orElse(null)).stepKey(stepKey.orElse(null)).status(status.orElse(null)).inputJson(inputJson.orElse(null)).outputJson(outputJson.orElse(null)).error(error.orElse(null)).durationMs(durationMs.orElse(null)).extra(extra);
-  }
-
-  /** Builds a PersistenceStepResultResponseStep: every member unset until given. */
-  public static final class Builder {
-    private String snapshotId;
-    private String workflowId;
-    private String stepName;
-    private String stepKey;
-    private String status;
-    private String inputJson;
-    private String outputJson;
-    private String error;
-    private Double durationMs;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder inputJson(String value) {
-      this.inputJson = value;
-      return this;
-    }
-
-    public Builder outputJson(String value) {
-      this.outputJson = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceStepResultResponseStep build() {
-      return new PersistenceStepResultResponseStep(Optional.ofNullable(snapshotId), Optional.ofNullable(workflowId), Optional.ofNullable(stepName), Optional.ofNullable(stepKey), Optional.ofNullable(status), Optional.ofNullable(inputJson), Optional.ofNullable(outputJson), Optional.ofNullable(error), Optional.ofNullable(durationMs), extra);
-    }
+  /**
+   * A PersistenceStepResultResponseStep with no member set: every member is absent.
+   */
+  public PersistenceStepResultResponseStep() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(PersistenceStepResultResponseStep value) {

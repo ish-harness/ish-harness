@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalRunGetResponse(Optional<String> artifactJson) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunGetResponse with every member given, in declared order.
+   */
+  public EvalRunGetResponse(Optional<String> artifactJson) {
+    this.artifactJson = artifactJson;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().artifactJson(artifactJson.orElse(null));
-  }
-
-  /** Builds a EvalRunGetResponse: every member unset until given. */
-  public static final class Builder {
-    private String artifactJson;
-
-    private Builder() {}
-
-    public Builder artifactJson(String value) {
-      this.artifactJson = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunGetResponse build() {
-      return new EvalRunGetResponse(Optional.ofNullable(artifactJson));
-    }
+  /**
+   * A EvalRunGetResponse with no member set: every member is absent.
+   */
+  public EvalRunGetResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EvalRunGetResponse value) {

@@ -6,43 +6,20 @@ import java.util.*;
 
 /** Values the constructor of `DecisionsClient` carries and a request that leaves them unset gets. */
 public record DecisionsClientOptions(Optional<String> provider, Optional<String> model, Optional<String> baseUrl, Optional<String> apiKey) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DecisionsClientOptions with every member given, in declared order.
+   */
+  public DecisionsClientOptions(Optional<String> provider, Optional<String> model, Optional<String> baseUrl, Optional<String> apiKey) {
+    this.provider = provider;
+    this.model = model;
+    this.baseUrl = baseUrl;
+    this.apiKey = apiKey;
   }
 
-  /** Builds DecisionsClientOptions: every member unset until given. */
-  public static final class Builder {
-    private String provider;
-    private String model;
-    private String baseUrl;
-    private String apiKey;
-
-    private Builder() {}
-
-    public Builder provider(String value) {
-      this.provider = value;
-      return this;
-    }
-
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder baseUrl(String value) {
-      this.baseUrl = value;
-      return this;
-    }
-
-    public Builder apiKey(String value) {
-      this.apiKey = value;
-      return this;
-    }
-
-    /** The value. */
-    public DecisionsClientOptions build() {
-      return new DecisionsClientOptions(Optional.ofNullable(provider), Optional.ofNullable(model), Optional.ofNullable(baseUrl), Optional.ofNullable(apiKey));
-    }
+  /**
+   * A DecisionsClientOptions with no member set: every member is absent.
+   */
+  public DecisionsClientOptions() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 }

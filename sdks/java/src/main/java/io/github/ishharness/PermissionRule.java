@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PermissionRule(Optional<List<String>> paths, Optional<List<String>> operations, Optional<String> mode) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PermissionRule with every member given, in declared order.
+   * @param paths Path glob patterns; default []
+   * @param operations Defaults to ["*"] when absent or empty
+   * @param mode allow or deny; blank defaults to allow
+   */
+  public PermissionRule(Optional<List<String>> paths, Optional<List<String>> operations, Optional<String> mode) {
+    this.paths = paths;
+    this.operations = operations;
+    this.mode = mode;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().paths(paths.orElse(null)).operations(operations.orElse(null)).mode(mode.orElse(null));
-  }
-
-  /** Builds a PermissionRule: every member unset until given. */
-  public static final class Builder {
-    private List<String> paths;
-    private List<String> operations;
-    private String mode;
-
-    private Builder() {}
-
-    /** Path glob patterns; default [] */
-    public Builder paths(List<String> value) {
-      this.paths = value;
-      return this;
-    }
-
-    /** Defaults to ["*"] when absent or empty */
-    public Builder operations(List<String> value) {
-      this.operations = value;
-      return this;
-    }
-
-    /** allow or deny; blank defaults to allow */
-    public Builder mode(String value) {
-      this.mode = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionRule build() {
-      return new PermissionRule(Optional.ofNullable(paths), Optional.ofNullable(operations), Optional.ofNullable(mode));
-    }
+  /**
+   * A PermissionRule with no member set: every member is absent.
+   */
+  public PermissionRule() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PermissionRule value) {

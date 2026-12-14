@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersDeferResponse(Long pending) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().pending(pending);
-  }
-
-  /** Builds a RunnerRegistersDeferResponse: every member unset until given. */
-  public static final class Builder {
-    private Long pending;
-
-    private Builder() {}
-
-    /** Outputs now held for the key, oldest first. */
-    public Builder pending(Long value) {
-      this.pending = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersDeferResponse build() {
-      return new RunnerRegistersDeferResponse(pending);
-    }
+  /**
+   * A RunnerRegistersDeferResponse with every member given, in declared order.
+   * @param pending Outputs now held for the key, oldest first.
+   */
+  public RunnerRegistersDeferResponse(Long pending) {
+    this.pending = pending;
   }
 
   static JsonNode encode(RunnerRegistersDeferResponse value) {

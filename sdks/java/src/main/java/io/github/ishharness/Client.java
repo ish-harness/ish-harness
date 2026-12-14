@@ -192,7 +192,7 @@ public final class Client implements AutoCloseable {
 
   private AgentStream agentStreamImpl(AgentRunRequest request, AgentHandlers handlers, Cancellation cancel, boolean allowAsync) {
     requireOpen();
-    AgentStreamOpenResponse opened = agentStreamOpen(AgentStreamOpenRequest.builder().build());
+    AgentStreamOpenResponse opened = agentStreamOpen(new AgentStreamOpenRequest());
     String id = opened.stream();
     Agents.Composed composed = Agents.compose(this, request, handlers);
     ObjectNode payload = composed.request().deepCopy();
@@ -215,7 +215,8 @@ public final class Client implements AutoCloseable {
   /** A fleet of asynchronous subagent jobs run by host handlers. The handlers' names are the request's `subagents`. */
   public AsyncDelegationFleet openAsyncFleet(AsyncJobsOpenFleetRequest request, Map<String, ToolHandler> handlers) {
     requireOpen();
-    AsyncJobsOpenFleetRequest named = Optional.ofNullable(request).orElseGet(() -> AsyncJobsOpenFleetRequest.builder().build()).toBuilder().subagents(handlers.keySet().stream().filter(name -> !List.of().contains(name)).toList()).build();
+    AsyncJobsOpenFleetRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsOpenFleetRequest());
+    AsyncJobsOpenFleetRequest named = new AsyncJobsOpenFleetRequest(Optional.ofNullable(handlers.keySet().stream().filter(name -> !List.of().contains(name)).toList()), given.dbPath(), given.maxConcurrency(), given.sqliteSynchronous());
     Session session = new Session(this, Map.of(), ToolHandler.table(this, handlers), true, List.of("__ish_fleet_closed"));
     AsyncJobsOpenFleetResponse response = AsyncJobsOpenFleetResponse.decode(Calls.open(this, "ish_ffi_async_jobs_open_fleet_completion", Json.enc(named, AsyncJobsOpenFleetRequest::encode), session));
     return new AsyncDelegationFleet(this, new HandleCell(this, response.handle(), true, "AsyncDelegationFleet"), response);
@@ -230,7 +231,8 @@ public final class Client implements AutoCloseable {
   public AgentHttpServer openHttpServer(HttpServerOpenRequest request, Map<String, ToolHandler> handlers) {
     requireOpen();
     Client.only(this, handlers, List.of("run", "stream", "events", "stream_next", "stream_close", "approval_lookup", "approval_resume", "on_approval_required"));
-    HttpServerOpenRequest named = Optional.ofNullable(request).orElseGet(() -> HttpServerOpenRequest.builder().build()).toBuilder().handlers(handlers.keySet().stream().filter(name -> !List.of("stream_next", "stream_close").contains(name)).map(HttpServerOpenRequestHandlersItem::new).toList()).build();
+    HttpServerOpenRequest given = Optional.ofNullable(request).orElseGet(() -> new HttpServerOpenRequest());
+    HttpServerOpenRequest named = new HttpServerOpenRequest(Optional.ofNullable(handlers.keySet().stream().filter(name -> !List.of("stream_next", "stream_close").contains(name)).map(HttpServerOpenRequestHandlersItem::new).toList()), given.options());
     Session session = new Session(this, Map.of(), ToolHandler.table(this, handlers), true, List.of("__ish_http_server_closed"));
     HttpServerOpenResponse response = HttpServerOpenResponse.decode(Calls.open(this, "ish_ffi_http_server_open_completion", Json.enc(named, HttpServerOpenRequest::encode), session));
     return new AgentHttpServer(this, new HandleCell(this, response.handle(), true, "AgentHttpServer"), response);

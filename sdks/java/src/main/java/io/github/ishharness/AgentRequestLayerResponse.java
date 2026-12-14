@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentRequestLayerResponse(Map<String, JsonNode> request) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().request(request);
-  }
-
-  /** Builds a AgentRequestLayerResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> request;
-
-    private Builder() {}
-
-    public Builder request(Map<String, JsonNode> value) {
-      this.request = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRequestLayerResponse build() {
-      return new AgentRequestLayerResponse(request);
-    }
+  /**
+   * A AgentRequestLayerResponse with every member given, in declared order.
+   */
+  public AgentRequestLayerResponse(Map<String, JsonNode> request) {
+    this.request = request;
   }
 
   static JsonNode encode(AgentRequestLayerResponse value) {

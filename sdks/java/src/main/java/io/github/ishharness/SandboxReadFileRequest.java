@@ -6,52 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxReadFileRequest(Optional<String> handle, Optional<String> path, Optional<Long> offset, Optional<Long> limit) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxReadFileRequest with every member given, in declared order.
+   * @param handle Sandbox handle from sandbox.create
+   * @param offset 1-based first line
+   * @param limit Maximum number of lines
+   */
+  public SandboxReadFileRequest(Optional<String> handle, Optional<String> path, Optional<Long> offset, Optional<Long> limit) {
+    this.handle = handle;
+    this.path = path;
+    this.offset = offset;
+    this.limit = limit;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).path(path.orElse(null)).offset(offset.orElse(null)).limit(limit.orElse(null));
-  }
-
-  /** Builds a SandboxReadFileRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String path;
-    private Long offset;
-    private Long limit;
-
-    private Builder() {}
-
-    /** Sandbox handle from sandbox.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** 1-based first line */
-    public Builder offset(Long value) {
-      this.offset = value;
-      return this;
-    }
-
-    /** Maximum number of lines */
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxReadFileRequest build() {
-      return new SandboxReadFileRequest(Optional.ofNullable(handle), Optional.ofNullable(path), Optional.ofNullable(offset), Optional.ofNullable(limit));
-    }
+  /**
+   * A SandboxReadFileRequest with no member set: every member is absent.
+   */
+  public SandboxReadFileRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxReadFileRequest value) {

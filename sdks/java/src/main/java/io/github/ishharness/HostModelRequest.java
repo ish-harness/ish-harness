@@ -7,49 +7,21 @@ import java.util.*;
 
 /** The request the Rust agent loop delivers to a host-defined model. */
 public record HostModelRequest(Optional<List<ChatMessage>> messages, Optional<List<Map<String, JsonNode>>> tools, Optional<Map<String, JsonNode>> outputSchema, Optional<Map<String, JsonNode>> options) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostModelRequest with every member given, in declared order.
+   */
+  public HostModelRequest(Optional<List<ChatMessage>> messages, Optional<List<Map<String, JsonNode>>> tools, Optional<Map<String, JsonNode>> outputSchema, Optional<Map<String, JsonNode>> options) {
+    this.messages = messages;
+    this.tools = tools;
+    this.outputSchema = outputSchema;
+    this.options = options;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().messages(messages.orElse(null)).tools(tools.orElse(null)).outputSchema(outputSchema.orElse(null)).options(options.orElse(null));
-  }
-
-  /** Builds a HostModelRequest: every member unset until given. */
-  public static final class Builder {
-    private List<ChatMessage> messages;
-    private List<Map<String, JsonNode>> tools;
-    private Map<String, JsonNode> outputSchema;
-    private Map<String, JsonNode> options;
-
-    private Builder() {}
-
-    public Builder messages(List<ChatMessage> value) {
-      this.messages = value;
-      return this;
-    }
-
-    public Builder tools(List<Map<String, JsonNode>> value) {
-      this.tools = value;
-      return this;
-    }
-
-    public Builder outputSchema(Map<String, JsonNode> value) {
-      this.outputSchema = value;
-      return this;
-    }
-
-    public Builder options(Map<String, JsonNode> value) {
-      this.options = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostModelRequest build() {
-      return new HostModelRequest(Optional.ofNullable(messages), Optional.ofNullable(tools), Optional.ofNullable(outputSchema), Optional.ofNullable(options));
-    }
+  /**
+   * A HostModelRequest with no member set: every member is absent.
+   */
+  public HostModelRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostModelRequest value) {

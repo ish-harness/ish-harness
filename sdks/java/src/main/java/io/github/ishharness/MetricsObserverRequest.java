@@ -7,44 +7,21 @@ import java.util.*;
 
 /** The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this metrics accumulator: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type). */
 public record MetricsObserverRequest(Optional<String> handle, Optional<List<MetricsObserverRequestEventsItem>> events, Optional<List<MetricsObserverRequestEntityTypesItem>> entityTypes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MetricsObserverRequest with every member given, in declared order.
+   * @param handle A metrics accumulator handle.
+   */
+  public MetricsObserverRequest(Optional<String> handle, Optional<List<MetricsObserverRequestEventsItem>> events, Optional<List<MetricsObserverRequestEntityTypesItem>> entityTypes) {
+    this.handle = handle;
+    this.events = events;
+    this.entityTypes = entityTypes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).events(events.orElse(null)).entityTypes(entityTypes.orElse(null));
-  }
-
-  /** Builds a MetricsObserverRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private List<MetricsObserverRequestEventsItem> events;
-    private List<MetricsObserverRequestEntityTypesItem> entityTypes;
-
-    private Builder() {}
-
-    /** A metrics accumulator handle. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder events(List<MetricsObserverRequestEventsItem> value) {
-      this.events = value;
-      return this;
-    }
-
-    public Builder entityTypes(List<MetricsObserverRequestEntityTypesItem> value) {
-      this.entityTypes = value;
-      return this;
-    }
-
-    /** The value. */
-    public MetricsObserverRequest build() {
-      return new MetricsObserverRequest(Optional.ofNullable(handle), Optional.ofNullable(events), Optional.ofNullable(entityTypes));
-    }
+  /**
+   * A MetricsObserverRequest with no member set: every member is absent.
+   */
+  public MetricsObserverRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(MetricsObserverRequest value) {

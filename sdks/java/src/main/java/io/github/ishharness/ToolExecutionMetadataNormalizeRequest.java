@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolExecutionMetadataNormalizeRequest(Optional<Map<String, JsonNode>> descriptor) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolExecutionMetadataNormalizeRequest with every member given, in declared order.
+   * @param descriptor A tool descriptor carrying optional read_only, mutates and parallel_safe flags.
+   */
+  public ToolExecutionMetadataNormalizeRequest(Optional<Map<String, JsonNode>> descriptor) {
+    this.descriptor = descriptor;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().descriptor(descriptor.orElse(null));
-  }
-
-  /** Builds a ToolExecutionMetadataNormalizeRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> descriptor;
-
-    private Builder() {}
-
-    /** A tool descriptor carrying optional read_only, mutates and parallel_safe flags. */
-    public Builder descriptor(Map<String, JsonNode> value) {
-      this.descriptor = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolExecutionMetadataNormalizeRequest build() {
-      return new ToolExecutionMetadataNormalizeRequest(Optional.ofNullable(descriptor));
-    }
+  /**
+   * A ToolExecutionMetadataNormalizeRequest with no member set: every member is absent.
+   */
+  public ToolExecutionMetadataNormalizeRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ToolExecutionMetadataNormalizeRequest value) {

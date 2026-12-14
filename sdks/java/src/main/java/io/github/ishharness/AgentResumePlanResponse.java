@@ -6,67 +6,17 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentResumePlanResponse(String snapshotId, String traceId, List<Map<String, JsonNode>> history, List<Map<String, JsonNode>> actions, Boolean approved, String status, Long stepIndex) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().snapshotId(snapshotId).traceId(traceId).history(history).actions(actions).approved(approved).status(status).stepIndex(stepIndex);
-  }
-
-  /** Builds a AgentResumePlanResponse: every member unset until given. */
-  public static final class Builder {
-    private String snapshotId;
-    private String traceId;
-    private List<Map<String, JsonNode>> history;
-    private List<Map<String, JsonNode>> actions;
-    private Boolean approved;
-    private String status;
-    private Long stepIndex;
-
-    private Builder() {}
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder history(List<Map<String, JsonNode>> value) {
-      this.history = value;
-      return this;
-    }
-
-    public Builder actions(List<Map<String, JsonNode>> value) {
-      this.actions = value;
-      return this;
-    }
-
-    public Builder approved(Boolean value) {
-      this.approved = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder stepIndex(Long value) {
-      this.stepIndex = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentResumePlanResponse build() {
-      return new AgentResumePlanResponse(snapshotId, traceId, history, actions, approved, status, stepIndex);
-    }
+  /**
+   * A AgentResumePlanResponse with every member given, in declared order.
+   */
+  public AgentResumePlanResponse(String snapshotId, String traceId, List<Map<String, JsonNode>> history, List<Map<String, JsonNode>> actions, Boolean approved, String status, Long stepIndex) {
+    this.snapshotId = snapshotId;
+    this.traceId = traceId;
+    this.history = history;
+    this.actions = actions;
+    this.approved = approved;
+    this.status = status;
+    this.stepIndex = stepIndex;
   }
 
   static JsonNode encode(AgentResumePlanResponse value) {

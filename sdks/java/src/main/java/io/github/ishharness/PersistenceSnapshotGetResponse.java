@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotGetResponse(Optional<Map<String, JsonNode>> payload, Optional<Long> revision, Optional<String> payloadText) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSnapshotGetResponse with every member given, in declared order.
+   * @param payloadText The stored payload text verbatim (null when the snapshot is absent)
+   */
+  public PersistenceSnapshotGetResponse(Optional<Map<String, JsonNode>> payload, Optional<Long> revision, Optional<String> payloadText) {
+    this.payload = payload;
+    this.revision = revision;
+    this.payloadText = payloadText;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().payload(payload.orElse(null)).revision(revision.orElse(null)).payloadText(payloadText.orElse(null));
-  }
-
-  /** Builds a PersistenceSnapshotGetResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> payload;
-    private Long revision;
-    private String payloadText;
-
-    private Builder() {}
-
-    public Builder payload(Map<String, JsonNode> value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    /** The stored payload text verbatim (null when the snapshot is absent) */
-    public Builder payloadText(String value) {
-      this.payloadText = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotGetResponse build() {
-      return new PersistenceSnapshotGetResponse(Optional.ofNullable(payload), Optional.ofNullable(revision), Optional.ofNullable(payloadText));
-    }
+  /**
+   * A PersistenceSnapshotGetResponse with no member set: every member is absent.
+   */
+  public PersistenceSnapshotGetResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSnapshotGetResponse value) {

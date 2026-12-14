@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelExportPayloadRequest(Optional<String> serviceName, Optional<List<Map<String, JsonNode>>> spans) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelExportPayloadRequest with every member given, in declared order.
+   */
+  public OtelExportPayloadRequest(Optional<String> serviceName, Optional<List<Map<String, JsonNode>>> spans) {
+    this.serviceName = serviceName;
+    this.spans = spans;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().serviceName(serviceName.orElse(null)).spans(spans.orElse(null));
-  }
-
-  /** Builds a OtelExportPayloadRequest: every member unset until given. */
-  public static final class Builder {
-    private String serviceName;
-    private List<Map<String, JsonNode>> spans;
-
-    private Builder() {}
-
-    public Builder serviceName(String value) {
-      this.serviceName = value;
-      return this;
-    }
-
-    public Builder spans(List<Map<String, JsonNode>> value) {
-      this.spans = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelExportPayloadRequest build() {
-      return new OtelExportPayloadRequest(Optional.ofNullable(serviceName), Optional.ofNullable(spans));
-    }
+  /**
+   * A OtelExportPayloadRequest with no member set: every member is absent.
+   */
+  public OtelExportPayloadRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(OtelExportPayloadRequest value) {

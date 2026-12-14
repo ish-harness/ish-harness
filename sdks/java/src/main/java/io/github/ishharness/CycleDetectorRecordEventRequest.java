@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record CycleDetectorRecordEventRequest(Optional<String> handle, Optional<String> toolName, Optional<String> payloadJson) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CycleDetectorRecordEventRequest with every member given, in declared order.
+   * @param payloadJson JSON-encoded payload string; also the identity used for repeat detection.
+   */
+  public CycleDetectorRecordEventRequest(Optional<String> handle, Optional<String> toolName, Optional<String> payloadJson) {
+    this.handle = handle;
+    this.toolName = toolName;
+    this.payloadJson = payloadJson;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).toolName(toolName.orElse(null)).payloadJson(payloadJson.orElse(null));
-  }
-
-  /** Builds a CycleDetectorRecordEventRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String toolName;
-    private String payloadJson;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    /** JSON-encoded payload string; also the identity used for repeat detection. */
-    public Builder payloadJson(String value) {
-      this.payloadJson = value;
-      return this;
-    }
-
-    /** The value. */
-    public CycleDetectorRecordEventRequest build() {
-      return new CycleDetectorRecordEventRequest(Optional.ofNullable(handle), Optional.ofNullable(toolName), Optional.ofNullable(payloadJson));
-    }
+  /**
+   * A CycleDetectorRecordEventRequest with no member set: every member is absent.
+   */
+  public CycleDetectorRecordEventRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(CycleDetectorRecordEventRequest value) {

@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ProcessExecution(String stdout, String stderr, Optional<Long> exitCode, Boolean timedOut, Optional<String> isolationBackend) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ProcessExecution with every member given, in declared order.
+   * @param isolationBackend Present only for kernel-isolated runs
+   */
+  public ProcessExecution(String stdout, String stderr, Optional<Long> exitCode, Boolean timedOut, Optional<String> isolationBackend) {
+    this.stdout = stdout;
+    this.stderr = stderr;
+    this.exitCode = exitCode;
+    this.timedOut = timedOut;
+    this.isolationBackend = isolationBackend;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stdout(stdout).stderr(stderr).exitCode(exitCode.orElse(null)).timedOut(timedOut).isolationBackend(isolationBackend.orElse(null));
-  }
-
-  /** Builds a ProcessExecution: every member unset until given. */
-  public static final class Builder {
-    private String stdout;
-    private String stderr;
-    private Long exitCode;
-    private Boolean timedOut;
-    private String isolationBackend;
-
-    private Builder() {}
-
-    public Builder stdout(String value) {
-      this.stdout = value;
-      return this;
-    }
-
-    public Builder stderr(String value) {
-      this.stderr = value;
-      return this;
-    }
-
-    public Builder exitCode(Long value) {
-      this.exitCode = value;
-      return this;
-    }
-
-    public Builder timedOut(Boolean value) {
-      this.timedOut = value;
-      return this;
-    }
-
-    /** Present only for kernel-isolated runs */
-    public Builder isolationBackend(String value) {
-      this.isolationBackend = value;
-      return this;
-    }
-
-    /** The value. */
-    public ProcessExecution build() {
-      return new ProcessExecution(stdout, stderr, Optional.ofNullable(exitCode), timedOut, Optional.ofNullable(isolationBackend));
-    }
+  /**
+   * A ProcessExecution with only its required members; every optional member is absent.
+   */
+  public ProcessExecution(String stdout, String stderr, Boolean timedOut) {
+    this(stdout, stderr, Optional.empty(), timedOut, Optional.empty());
   }
 
   static JsonNode encode(ProcessExecution value) {

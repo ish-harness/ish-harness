@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientRouteResponseRequest(Optional<String> responseJson) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientRouteResponseRequest with every member given, in declared order.
+   */
+  public McpClientRouteResponseRequest(Optional<String> responseJson) {
+    this.responseJson = responseJson;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().responseJson(responseJson.orElse(null));
-  }
-
-  /** Builds a McpClientRouteResponseRequest: every member unset until given. */
-  public static final class Builder {
-    private String responseJson;
-
-    private Builder() {}
-
-    public Builder responseJson(String value) {
-      this.responseJson = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientRouteResponseRequest build() {
-      return new McpClientRouteResponseRequest(Optional.ofNullable(responseJson));
-    }
+  /**
+   * A McpClientRouteResponseRequest with no member set: every member is absent.
+   */
+  public McpClientRouteResponseRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(McpClientRouteResponseRequest value) {

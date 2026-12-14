@@ -8,80 +8,27 @@ import java.util.*;
 public record EvalRunFinishRequest(Optional<EvalRunFinishRequestStatus> status, Optional<List<Map<String, JsonNode>>> cases, Optional<List<Map<String, JsonNode>>> captures, Optional<Boolean> captureArtifact, Optional<Boolean> captureInputs, Optional<String> handle, Optional<String> runId, Optional<String> runHandle, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("status", "cases", "captures", "capture_artifact", "capture_inputs", "handle", "run_id", "run_handle");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunFinishRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalRunFinishRequest(Optional<EvalRunFinishRequestStatus> status, Optional<List<Map<String, JsonNode>>> cases, Optional<List<Map<String, JsonNode>>> captures, Optional<Boolean> captureArtifact, Optional<Boolean> captureInputs, Optional<String> handle, Optional<String> runId, Optional<String> runHandle, Map<String, JsonNode> extra) {
+    this.status = status;
+    this.cases = cases;
+    this.captures = captures;
+    this.captureArtifact = captureArtifact;
+    this.captureInputs = captureInputs;
+    this.handle = handle;
+    this.runId = runId;
+    this.runHandle = runHandle;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status.orElse(null)).cases(cases.orElse(null)).captures(captures.orElse(null)).captureArtifact(captureArtifact.orElse(null)).captureInputs(captureInputs.orElse(null)).handle(handle.orElse(null)).runId(runId.orElse(null)).runHandle(runHandle.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalRunFinishRequest: every member unset until given. */
-  public static final class Builder {
-    private EvalRunFinishRequestStatus status;
-    private List<Map<String, JsonNode>> cases;
-    private List<Map<String, JsonNode>> captures;
-    private Boolean captureArtifact;
-    private Boolean captureInputs;
-    private String handle;
-    private String runId;
-    private String runHandle;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder status(EvalRunFinishRequestStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder cases(List<Map<String, JsonNode>> value) {
-      this.cases = value;
-      return this;
-    }
-
-    public Builder captures(List<Map<String, JsonNode>> value) {
-      this.captures = value;
-      return this;
-    }
-
-    public Builder captureArtifact(Boolean value) {
-      this.captureArtifact = value;
-      return this;
-    }
-
-    public Builder captureInputs(Boolean value) {
-      this.captureInputs = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    public Builder runHandle(String value) {
-      this.runHandle = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunFinishRequest build() {
-      return new EvalRunFinishRequest(Optional.ofNullable(status), Optional.ofNullable(cases), Optional.ofNullable(captures), Optional.ofNullable(captureArtifact), Optional.ofNullable(captureInputs), Optional.ofNullable(handle), Optional.ofNullable(runId), Optional.ofNullable(runHandle), extra);
-    }
+  /**
+   * A EvalRunFinishRequest with no member set: every member is absent.
+   */
+  public EvalRunFinishRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalRunFinishRequest value) {

@@ -7,32 +7,19 @@ import java.util.*;
 
 /** Rust decides whether a host stream consumer's demand is valid: a demand that is not positive fails with code invalid_argument and the message 'request must be positive', which every SDK reports as its stream's error. */
 public record StreamDemandValidateRequest(Optional<Long> demand) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StreamDemandValidateRequest with every member given, in declared order.
+   * @param demand The number of items a host stream consumer asks for (a Reactive Streams request(n)).
+   */
+  public StreamDemandValidateRequest(Optional<Long> demand) {
+    this.demand = demand;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().demand(demand.orElse(null));
-  }
-
-  /** Builds a StreamDemandValidateRequest: every member unset until given. */
-  public static final class Builder {
-    private Long demand;
-
-    private Builder() {}
-
-    /** The number of items a host stream consumer asks for (a Reactive Streams request(n)). */
-    public Builder demand(Long value) {
-      this.demand = value;
-      return this;
-    }
-
-    /** The value. */
-    public StreamDemandValidateRequest build() {
-      return new StreamDemandValidateRequest(Optional.ofNullable(demand));
-    }
+  /**
+   * A StreamDemandValidateRequest with no member set: every member is absent.
+   */
+  public StreamDemandValidateRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(StreamDemandValidateRequest value) {

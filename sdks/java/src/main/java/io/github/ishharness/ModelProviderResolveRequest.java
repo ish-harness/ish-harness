@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelProviderResolveRequest(Optional<String> model, Optional<String> baseUrl, Optional<String> provider) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelProviderResolveRequest with every member given, in declared order.
+   */
+  public ModelProviderResolveRequest(Optional<String> model, Optional<String> baseUrl, Optional<String> provider) {
+    this.model = model;
+    this.baseUrl = baseUrl;
+    this.provider = provider;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().model(model.orElse(null)).baseUrl(baseUrl.orElse(null)).provider(provider.orElse(null));
-  }
-
-  /** Builds a ModelProviderResolveRequest: every member unset until given. */
-  public static final class Builder {
-    private String model;
-    private String baseUrl;
-    private String provider;
-
-    private Builder() {}
-
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder baseUrl(String value) {
-      this.baseUrl = value;
-      return this;
-    }
-
-    public Builder provider(String value) {
-      this.provider = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelProviderResolveRequest build() {
-      return new ModelProviderResolveRequest(Optional.ofNullable(model), Optional.ofNullable(baseUrl), Optional.ofNullable(provider));
-    }
+  /**
+   * A ModelProviderResolveRequest with no member set: every member is absent.
+   */
+  public ModelProviderResolveRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ModelProviderResolveRequest value) {

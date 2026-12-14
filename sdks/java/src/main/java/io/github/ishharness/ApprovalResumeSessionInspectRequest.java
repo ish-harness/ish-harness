@@ -7,49 +7,21 @@ import java.util.*;
 
 /** approval.resume.inspect for the session's claimed snapshot. */
 public record ApprovalResumeSessionInspectRequest(Optional<String> handle, Optional<Boolean> verifyEnvironment, Optional<ApprovalResumeSessionInspectRequestOnDrift> onDrift, Optional<String> baseDir) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSessionInspectRequest with every member given, in declared order.
+   */
+  public ApprovalResumeSessionInspectRequest(Optional<String> handle, Optional<Boolean> verifyEnvironment, Optional<ApprovalResumeSessionInspectRequestOnDrift> onDrift, Optional<String> baseDir) {
+    this.handle = handle;
+    this.verifyEnvironment = verifyEnvironment;
+    this.onDrift = onDrift;
+    this.baseDir = baseDir;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).verifyEnvironment(verifyEnvironment.orElse(null)).onDrift(onDrift.orElse(null)).baseDir(baseDir.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeSessionInspectRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Boolean verifyEnvironment;
-    private ApprovalResumeSessionInspectRequestOnDrift onDrift;
-    private String baseDir;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder verifyEnvironment(Boolean value) {
-      this.verifyEnvironment = value;
-      return this;
-    }
-
-    public Builder onDrift(ApprovalResumeSessionInspectRequestOnDrift value) {
-      this.onDrift = value;
-      return this;
-    }
-
-    public Builder baseDir(String value) {
-      this.baseDir = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSessionInspectRequest build() {
-      return new ApprovalResumeSessionInspectRequest(Optional.ofNullable(handle), Optional.ofNullable(verifyEnvironment), Optional.ofNullable(onDrift), Optional.ofNullable(baseDir));
-    }
+  /**
+   * A ApprovalResumeSessionInspectRequest with no member set: every member is absent.
+   */
+  public ApprovalResumeSessionInspectRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeSessionInspectRequest value) {

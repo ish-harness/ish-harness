@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityFindForgedSecretRequest(Optional<JsonNode> value, Optional<List<List<JsonNode>>> opaquePaths) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityFindForgedSecretRequest with every member given, in declared order.
+   * @param value Any JSON value to scan (absent = null)
+   * @param opaquePaths Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+   */
+  public SecurityFindForgedSecretRequest(Optional<JsonNode> value, Optional<List<List<JsonNode>>> opaquePaths) {
+    this.value = value;
+    this.opaquePaths = opaquePaths;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().value(value.orElse(null)).opaquePaths(opaquePaths.orElse(null));
-  }
-
-  /** Builds a SecurityFindForgedSecretRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode value;
-    private List<List<JsonNode>> opaquePaths;
-
-    private Builder() {}
-
-    /** Any JSON value to scan (absent = null) */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    /** Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged. */
-    public Builder opaquePaths(List<List<JsonNode>> value) {
-      this.opaquePaths = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityFindForgedSecretRequest build() {
-      return new SecurityFindForgedSecretRequest(Optional.ofNullable(value), Optional.ofNullable(opaquePaths));
-    }
+  /**
+   * A SecurityFindForgedSecretRequest with no member set: every member is absent.
+   */
+  public SecurityFindForgedSecretRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecurityFindForgedSecretRequest value) {

@@ -9,51 +9,23 @@ import java.util.*;
 public record ServerSseFrameRequest(Optional<String> eventType, Optional<JsonNode> data, Optional<String> comment, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("event_type", "data", "comment");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerSseFrameRequest with every member given, in declared order.
+   * @param comment SSE comment payload for a keepalive frame; mutually exclusive with data and event_type.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ServerSseFrameRequest(Optional<String> eventType, Optional<JsonNode> data, Optional<String> comment, Map<String, JsonNode> extra) {
+    this.eventType = eventType;
+    this.data = data;
+    this.comment = comment;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().eventType(eventType.orElse(null)).data(data.orElse(null)).comment(comment.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ServerSseFrameRequest: every member unset until given. */
-  public static final class Builder {
-    private String eventType;
-    private JsonNode data;
-    private String comment;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder eventType(String value) {
-      this.eventType = value;
-      return this;
-    }
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    /** SSE comment payload for a keepalive frame; mutually exclusive with data and event_type. */
-    public Builder comment(String value) {
-      this.comment = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerSseFrameRequest build() {
-      return new ServerSseFrameRequest(Optional.ofNullable(eventType), Optional.ofNullable(data), Optional.ofNullable(comment), extra);
-    }
+  /**
+   * A ServerSseFrameRequest with no member set: every member is absent.
+   */
+  public ServerSseFrameRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ServerSseFrameRequest value) {

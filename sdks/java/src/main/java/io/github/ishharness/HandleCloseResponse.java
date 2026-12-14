@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HandleCloseResponse(Boolean closed) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().closed(closed);
-  }
-
-  /** Builds a HandleCloseResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean closed;
-
-    private Builder() {}
-
-    /** False when the handle was unknown or already closed. */
-    public Builder closed(Boolean value) {
-      this.closed = value;
-      return this;
-    }
-
-    /** The value. */
-    public HandleCloseResponse build() {
-      return new HandleCloseResponse(closed);
-    }
+  /**
+   * A HandleCloseResponse with every member given, in declared order.
+   * @param closed False when the handle was unknown or already closed.
+   */
+  public HandleCloseResponse(Boolean closed) {
+    this.closed = closed;
   }
 
   static JsonNode encode(HandleCloseResponse value) {

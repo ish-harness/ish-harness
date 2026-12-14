@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphRunResponseApprovalAction(String name, Map<String, JsonNode> arguments) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).arguments(arguments);
-  }
-
-  /** Builds a WorkflowGraphRunResponseApprovalAction: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private Map<String, JsonNode> arguments;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphRunResponseApprovalAction build() {
-      return new WorkflowGraphRunResponseApprovalAction(name, arguments);
-    }
+  /**
+   * A WorkflowGraphRunResponseApprovalAction with every member given, in declared order.
+   */
+  public WorkflowGraphRunResponseApprovalAction(String name, Map<String, JsonNode> arguments) {
+    this.name = name;
+    this.arguments = arguments;
   }
 
   static JsonNode encode(WorkflowGraphRunResponseApprovalAction value) {

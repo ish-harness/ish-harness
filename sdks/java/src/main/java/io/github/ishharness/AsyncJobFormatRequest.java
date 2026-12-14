@@ -8,92 +8,29 @@ import java.util.*;
 public record AsyncJobFormatRequest(Optional<String> action, Optional<String> jobId, Optional<Map<String, JsonNode>> job, Optional<List<Map<String, JsonNode>>> jobs, Optional<String> subagentName, Optional<List<String>> available, Optional<String> status, Optional<String> outcome, Optional<Double> now, Optional<String> skillName, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("action", "job_id", "job", "jobs", "subagent_name", "available", "status", "outcome", "now", "skill_name");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobFormatRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AsyncJobFormatRequest(Optional<String> action, Optional<String> jobId, Optional<Map<String, JsonNode>> job, Optional<List<Map<String, JsonNode>>> jobs, Optional<String> subagentName, Optional<List<String>> available, Optional<String> status, Optional<String> outcome, Optional<Double> now, Optional<String> skillName, Map<String, JsonNode> extra) {
+    this.action = action;
+    this.jobId = jobId;
+    this.job = job;
+    this.jobs = jobs;
+    this.subagentName = subagentName;
+    this.available = available;
+    this.status = status;
+    this.outcome = outcome;
+    this.now = now;
+    this.skillName = skillName;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().action(action.orElse(null)).jobId(jobId.orElse(null)).job(job.orElse(null)).jobs(jobs.orElse(null)).subagentName(subagentName.orElse(null)).available(available.orElse(null)).status(status.orElse(null)).outcome(outcome.orElse(null)).now(now.orElse(null)).skillName(skillName.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AsyncJobFormatRequest: every member unset until given. */
-  public static final class Builder {
-    private String action;
-    private String jobId;
-    private Map<String, JsonNode> job;
-    private List<Map<String, JsonNode>> jobs;
-    private String subagentName;
-    private List<String> available;
-    private String status;
-    private String outcome;
-    private Double now;
-    private String skillName;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder action(String value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    public Builder job(Map<String, JsonNode> value) {
-      this.job = value;
-      return this;
-    }
-
-    public Builder jobs(List<Map<String, JsonNode>> value) {
-      this.jobs = value;
-      return this;
-    }
-
-    public Builder subagentName(String value) {
-      this.subagentName = value;
-      return this;
-    }
-
-    public Builder available(List<String> value) {
-      this.available = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder outcome(String value) {
-      this.outcome = value;
-      return this;
-    }
-
-    public Builder now(Double value) {
-      this.now = value;
-      return this;
-    }
-
-    public Builder skillName(String value) {
-      this.skillName = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobFormatRequest build() {
-      return new AsyncJobFormatRequest(Optional.ofNullable(action), Optional.ofNullable(jobId), Optional.ofNullable(job), Optional.ofNullable(jobs), Optional.ofNullable(subagentName), Optional.ofNullable(available), Optional.ofNullable(status), Optional.ofNullable(outcome), Optional.ofNullable(now), Optional.ofNullable(skillName), extra);
-    }
+  /**
+   * A AsyncJobFormatRequest with no member set: every member is absent.
+   */
+  public AsyncJobFormatRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AsyncJobFormatRequest value) {

@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerCheckpointValidateControlsRequest(Optional<String> checkpointRunId, Optional<Boolean> resumeCheckpoint, Optional<String> executionFingerprint) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerCheckpointValidateControlsRequest with every member given, in declared order.
+   */
+  public RunnerCheckpointValidateControlsRequest(Optional<String> checkpointRunId, Optional<Boolean> resumeCheckpoint, Optional<String> executionFingerprint) {
+    this.checkpointRunId = checkpointRunId;
+    this.resumeCheckpoint = resumeCheckpoint;
+    this.executionFingerprint = executionFingerprint;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().checkpointRunId(checkpointRunId.orElse(null)).resumeCheckpoint(resumeCheckpoint.orElse(null)).executionFingerprint(executionFingerprint.orElse(null));
-  }
-
-  /** Builds a RunnerCheckpointValidateControlsRequest: every member unset until given. */
-  public static final class Builder {
-    private String checkpointRunId;
-    private Boolean resumeCheckpoint;
-    private String executionFingerprint;
-
-    private Builder() {}
-
-    public Builder checkpointRunId(String value) {
-      this.checkpointRunId = value;
-      return this;
-    }
-
-    public Builder resumeCheckpoint(Boolean value) {
-      this.resumeCheckpoint = value;
-      return this;
-    }
-
-    public Builder executionFingerprint(String value) {
-      this.executionFingerprint = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerCheckpointValidateControlsRequest build() {
-      return new RunnerCheckpointValidateControlsRequest(Optional.ofNullable(checkpointRunId), Optional.ofNullable(resumeCheckpoint), Optional.ofNullable(executionFingerprint));
-    }
+  /**
+   * A RunnerCheckpointValidateControlsRequest with no member set: every member is absent.
+   */
+  public RunnerCheckpointValidateControlsRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerCheckpointValidateControlsRequest value) {

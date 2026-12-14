@@ -6,37 +6,19 @@ import java.util.*;
 
 /** Values the constructor of `AGUIEvent` carries and a request that leaves them unset gets. */
 public record AGUIEventOptions(Optional<String> eventType, Optional<JsonNode> data, Optional<Double> timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AGUIEventOptions with every member given, in declared order.
+   */
+  public AGUIEventOptions(Optional<String> eventType, Optional<JsonNode> data, Optional<Double> timestamp) {
+    this.eventType = eventType;
+    this.data = data;
+    this.timestamp = timestamp;
   }
 
-  /** Builds AGUIEventOptions: every member unset until given. */
-  public static final class Builder {
-    private String eventType;
-    private JsonNode data;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder eventType(String value) {
-      this.eventType = value;
-      return this;
-    }
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public AGUIEventOptions build() {
-      return new AGUIEventOptions(Optional.ofNullable(eventType), Optional.ofNullable(data), Optional.ofNullable(timestamp));
-    }
+  /**
+   * A AGUIEventOptions with no member set: every member is absent.
+   */
+  public AGUIEventOptions() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 }

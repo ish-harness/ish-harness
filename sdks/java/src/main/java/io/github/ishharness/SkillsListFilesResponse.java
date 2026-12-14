@@ -6,38 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsListFilesResponse(List<String> files, String output) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().files(files).output(output);
-  }
-
-  /** Builds a SkillsListFilesResponse: every member unset until given. */
-  public static final class Builder {
-    private List<String> files;
-    private String output;
-
-    private Builder() {}
-
-    public Builder files(List<String> value) {
-      this.files = value;
-      return this;
-    }
-
-    /** files joined with ', '. */
-    public Builder output(String value) {
-      this.output = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsListFilesResponse build() {
-      return new SkillsListFilesResponse(files, output);
-    }
+  /**
+   * A SkillsListFilesResponse with every member given, in declared order.
+   * @param output files joined with ', '.
+   */
+  public SkillsListFilesResponse(List<String> files, String output) {
+    this.files = files;
+    this.output = output;
   }
 
   static JsonNode encode(SkillsListFilesResponse value) {

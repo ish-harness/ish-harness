@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DocumentIndexReadRequest(Optional<String> handle, Optional<Long> startLine, Optional<JsonNode> endLine, Optional<String> path, Optional<Boolean> full) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DocumentIndexReadRequest with every member given, in declared order.
+   */
+  public DocumentIndexReadRequest(Optional<String> handle, Optional<Long> startLine, Optional<JsonNode> endLine, Optional<String> path, Optional<Boolean> full) {
+    this.handle = handle;
+    this.startLine = startLine;
+    this.endLine = endLine;
+    this.path = path;
+    this.full = full;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).startLine(startLine.orElse(null)).endLine(endLine.orElse(null)).path(path.orElse(null)).full(full.orElse(null));
-  }
-
-  /** Builds a DocumentIndexReadRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long startLine;
-    private JsonNode endLine;
-    private String path;
-    private Boolean full;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder startLine(Long value) {
-      this.startLine = value;
-      return this;
-    }
-
-    public Builder endLine(JsonNode value) {
-      this.endLine = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    public Builder full(Boolean value) {
-      this.full = value;
-      return this;
-    }
-
-    /** The value. */
-    public DocumentIndexReadRequest build() {
-      return new DocumentIndexReadRequest(Optional.ofNullable(handle), Optional.ofNullable(startLine), Optional.ofNullable(endLine), Optional.ofNullable(path), Optional.ofNullable(full));
-    }
+  /**
+   * A DocumentIndexReadRequest with no member set: every member is absent.
+   */
+  public DocumentIndexReadRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DocumentIndexReadRequest value) {

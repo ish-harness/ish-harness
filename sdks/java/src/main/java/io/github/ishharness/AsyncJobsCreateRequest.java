@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsCreateRequest(Optional<String> sqliteSynchronous, Optional<String> dbPath) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsCreateRequest with every member given, in declared order.
+   * @param sqliteSynchronous SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+   * @param dbPath File path for durable SQLite state; omitted for in-memory storage.
+   */
+  public AsyncJobsCreateRequest(Optional<String> sqliteSynchronous, Optional<String> dbPath) {
+    this.sqliteSynchronous = sqliteSynchronous;
+    this.dbPath = dbPath;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sqliteSynchronous(sqliteSynchronous.orElse(null)).dbPath(dbPath.orElse(null));
-  }
-
-  /** Builds a AsyncJobsCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String sqliteSynchronous;
-    private String dbPath;
-
-    private Builder() {}
-
-    /** SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default. */
-    public Builder sqliteSynchronous(String value) {
-      this.sqliteSynchronous = value;
-      return this;
-    }
-
-    /** File path for durable SQLite state; omitted for in-memory storage. */
-    public Builder dbPath(String value) {
-      this.dbPath = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsCreateRequest build() {
-      return new AsyncJobsCreateRequest(Optional.ofNullable(sqliteSynchronous), Optional.ofNullable(dbPath));
-    }
+  /**
+   * A AsyncJobsCreateRequest with no member set: every member is absent.
+   */
+  public AsyncJobsCreateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsCreateRequest value) {

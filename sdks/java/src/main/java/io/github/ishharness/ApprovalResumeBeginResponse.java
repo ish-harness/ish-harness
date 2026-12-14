@@ -6,49 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeBeginResponse(Map<String, JsonNode> snapshot, Map<String, JsonNode> plan, Long revision, String claimToken) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().snapshot(snapshot).plan(plan).revision(revision).claimToken(claimToken);
-  }
-
-  /** Builds a ApprovalResumeBeginResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> snapshot;
-    private Map<String, JsonNode> plan;
-    private Long revision;
-    private String claimToken;
-
-    private Builder() {}
-
-    public Builder snapshot(Map<String, JsonNode> value) {
-      this.snapshot = value;
-      return this;
-    }
-
-    public Builder plan(Map<String, JsonNode> value) {
-      this.plan = value;
-      return this;
-    }
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeBeginResponse build() {
-      return new ApprovalResumeBeginResponse(snapshot, plan, revision, claimToken);
-    }
+  /**
+   * A ApprovalResumeBeginResponse with every member given, in declared order.
+   */
+  public ApprovalResumeBeginResponse(Map<String, JsonNode> snapshot, Map<String, JsonNode> plan, Long revision, String claimToken) {
+    this.snapshot = snapshot;
+    this.plan = plan;
+    this.revision = revision;
+    this.claimToken = claimToken;
   }
 
   static JsonNode encode(ApprovalResumeBeginResponse value) {

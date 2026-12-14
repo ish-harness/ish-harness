@@ -8,45 +8,23 @@ import java.util.*;
 public record ScratchpadCreateResponse(String handle, String nodeId, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "node_id");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ScratchpadCreateResponse with every member given, in declared order.
+   * @param nodeId The scratchpad's node id: the one given, else "default".
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ScratchpadCreateResponse(String handle, String nodeId, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.nodeId = nodeId;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).nodeId(nodeId).extra(extra);
-  }
-
-  /** Builds a ScratchpadCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String nodeId;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The scratchpad's node id: the one given, else "default". */
-    public Builder nodeId(String value) {
-      this.nodeId = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ScratchpadCreateResponse build() {
-      return new ScratchpadCreateResponse(handle, nodeId, extra);
-    }
+  /**
+   * A ScratchpadCreateResponse with only its required members; every optional member is absent.
+   * @param nodeId The scratchpad's node id: the one given, else "default".
+   */
+  public ScratchpadCreateResponse(String handle, String nodeId) {
+    this(handle, nodeId, Map.of());
   }
 
   static JsonNode encode(ScratchpadCreateResponse value) {

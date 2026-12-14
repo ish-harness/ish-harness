@@ -8,111 +8,33 @@ import java.util.*;
 public record AgentRunResponse(String traceId, String content, List<JsonNode> history, Long toolCallsCount, Double durationMs, Long totalTokens, Long promptTokens, Long completionTokens, Double totalCostUsd, Optional<Boolean> costIsEstimate, Optional<List<AgentRunResponseModelUsagesItem>> modelUsages, Optional<JsonNode> data, Optional<List<String>> warnings, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("trace_id", "content", "history", "tool_calls_count", "duration_ms", "total_tokens", "prompt_tokens", "completion_tokens", "total_cost_usd", "cost_is_estimate", "model_usages", "data", "warnings");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRunResponse with every member given, in declared order.
+   * @param warnings The request's host_warnings (an empty array when none).
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AgentRunResponse(String traceId, String content, List<JsonNode> history, Long toolCallsCount, Double durationMs, Long totalTokens, Long promptTokens, Long completionTokens, Double totalCostUsd, Optional<Boolean> costIsEstimate, Optional<List<AgentRunResponseModelUsagesItem>> modelUsages, Optional<JsonNode> data, Optional<List<String>> warnings, Map<String, JsonNode> extra) {
+    this.traceId = traceId;
+    this.content = content;
+    this.history = history;
+    this.toolCallsCount = toolCallsCount;
+    this.durationMs = durationMs;
+    this.totalTokens = totalTokens;
+    this.promptTokens = promptTokens;
+    this.completionTokens = completionTokens;
+    this.totalCostUsd = totalCostUsd;
+    this.costIsEstimate = costIsEstimate;
+    this.modelUsages = modelUsages;
+    this.data = data;
+    this.warnings = warnings;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceId(traceId).content(content).history(history).toolCallsCount(toolCallsCount).durationMs(durationMs).totalTokens(totalTokens).promptTokens(promptTokens).completionTokens(completionTokens).totalCostUsd(totalCostUsd).costIsEstimate(costIsEstimate.orElse(null)).modelUsages(modelUsages.orElse(null)).data(data.orElse(null)).warnings(warnings.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AgentRunResponse: every member unset until given. */
-  public static final class Builder {
-    private String traceId;
-    private String content;
-    private List<JsonNode> history;
-    private Long toolCallsCount;
-    private Double durationMs;
-    private Long totalTokens;
-    private Long promptTokens;
-    private Long completionTokens;
-    private Double totalCostUsd;
-    private Boolean costIsEstimate;
-    private List<AgentRunResponseModelUsagesItem> modelUsages;
-    private JsonNode data;
-    private List<String> warnings;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder history(List<JsonNode> value) {
-      this.history = value;
-      return this;
-    }
-
-    public Builder toolCallsCount(Long value) {
-      this.toolCallsCount = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    public Builder totalTokens(Long value) {
-      this.totalTokens = value;
-      return this;
-    }
-
-    public Builder promptTokens(Long value) {
-      this.promptTokens = value;
-      return this;
-    }
-
-    public Builder completionTokens(Long value) {
-      this.completionTokens = value;
-      return this;
-    }
-
-    public Builder totalCostUsd(Double value) {
-      this.totalCostUsd = value;
-      return this;
-    }
-
-    public Builder costIsEstimate(Boolean value) {
-      this.costIsEstimate = value;
-      return this;
-    }
-
-    public Builder modelUsages(List<AgentRunResponseModelUsagesItem> value) {
-      this.modelUsages = value;
-      return this;
-    }
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    /** The request's host_warnings (an empty array when none). */
-    public Builder warnings(List<String> value) {
-      this.warnings = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRunResponse build() {
-      return new AgentRunResponse(traceId, content, history, toolCallsCount, durationMs, totalTokens, promptTokens, completionTokens, totalCostUsd, Optional.ofNullable(costIsEstimate), Optional.ofNullable(modelUsages), Optional.ofNullable(data), Optional.ofNullable(warnings), extra);
-    }
+  /**
+   * A AgentRunResponse with only its required members; every optional member is absent.
+   */
+  public AgentRunResponse(String traceId, String content, List<JsonNode> history, Long toolCallsCount, Double durationMs, Long totalTokens, Long promptTokens, Long completionTokens, Double totalCostUsd) {
+    this(traceId, content, history, toolCallsCount, durationMs, totalTokens, promptTokens, completionTokens, totalCostUsd, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AgentRunResponse value) {

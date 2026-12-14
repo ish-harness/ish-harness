@@ -6,72 +6,31 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceResolveResponse(Optional<String> sqliteSynchronous, Optional<Long> sqliteBusyTimeoutMs, String handle, PersistenceResolveResponseWalMode walMode, Optional<String> dbPath, Boolean created, Boolean memory) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceResolveResponse with every member given, in declared order.
+   * @param sqliteSynchronous SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
+   * @param sqliteBusyTimeoutMs SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
+   * @param dbPath The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle.
+   * @param created false when handle named an existing store
+   * @param memory Whether the store is in memory (wal_mode Memory)
+   */
+  public PersistenceResolveResponse(Optional<String> sqliteSynchronous, Optional<Long> sqliteBusyTimeoutMs, String handle, PersistenceResolveResponseWalMode walMode, Optional<String> dbPath, Boolean created, Boolean memory) {
+    this.sqliteSynchronous = sqliteSynchronous;
+    this.sqliteBusyTimeoutMs = sqliteBusyTimeoutMs;
+    this.handle = handle;
+    this.walMode = walMode;
+    this.dbPath = dbPath;
+    this.created = created;
+    this.memory = memory;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sqliteSynchronous(sqliteSynchronous.orElse(null)).sqliteBusyTimeoutMs(sqliteBusyTimeoutMs.orElse(null)).handle(handle).walMode(walMode).dbPath(dbPath.orElse(null)).created(created).memory(memory);
-  }
-
-  /** Builds a PersistenceResolveResponse: every member unset until given. */
-  public static final class Builder {
-    private String sqliteSynchronous;
-    private Long sqliteBusyTimeoutMs;
-    private String handle;
-    private PersistenceResolveResponseWalMode walMode;
-    private String dbPath;
-    private Boolean created;
-    private Boolean memory;
-
-    private Builder() {}
-
-    /** SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store. */
-    public Builder sqliteSynchronous(String value) {
-      this.sqliteSynchronous = value;
-      return this;
-    }
-
-    /** SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store. */
-    public Builder sqliteBusyTimeoutMs(Long value) {
-      this.sqliteBusyTimeoutMs = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder walMode(PersistenceResolveResponseWalMode value) {
-      this.walMode = value;
-      return this;
-    }
-
-    /** The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle. */
-    public Builder dbPath(String value) {
-      this.dbPath = value;
-      return this;
-    }
-
-    /** false when handle named an existing store */
-    public Builder created(Boolean value) {
-      this.created = value;
-      return this;
-    }
-
-    /** Whether the store is in memory (wal_mode Memory) */
-    public Builder memory(Boolean value) {
-      this.memory = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceResolveResponse build() {
-      return new PersistenceResolveResponse(Optional.ofNullable(sqliteSynchronous), Optional.ofNullable(sqliteBusyTimeoutMs), handle, walMode, Optional.ofNullable(dbPath), created, memory);
-    }
+  /**
+   * A PersistenceResolveResponse with only its required members; every optional member is absent.
+   * @param created false when handle named an existing store
+   * @param memory Whether the store is in memory (wal_mode Memory)
+   */
+  public PersistenceResolveResponse(String handle, PersistenceResolveResponseWalMode walMode, Boolean created, Boolean memory) {
+    this(Optional.empty(), Optional.empty(), handle, walMode, Optional.empty(), created, memory);
   }
 
   static JsonNode encode(PersistenceResolveResponse value) {

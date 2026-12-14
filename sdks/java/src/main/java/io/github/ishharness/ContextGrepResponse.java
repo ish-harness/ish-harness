@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextGrepResponse(List<ContextGrepResponseMatchesItem> matches) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().matches(matches);
-  }
-
-  /** Builds a ContextGrepResponse: every member unset until given. */
-  public static final class Builder {
-    private List<ContextGrepResponseMatchesItem> matches;
-
-    private Builder() {}
-
-    public Builder matches(List<ContextGrepResponseMatchesItem> value) {
-      this.matches = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextGrepResponse build() {
-      return new ContextGrepResponse(matches);
-    }
+  /**
+   * A ContextGrepResponse with every member given, in declared order.
+   */
+  public ContextGrepResponse(List<ContextGrepResponseMatchesItem> matches) {
+    this.matches = matches;
   }
 
   static JsonNode encode(ContextGrepResponse value) {

@@ -61,8 +61,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextSetResponse set(ContextSetRequest request) {
-    ContextSetRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextSetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextSetRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextSetRequest());
+    ContextSetRequest prepared = new ContextSetRequest(Optional.ofNullable(handle.id()), given.key(), given.value(), given.author(), given.description(), given.timestamp(), given.expectedRev());
     ContextSetResponse response = client.call("context.set", Json.enc(prepared, ContextSetRequest::encode), ContextSetResponse::decode);
     return response;
   }
@@ -73,8 +73,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextGetResponse get(ContextGetRequest request) {
-    ContextGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextGetRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextGetRequest());
+    ContextGetRequest prepared = new ContextGetRequest(Optional.ofNullable(handle.id()), given.key());
     ContextGetResponse response = client.call("context.get", Json.enc(prepared, ContextGetRequest::encode), ContextGetResponse::decode);
     return response;
   }
@@ -85,8 +85,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextHasResponse has(ContextHasRequest request) {
-    ContextHasRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextHasRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextHasRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextHasRequest());
+    ContextHasRequest prepared = new ContextHasRequest(Optional.ofNullable(handle.id()), given.key());
     ContextHasResponse response = client.call("context.has", Json.enc(prepared, ContextHasRequest::encode), ContextHasResponse::decode);
     return response;
   }
@@ -97,8 +97,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextDeleteResponse delete(ContextDeleteRequest request) {
-    ContextDeleteRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDeleteRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextDeleteRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextDeleteRequest());
+    ContextDeleteRequest prepared = new ContextDeleteRequest(Optional.ofNullable(handle.id()), given.key(), given.expectedRev(), given.snapshot(), given.requireExisting());
     ContextDeleteResponse response = client.call("context.delete", Json.enc(prepared, ContextDeleteRequest::encode), ContextDeleteResponse::decode);
     return response;
   }
@@ -109,8 +109,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextListResponse list(ContextListRequest request) {
-    ContextListRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextListRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextListRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextListRequest());
+    ContextListRequest prepared = new ContextListRequest(Optional.ofNullable(handle.id()));
     ContextListResponse response = client.call("context.list", Json.enc(prepared, ContextListRequest::encode), ContextListResponse::decode);
     return response;
   }
@@ -121,8 +121,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextPromptResponse prompt(ContextPromptRequest request) {
-    ContextPromptRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextPromptRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextPromptRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextPromptRequest());
+    ContextPromptRequest prepared = new ContextPromptRequest(Optional.ofNullable(handle.id()), given.includeContext(), given.storageDir());
     ContextPromptResponse response = client.call("context.prompt", Json.enc(prepared, ContextPromptRequest::encode), ContextPromptResponse::decode);
     return response;
   }
@@ -133,8 +133,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextDocumentInspectResponse inspectDocument(ContextDocumentInspectRequest request) {
-    ContextDocumentInspectRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDocumentInspectRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextDocumentInspectRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextDocumentInspectRequest());
+    ContextDocumentInspectRequest prepared = new ContextDocumentInspectRequest(Optional.ofNullable(handle.id()), given.key());
     ContextDocumentInspectResponse response = client.call("context.document.inspect", Json.enc(prepared, ContextDocumentInspectRequest::encode), ContextDocumentInspectResponse::decode);
     return response;
   }
@@ -145,8 +145,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextDocumentSearchResponse searchDocument(ContextDocumentSearchRequest request) {
-    ContextDocumentSearchRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDocumentSearchRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextDocumentSearchRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextDocumentSearchRequest());
+    ContextDocumentSearchRequest prepared = new ContextDocumentSearchRequest(Optional.ofNullable(handle.id()), given.key(), given.query(), given.limit());
     ContextDocumentSearchResponse response = client.call("context.document.search", Json.enc(prepared, ContextDocumentSearchRequest::encode), ContextDocumentSearchResponse::decode);
     return response;
   }
@@ -157,8 +157,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextDocumentCompareResponse compareDocument(ContextDocumentCompareRequest request) {
-    ContextDocumentCompareRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDocumentCompareRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextDocumentCompareRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextDocumentCompareRequest());
+    ContextDocumentCompareRequest prepared = new ContextDocumentCompareRequest(Optional.ofNullable(handle.id()), given.key(), given.queries(), given.limitEach());
     ContextDocumentCompareResponse response = client.call("context.document.compare", Json.enc(prepared, ContextDocumentCompareRequest::encode), ContextDocumentCompareResponse::decode);
     return response;
   }
@@ -169,8 +169,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextDocumentReadResponse readDocument(ContextDocumentReadRequest request) {
-    ContextDocumentReadRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDocumentReadRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextDocumentReadRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextDocumentReadRequest());
+    ContextDocumentReadRequest prepared = new ContextDocumentReadRequest(Optional.ofNullable(handle.id()), given.key(), given.startLine(), given.endLine(), given.path(), given.full());
     ContextDocumentReadResponse response = client.call("context.document.read", Json.enc(prepared, ContextDocumentReadRequest::encode), ContextDocumentReadResponse::decode);
     return response;
   }
@@ -181,8 +181,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextDocumentStatsResponse documentStats(ContextDocumentStatsRequest request) {
-    ContextDocumentStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextDocumentStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextDocumentStatsRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextDocumentStatsRequest());
+    ContextDocumentStatsRequest prepared = new ContextDocumentStatsRequest(Optional.ofNullable(handle.id()), given.key());
     ContextDocumentStatsResponse response = client.call("context.document.stats", Json.enc(prepared, ContextDocumentStatsRequest::encode), ContextDocumentStatsResponse::decode);
     return response;
   }
@@ -193,8 +193,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextReadLinesResponse readLines(ContextReadLinesRequest request) {
-    ContextReadLinesRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextReadLinesRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextReadLinesRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextReadLinesRequest());
+    ContextReadLinesRequest prepared = new ContextReadLinesRequest(Optional.ofNullable(handle.id()), given.key(), given.startLine(), given.endLine());
     ContextReadLinesResponse response = client.call("context.read_lines", Json.enc(prepared, ContextReadLinesRequest::encode), ContextReadLinesResponse::decode);
     return response;
   }
@@ -205,8 +205,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextReadBytesResponse readBytes(ContextReadBytesRequest request) {
-    ContextReadBytesRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextReadBytesRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextReadBytesRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextReadBytesRequest());
+    ContextReadBytesRequest prepared = new ContextReadBytesRequest(Optional.ofNullable(handle.id()), given.key(), given.offset(), given.limit());
     ContextReadBytesResponse response = client.call("context.read_bytes", Json.enc(prepared, ContextReadBytesRequest::encode), ContextReadBytesResponse::decode);
     return response;
   }
@@ -217,8 +217,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextReadFormattedResponse readFormattedSlice(ContextReadFormattedRequest request) {
-    ContextReadFormattedRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextReadFormattedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextReadFormattedRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextReadFormattedRequest());
+    ContextReadFormattedRequest prepared = new ContextReadFormattedRequest(Optional.ofNullable(handle.id()), given.key(), given.startLine(), given.endLine());
     ContextReadFormattedResponse response = client.call("context.read_formatted", Json.enc(prepared, ContextReadFormattedRequest::encode), ContextReadFormattedResponse::decode);
     return response;
   }
@@ -229,8 +229,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextSearchFormattedResponse searchFormatted(ContextSearchFormattedRequest request) {
-    ContextSearchFormattedRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextSearchFormattedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextSearchFormattedRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextSearchFormattedRequest());
+    ContextSearchFormattedRequest prepared = new ContextSearchFormattedRequest(Optional.ofNullable(handle.id()), given.key(), given.query(), given.useRegex(), given.maxMatches());
     ContextSearchFormattedResponse response = client.call("context.search_formatted", Json.enc(prepared, ContextSearchFormattedRequest::encode), ContextSearchFormattedResponse::decode);
     return response;
   }
@@ -241,8 +241,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextListFormattedResponse listFormatted(ContextListFormattedRequest request) {
-    ContextListFormattedRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextListFormattedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextListFormattedRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextListFormattedRequest());
+    ContextListFormattedRequest prepared = new ContextListFormattedRequest(Optional.ofNullable(handle.id()));
     ContextListFormattedResponse response = client.call("context.list_formatted", Json.enc(prepared, ContextListFormattedRequest::encode), ContextListFormattedResponse::decode);
     return response;
   }
@@ -253,8 +253,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextGrepResponse grep(ContextGrepRequest request) {
-    ContextGrepRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextGrepRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextGrepRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextGrepRequest());
+    ContextGrepRequest prepared = new ContextGrepRequest(Optional.ofNullable(handle.id()), given.key(), given.pattern(), given.contextLines(), given.maxMatches());
     ContextGrepResponse response = client.call("context.grep", Json.enc(prepared, ContextGrepRequest::encode), ContextGrepResponse::decode);
     return response;
   }
@@ -265,8 +265,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextAppendResponse append(ContextAppendRequest request) {
-    ContextAppendRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextAppendRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextAppendRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextAppendRequest());
+    ContextAppendRequest prepared = new ContextAppendRequest(Optional.ofNullable(handle.id()), given.key(), given.content(), given.author(), given.expectedRev());
     ContextAppendResponse response = client.call("context.append", Json.enc(prepared, ContextAppendRequest::encode), ContextAppendResponse::decode);
     return response;
   }
@@ -277,8 +277,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextReplaceLinesResponse replaceLines(ContextReplaceLinesRequest request) {
-    ContextReplaceLinesRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextReplaceLinesRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextReplaceLinesRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextReplaceLinesRequest());
+    ContextReplaceLinesRequest prepared = new ContextReplaceLinesRequest(Optional.ofNullable(handle.id()), given.key(), given.startLine(), given.endLine(), given.replacement(), given.author(), given.expectedRev());
     ContextReplaceLinesResponse response = client.call("context.replace_lines", Json.enc(prepared, ContextReplaceLinesRequest::encode), ContextReplaceLinesResponse::decode);
     return response;
   }
@@ -289,8 +289,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextSectionsResponse listSections(ContextSectionsRequest request) {
-    ContextSectionsRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextSectionsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextSectionsRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextSectionsRequest());
+    ContextSectionsRequest prepared = new ContextSectionsRequest(Optional.ofNullable(handle.id()), given.key());
     ContextSectionsResponse response = client.call("context.sections", Json.enc(prepared, ContextSectionsRequest::encode), ContextSectionsResponse::decode);
     return response;
   }
@@ -301,8 +301,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextSectionResponse section(ContextSectionRequest request) {
-    ContextSectionRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextSectionRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextSectionRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextSectionRequest());
+    ContextSectionRequest prepared = new ContextSectionRequest(Optional.ofNullable(handle.id()), given.key(), given.heading(), given.maxDepth(), given.index());
     ContextSectionResponse response = client.call("context.section", Json.enc(prepared, ContextSectionRequest::encode), ContextSectionResponse::decode);
     return response;
   }
@@ -313,8 +313,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextProjectResponse project(ContextProjectRequest request) {
-    ContextProjectRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextProjectRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextProjectRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextProjectRequest());
+    ContextProjectRequest prepared = new ContextProjectRequest(Optional.ofNullable(handle.id()), given.key(), given.path());
     ContextProjectResponse response = client.call("context.project", Json.enc(prepared, ContextProjectRequest::encode), ContextProjectResponse::decode);
     return response;
   }
@@ -325,8 +325,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextPatchResponse patch(ContextPatchRequest request) {
-    ContextPatchRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextPatchRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextPatchRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextPatchRequest());
+    ContextPatchRequest prepared = new ContextPatchRequest(Optional.ofNullable(handle.id()), given.key(), given.path(), given.content(), given.author(), given.expectedRev());
     ContextPatchResponse response = client.call("context.patch", Json.enc(prepared, ContextPatchRequest::encode), ContextPatchResponse::decode);
     return response;
   }
@@ -337,8 +337,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextBlackboardActionResponse blackboardAction(ContextBlackboardActionRequest request) {
-    ContextBlackboardActionRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextBlackboardActionRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextBlackboardActionRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextBlackboardActionRequest());
+    ContextBlackboardActionRequest prepared = new ContextBlackboardActionRequest(Optional.ofNullable(handle.id()), given.agentName(), given.action(), given.extra());
     ContextBlackboardActionResponse response = client.call("context.blackboard.action", Json.enc(prepared, ContextBlackboardActionRequest::encode), ContextBlackboardActionResponse::decode);
     return response;
   }
@@ -349,8 +349,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextToolActionResponse toolAction(ContextToolActionRequest request) {
-    ContextToolActionRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextToolActionRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextToolActionRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextToolActionRequest());
+    ContextToolActionRequest prepared = new ContextToolActionRequest(Optional.ofNullable(handle.id()), given.tool(), given.agentName(), given.extra());
     ContextToolActionResponse response = client.call("context.tool_action", Json.enc(prepared, ContextToolActionRequest::encode), ContextToolActionResponse::decode);
     return response;
   }
@@ -361,8 +361,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public void clear(ContextClearRequest request) {
-    ContextClearRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextClearRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextClearRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextClearRequest());
+    ContextClearRequest prepared = new ContextClearRequest(Optional.ofNullable(handle.id()));
     client.call("context.clear", Json.enc(prepared, ContextClearRequest::encode), ContextClearResponse::decode);
   }
 
@@ -375,8 +375,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextAgentToolsResponse agentTools(ContextAgentToolsRequest request) {
-    ContextAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextAgentToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextAgentToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextAgentToolsRequest());
+    ContextAgentToolsRequest prepared = new ContextAgentToolsRequest(Optional.ofNullable(handle.id()), given.agentName(), given.defaultKey(), given.blackboardOnly(), given.storageDir(), given.specsOnlyWithArtifacts());
     ContextAgentToolsResponse response = client.call("context.agent_tools", Json.enc(prepared, ContextAgentToolsRequest::encode), ContextAgentToolsResponse::decode);
     return response;
   }
@@ -387,8 +387,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextCheckStoragePathResponse checkStoragePath(ContextCheckStoragePathRequest request) {
-    ContextCheckStoragePathRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextCheckStoragePathRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextCheckStoragePathRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextCheckStoragePathRequest());
+    ContextCheckStoragePathRequest prepared = new ContextCheckStoragePathRequest(Optional.ofNullable(handle.id()), given.storageDir(), given.filename());
     ContextCheckStoragePathResponse response = client.call("context.check_storage_path", Json.enc(prepared, ContextCheckStoragePathRequest::encode), ContextCheckStoragePathResponse::decode);
     return response;
   }
@@ -399,8 +399,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextFileReadResponse readFile(ContextFileReadRequest request) {
-    ContextFileReadRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextFileReadRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextFileReadRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextFileReadRequest());
+    ContextFileReadRequest prepared = new ContextFileReadRequest(Optional.ofNullable(handle.id()), given.storageDir(), given.filename());
     ContextFileReadResponse response = client.call("context.file.read", Json.enc(prepared, ContextFileReadRequest::encode), ContextFileReadResponse::decode);
     return response;
   }
@@ -411,8 +411,8 @@ public final class ContextStore implements AutoCloseable {
   }
 
   public ContextFileWriteResponse writeFile(ContextFileWriteRequest request) {
-    ContextFileWriteRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextFileWriteRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ContextFileWriteRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextFileWriteRequest());
+    ContextFileWriteRequest prepared = new ContextFileWriteRequest(Optional.ofNullable(handle.id()), given.storageDir(), given.filename(), given.content());
     ContextFileWriteResponse response = client.call("context.file.write", Json.enc(prepared, ContextFileWriteRequest::encode), ContextFileWriteResponse::decode);
     return response;
   }

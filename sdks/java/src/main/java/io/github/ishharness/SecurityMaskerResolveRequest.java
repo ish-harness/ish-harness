@@ -6,62 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityMaskerResolveRequest(Optional<String> handle, Optional<String> token, Optional<String> principal, Optional<String> targetTool, Optional<String> argumentPath, Optional<String> policyHandle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityMaskerResolveRequest with every member given, in declared order.
+   * @param policyHandle Optional data_policy handle; unknown handles are ignored
+   */
+  public SecurityMaskerResolveRequest(Optional<String> handle, Optional<String> token, Optional<String> principal, Optional<String> targetTool, Optional<String> argumentPath, Optional<String> policyHandle) {
+    this.handle = handle;
+    this.token = token;
+    this.principal = principal;
+    this.targetTool = targetTool;
+    this.argumentPath = argumentPath;
+    this.policyHandle = policyHandle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).token(token.orElse(null)).principal(principal.orElse(null)).targetTool(targetTool.orElse(null)).argumentPath(argumentPath.orElse(null)).policyHandle(policyHandle.orElse(null));
-  }
-
-  /** Builds a SecurityMaskerResolveRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String token;
-    private String principal;
-    private String targetTool;
-    private String argumentPath;
-    private String policyHandle;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder token(String value) {
-      this.token = value;
-      return this;
-    }
-
-    public Builder principal(String value) {
-      this.principal = value;
-      return this;
-    }
-
-    public Builder targetTool(String value) {
-      this.targetTool = value;
-      return this;
-    }
-
-    public Builder argumentPath(String value) {
-      this.argumentPath = value;
-      return this;
-    }
-
-    /** Optional data_policy handle; unknown handles are ignored */
-    public Builder policyHandle(String value) {
-      this.policyHandle = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerResolveRequest build() {
-      return new SecurityMaskerResolveRequest(Optional.ofNullable(handle), Optional.ofNullable(token), Optional.ofNullable(principal), Optional.ofNullable(targetTool), Optional.ofNullable(argumentPath), Optional.ofNullable(policyHandle));
-    }
+  /**
+   * A SecurityMaskerResolveRequest with no member set: every member is absent.
+   */
+  public SecurityMaskerResolveRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecurityMaskerResolveRequest value) {

@@ -6,45 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataObjectStoreRequest(Optional<String> handle, Optional<List<Long>> bytes, Optional<String> text) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataObjectStoreRequest with every member given, in declared order.
+   * @param bytes Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
+   * @param text UTF-8 text stored when bytes is absent (default empty).
+   */
+  public DataObjectStoreRequest(Optional<String> handle, Optional<List<Long>> bytes, Optional<String> text) {
+    this.handle = handle;
+    this.bytes = bytes;
+    this.text = text;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).bytes(bytes.orElse(null)).text(text.orElse(null));
-  }
-
-  /** Builds a DataObjectStoreRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private List<Long> bytes;
-    private String text;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Raw bytes (0-255). Takes precedence over text; non-array falls back to text. */
-    public Builder bytes(List<Long> value) {
-      this.bytes = value;
-      return this;
-    }
-
-    /** UTF-8 text stored when bytes is absent (default empty). */
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataObjectStoreRequest build() {
-      return new DataObjectStoreRequest(Optional.ofNullable(handle), Optional.ofNullable(bytes), Optional.ofNullable(text));
-    }
+  /**
+   * A DataObjectStoreRequest with no member set: every member is absent.
+   */
+  public DataObjectStoreRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataObjectStoreRequest value) {

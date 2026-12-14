@@ -6,62 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextPatchRequest(Optional<String> handle, Optional<String> key, Optional<String> path, Optional<JsonNode> content, Optional<String> author, Optional<Long> expectedRev) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextPatchRequest with every member given, in declared order.
+   * @param path JSON path into the entry value (dot/bracket notation)
+   */
+  public ContextPatchRequest(Optional<String> handle, Optional<String> key, Optional<String> path, Optional<JsonNode> content, Optional<String> author, Optional<Long> expectedRev) {
+    this.handle = handle;
+    this.key = key;
+    this.path = path;
+    this.content = content;
+    this.author = author;
+    this.expectedRev = expectedRev;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).path(path.orElse(null)).content(content.orElse(null)).author(author.orElse(null)).expectedRev(expectedRev.orElse(null));
-  }
-
-  /** Builds a ContextPatchRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private String path;
-    private JsonNode content;
-    private String author;
-    private Long expectedRev;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** JSON path into the entry value (dot/bracket notation) */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    public Builder content(JsonNode value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder author(String value) {
-      this.author = value;
-      return this;
-    }
-
-    public Builder expectedRev(Long value) {
-      this.expectedRev = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextPatchRequest build() {
-      return new ContextPatchRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(path), Optional.ofNullable(content), Optional.ofNullable(author), Optional.ofNullable(expectedRev));
-    }
+  /**
+   * A ContextPatchRequest with no member set: every member is absent.
+   */
+  public ContextPatchRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextPatchRequest value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelExportPayloadResponse(List<JsonNode> resourceSpans) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().resourceSpans(resourceSpans);
-  }
-
-  /** Builds a OtelExportPayloadResponse: every member unset until given. */
-  public static final class Builder {
-    private List<JsonNode> resourceSpans;
-
-    private Builder() {}
-
-    public Builder resourceSpans(List<JsonNode> value) {
-      this.resourceSpans = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelExportPayloadResponse build() {
-      return new OtelExportPayloadResponse(resourceSpans);
-    }
+  /**
+   * A OtelExportPayloadResponse with every member given, in declared order.
+   */
+  public OtelExportPayloadResponse(List<JsonNode> resourceSpans) {
+    this.resourceSpans = resourceSpans;
   }
 
   static JsonNode encode(OtelExportPayloadResponse value) {

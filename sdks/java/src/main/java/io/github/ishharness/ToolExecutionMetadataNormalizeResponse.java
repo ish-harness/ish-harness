@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolExecutionMetadataNormalizeResponse(Boolean readOnly, Boolean mutates, Optional<Boolean> parallelSafe) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolExecutionMetadataNormalizeResponse with every member given, in declared order.
+   * @param parallelSafe The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only).
+   */
+  public ToolExecutionMetadataNormalizeResponse(Boolean readOnly, Boolean mutates, Optional<Boolean> parallelSafe) {
+    this.readOnly = readOnly;
+    this.mutates = mutates;
+    this.parallelSafe = parallelSafe;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().readOnly(readOnly).mutates(mutates).parallelSafe(parallelSafe.orElse(null));
-  }
-
-  /** Builds a ToolExecutionMetadataNormalizeResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean readOnly;
-    private Boolean mutates;
-    private Boolean parallelSafe;
-
-    private Builder() {}
-
-    public Builder readOnly(Boolean value) {
-      this.readOnly = value;
-      return this;
-    }
-
-    public Builder mutates(Boolean value) {
-      this.mutates = value;
-      return this;
-    }
-
-    /** The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only). */
-    public Builder parallelSafe(Boolean value) {
-      this.parallelSafe = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolExecutionMetadataNormalizeResponse build() {
-      return new ToolExecutionMetadataNormalizeResponse(readOnly, mutates, Optional.ofNullable(parallelSafe));
-    }
+  /**
+   * A ToolExecutionMetadataNormalizeResponse with only its required members; every optional member is absent.
+   */
+  public ToolExecutionMetadataNormalizeResponse(Boolean readOnly, Boolean mutates) {
+    this(readOnly, mutates, Optional.empty());
   }
 
   static JsonNode encode(ToolExecutionMetadataNormalizeResponse value) {

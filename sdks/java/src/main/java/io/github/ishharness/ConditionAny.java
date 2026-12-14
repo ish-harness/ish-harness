@@ -8,31 +8,18 @@ import java.util.*;
 public record ConditionAny(Optional<List<Condition>> any) implements Condition {
   private static final Set<String> KNOWN = Set.of("any");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ConditionAny with every member given, in declared order.
+   */
+  public ConditionAny(Optional<List<Condition>> any) {
+    this.any = any;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().any(any.orElse(null));
-  }
-
-  /** Builds a ConditionAny: every member unset until given. */
-  public static final class Builder {
-    private List<Condition> any;
-
-    private Builder() {}
-
-    public Builder any(List<Condition> value) {
-      this.any = value;
-      return this;
-    }
-
-    /** The value. */
-    public ConditionAny build() {
-      return new ConditionAny(Optional.ofNullable(any));
-    }
+  /**
+   * A ConditionAny with no member set: every member is absent.
+   */
+  public ConditionAny() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ConditionAny value) {

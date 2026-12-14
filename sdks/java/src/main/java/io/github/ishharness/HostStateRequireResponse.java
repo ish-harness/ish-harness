@@ -7,25 +7,10 @@ import java.util.*;
 
 /** Never returned: the operation always fails with the coded error of the reported state. */
 public record HostStateRequireResponse() {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder();
-  }
-
-  /** Builds a HostStateRequireResponse: every member unset until given. */
-  public static final class Builder {
-
-    private Builder() {}
-
-    /** The value. */
-    public HostStateRequireResponse build() {
-      return new HostStateRequireResponse();
-    }
+  /**
+   * A HostStateRequireResponse with every member given, in declared order.
+   */
+  public HostStateRequireResponse() {
   }
 
   static JsonNode encode(HostStateRequireResponse value) {

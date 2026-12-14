@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceIntentUpdateResponse(Long sequence) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sequence(sequence);
-  }
-
-  /** Builds a PersistenceIntentUpdateResponse: every member unset until given. */
-  public static final class Builder {
-    private Long sequence;
-
-    private Builder() {}
-
-    public Builder sequence(Long value) {
-      this.sequence = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentUpdateResponse build() {
-      return new PersistenceIntentUpdateResponse(sequence);
-    }
+  /**
+   * A PersistenceIntentUpdateResponse with every member given, in declared order.
+   */
+  public PersistenceIntentUpdateResponse(Long sequence) {
+    this.sequence = sequence;
   }
 
   static JsonNode encode(PersistenceIntentUpdateResponse value) {

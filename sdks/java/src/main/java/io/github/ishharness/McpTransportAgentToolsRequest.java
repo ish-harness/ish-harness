@@ -7,32 +7,19 @@ import java.util.*;
 
 /** List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK. */
 public record McpTransportAgentToolsRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportAgentToolsRequest with every member given, in declared order.
+   * @param handle An MCP transport handle from mcp.transport.start_stdio or mcp.transport.start_http.
+   */
+  public McpTransportAgentToolsRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a McpTransportAgentToolsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** An MCP transport handle from mcp.transport.start_stdio or mcp.transport.start_http. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportAgentToolsRequest build() {
-      return new McpTransportAgentToolsRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A McpTransportAgentToolsRequest with no member set: every member is absent.
+   */
+  public McpTransportAgentToolsRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(McpTransportAgentToolsRequest value) {

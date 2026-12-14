@@ -55,8 +55,8 @@ public final class McpToolSet implements AutoCloseable {
 
   /** List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK. */
   public McpTransportAgentToolsResponse tools(McpTransportAgentToolsRequest request) {
-    McpTransportAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportAgentToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportAgentToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportAgentToolsRequest());
+    McpTransportAgentToolsRequest prepared = new McpTransportAgentToolsRequest(Optional.ofNullable(handle.id()));
     McpTransportAgentToolsResponse response = client.call("mcp.transport.agent_tools", Json.enc(prepared, McpTransportAgentToolsRequest::encode), McpTransportAgentToolsResponse::decode);
     return response;
   }

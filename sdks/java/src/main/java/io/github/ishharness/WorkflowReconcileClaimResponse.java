@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowReconcileClaimResponse(Boolean resolved, WorkflowReconcileClaimResponseResolution resolution, Optional<String> snapshotId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowReconcileClaimResponse with every member given, in declared order.
+   */
+  public WorkflowReconcileClaimResponse(Boolean resolved, WorkflowReconcileClaimResponseResolution resolution, Optional<String> snapshotId) {
+    this.resolved = resolved;
+    this.resolution = resolution;
+    this.snapshotId = snapshotId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().resolved(resolved).resolution(resolution).snapshotId(snapshotId.orElse(null));
-  }
-
-  /** Builds a WorkflowReconcileClaimResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean resolved;
-    private WorkflowReconcileClaimResponseResolution resolution;
-    private String snapshotId;
-
-    private Builder() {}
-
-    public Builder resolved(Boolean value) {
-      this.resolved = value;
-      return this;
-    }
-
-    public Builder resolution(WorkflowReconcileClaimResponseResolution value) {
-      this.resolution = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowReconcileClaimResponse build() {
-      return new WorkflowReconcileClaimResponse(resolved, resolution, Optional.ofNullable(snapshotId));
-    }
+  /**
+   * A WorkflowReconcileClaimResponse with only its required members; every optional member is absent.
+   */
+  public WorkflowReconcileClaimResponse(Boolean resolved, WorkflowReconcileClaimResponseResolution resolution) {
+    this(resolved, resolution, Optional.empty());
   }
 
   static JsonNode encode(WorkflowReconcileClaimResponse value) {

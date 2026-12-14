@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextDeleteResponse(Boolean deleted, Optional<Long> revision) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextDeleteResponse with every member given, in declared order.
+   */
+  public ContextDeleteResponse(Boolean deleted, Optional<Long> revision) {
+    this.deleted = deleted;
+    this.revision = revision;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().deleted(deleted).revision(revision.orElse(null));
-  }
-
-  /** Builds a ContextDeleteResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean deleted;
-    private Long revision;
-
-    private Builder() {}
-
-    public Builder deleted(Boolean value) {
-      this.deleted = value;
-      return this;
-    }
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextDeleteResponse build() {
-      return new ContextDeleteResponse(deleted, Optional.ofNullable(revision));
-    }
+  /**
+   * A ContextDeleteResponse with only its required members; every optional member is absent.
+   */
+  public ContextDeleteResponse(Boolean deleted) {
+    this(deleted, Optional.empty());
   }
 
   static JsonNode encode(ContextDeleteResponse value) {

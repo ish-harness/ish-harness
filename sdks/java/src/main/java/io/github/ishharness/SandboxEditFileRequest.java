@@ -6,51 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxEditFileRequest(Optional<String> handle, Optional<String> path, Optional<String> target, Optional<String> replacement) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxEditFileRequest with every member given, in declared order.
+   * @param handle Sandbox handle from sandbox.create
+   * @param target Text to replace
+   */
+  public SandboxEditFileRequest(Optional<String> handle, Optional<String> path, Optional<String> target, Optional<String> replacement) {
+    this.handle = handle;
+    this.path = path;
+    this.target = target;
+    this.replacement = replacement;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).path(path.orElse(null)).target(target.orElse(null)).replacement(replacement.orElse(null));
-  }
-
-  /** Builds a SandboxEditFileRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String path;
-    private String target;
-    private String replacement;
-
-    private Builder() {}
-
-    /** Sandbox handle from sandbox.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** Text to replace */
-    public Builder target(String value) {
-      this.target = value;
-      return this;
-    }
-
-    public Builder replacement(String value) {
-      this.replacement = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxEditFileRequest build() {
-      return new SandboxEditFileRequest(Optional.ofNullable(handle), Optional.ofNullable(path), Optional.ofNullable(target), Optional.ofNullable(replacement));
-    }
+  /**
+   * A SandboxEditFileRequest with no member set: every member is absent.
+   */
+  public SandboxEditFileRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxEditFileRequest value) {

@@ -9,50 +9,22 @@ import java.util.*;
 public record AcpCompleteTurnResponseError(Long code, String message, Optional<JsonNode> data, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("code", "message", "data");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AcpCompleteTurnResponseError with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AcpCompleteTurnResponseError(Long code, String message, Optional<JsonNode> data, Map<String, JsonNode> extra) {
+    this.code = code;
+    this.message = message;
+    this.data = data;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().code(code).message(message).data(data.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AcpCompleteTurnResponseError: every member unset until given. */
-  public static final class Builder {
-    private Long code;
-    private String message;
-    private JsonNode data;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder code(Long value) {
-      this.code = value;
-      return this;
-    }
-
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AcpCompleteTurnResponseError build() {
-      return new AcpCompleteTurnResponseError(code, message, Optional.ofNullable(data), extra);
-    }
+  /**
+   * A AcpCompleteTurnResponseError with only its required members; every optional member is absent.
+   */
+  public AcpCompleteTurnResponseError(Long code, String message) {
+    this(code, message, Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AcpCompleteTurnResponseError value) {

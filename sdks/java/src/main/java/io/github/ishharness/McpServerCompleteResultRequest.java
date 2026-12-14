@@ -6,100 +6,32 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerCompleteResultRequest(Optional<JsonNode> id, Optional<JsonNode> result, Optional<Boolean> modern, Optional<String> serverName, Optional<String> serverVersion, Optional<Boolean> cacheable, Optional<McpServerCompleteResultRequestKind> kind, Optional<String> resourceUri, Optional<String> promptDescription, Optional<McpServerCompleteResultRequestAction> action, Optional<Boolean> callbackError, Optional<String> callbackErrorMessage) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerCompleteResultRequest with every member given, in declared order.
+   * @param serverName Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+   * @param serverVersion Server version in the initialize result; omitted, null or empty selects the ISH core version.
+   * @param action Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response contract.
+   */
+  public McpServerCompleteResultRequest(Optional<JsonNode> id, Optional<JsonNode> result, Optional<Boolean> modern, Optional<String> serverName, Optional<String> serverVersion, Optional<Boolean> cacheable, Optional<McpServerCompleteResultRequestKind> kind, Optional<String> resourceUri, Optional<String> promptDescription, Optional<McpServerCompleteResultRequestAction> action, Optional<Boolean> callbackError, Optional<String> callbackErrorMessage) {
+    this.id = id;
+    this.result = result;
+    this.modern = modern;
+    this.serverName = serverName;
+    this.serverVersion = serverVersion;
+    this.cacheable = cacheable;
+    this.kind = kind;
+    this.resourceUri = resourceUri;
+    this.promptDescription = promptDescription;
+    this.action = action;
+    this.callbackError = callbackError;
+    this.callbackErrorMessage = callbackErrorMessage;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).result(result.orElse(null)).modern(modern.orElse(null)).serverName(serverName.orElse(null)).serverVersion(serverVersion.orElse(null)).cacheable(cacheable.orElse(null)).kind(kind.orElse(null)).resourceUri(resourceUri.orElse(null)).promptDescription(promptDescription.orElse(null)).action(action.orElse(null)).callbackError(callbackError.orElse(null)).callbackErrorMessage(callbackErrorMessage.orElse(null));
-  }
-
-  /** Builds a McpServerCompleteResultRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode id;
-    private JsonNode result;
-    private Boolean modern;
-    private String serverName;
-    private String serverVersion;
-    private Boolean cacheable;
-    private McpServerCompleteResultRequestKind kind;
-    private String resourceUri;
-    private String promptDescription;
-    private McpServerCompleteResultRequestAction action;
-    private Boolean callbackError;
-    private String callbackErrorMessage;
-
-    private Builder() {}
-
-    public Builder id(JsonNode value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder result(JsonNode value) {
-      this.result = value;
-      return this;
-    }
-
-    public Builder modern(Boolean value) {
-      this.modern = value;
-      return this;
-    }
-
-    /** Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'. */
-    public Builder serverName(String value) {
-      this.serverName = value;
-      return this;
-    }
-
-    /** Server version in the initialize result; omitted, null or empty selects the ISH core version. */
-    public Builder serverVersion(String value) {
-      this.serverVersion = value;
-      return this;
-    }
-
-    public Builder cacheable(Boolean value) {
-      this.cacheable = value;
-      return this;
-    }
-
-    public Builder kind(McpServerCompleteResultRequestKind value) {
-      this.kind = value;
-      return this;
-    }
-
-    public Builder resourceUri(String value) {
-      this.resourceUri = value;
-      return this;
-    }
-
-    public Builder promptDescription(String value) {
-      this.promptDescription = value;
-      return this;
-    }
-
-    /** Optional Rust dispatch plan. When present, Rust selects the callback result normalization and response contract. */
-    public Builder action(McpServerCompleteResultRequestAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder callbackError(Boolean value) {
-      this.callbackError = value;
-      return this;
-    }
-
-    public Builder callbackErrorMessage(String value) {
-      this.callbackErrorMessage = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerCompleteResultRequest build() {
-      return new McpServerCompleteResultRequest(Optional.ofNullable(id), Optional.ofNullable(result), Optional.ofNullable(modern), Optional.ofNullable(serverName), Optional.ofNullable(serverVersion), Optional.ofNullable(cacheable), Optional.ofNullable(kind), Optional.ofNullable(resourceUri), Optional.ofNullable(promptDescription), Optional.ofNullable(action), Optional.ofNullable(callbackError), Optional.ofNullable(callbackErrorMessage));
-    }
+  /**
+   * A McpServerCompleteResultRequest with no member set: every member is absent.
+   */
+  public McpServerCompleteResultRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpServerCompleteResultRequest value) {

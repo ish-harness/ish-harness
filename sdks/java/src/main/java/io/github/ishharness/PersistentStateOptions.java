@@ -7,37 +7,19 @@ import java.util.*;
 
 /** Where a persistent state object keeps its state: a Rust persistence handle and an optional namespace. */
 public record PersistentStateOptions(Optional<String> persistenceHandle, Optional<String> namespace) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistentStateOptions with every member given, in declared order.
+   */
+  public PersistentStateOptions(Optional<String> persistenceHandle, Optional<String> namespace) {
+    this.persistenceHandle = persistenceHandle;
+    this.namespace = namespace;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().persistenceHandle(persistenceHandle.orElse(null)).namespace(namespace.orElse(null));
-  }
-
-  /** Builds a PersistentStateOptions: every member unset until given. */
-  public static final class Builder {
-    private String persistenceHandle;
-    private String namespace;
-
-    private Builder() {}
-
-    public Builder persistenceHandle(String value) {
-      this.persistenceHandle = value;
-      return this;
-    }
-
-    public Builder namespace(String value) {
-      this.namespace = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistentStateOptions build() {
-      return new PersistentStateOptions(Optional.ofNullable(persistenceHandle), Optional.ofNullable(namespace));
-    }
+  /**
+   * A PersistentStateOptions with no member set: every member is absent.
+   */
+  public PersistentStateOptions() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistentStateOptions value) {

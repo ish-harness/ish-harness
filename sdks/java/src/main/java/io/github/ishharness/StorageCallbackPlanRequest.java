@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record StorageCallbackPlanRequest(Optional<JsonNode> request) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StorageCallbackPlanRequest with every member given, in declared order.
+   * @param request The request Rust sent the host storage callback (an object or its JSON text).
+   */
+  public StorageCallbackPlanRequest(Optional<JsonNode> request) {
+    this.request = request;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().request(request.orElse(null));
-  }
-
-  /** Builds a StorageCallbackPlanRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode request;
-
-    private Builder() {}
-
-    /** The request Rust sent the host storage callback (an object or its JSON text). */
-    public Builder request(JsonNode value) {
-      this.request = value;
-      return this;
-    }
-
-    /** The value. */
-    public StorageCallbackPlanRequest build() {
-      return new StorageCallbackPlanRequest(Optional.ofNullable(request));
-    }
+  /**
+   * A StorageCallbackPlanRequest with no member set: every member is absent.
+   */
+  public StorageCallbackPlanRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(StorageCallbackPlanRequest value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalActionsValidateResponse(Boolean valid) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().valid(valid);
-  }
-
-  /** Builds a ApprovalActionsValidateResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean valid;
-
-    private Builder() {}
-
-    public Builder valid(Boolean value) {
-      this.valid = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalActionsValidateResponse build() {
-      return new ApprovalActionsValidateResponse(valid);
-    }
+  /**
+   * A ApprovalActionsValidateResponse with every member given, in declared order.
+   */
+  public ApprovalActionsValidateResponse(Boolean valid) {
+    this.valid = valid;
   }
 
   static JsonNode encode(ApprovalActionsValidateResponse value) {

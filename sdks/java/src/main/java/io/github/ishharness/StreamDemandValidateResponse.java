@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record StreamDemandValidateResponse(Long demand) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().demand(demand);
-  }
-
-  /** Builds a StreamDemandValidateResponse: every member unset until given. */
-  public static final class Builder {
-    private Long demand;
-
-    private Builder() {}
-
-    public Builder demand(Long value) {
-      this.demand = value;
-      return this;
-    }
-
-    /** The value. */
-    public StreamDemandValidateResponse build() {
-      return new StreamDemandValidateResponse(demand);
-    }
+  /**
+   * A StreamDemandValidateResponse with every member given, in declared order.
+   */
+  public StreamDemandValidateResponse(Long demand) {
+    this.demand = demand;
   }
 
   static JsonNode encode(StreamDemandValidateResponse value) {

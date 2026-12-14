@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record Bm25SearchResponse(List<Bm25SearchResponseResultsItem> results) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().results(results);
-  }
-
-  /** Builds a Bm25SearchResponse: every member unset until given. */
-  public static final class Builder {
-    private List<Bm25SearchResponseResultsItem> results;
-
-    private Builder() {}
-
-    public Builder results(List<Bm25SearchResponseResultsItem> value) {
-      this.results = value;
-      return this;
-    }
-
-    /** The value. */
-    public Bm25SearchResponse build() {
-      return new Bm25SearchResponse(results);
-    }
+  /**
+   * A Bm25SearchResponse with every member given, in declared order.
+   */
+  public Bm25SearchResponse(List<Bm25SearchResponseResultsItem> results) {
+    this.results = results;
   }
 
   static JsonNode encode(Bm25SearchResponse value) {

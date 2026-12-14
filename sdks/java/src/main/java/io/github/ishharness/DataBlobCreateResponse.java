@@ -8,38 +8,20 @@ import java.util.*;
 public record DataBlobCreateResponse(Optional<String> handle, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobCreateResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public DataBlobCreateResponse(Optional<String> handle, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).extra(extra);
-  }
-
-  /** Builds a DataBlobCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobCreateResponse build() {
-      return new DataBlobCreateResponse(Optional.ofNullable(handle), extra);
-    }
+  /**
+   * A DataBlobCreateResponse with no member set: every member is absent.
+   */
+  public DataBlobCreateResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(DataBlobCreateResponse value) {

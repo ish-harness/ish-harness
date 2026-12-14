@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextAgentToolsResponse(List<Map<String, JsonNode>> tools) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tools(tools);
-  }
-
-  /** Builds a ContextAgentToolsResponse: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> tools;
-
-    private Builder() {}
-
-    public Builder tools(List<Map<String, JsonNode>> value) {
-      this.tools = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextAgentToolsResponse build() {
-      return new ContextAgentToolsResponse(tools);
-    }
+  /**
+   * A ContextAgentToolsResponse with every member given, in declared order.
+   */
+  public ContextAgentToolsResponse(List<Map<String, JsonNode>> tools) {
+    this.tools = tools;
   }
 
   static JsonNode encode(ContextAgentToolsResponse value) {

@@ -8,44 +8,21 @@ import java.util.*;
 public record DataBlobCreateRequest(Optional<String> directory, Optional<Long> cacheCapacityBytes, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("directory", "cache_capacity_bytes");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobCreateRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public DataBlobCreateRequest(Optional<String> directory, Optional<Long> cacheCapacityBytes, Map<String, JsonNode> extra) {
+    this.directory = directory;
+    this.cacheCapacityBytes = cacheCapacityBytes;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().directory(directory.orElse(null)).cacheCapacityBytes(cacheCapacityBytes.orElse(null)).extra(extra);
-  }
-
-  /** Builds a DataBlobCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String directory;
-    private Long cacheCapacityBytes;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder directory(String value) {
-      this.directory = value;
-      return this;
-    }
-
-    public Builder cacheCapacityBytes(Long value) {
-      this.cacheCapacityBytes = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobCreateRequest build() {
-      return new DataBlobCreateRequest(Optional.ofNullable(directory), Optional.ofNullable(cacheCapacityBytes), extra);
-    }
+  /**
+   * A DataBlobCreateRequest with no member set: every member is absent.
+   */
+  public DataBlobCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(DataBlobCreateRequest value) {

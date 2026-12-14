@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSideEffectFinishRequest(Optional<String> handle, Optional<String> intentId, Optional<String> resultJson, Optional<String> error) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSideEffectFinishRequest with every member given, in declared order.
+   */
+  public PersistenceSideEffectFinishRequest(Optional<String> handle, Optional<String> intentId, Optional<String> resultJson, Optional<String> error) {
+    this.handle = handle;
+    this.intentId = intentId;
+    this.resultJson = resultJson;
+    this.error = error;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).intentId(intentId.orElse(null)).resultJson(resultJson.orElse(null)).error(error.orElse(null));
-  }
-
-  /** Builds a PersistenceSideEffectFinishRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String intentId;
-    private String resultJson;
-    private String error;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder intentId(String value) {
-      this.intentId = value;
-      return this;
-    }
-
-    public Builder resultJson(String value) {
-      this.resultJson = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSideEffectFinishRequest build() {
-      return new PersistenceSideEffectFinishRequest(Optional.ofNullable(handle), Optional.ofNullable(intentId), Optional.ofNullable(resultJson), Optional.ofNullable(error));
-    }
+  /**
+   * A PersistenceSideEffectFinishRequest with no member set: every member is absent.
+   */
+  public PersistenceSideEffectFinishRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSideEffectFinishRequest value) {

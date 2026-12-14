@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceWorkflowListResponseWorkflowsItem(String workflowId, Long stepCount) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().workflowId(workflowId).stepCount(stepCount);
-  }
-
-  /** Builds a PersistenceWorkflowListResponseWorkflowsItem: every member unset until given. */
-  public static final class Builder {
-    private String workflowId;
-    private Long stepCount;
-
-    private Builder() {}
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder stepCount(Long value) {
-      this.stepCount = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceWorkflowListResponseWorkflowsItem build() {
-      return new PersistenceWorkflowListResponseWorkflowsItem(workflowId, stepCount);
-    }
+  /**
+   * A PersistenceWorkflowListResponseWorkflowsItem with every member given, in declared order.
+   */
+  public PersistenceWorkflowListResponseWorkflowsItem(String workflowId, Long stepCount) {
+    this.workflowId = workflowId;
+    this.stepCount = stepCount;
   }
 
   static JsonNode encode(PersistenceWorkflowListResponseWorkflowsItem value) {

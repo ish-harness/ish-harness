@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PlanUpdateRequest(Optional<String> handle, Optional<List<PlanUpdateRequestStepsItem>> steps) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PlanUpdateRequest with every member given, in declared order.
+   */
+  public PlanUpdateRequest(Optional<String> handle, Optional<List<PlanUpdateRequestStepsItem>> steps) {
+    this.handle = handle;
+    this.steps = steps;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).steps(steps.orElse(null));
-  }
-
-  /** Builds a PlanUpdateRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private List<PlanUpdateRequestStepsItem> steps;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder steps(List<PlanUpdateRequestStepsItem> value) {
-      this.steps = value;
-      return this;
-    }
-
-    /** The value. */
-    public PlanUpdateRequest build() {
-      return new PlanUpdateRequest(Optional.ofNullable(handle), Optional.ofNullable(steps));
-    }
+  /**
+   * A PlanUpdateRequest with no member set: every member is absent.
+   */
+  public PlanUpdateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PlanUpdateRequest value) {

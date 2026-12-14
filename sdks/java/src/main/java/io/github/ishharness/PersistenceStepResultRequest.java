@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceStepResultRequest(Optional<String> handle, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceStepResultRequest with every member given, in declared order.
+   */
+  public PersistenceStepResultRequest(Optional<String> handle, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey) {
+    this.handle = handle;
+    this.workflowId = workflowId;
+    this.stepName = stepName;
+    this.stepKey = stepKey;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).workflowId(workflowId.orElse(null)).stepName(stepName.orElse(null)).stepKey(stepKey.orElse(null));
-  }
-
-  /** Builds a PersistenceStepResultRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String workflowId;
-    private String stepName;
-    private String stepKey;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceStepResultRequest build() {
-      return new PersistenceStepResultRequest(Optional.ofNullable(handle), Optional.ofNullable(workflowId), Optional.ofNullable(stepName), Optional.ofNullable(stepKey));
-    }
+  /**
+   * A PersistenceStepResultRequest with no member set: every member is absent.
+   */
+  public PersistenceStepResultRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceStepResultRequest value) {

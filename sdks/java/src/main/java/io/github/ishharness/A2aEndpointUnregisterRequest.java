@@ -8,44 +8,21 @@ import java.util.*;
 public record A2aEndpointUnregisterRequest(Optional<String> handle, Optional<String> name, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "name");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aEndpointUnregisterRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public A2aEndpointUnregisterRequest(Optional<String> handle, Optional<String> name, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.name = name;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null)).extra(extra);
-  }
-
-  /** Builds a A2aEndpointUnregisterRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aEndpointUnregisterRequest build() {
-      return new A2aEndpointUnregisterRequest(Optional.ofNullable(handle), Optional.ofNullable(name), extra);
-    }
+  /**
+   * A A2aEndpointUnregisterRequest with no member set: every member is absent.
+   */
+  public A2aEndpointUnregisterRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(A2aEndpointUnregisterRequest value) {

@@ -8,50 +8,22 @@ import java.util.*;
 public record ContextBlackboardActionRequest(Optional<String> handle, Optional<String> agentName, Optional<ContextBlackboardActionRequestAction> action, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "agent_name", "action");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextBlackboardActionRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ContextBlackboardActionRequest(Optional<String> handle, Optional<String> agentName, Optional<ContextBlackboardActionRequestAction> action, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.agentName = agentName;
+    this.action = action;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).agentName(agentName.orElse(null)).action(action.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ContextBlackboardActionRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String agentName;
-    private ContextBlackboardActionRequestAction action;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    public Builder action(ContextBlackboardActionRequestAction value) {
-      this.action = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextBlackboardActionRequest build() {
-      return new ContextBlackboardActionRequest(Optional.ofNullable(handle), Optional.ofNullable(agentName), Optional.ofNullable(action), extra);
-    }
+  /**
+   * A ContextBlackboardActionRequest with no member set: every member is absent.
+   */
+  public ContextBlackboardActionRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ContextBlackboardActionRequest value) {

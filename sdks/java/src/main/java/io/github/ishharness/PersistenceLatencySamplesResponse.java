@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceLatencySamplesResponse(List<Double> samples) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().samples(samples);
-  }
-
-  /** Builds a PersistenceLatencySamplesResponse: every member unset until given. */
-  public static final class Builder {
-    private List<Double> samples;
-
-    private Builder() {}
-
-    public Builder samples(List<Double> value) {
-      this.samples = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceLatencySamplesResponse build() {
-      return new PersistenceLatencySamplesResponse(samples);
-    }
+  /**
+   * A PersistenceLatencySamplesResponse with every member given, in declared order.
+   */
+  public PersistenceLatencySamplesResponse(List<Double> samples) {
+    this.samples = samples;
   }
 
   static JsonNode encode(PersistenceLatencySamplesResponse value) {

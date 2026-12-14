@@ -54,8 +54,8 @@ public final class DocumentIndex implements AutoCloseable {
   }
 
   public DocumentIndexInspectResponse inspect(DocumentIndexInspectRequest request) {
-    DocumentIndexInspectRequest prepared = Optional.ofNullable(request).orElseGet(() -> DocumentIndexInspectRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DocumentIndexInspectRequest given = Optional.ofNullable(request).orElseGet(() -> new DocumentIndexInspectRequest());
+    DocumentIndexInspectRequest prepared = new DocumentIndexInspectRequest(Optional.ofNullable(handle.id()));
     DocumentIndexInspectResponse response = client.call("document_index.inspect", Json.enc(prepared, DocumentIndexInspectRequest::encode), DocumentIndexInspectResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class DocumentIndex implements AutoCloseable {
   }
 
   public DocumentIndexSearchResponse search(DocumentIndexSearchRequest request) {
-    DocumentIndexSearchRequest prepared = Optional.ofNullable(request).orElseGet(() -> DocumentIndexSearchRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DocumentIndexSearchRequest given = Optional.ofNullable(request).orElseGet(() -> new DocumentIndexSearchRequest());
+    DocumentIndexSearchRequest prepared = new DocumentIndexSearchRequest(Optional.ofNullable(handle.id()), given.query(), given.limit());
     DocumentIndexSearchResponse response = client.call("document_index.search", Json.enc(prepared, DocumentIndexSearchRequest::encode), DocumentIndexSearchResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class DocumentIndex implements AutoCloseable {
   }
 
   public DocumentIndexCompareResponse compare(DocumentIndexCompareRequest request) {
-    DocumentIndexCompareRequest prepared = Optional.ofNullable(request).orElseGet(() -> DocumentIndexCompareRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DocumentIndexCompareRequest given = Optional.ofNullable(request).orElseGet(() -> new DocumentIndexCompareRequest());
+    DocumentIndexCompareRequest prepared = new DocumentIndexCompareRequest(Optional.ofNullable(handle.id()), given.queries(), given.limitEach());
     DocumentIndexCompareResponse response = client.call("document_index.compare", Json.enc(prepared, DocumentIndexCompareRequest::encode), DocumentIndexCompareResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class DocumentIndex implements AutoCloseable {
   }
 
   public DocumentIndexReadResponse read(DocumentIndexReadRequest request) {
-    DocumentIndexReadRequest prepared = Optional.ofNullable(request).orElseGet(() -> DocumentIndexReadRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DocumentIndexReadRequest given = Optional.ofNullable(request).orElseGet(() -> new DocumentIndexReadRequest());
+    DocumentIndexReadRequest prepared = new DocumentIndexReadRequest(Optional.ofNullable(handle.id()), given.startLine(), given.endLine(), given.path(), given.full());
     DocumentIndexReadResponse response = client.call("document_index.read", Json.enc(prepared, DocumentIndexReadRequest::encode), DocumentIndexReadResponse::decode);
     return response;
   }
@@ -102,8 +102,8 @@ public final class DocumentIndex implements AutoCloseable {
   }
 
   public DocumentIndexStatsResponse stats(DocumentIndexStatsRequest request) {
-    DocumentIndexStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> DocumentIndexStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DocumentIndexStatsRequest given = Optional.ofNullable(request).orElseGet(() -> new DocumentIndexStatsRequest());
+    DocumentIndexStatsRequest prepared = new DocumentIndexStatsRequest(Optional.ofNullable(handle.id()));
     DocumentIndexStatsResponse response = client.call("document_index.stats", Json.enc(prepared, DocumentIndexStatsRequest::encode), DocumentIndexStatsResponse::decode);
     return response;
   }

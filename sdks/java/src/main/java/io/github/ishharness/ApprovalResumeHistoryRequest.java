@@ -8,56 +8,23 @@ import java.util.*;
 public record ApprovalResumeHistoryRequest(Optional<List<JsonNode>> history, Optional<String> warning, Optional<List<ApprovalResumeHistoryRequestActionsItem>> actions, Optional<List<ApprovalResumeHistoryRequestActionResultsItem>> actionResults, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("history", "warning", "actions", "action_results");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeHistoryRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ApprovalResumeHistoryRequest(Optional<List<JsonNode>> history, Optional<String> warning, Optional<List<ApprovalResumeHistoryRequestActionsItem>> actions, Optional<List<ApprovalResumeHistoryRequestActionResultsItem>> actionResults, Map<String, JsonNode> extra) {
+    this.history = history;
+    this.warning = warning;
+    this.actions = actions;
+    this.actionResults = actionResults;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().history(history.orElse(null)).warning(warning.orElse(null)).actions(actions.orElse(null)).actionResults(actionResults.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ApprovalResumeHistoryRequest: every member unset until given. */
-  public static final class Builder {
-    private List<JsonNode> history;
-    private String warning;
-    private List<ApprovalResumeHistoryRequestActionsItem> actions;
-    private List<ApprovalResumeHistoryRequestActionResultsItem> actionResults;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder history(List<JsonNode> value) {
-      this.history = value;
-      return this;
-    }
-
-    public Builder warning(String value) {
-      this.warning = value;
-      return this;
-    }
-
-    public Builder actions(List<ApprovalResumeHistoryRequestActionsItem> value) {
-      this.actions = value;
-      return this;
-    }
-
-    public Builder actionResults(List<ApprovalResumeHistoryRequestActionResultsItem> value) {
-      this.actionResults = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeHistoryRequest build() {
-      return new ApprovalResumeHistoryRequest(Optional.ofNullable(history), Optional.ofNullable(warning), Optional.ofNullable(actions), Optional.ofNullable(actionResults), extra);
-    }
+  /**
+   * A ApprovalResumeHistoryRequest with no member set: every member is absent.
+   */
+  public ApprovalResumeHistoryRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ApprovalResumeHistoryRequest value) {

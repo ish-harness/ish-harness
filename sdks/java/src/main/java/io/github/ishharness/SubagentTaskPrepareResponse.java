@@ -7,61 +7,23 @@ import java.util.*;
 
 /** With request executor facts also run (execute|agent), pass_context (an execute handler that accepts context and a non-empty context) and inherited_source_data (the source data a nested agent inherits; empty for a handler). */
 public record SubagentTaskPrepareResponse(String prompt, Map<String, String> sourceData, Optional<List<String>> contextKeys, Optional<SubagentTaskPrepareResponseRun> run, Optional<Boolean> passContext, Optional<Map<String, String>> inheritedSourceData) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskPrepareResponse with every member given, in declared order.
+   */
+  public SubagentTaskPrepareResponse(String prompt, Map<String, String> sourceData, Optional<List<String>> contextKeys, Optional<SubagentTaskPrepareResponseRun> run, Optional<Boolean> passContext, Optional<Map<String, String>> inheritedSourceData) {
+    this.prompt = prompt;
+    this.sourceData = sourceData;
+    this.contextKeys = contextKeys;
+    this.run = run;
+    this.passContext = passContext;
+    this.inheritedSourceData = inheritedSourceData;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().prompt(prompt).sourceData(sourceData).contextKeys(contextKeys.orElse(null)).run(run.orElse(null)).passContext(passContext.orElse(null)).inheritedSourceData(inheritedSourceData.orElse(null));
-  }
-
-  /** Builds a SubagentTaskPrepareResponse: every member unset until given. */
-  public static final class Builder {
-    private String prompt;
-    private Map<String, String> sourceData;
-    private List<String> contextKeys;
-    private SubagentTaskPrepareResponseRun run;
-    private Boolean passContext;
-    private Map<String, String> inheritedSourceData;
-
-    private Builder() {}
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    public Builder sourceData(Map<String, String> value) {
-      this.sourceData = value;
-      return this;
-    }
-
-    public Builder contextKeys(List<String> value) {
-      this.contextKeys = value;
-      return this;
-    }
-
-    public Builder run(SubagentTaskPrepareResponseRun value) {
-      this.run = value;
-      return this;
-    }
-
-    public Builder passContext(Boolean value) {
-      this.passContext = value;
-      return this;
-    }
-
-    public Builder inheritedSourceData(Map<String, String> value) {
-      this.inheritedSourceData = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskPrepareResponse build() {
-      return new SubagentTaskPrepareResponse(prompt, sourceData, Optional.ofNullable(contextKeys), Optional.ofNullable(run), Optional.ofNullable(passContext), Optional.ofNullable(inheritedSourceData));
-    }
+  /**
+   * A SubagentTaskPrepareResponse with only its required members; every optional member is absent.
+   */
+  public SubagentTaskPrepareResponse(String prompt, Map<String, String> sourceData) {
+    this(prompt, sourceData, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SubagentTaskPrepareResponse value) {

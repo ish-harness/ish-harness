@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentStreamOpenResponse(String stream) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stream(stream);
-  }
-
-  /** Builds a AgentStreamOpenResponse: every member unset until given. */
-  public static final class Builder {
-    private String stream;
-
-    private Builder() {}
-
-    /** The agent stream handle. */
-    public Builder stream(String value) {
-      this.stream = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamOpenResponse build() {
-      return new AgentStreamOpenResponse(stream);
-    }
+  /**
+   * A AgentStreamOpenResponse with every member given, in declared order.
+   * @param stream The agent stream handle.
+   */
+  public AgentStreamOpenResponse(String stream) {
+    this.stream = stream;
   }
 
   static JsonNode encode(AgentStreamOpenResponse value) {

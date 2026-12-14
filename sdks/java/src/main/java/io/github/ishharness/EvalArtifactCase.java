@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalArtifactCase(Optional<String> id, Optional<String> input, Optional<Map<String, JsonNode>> observed, Optional<Map<String, JsonNode>> expected, Optional<List<String>> tags) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalArtifactCase with every member given, in declared order.
+   */
+  public EvalArtifactCase(Optional<String> id, Optional<String> input, Optional<Map<String, JsonNode>> observed, Optional<Map<String, JsonNode>> expected, Optional<List<String>> tags) {
+    this.id = id;
+    this.input = input;
+    this.observed = observed;
+    this.expected = expected;
+    this.tags = tags;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).input(input.orElse(null)).observed(observed.orElse(null)).expected(expected.orElse(null)).tags(tags.orElse(null));
-  }
-
-  /** Builds a EvalArtifactCase: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private String input;
-    private Map<String, JsonNode> observed;
-    private Map<String, JsonNode> expected;
-    private List<String> tags;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder input(String value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder observed(Map<String, JsonNode> value) {
-      this.observed = value;
-      return this;
-    }
-
-    public Builder expected(Map<String, JsonNode> value) {
-      this.expected = value;
-      return this;
-    }
-
-    public Builder tags(List<String> value) {
-      this.tags = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalArtifactCase build() {
-      return new EvalArtifactCase(Optional.ofNullable(id), Optional.ofNullable(input), Optional.ofNullable(observed), Optional.ofNullable(expected), Optional.ofNullable(tags));
-    }
+  /**
+   * A EvalArtifactCase with no member set: every member is absent.
+   */
+  public EvalArtifactCase() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalArtifactCase value) {

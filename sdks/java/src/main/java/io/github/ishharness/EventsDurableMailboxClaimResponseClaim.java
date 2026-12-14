@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsDurableMailboxClaimResponseClaim(EventsDurableMailboxClaimResponseClaimMessage message, String leaseToken, Double leaseUntil) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().message(message).leaseToken(leaseToken).leaseUntil(leaseUntil);
-  }
-
-  /** Builds a EventsDurableMailboxClaimResponseClaim: every member unset until given. */
-  public static final class Builder {
-    private EventsDurableMailboxClaimResponseClaimMessage message;
-    private String leaseToken;
-    private Double leaseUntil;
-
-    private Builder() {}
-
-    public Builder message(EventsDurableMailboxClaimResponseClaimMessage value) {
-      this.message = value;
-      return this;
-    }
-
-    public Builder leaseToken(String value) {
-      this.leaseToken = value;
-      return this;
-    }
-
-    public Builder leaseUntil(Double value) {
-      this.leaseUntil = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxClaimResponseClaim build() {
-      return new EventsDurableMailboxClaimResponseClaim(message, leaseToken, leaseUntil);
-    }
+  /**
+   * A EventsDurableMailboxClaimResponseClaim with every member given, in declared order.
+   */
+  public EventsDurableMailboxClaimResponseClaim(EventsDurableMailboxClaimResponseClaimMessage message, String leaseToken, Double leaseUntil) {
+    this.message = message;
+    this.leaseToken = leaseToken;
+    this.leaseUntil = leaseUntil;
   }
 
   static JsonNode encode(EventsDurableMailboxClaimResponseClaim value) {

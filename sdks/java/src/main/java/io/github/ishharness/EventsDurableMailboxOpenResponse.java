@@ -8,52 +8,25 @@ import java.util.*;
 public record EventsDurableMailboxOpenResponse(Optional<String> sqliteSynchronous, String handle, EventsDurableMailboxOpenResponseQuota quota, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("sqlite_synchronous", "handle", "quota");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsDurableMailboxOpenResponse with every member given, in declared order.
+   * @param sqliteSynchronous SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store.
+   * @param quota The flow-control limits in effect, defaults included.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EventsDurableMailboxOpenResponse(Optional<String> sqliteSynchronous, String handle, EventsDurableMailboxOpenResponseQuota quota, Map<String, JsonNode> extra) {
+    this.sqliteSynchronous = sqliteSynchronous;
+    this.handle = handle;
+    this.quota = quota;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sqliteSynchronous(sqliteSynchronous.orElse(null)).handle(handle).quota(quota).extra(extra);
-  }
-
-  /** Builds a EventsDurableMailboxOpenResponse: every member unset until given. */
-  public static final class Builder {
-    private String sqliteSynchronous;
-    private String handle;
-    private EventsDurableMailboxOpenResponseQuota quota;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store. */
-    public Builder sqliteSynchronous(String value) {
-      this.sqliteSynchronous = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The flow-control limits in effect, defaults included. */
-    public Builder quota(EventsDurableMailboxOpenResponseQuota value) {
-      this.quota = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxOpenResponse build() {
-      return new EventsDurableMailboxOpenResponse(Optional.ofNullable(sqliteSynchronous), handle, quota, extra);
-    }
+  /**
+   * A EventsDurableMailboxOpenResponse with only its required members; every optional member is absent.
+   * @param quota The flow-control limits in effect, defaults included.
+   */
+  public EventsDurableMailboxOpenResponse(String handle, EventsDurableMailboxOpenResponseQuota quota) {
+    this(Optional.empty(), handle, quota, Map.of());
   }
 
   static JsonNode encode(EventsDurableMailboxOpenResponse value) {

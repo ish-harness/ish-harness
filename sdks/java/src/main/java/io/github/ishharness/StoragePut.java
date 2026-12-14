@@ -9,50 +9,22 @@ import java.util.*;
 public record StoragePut(Optional<String> op, Optional<String> collection, Optional<String> key, Optional<Map<String, JsonNode>> record) implements StorageRequest {
   private static final Set<String> KNOWN = Set.of("op", "collection", "key", "record");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StoragePut with every member given, in declared order.
+   * @param record Flat JSON record. Rust-owned records carry an integer revision used by put_if.
+   */
+  public StoragePut(Optional<String> op, Optional<String> collection, Optional<String> key, Optional<Map<String, JsonNode>> record) {
+    this.op = op;
+    this.collection = collection;
+    this.key = key;
+    this.record = record;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op.orElse(null)).collection(collection.orElse(null)).key(key.orElse(null)).record(record.orElse(null));
-  }
-
-  /** Builds a StoragePut: every member unset until given. */
-  public static final class Builder {
-    private String op;
-    private String collection;
-    private String key;
-    private Map<String, JsonNode> record;
-
-    private Builder() {}
-
-    public Builder op(String value) {
-      this.op = value;
-      return this;
-    }
-
-    public Builder collection(String value) {
-      this.collection = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** Flat JSON record. Rust-owned records carry an integer revision used by put_if. */
-    public Builder record(Map<String, JsonNode> value) {
-      this.record = value;
-      return this;
-    }
-
-    /** The value. */
-    public StoragePut build() {
-      return new StoragePut(Optional.ofNullable(op), Optional.ofNullable(collection), Optional.ofNullable(key), Optional.ofNullable(record));
-    }
+  /**
+   * A StoragePut with no member set: every member is absent.
+   */
+  public StoragePut() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(StoragePut value) {

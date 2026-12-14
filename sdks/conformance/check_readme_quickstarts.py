@@ -670,7 +670,7 @@ def main(argv: list[str] | None = None) -> int:
     require(snippets["TypeScript"], ('import { Client }', "instructions:", "await client.agentRunAsync("), "TypeScript")
     require(snippets["Go"], ("ish.OpenClient(", "client.AgentRun(context.Background(), ish.AgentRunRequest{", "SystemPrompt:", "UserPrompt:"), "Go")
     require(snippets["C#"], ("Client.Open(new ClientOptions())", "client.AgentRun(new AgentRunRequest", "SystemPrompt ="), "C#")
-    require(snippets["Java"], ("Client.open(ClientOptions.builder().build())", "ish.agentRun(request, AgentHandlers.builder().build(), null)", "io.github.ishharness.AgentHandlers"), "Java")
+    require(snippets["Java"], ("Client.open(new ClientOptions())", "ish.agentRun(request, new AgentHandlers(), null)", "io.github.ishharness.AgentHandlers"), "Java")
     compile_rust_quickstart(snippets["Rust"])
     compile(snippets["Python"], "README Python quickstart", "exec")
     compile_typescript_quickstart(snippets["TypeScript"])

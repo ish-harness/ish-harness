@@ -6,93 +6,30 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelExporterCreateRequest(Optional<String> serviceName, Optional<String> endpoint, Optional<Map<String, String>> headers, Optional<String> traceExportData, Optional<Boolean> exportToMemory, Optional<Boolean> disabled, Optional<String> preset, Optional<String> apiKey, Optional<String> secretKey, Optional<Boolean> genai, Optional<Double> exportTimeoutMs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelExporterCreateRequest with every member given, in declared order.
+   * @param serviceName Defaults to ish-agent.
+   * @param exportTimeoutMs Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at 300000 ms.
+   */
+  public OtelExporterCreateRequest(Optional<String> serviceName, Optional<String> endpoint, Optional<Map<String, String>> headers, Optional<String> traceExportData, Optional<Boolean> exportToMemory, Optional<Boolean> disabled, Optional<String> preset, Optional<String> apiKey, Optional<String> secretKey, Optional<Boolean> genai, Optional<Double> exportTimeoutMs) {
+    this.serviceName = serviceName;
+    this.endpoint = endpoint;
+    this.headers = headers;
+    this.traceExportData = traceExportData;
+    this.exportToMemory = exportToMemory;
+    this.disabled = disabled;
+    this.preset = preset;
+    this.apiKey = apiKey;
+    this.secretKey = secretKey;
+    this.genai = genai;
+    this.exportTimeoutMs = exportTimeoutMs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().serviceName(serviceName.orElse(null)).endpoint(endpoint.orElse(null)).headers(headers.orElse(null)).traceExportData(traceExportData.orElse(null)).exportToMemory(exportToMemory.orElse(null)).disabled(disabled.orElse(null)).preset(preset.orElse(null)).apiKey(apiKey.orElse(null)).secretKey(secretKey.orElse(null)).genai(genai.orElse(null)).exportTimeoutMs(exportTimeoutMs.orElse(null));
-  }
-
-  /** Builds a OtelExporterCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String serviceName;
-    private String endpoint;
-    private Map<String, String> headers;
-    private String traceExportData;
-    private Boolean exportToMemory;
-    private Boolean disabled;
-    private String preset;
-    private String apiKey;
-    private String secretKey;
-    private Boolean genai;
-    private Double exportTimeoutMs;
-
-    private Builder() {}
-
-    /** Defaults to ish-agent. */
-    public Builder serviceName(String value) {
-      this.serviceName = value;
-      return this;
-    }
-
-    public Builder endpoint(String value) {
-      this.endpoint = value;
-      return this;
-    }
-
-    public Builder headers(Map<String, String> value) {
-      this.headers = value;
-      return this;
-    }
-
-    public Builder traceExportData(String value) {
-      this.traceExportData = value;
-      return this;
-    }
-
-    public Builder exportToMemory(Boolean value) {
-      this.exportToMemory = value;
-      return this;
-    }
-
-    public Builder disabled(Boolean value) {
-      this.disabled = value;
-      return this;
-    }
-
-    public Builder preset(String value) {
-      this.preset = value;
-      return this;
-    }
-
-    public Builder apiKey(String value) {
-      this.apiKey = value;
-      return this;
-    }
-
-    public Builder secretKey(String value) {
-      this.secretKey = value;
-      return this;
-    }
-
-    public Builder genai(Boolean value) {
-      this.genai = value;
-      return this;
-    }
-
-    /** Export timeout in milliseconds (the one unit every SDK sends). Omitted: Rust's default, 5000 ms; capped at 300000 ms. */
-    public Builder exportTimeoutMs(Double value) {
-      this.exportTimeoutMs = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelExporterCreateRequest build() {
-      return new OtelExporterCreateRequest(Optional.ofNullable(serviceName), Optional.ofNullable(endpoint), Optional.ofNullable(headers), Optional.ofNullable(traceExportData), Optional.ofNullable(exportToMemory), Optional.ofNullable(disabled), Optional.ofNullable(preset), Optional.ofNullable(apiKey), Optional.ofNullable(secretKey), Optional.ofNullable(genai), Optional.ofNullable(exportTimeoutMs));
-    }
+  /**
+   * A OtelExporterCreateRequest with no member set: every member is absent.
+   */
+  public OtelExporterCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(OtelExporterCreateRequest value) {

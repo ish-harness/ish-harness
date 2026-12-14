@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextGetResponse(Optional<ContextEntry> entry) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextGetResponse with every member given, in declared order.
+   */
+  public ContextGetResponse(Optional<ContextEntry> entry) {
+    this.entry = entry;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().entry(entry.orElse(null));
-  }
-
-  /** Builds a ContextGetResponse: every member unset until given. */
-  public static final class Builder {
-    private ContextEntry entry;
-
-    private Builder() {}
-
-    public Builder entry(ContextEntry value) {
-      this.entry = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextGetResponse build() {
-      return new ContextGetResponse(Optional.ofNullable(entry));
-    }
+  /**
+   * A ContextGetResponse with no member set: every member is absent.
+   */
+  public ContextGetResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ContextGetResponse value) {

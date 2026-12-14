@@ -7,85 +7,27 @@ import java.util.*;
 
 /** The options of one durable Rust-operation workflow step (workflow.run_step). */
 public record DurableStepOptions(Optional<String> stepName, Optional<String> operation, Optional<JsonNode> input, Optional<Long> position, Optional<String> stepKey, Optional<Map<String, JsonNode>> basePayload, Optional<Boolean> requiresApproval, Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DurableStepOptions with every member given, in declared order.
+   */
+  public DurableStepOptions(Optional<String> stepName, Optional<String> operation, Optional<JsonNode> input, Optional<Long> position, Optional<String> stepKey, Optional<Map<String, JsonNode>> basePayload, Optional<Boolean> requiresApproval, Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor) {
+    this.stepName = stepName;
+    this.operation = operation;
+    this.input = input;
+    this.position = position;
+    this.stepKey = stepKey;
+    this.basePayload = basePayload;
+    this.requiresApproval = requiresApproval;
+    this.retries = retries;
+    this.backoffSeconds = backoffSeconds;
+    this.backoffFactor = backoffFactor;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stepName(stepName.orElse(null)).operation(operation.orElse(null)).input(input.orElse(null)).position(position.orElse(null)).stepKey(stepKey.orElse(null)).basePayload(basePayload.orElse(null)).requiresApproval(requiresApproval.orElse(null)).retries(retries.orElse(null)).backoffSeconds(backoffSeconds.orElse(null)).backoffFactor(backoffFactor.orElse(null));
-  }
-
-  /** Builds a DurableStepOptions: every member unset until given. */
-  public static final class Builder {
-    private String stepName;
-    private String operation;
-    private JsonNode input;
-    private Long position;
-    private String stepKey;
-    private Map<String, JsonNode> basePayload;
-    private Boolean requiresApproval;
-    private Long retries;
-    private Double backoffSeconds;
-    private Double backoffFactor;
-
-    private Builder() {}
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder input(JsonNode value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder position(Long value) {
-      this.position = value;
-      return this;
-    }
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    public Builder basePayload(Map<String, JsonNode> value) {
-      this.basePayload = value;
-      return this;
-    }
-
-    public Builder requiresApproval(Boolean value) {
-      this.requiresApproval = value;
-      return this;
-    }
-
-    public Builder retries(Long value) {
-      this.retries = value;
-      return this;
-    }
-
-    public Builder backoffSeconds(Double value) {
-      this.backoffSeconds = value;
-      return this;
-    }
-
-    public Builder backoffFactor(Double value) {
-      this.backoffFactor = value;
-      return this;
-    }
-
-    /** The value. */
-    public DurableStepOptions build() {
-      return new DurableStepOptions(Optional.ofNullable(stepName), Optional.ofNullable(operation), Optional.ofNullable(input), Optional.ofNullable(position), Optional.ofNullable(stepKey), Optional.ofNullable(basePayload), Optional.ofNullable(requiresApproval), Optional.ofNullable(retries), Optional.ofNullable(backoffSeconds), Optional.ofNullable(backoffFactor));
-    }
+  /**
+   * A DurableStepOptions with no member set: every member is absent.
+   */
+  public DurableStepOptions() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DurableStepOptions value) {

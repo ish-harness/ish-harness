@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextFormatHostEntriesRequest(Optional<String> prompt, Optional<List<ContextFormatHostEntriesRequestEntriesItem>> entries) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextFormatHostEntriesRequest with every member given, in declared order.
+   */
+  public ContextFormatHostEntriesRequest(Optional<String> prompt, Optional<List<ContextFormatHostEntriesRequestEntriesItem>> entries) {
+    this.prompt = prompt;
+    this.entries = entries;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().prompt(prompt.orElse(null)).entries(entries.orElse(null));
-  }
-
-  /** Builds a ContextFormatHostEntriesRequest: every member unset until given. */
-  public static final class Builder {
-    private String prompt;
-    private List<ContextFormatHostEntriesRequestEntriesItem> entries;
-
-    private Builder() {}
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    public Builder entries(List<ContextFormatHostEntriesRequestEntriesItem> value) {
-      this.entries = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextFormatHostEntriesRequest build() {
-      return new ContextFormatHostEntriesRequest(Optional.ofNullable(prompt), Optional.ofNullable(entries));
-    }
+  /**
+   * A ContextFormatHostEntriesRequest with no member set: every member is absent.
+   */
+  public ContextFormatHostEntriesRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextFormatHostEntriesRequest value) {

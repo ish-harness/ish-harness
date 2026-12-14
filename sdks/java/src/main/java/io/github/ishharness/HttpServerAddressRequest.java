@@ -7,32 +7,19 @@ import java.util.*;
 
 /** The bound address of the agent HTTP server; listening is false before http_server.start. */
 public record HttpServerAddressRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HttpServerAddressRequest with every member given, in declared order.
+   * @param handle Server handle from ish_ffi_http_server_open.
+   */
+  public HttpServerAddressRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a HttpServerAddressRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** Server handle from ish_ffi_http_server_open. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public HttpServerAddressRequest build() {
-      return new HttpServerAddressRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A HttpServerAddressRequest with no member set: every member is absent.
+   */
+  public HttpServerAddressRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(HttpServerAddressRequest value) {

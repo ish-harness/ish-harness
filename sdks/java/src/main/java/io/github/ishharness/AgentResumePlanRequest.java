@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentResumePlanRequest(Optional<Map<String, JsonNode>> snapshot, Optional<Boolean> approved, Optional<String> feedback) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentResumePlanRequest with every member given, in declared order.
+   */
+  public AgentResumePlanRequest(Optional<Map<String, JsonNode>> snapshot, Optional<Boolean> approved, Optional<String> feedback) {
+    this.snapshot = snapshot;
+    this.approved = approved;
+    this.feedback = feedback;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().snapshot(snapshot.orElse(null)).approved(approved.orElse(null)).feedback(feedback.orElse(null));
-  }
-
-  /** Builds a AgentResumePlanRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> snapshot;
-    private Boolean approved;
-    private String feedback;
-
-    private Builder() {}
-
-    public Builder snapshot(Map<String, JsonNode> value) {
-      this.snapshot = value;
-      return this;
-    }
-
-    public Builder approved(Boolean value) {
-      this.approved = value;
-      return this;
-    }
-
-    public Builder feedback(String value) {
-      this.feedback = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentResumePlanRequest build() {
-      return new AgentResumePlanRequest(Optional.ofNullable(snapshot), Optional.ofNullable(approved), Optional.ofNullable(feedback));
-    }
+  /**
+   * A AgentResumePlanRequest with no member set: every member is absent.
+   */
+  public AgentResumePlanRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentResumePlanRequest value) {

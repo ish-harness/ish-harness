@@ -6,58 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceCreateResponse(Optional<String> sqliteSynchronous, Optional<Long> sqliteBusyTimeoutMs, String handle, PersistenceCreateResponseWalMode walMode, Optional<String> dbPath) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceCreateResponse with every member given, in declared order.
+   * @param sqliteSynchronous SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store.
+   * @param sqliteBusyTimeoutMs SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store.
+   * @param dbPath The SQLite file path with ~ expanded; null for an in-memory store.
+   */
+  public PersistenceCreateResponse(Optional<String> sqliteSynchronous, Optional<Long> sqliteBusyTimeoutMs, String handle, PersistenceCreateResponseWalMode walMode, Optional<String> dbPath) {
+    this.sqliteSynchronous = sqliteSynchronous;
+    this.sqliteBusyTimeoutMs = sqliteBusyTimeoutMs;
+    this.handle = handle;
+    this.walMode = walMode;
+    this.dbPath = dbPath;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sqliteSynchronous(sqliteSynchronous.orElse(null)).sqliteBusyTimeoutMs(sqliteBusyTimeoutMs.orElse(null)).handle(handle).walMode(walMode).dbPath(dbPath.orElse(null));
-  }
-
-  /** Builds a PersistenceCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private String sqliteSynchronous;
-    private Long sqliteBusyTimeoutMs;
-    private String handle;
-    private PersistenceCreateResponseWalMode walMode;
-    private String dbPath;
-
-    private Builder() {}
-
-    /** SQLite synchronous setting of a file-backed store, read back from SQLite; null for an in-memory store. */
-    public Builder sqliteSynchronous(String value) {
-      this.sqliteSynchronous = value;
-      return this;
-    }
-
-    /** SQLite busy timeout of a file-backed store, read back from SQLite; null for an in-memory store. */
-    public Builder sqliteBusyTimeoutMs(Long value) {
-      this.sqliteBusyTimeoutMs = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder walMode(PersistenceCreateResponseWalMode value) {
-      this.walMode = value;
-      return this;
-    }
-
-    /** The SQLite file path with ~ expanded; null for an in-memory store. */
-    public Builder dbPath(String value) {
-      this.dbPath = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceCreateResponse build() {
-      return new PersistenceCreateResponse(Optional.ofNullable(sqliteSynchronous), Optional.ofNullable(sqliteBusyTimeoutMs), handle, walMode, Optional.ofNullable(dbPath));
-    }
+  /**
+   * A PersistenceCreateResponse with only its required members; every optional member is absent.
+   */
+  public PersistenceCreateResponse(String handle, PersistenceCreateResponseWalMode walMode) {
+    this(Optional.empty(), Optional.empty(), handle, walMode, Optional.empty());
   }
 
   static JsonNode encode(PersistenceCreateResponse value) {

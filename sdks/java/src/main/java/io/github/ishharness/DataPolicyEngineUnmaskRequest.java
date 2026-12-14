@@ -7,76 +7,28 @@ import java.util.*;
 
 /** security.masker.unmask_nested under this data policy: every unmasked string is sanitized as data_policy.engine.sanitize does (source_tool 'unknown'). */
 public record DataPolicyEngineUnmaskRequest(Optional<String> handle, Optional<String> maskerHandle, Optional<JsonNode> value, Optional<String> principal, Optional<String> targetTool, Optional<String> argumentPath, Optional<Boolean> failClosed, Optional<List<String>> registeredHandlers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPolicyEngineUnmaskRequest with every member given, in declared order.
+   * @param maskerHandle security.masker.create handle
+   * @param value Any JSON value; strings are unmasked recursively
+   * @param registeredHandlers Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides.
+   */
+  public DataPolicyEngineUnmaskRequest(Optional<String> handle, Optional<String> maskerHandle, Optional<JsonNode> value, Optional<String> principal, Optional<String> targetTool, Optional<String> argumentPath, Optional<Boolean> failClosed, Optional<List<String>> registeredHandlers) {
+    this.handle = handle;
+    this.maskerHandle = maskerHandle;
+    this.value = value;
+    this.principal = principal;
+    this.targetTool = targetTool;
+    this.argumentPath = argumentPath;
+    this.failClosed = failClosed;
+    this.registeredHandlers = registeredHandlers;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).maskerHandle(maskerHandle.orElse(null)).value(value.orElse(null)).principal(principal.orElse(null)).targetTool(targetTool.orElse(null)).argumentPath(argumentPath.orElse(null)).failClosed(failClosed.orElse(null)).registeredHandlers(registeredHandlers.orElse(null));
-  }
-
-  /** Builds a DataPolicyEngineUnmaskRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String maskerHandle;
-    private JsonNode value;
-    private String principal;
-    private String targetTool;
-    private String argumentPath;
-    private Boolean failClosed;
-    private List<String> registeredHandlers;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** security.masker.create handle */
-    public Builder maskerHandle(String value) {
-      this.maskerHandle = value;
-      return this;
-    }
-
-    /** Any JSON value; strings are unmasked recursively */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    public Builder principal(String value) {
-      this.principal = value;
-      return this;
-    }
-
-    public Builder targetTool(String value) {
-      this.targetTool = value;
-      return this;
-    }
-
-    public Builder argumentPath(String value) {
-      this.argumentPath = value;
-      return this;
-    }
-
-    public Builder failClosed(Boolean value) {
-      this.failClosed = value;
-      return this;
-    }
-
-    /** Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyEngineUnmaskRequest build() {
-      return new DataPolicyEngineUnmaskRequest(Optional.ofNullable(handle), Optional.ofNullable(maskerHandle), Optional.ofNullable(value), Optional.ofNullable(principal), Optional.ofNullable(targetTool), Optional.ofNullable(argumentPath), Optional.ofNullable(failClosed), Optional.ofNullable(registeredHandlers));
-    }
+  /**
+   * A DataPolicyEngineUnmaskRequest with no member set: every member is absent.
+   */
+  public DataPolicyEngineUnmaskRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataPolicyEngineUnmaskRequest value) {

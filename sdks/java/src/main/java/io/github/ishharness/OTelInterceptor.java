@@ -91,8 +91,8 @@ public final class OTelInterceptor implements AutoCloseable {
   }
 
   public void onLifecycle(OtelExporterOnLifecycleRequest request) {
-    OtelExporterOnLifecycleRequest prepared = Optional.ofNullable(request).orElseGet(() -> OtelExporterOnLifecycleRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    OtelExporterOnLifecycleRequest given = Optional.ofNullable(request).orElseGet(() -> new OtelExporterOnLifecycleRequest());
+    OtelExporterOnLifecycleRequest prepared = new OtelExporterOnLifecycleRequest(Optional.ofNullable(handle.id()), given.request());
     client.call("otel.exporter.on_lifecycle", Json.enc(prepared, OtelExporterOnLifecycleRequest::encode), OtelExporterOnLifecycleResponse::decode);
   }
 
@@ -105,8 +105,8 @@ public final class OTelInterceptor implements AutoCloseable {
   }
 
   public OtelExporterSpansResponse exportedSpans(OtelExporterSpansRequest request) {
-    OtelExporterSpansRequest prepared = Optional.ofNullable(request).orElseGet(() -> OtelExporterSpansRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    OtelExporterSpansRequest given = Optional.ofNullable(request).orElseGet(() -> new OtelExporterSpansRequest());
+    OtelExporterSpansRequest prepared = new OtelExporterSpansRequest(Optional.ofNullable(handle.id()));
     OtelExporterSpansResponse response = client.call("otel.exporter.spans", Json.enc(prepared, OtelExporterSpansRequest::encode), OtelExporterSpansResponse::decode);
     return response;
   }
@@ -118,8 +118,8 @@ public final class OTelInterceptor implements AutoCloseable {
 
   /** The agent.run lifecycle observer that makes Rust feed an agent run's lifecycle events into this OTel exporter: pass the returned observer in agent.run lifecycle_observers. events/entity_types restrict it (omitted: every event and entity type). */
   public OtelExporterObserverResponse observer(OtelExporterObserverRequest request) {
-    OtelExporterObserverRequest prepared = Optional.ofNullable(request).orElseGet(() -> OtelExporterObserverRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    OtelExporterObserverRequest given = Optional.ofNullable(request).orElseGet(() -> new OtelExporterObserverRequest());
+    OtelExporterObserverRequest prepared = new OtelExporterObserverRequest(Optional.ofNullable(handle.id()), given.events(), given.entityTypes());
     OtelExporterObserverResponse response = client.call("otel.exporter.observer", Json.enc(prepared, OtelExporterObserverRequest::encode), OtelExporterObserverResponse::decode);
     return response;
   }
@@ -131,8 +131,8 @@ public final class OTelInterceptor implements AutoCloseable {
 
   /** The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers). */
   public OtelExporterDescribeResponse describe(OtelExporterDescribeRequest request) {
-    OtelExporterDescribeRequest prepared = Optional.ofNullable(request).orElseGet(() -> OtelExporterDescribeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    OtelExporterDescribeRequest given = Optional.ofNullable(request).orElseGet(() -> new OtelExporterDescribeRequest());
+    OtelExporterDescribeRequest prepared = new OtelExporterDescribeRequest(Optional.ofNullable(handle.id()));
     OtelExporterDescribeResponse response = client.call("otel.exporter.describe", Json.enc(prepared, OtelExporterDescribeRequest::encode), OtelExporterDescribeResponse::decode);
     return response;
   }

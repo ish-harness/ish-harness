@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityMaskerRegisterRequest(Optional<String> handle, Optional<String> secret, Optional<String> provenance) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityMaskerRegisterRequest with every member given, in declared order.
+   */
+  public SecurityMaskerRegisterRequest(Optional<String> handle, Optional<String> secret, Optional<String> provenance) {
+    this.handle = handle;
+    this.secret = secret;
+    this.provenance = provenance;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).secret(secret.orElse(null)).provenance(provenance.orElse(null));
-  }
-
-  /** Builds a SecurityMaskerRegisterRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String secret;
-    private String provenance;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder secret(String value) {
-      this.secret = value;
-      return this;
-    }
-
-    public Builder provenance(String value) {
-      this.provenance = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerRegisterRequest build() {
-      return new SecurityMaskerRegisterRequest(Optional.ofNullable(handle), Optional.ofNullable(secret), Optional.ofNullable(provenance));
-    }
+  /**
+   * A SecurityMaskerRegisterRequest with no member set: every member is absent.
+   */
+  public SecurityMaskerRegisterRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecurityMaskerRegisterRequest value) {

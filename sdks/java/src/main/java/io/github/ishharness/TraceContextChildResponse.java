@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record TraceContextChildResponse(TraceContextChildResponseTraceparent traceparent, Optional<String> tracestate) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A TraceContextChildResponse with every member given, in declared order.
+   */
+  public TraceContextChildResponse(TraceContextChildResponseTraceparent traceparent, Optional<String> tracestate) {
+    this.traceparent = traceparent;
+    this.tracestate = tracestate;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceparent(traceparent).tracestate(tracestate.orElse(null));
-  }
-
-  /** Builds a TraceContextChildResponse: every member unset until given. */
-  public static final class Builder {
-    private TraceContextChildResponseTraceparent traceparent;
-    private String tracestate;
-
-    private Builder() {}
-
-    public Builder traceparent(TraceContextChildResponseTraceparent value) {
-      this.traceparent = value;
-      return this;
-    }
-
-    public Builder tracestate(String value) {
-      this.tracestate = value;
-      return this;
-    }
-
-    /** The value. */
-    public TraceContextChildResponse build() {
-      return new TraceContextChildResponse(traceparent, Optional.ofNullable(tracestate));
-    }
+  /**
+   * A TraceContextChildResponse with only its required members; every optional member is absent.
+   */
+  public TraceContextChildResponse(TraceContextChildResponseTraceparent traceparent) {
+    this(traceparent, Optional.empty());
   }
 
   static JsonNode encode(TraceContextChildResponse value) {

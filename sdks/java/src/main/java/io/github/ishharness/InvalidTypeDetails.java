@@ -7,27 +7,19 @@ import java.util.*;
 
 /** The details members of a InvalidType error: each is present when Rust sent it and it has its type. */
 public record InvalidTypeDetails(Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A InvalidTypeDetails with every member given, in declared order.
+   * @param message The `message` detail.
+   */
+  public InvalidTypeDetails(Optional<String> message) {
+    this.message = message;
   }
 
-  /** Builds InvalidTypeDetails: every member unset until given. */
-  public static final class Builder {
-    private String message;
-
-    private Builder() {}
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public InvalidTypeDetails build() {
-      return new InvalidTypeDetails(Optional.ofNullable(message));
-    }
+  /**
+   * A InvalidTypeDetails with no member set: every member is absent.
+   */
+  public InvalidTypeDetails() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(InvalidTypeDetails value) {

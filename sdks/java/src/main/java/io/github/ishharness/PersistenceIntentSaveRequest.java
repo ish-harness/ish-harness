@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceIntentSaveRequest(Optional<String> handle, Optional<SideEffectIntent> intent) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceIntentSaveRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   */
+  public PersistenceIntentSaveRequest(Optional<String> handle, Optional<SideEffectIntent> intent) {
+    this.handle = handle;
+    this.intent = intent;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).intent(intent.orElse(null));
-  }
-
-  /** Builds a PersistenceIntentSaveRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private SideEffectIntent intent;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder intent(SideEffectIntent value) {
-      this.intent = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentSaveRequest build() {
-      return new PersistenceIntentSaveRequest(Optional.ofNullable(handle), Optional.ofNullable(intent));
-    }
+  /**
+   * A PersistenceIntentSaveRequest with no member set: every member is absent.
+   */
+  public PersistenceIntentSaveRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceIntentSaveRequest value) {

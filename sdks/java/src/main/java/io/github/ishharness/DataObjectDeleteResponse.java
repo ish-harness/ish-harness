@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataObjectDeleteResponse(Boolean deleted) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().deleted(deleted);
-  }
-
-  /** Builds a DataObjectDeleteResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean deleted;
-
-    private Builder() {}
-
-    public Builder deleted(Boolean value) {
-      this.deleted = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataObjectDeleteResponse build() {
-      return new DataObjectDeleteResponse(deleted);
-    }
+  /**
+   * A DataObjectDeleteResponse with every member given, in declared order.
+   */
+  public DataObjectDeleteResponse(Boolean deleted) {
+    this.deleted = deleted;
   }
 
   static JsonNode encode(DataObjectDeleteResponse value) {

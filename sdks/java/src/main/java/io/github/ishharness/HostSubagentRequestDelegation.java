@@ -7,43 +7,20 @@ import java.util.*;
 
 /** State of the delegating run. Pass it unchanged as `delegation` on a nested agent run. */
 public record HostSubagentRequestDelegation(Optional<Long> depth, Optional<Long> maxDepth, Optional<List<String>> chain) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostSubagentRequestDelegation with every member given, in declared order.
+   */
+  public HostSubagentRequestDelegation(Optional<Long> depth, Optional<Long> maxDepth, Optional<List<String>> chain) {
+    this.depth = depth;
+    this.maxDepth = maxDepth;
+    this.chain = chain;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().depth(depth.orElse(null)).maxDepth(maxDepth.orElse(null)).chain(chain.orElse(null));
-  }
-
-  /** Builds a HostSubagentRequestDelegation: every member unset until given. */
-  public static final class Builder {
-    private Long depth;
-    private Long maxDepth;
-    private List<String> chain;
-
-    private Builder() {}
-
-    public Builder depth(Long value) {
-      this.depth = value;
-      return this;
-    }
-
-    public Builder maxDepth(Long value) {
-      this.maxDepth = value;
-      return this;
-    }
-
-    public Builder chain(List<String> value) {
-      this.chain = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostSubagentRequestDelegation build() {
-      return new HostSubagentRequestDelegation(Optional.ofNullable(depth), Optional.ofNullable(maxDepth), Optional.ofNullable(chain));
-    }
+  /**
+   * A HostSubagentRequestDelegation with no member set: every member is absent.
+   */
+  public HostSubagentRequestDelegation() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostSubagentRequestDelegation value) {

@@ -8,44 +8,21 @@ import java.util.*;
 public record WorkflowPositionsNextRequest(Optional<String> handle, Optional<String> stepName, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "step_name");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowPositionsNextRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public WorkflowPositionsNextRequest(Optional<String> handle, Optional<String> stepName, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.stepName = stepName;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).stepName(stepName.orElse(null)).extra(extra);
-  }
-
-  /** Builds a WorkflowPositionsNextRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String stepName;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowPositionsNextRequest build() {
-      return new WorkflowPositionsNextRequest(Optional.ofNullable(handle), Optional.ofNullable(stepName), extra);
-    }
+  /**
+   * A WorkflowPositionsNextRequest with no member set: every member is absent.
+   */
+  public WorkflowPositionsNextRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(WorkflowPositionsNextRequest value) {

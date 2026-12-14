@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerHandleRequest(Optional<String> handle, Optional<JsonNode> request, Optional<List<String>> registeredHandlers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerHandleRequest with every member given, in declared order.
+   * @param handle mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it.
+   * @param request JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response.
+   * @param registeredHandlers Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.
+   */
+  public McpServerHandleRequest(Optional<String> handle, Optional<JsonNode> request, Optional<List<String>> registeredHandlers) {
+    this.handle = handle;
+    this.request = request;
+    this.registeredHandlers = registeredHandlers;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).request(request.orElse(null)).registeredHandlers(registeredHandlers.orElse(null));
-  }
-
-  /** Builds a McpServerHandleRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private JsonNode request;
-    private List<String> registeredHandlers;
-
-    private Builder() {}
-
-    /** mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response. */
-    public Builder request(JsonNode value) {
-      this.request = value;
-      return this;
-    }
-
-    /** Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerHandleRequest build() {
-      return new McpServerHandleRequest(Optional.ofNullable(handle), Optional.ofNullable(request), Optional.ofNullable(registeredHandlers));
-    }
+  /**
+   * A McpServerHandleRequest with no member set: every member is absent.
+   */
+  public McpServerHandleRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpServerHandleRequest value) {

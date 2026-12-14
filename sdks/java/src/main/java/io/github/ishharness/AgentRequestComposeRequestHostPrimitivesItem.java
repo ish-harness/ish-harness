@@ -6,73 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentRequestComposeRequestHostPrimitivesItem(Optional<AgentRequestComposeRequestHostPrimitivesItemKind> kind, Optional<String> name, Optional<Boolean> hasExecutor, Optional<Boolean> hasAgent, Optional<Boolean> acceptsContext, Optional<String> functionName, Optional<String> agentName, Optional<Map<String, JsonNode>> descriptor) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRequestComposeRequestHostPrimitivesItem with every member given, in declared order.
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem(Optional<AgentRequestComposeRequestHostPrimitivesItemKind> kind, Optional<String> name, Optional<Boolean> hasExecutor, Optional<Boolean> hasAgent, Optional<Boolean> acceptsContext, Optional<String> functionName, Optional<String> agentName, Optional<Map<String, JsonNode>> descriptor) {
+    this.kind = kind;
+    this.name = name;
+    this.hasExecutor = hasExecutor;
+    this.hasAgent = hasAgent;
+    this.acceptsContext = acceptsContext;
+    this.functionName = functionName;
+    this.agentName = agentName;
+    this.descriptor = descriptor;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().kind(kind.orElse(null)).name(name.orElse(null)).hasExecutor(hasExecutor.orElse(null)).hasAgent(hasAgent.orElse(null)).acceptsContext(acceptsContext.orElse(null)).functionName(functionName.orElse(null)).agentName(agentName.orElse(null)).descriptor(descriptor.orElse(null));
-  }
-
-  /** Builds a AgentRequestComposeRequestHostPrimitivesItem: every member unset until given. */
-  public static final class Builder {
-    private AgentRequestComposeRequestHostPrimitivesItemKind kind;
-    private String name;
-    private Boolean hasExecutor;
-    private Boolean hasAgent;
-    private Boolean acceptsContext;
-    private String functionName;
-    private String agentName;
-    private Map<String, JsonNode> descriptor;
-
-    private Builder() {}
-
-    public Builder kind(AgentRequestComposeRequestHostPrimitivesItemKind value) {
-      this.kind = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder hasExecutor(Boolean value) {
-      this.hasExecutor = value;
-      return this;
-    }
-
-    public Builder hasAgent(Boolean value) {
-      this.hasAgent = value;
-      return this;
-    }
-
-    public Builder acceptsContext(Boolean value) {
-      this.acceptsContext = value;
-      return this;
-    }
-
-    public Builder functionName(String value) {
-      this.functionName = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    public Builder descriptor(Map<String, JsonNode> value) {
-      this.descriptor = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRequestComposeRequestHostPrimitivesItem build() {
-      return new AgentRequestComposeRequestHostPrimitivesItem(Optional.ofNullable(kind), Optional.ofNullable(name), Optional.ofNullable(hasExecutor), Optional.ofNullable(hasAgent), Optional.ofNullable(acceptsContext), Optional.ofNullable(functionName), Optional.ofNullable(agentName), Optional.ofNullable(descriptor));
-    }
+  /**
+   * A AgentRequestComposeRequestHostPrimitivesItem with no member set: every member is absent.
+   */
+  public AgentRequestComposeRequestHostPrimitivesItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentRequestComposeRequestHostPrimitivesItem value) {

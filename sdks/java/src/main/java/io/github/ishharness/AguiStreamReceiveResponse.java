@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AguiStreamReceiveResponse(AguiStreamReceiveResponseStatus status, Optional<AguiStreamReceiveResponseEvent> event, Optional<String> sse) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AguiStreamReceiveResponse with every member given, in declared order.
+   */
+  public AguiStreamReceiveResponse(AguiStreamReceiveResponseStatus status, Optional<AguiStreamReceiveResponseEvent> event, Optional<String> sse) {
+    this.status = status;
+    this.event = event;
+    this.sse = sse;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status).event(event.orElse(null)).sse(sse.orElse(null));
-  }
-
-  /** Builds a AguiStreamReceiveResponse: every member unset until given. */
-  public static final class Builder {
-    private AguiStreamReceiveResponseStatus status;
-    private AguiStreamReceiveResponseEvent event;
-    private String sse;
-
-    private Builder() {}
-
-    public Builder status(AguiStreamReceiveResponseStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder event(AguiStreamReceiveResponseEvent value) {
-      this.event = value;
-      return this;
-    }
-
-    public Builder sse(String value) {
-      this.sse = value;
-      return this;
-    }
-
-    /** The value. */
-    public AguiStreamReceiveResponse build() {
-      return new AguiStreamReceiveResponse(status, Optional.ofNullable(event), Optional.ofNullable(sse));
-    }
+  /**
+   * A AguiStreamReceiveResponse with only its required members; every optional member is absent.
+   */
+  public AguiStreamReceiveResponse(AguiStreamReceiveResponseStatus status) {
+    this(status, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AguiStreamReceiveResponse value) {

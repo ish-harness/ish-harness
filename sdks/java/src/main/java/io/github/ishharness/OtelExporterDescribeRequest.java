@@ -7,31 +7,18 @@ import java.util.*;
 
 /** The exporter's resolved settings, Rust's defaults applied (service_name ish-agent, trace_export_data digest, the preset's endpoint and headers). */
 public record OtelExporterDescribeRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelExporterDescribeRequest with every member given, in declared order.
+   */
+  public OtelExporterDescribeRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a OtelExporterDescribeRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelExporterDescribeRequest build() {
-      return new OtelExporterDescribeRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A OtelExporterDescribeRequest with no member set: every member is absent.
+   */
+  public OtelExporterDescribeRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(OtelExporterDescribeRequest value) {

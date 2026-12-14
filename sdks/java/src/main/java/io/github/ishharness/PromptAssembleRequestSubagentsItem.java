@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PromptAssembleRequestSubagentsItem(Optional<String> name, Optional<String> description) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PromptAssembleRequestSubagentsItem with every member given, in declared order.
+   */
+  public PromptAssembleRequestSubagentsItem(Optional<String> name, Optional<String> description) {
+    this.name = name;
+    this.description = description;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).description(description.orElse(null));
-  }
-
-  /** Builds a PromptAssembleRequestSubagentsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    /** The value. */
-    public PromptAssembleRequestSubagentsItem build() {
-      return new PromptAssembleRequestSubagentsItem(Optional.ofNullable(name), Optional.ofNullable(description));
-    }
+  /**
+   * A PromptAssembleRequestSubagentsItem with no member set: every member is absent.
+   */
+  public PromptAssembleRequestSubagentsItem() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PromptAssembleRequestSubagentsItem value) {

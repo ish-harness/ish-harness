@@ -8,68 +8,25 @@ import java.util.*;
 public record OtelResolveExporterRequest(Optional<String> preset, Optional<String> endpoint, Optional<Map<String, String>> headers, Optional<String> apiKey, Optional<String> secretKey, Optional<String> langfuseHost, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("preset", "endpoint", "headers", "api_key", "secret_key", "langfuse_host");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelResolveExporterRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public OtelResolveExporterRequest(Optional<String> preset, Optional<String> endpoint, Optional<Map<String, String>> headers, Optional<String> apiKey, Optional<String> secretKey, Optional<String> langfuseHost, Map<String, JsonNode> extra) {
+    this.preset = preset;
+    this.endpoint = endpoint;
+    this.headers = headers;
+    this.apiKey = apiKey;
+    this.secretKey = secretKey;
+    this.langfuseHost = langfuseHost;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().preset(preset.orElse(null)).endpoint(endpoint.orElse(null)).headers(headers.orElse(null)).apiKey(apiKey.orElse(null)).secretKey(secretKey.orElse(null)).langfuseHost(langfuseHost.orElse(null)).extra(extra);
-  }
-
-  /** Builds a OtelResolveExporterRequest: every member unset until given. */
-  public static final class Builder {
-    private String preset;
-    private String endpoint;
-    private Map<String, String> headers;
-    private String apiKey;
-    private String secretKey;
-    private String langfuseHost;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder preset(String value) {
-      this.preset = value;
-      return this;
-    }
-
-    public Builder endpoint(String value) {
-      this.endpoint = value;
-      return this;
-    }
-
-    public Builder headers(Map<String, String> value) {
-      this.headers = value;
-      return this;
-    }
-
-    public Builder apiKey(String value) {
-      this.apiKey = value;
-      return this;
-    }
-
-    public Builder secretKey(String value) {
-      this.secretKey = value;
-      return this;
-    }
-
-    public Builder langfuseHost(String value) {
-      this.langfuseHost = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelResolveExporterRequest build() {
-      return new OtelResolveExporterRequest(Optional.ofNullable(preset), Optional.ofNullable(endpoint), Optional.ofNullable(headers), Optional.ofNullable(apiKey), Optional.ofNullable(secretKey), Optional.ofNullable(langfuseHost), extra);
-    }
+  /**
+   * A OtelResolveExporterRequest with no member set: every member is absent.
+   */
+  public OtelResolveExporterRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(OtelResolveExporterRequest value) {

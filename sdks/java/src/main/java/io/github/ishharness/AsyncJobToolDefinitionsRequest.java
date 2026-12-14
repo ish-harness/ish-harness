@@ -8,32 +8,19 @@ import java.util.*;
 public record AsyncJobToolDefinitionsRequest(Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of();
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobToolDefinitionsRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AsyncJobToolDefinitionsRequest(Map<String, JsonNode> extra) {
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().extra(extra);
-  }
-
-  /** Builds a AsyncJobToolDefinitionsRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobToolDefinitionsRequest build() {
-      return new AsyncJobToolDefinitionsRequest(extra);
-    }
+  /**
+   * A AsyncJobToolDefinitionsRequest with no member set: every member is absent.
+   */
+  public AsyncJobToolDefinitionsRequest() {
+    this(Map.of());
   }
 
   static JsonNode encode(AsyncJobToolDefinitionsRequest value) {

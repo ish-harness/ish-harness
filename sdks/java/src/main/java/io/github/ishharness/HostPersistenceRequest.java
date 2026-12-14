@@ -7,157 +7,39 @@ import java.util.*;
 
 /** Fields by hook (trace_id on every hook except get_session_history and save_session_message). start_trace: trace_id, agent_name, input_prompt, start_time. get_session_history: session_id (no trace_id). log_span: trace_id, span_id, parent_span_id (null), entity_type, entity_name, input_payload ({}), output_payload. end_trace: trace_id, end_time, duration_ms and output_response (a completed run) or error and status 'cancelled' (a cancelled stream). save_session_message: session_id, role, content, tool_calls, tool_call_id, name (no trace_id). Times are seconds since the Unix epoch. */
 public record HostPersistenceRequest(Optional<HostPersistenceRequestHook> hook, Optional<String> traceId, Optional<String> agentName, Optional<String> inputPrompt, Optional<Double> startTime, Optional<String> sessionId, Optional<String> spanId, Optional<String> parentSpanId, Optional<HostPersistenceRequestEntityType> entityType, Optional<String> entityName, Optional<Map<String, JsonNode>> inputPayload, Optional<Map<String, JsonNode>> outputPayload, Optional<String> outputResponse, Optional<String> error, Optional<String> status, Optional<Double> endTime, Optional<Double> durationMs, Optional<String> role, Optional<String> content, Optional<List<Map<String, JsonNode>>> toolCalls, Optional<String> toolCallId, Optional<String> name) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostPersistenceRequest with every member given, in declared order.
+   */
+  public HostPersistenceRequest(Optional<HostPersistenceRequestHook> hook, Optional<String> traceId, Optional<String> agentName, Optional<String> inputPrompt, Optional<Double> startTime, Optional<String> sessionId, Optional<String> spanId, Optional<String> parentSpanId, Optional<HostPersistenceRequestEntityType> entityType, Optional<String> entityName, Optional<Map<String, JsonNode>> inputPayload, Optional<Map<String, JsonNode>> outputPayload, Optional<String> outputResponse, Optional<String> error, Optional<String> status, Optional<Double> endTime, Optional<Double> durationMs, Optional<String> role, Optional<String> content, Optional<List<Map<String, JsonNode>>> toolCalls, Optional<String> toolCallId, Optional<String> name) {
+    this.hook = hook;
+    this.traceId = traceId;
+    this.agentName = agentName;
+    this.inputPrompt = inputPrompt;
+    this.startTime = startTime;
+    this.sessionId = sessionId;
+    this.spanId = spanId;
+    this.parentSpanId = parentSpanId;
+    this.entityType = entityType;
+    this.entityName = entityName;
+    this.inputPayload = inputPayload;
+    this.outputPayload = outputPayload;
+    this.outputResponse = outputResponse;
+    this.error = error;
+    this.status = status;
+    this.endTime = endTime;
+    this.durationMs = durationMs;
+    this.role = role;
+    this.content = content;
+    this.toolCalls = toolCalls;
+    this.toolCallId = toolCallId;
+    this.name = name;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().hook(hook.orElse(null)).traceId(traceId.orElse(null)).agentName(agentName.orElse(null)).inputPrompt(inputPrompt.orElse(null)).startTime(startTime.orElse(null)).sessionId(sessionId.orElse(null)).spanId(spanId.orElse(null)).parentSpanId(parentSpanId.orElse(null)).entityType(entityType.orElse(null)).entityName(entityName.orElse(null)).inputPayload(inputPayload.orElse(null)).outputPayload(outputPayload.orElse(null)).outputResponse(outputResponse.orElse(null)).error(error.orElse(null)).status(status.orElse(null)).endTime(endTime.orElse(null)).durationMs(durationMs.orElse(null)).role(role.orElse(null)).content(content.orElse(null)).toolCalls(toolCalls.orElse(null)).toolCallId(toolCallId.orElse(null)).name(name.orElse(null));
-  }
-
-  /** Builds a HostPersistenceRequest: every member unset until given. */
-  public static final class Builder {
-    private HostPersistenceRequestHook hook;
-    private String traceId;
-    private String agentName;
-    private String inputPrompt;
-    private Double startTime;
-    private String sessionId;
-    private String spanId;
-    private String parentSpanId;
-    private HostPersistenceRequestEntityType entityType;
-    private String entityName;
-    private Map<String, JsonNode> inputPayload;
-    private Map<String, JsonNode> outputPayload;
-    private String outputResponse;
-    private String error;
-    private String status;
-    private Double endTime;
-    private Double durationMs;
-    private String role;
-    private String content;
-    private List<Map<String, JsonNode>> toolCalls;
-    private String toolCallId;
-    private String name;
-
-    private Builder() {}
-
-    public Builder hook(HostPersistenceRequestHook value) {
-      this.hook = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    public Builder inputPrompt(String value) {
-      this.inputPrompt = value;
-      return this;
-    }
-
-    public Builder startTime(Double value) {
-      this.startTime = value;
-      return this;
-    }
-
-    public Builder sessionId(String value) {
-      this.sessionId = value;
-      return this;
-    }
-
-    public Builder spanId(String value) {
-      this.spanId = value;
-      return this;
-    }
-
-    public Builder parentSpanId(String value) {
-      this.parentSpanId = value;
-      return this;
-    }
-
-    public Builder entityType(HostPersistenceRequestEntityType value) {
-      this.entityType = value;
-      return this;
-    }
-
-    public Builder entityName(String value) {
-      this.entityName = value;
-      return this;
-    }
-
-    public Builder inputPayload(Map<String, JsonNode> value) {
-      this.inputPayload = value;
-      return this;
-    }
-
-    public Builder outputPayload(Map<String, JsonNode> value) {
-      this.outputPayload = value;
-      return this;
-    }
-
-    public Builder outputResponse(String value) {
-      this.outputResponse = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder endTime(Double value) {
-      this.endTime = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    public Builder role(String value) {
-      this.role = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder toolCalls(List<Map<String, JsonNode>> value) {
-      this.toolCalls = value;
-      return this;
-    }
-
-    public Builder toolCallId(String value) {
-      this.toolCallId = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostPersistenceRequest build() {
-      return new HostPersistenceRequest(Optional.ofNullable(hook), Optional.ofNullable(traceId), Optional.ofNullable(agentName), Optional.ofNullable(inputPrompt), Optional.ofNullable(startTime), Optional.ofNullable(sessionId), Optional.ofNullable(spanId), Optional.ofNullable(parentSpanId), Optional.ofNullable(entityType), Optional.ofNullable(entityName), Optional.ofNullable(inputPayload), Optional.ofNullable(outputPayload), Optional.ofNullable(outputResponse), Optional.ofNullable(error), Optional.ofNullable(status), Optional.ofNullable(endTime), Optional.ofNullable(durationMs), Optional.ofNullable(role), Optional.ofNullable(content), Optional.ofNullable(toolCalls), Optional.ofNullable(toolCallId), Optional.ofNullable(name));
-    }
+  /**
+   * A HostPersistenceRequest with no member set: every member is absent.
+   */
+  public HostPersistenceRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostPersistenceRequest value) {

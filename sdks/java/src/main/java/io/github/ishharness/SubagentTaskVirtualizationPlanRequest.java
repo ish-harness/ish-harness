@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentTaskVirtualizationPlanRequest(Optional<String> text, Optional<Long> threshold) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskVirtualizationPlanRequest with every member given, in declared order.
+   */
+  public SubagentTaskVirtualizationPlanRequest(Optional<String> text, Optional<Long> threshold) {
+    this.text = text;
+    this.threshold = threshold;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().text(text.orElse(null)).threshold(threshold.orElse(null));
-  }
-
-  /** Builds a SubagentTaskVirtualizationPlanRequest: every member unset until given. */
-  public static final class Builder {
-    private String text;
-    private Long threshold;
-
-    private Builder() {}
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    public Builder threshold(Long value) {
-      this.threshold = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskVirtualizationPlanRequest build() {
-      return new SubagentTaskVirtualizationPlanRequest(Optional.ofNullable(text), Optional.ofNullable(threshold));
-    }
+  /**
+   * A SubagentTaskVirtualizationPlanRequest with no member set: every member is absent.
+   */
+  public SubagentTaskVirtualizationPlanRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SubagentTaskVirtualizationPlanRequest value) {

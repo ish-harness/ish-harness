@@ -31,7 +31,7 @@ public final class AgentStream implements Iterable<Map<String, JsonNode>>, AutoC
 
   /** Takes the next event; empty at the end (`agent.stream.advance`). The first call starts the run. */
   public Optional<Map<String, JsonNode>> next() {
-    AgentStreamAdvanceResponse response = client.agentStreamAdvance(AgentStreamAdvanceRequest.builder().stream(stream.id()).build());
+    AgentStreamAdvanceResponse response = client.agentStreamAdvance(new AgentStreamAdvanceRequest(Optional.ofNullable(stream.id()), Optional.empty()));
     ended = response.event().isEmpty();
     return response.event();
   }
@@ -43,7 +43,7 @@ public final class AgentStream implements Iterable<Map<String, JsonNode>>, AutoC
 
   /** Adds `n` to the outstanding demand (`agent.stream.demand`). */
   public AgentStreamDemandResponse request(long n) {
-    return client.agentStreamDemand(AgentStreamDemandRequest.builder().stream(stream.id()).n(n).build());
+    return client.agentStreamDemand(new AgentStreamDemandRequest(Optional.ofNullable(stream.id()), Optional.ofNullable(n)));
   }
 
   /** The async counterpart of `request`. */
@@ -53,7 +53,7 @@ public final class AgentStream implements Iterable<Map<String, JsonNode>>, AutoC
 
   /** Waits for the run and returns its response; empty after an early stop (`agent.stream.result`). */
   public Optional<AgentRunResponse> result() {
-    JsonNode response = client.callValue("agent.stream.result", AgentStreamResultRequest.encode(AgentStreamResultRequest.builder().stream(stream.id()).build()));
+    JsonNode response = client.callValue("agent.stream.result", AgentStreamResultRequest.encode(new AgentStreamResultRequest(Optional.ofNullable(stream.id()))));
     return Json.field(response, "result").map(AgentRunResponse::decode);
   }
 
@@ -66,7 +66,7 @@ public final class AgentStream implements Iterable<Map<String, JsonNode>>, AutoC
   @Override
   public void close() {
     if (!stream.isClosed()) {
-      client.agentStreamClose(AgentStreamCloseRequest.builder().stream(stream.id()).build());
+      client.agentStreamClose(new AgentStreamCloseRequest(Optional.ofNullable(stream.id()), Optional.empty()));
     }
     stream.close();
   }

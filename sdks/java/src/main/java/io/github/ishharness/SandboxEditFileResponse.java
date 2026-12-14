@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxEditFileResponse(String output) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().output(output);
-  }
-
-  /** Builds a SandboxEditFileResponse: every member unset until given. */
-  public static final class Builder {
-    private String output;
-
-    private Builder() {}
-
-    public Builder output(String value) {
-      this.output = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxEditFileResponse build() {
-      return new SandboxEditFileResponse(output);
-    }
+  /**
+   * A SandboxEditFileResponse with every member given, in declared order.
+   */
+  public SandboxEditFileResponse(String output) {
+    this.output = output;
   }
 
   static JsonNode encode(SandboxEditFileResponse value) {

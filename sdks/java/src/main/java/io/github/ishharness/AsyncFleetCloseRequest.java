@@ -7,32 +7,19 @@ import java.util.*;
 
 /** Close the fleet: cancel every running job, wait until every job handler has returned (a handler that closes its own fleet is not waited for), then release the host callback (the host receives the __ish_fleet_closed notice once) and the job store; the job records survive in the store as cancelled. A close that arrives while another close of the same fleet is still running waits for it and answers the same (closed true, the same cancelled). Idempotent: a fleet whose close has finished or that is unknown answers closed false (cancelled 0), never an error. */
 public record AsyncFleetCloseRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncFleetCloseRequest with every member given, in declared order.
+   * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   */
+  public AsyncFleetCloseRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a AsyncFleetCloseRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** Async delegation fleet handle from ish_ffi_async_jobs_open_fleet. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetCloseRequest build() {
-      return new AsyncFleetCloseRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A AsyncFleetCloseRequest with no member set: every member is absent.
+   */
+  public AsyncFleetCloseRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(AsyncFleetCloseRequest value) {

@@ -7,48 +7,25 @@ import java.util.*;
 
 /** The details members of a BudgetExceeded error: each is present when Rust sent it and it has its type. */
 public record BudgetExceededDetails(Optional<String> kind, Optional<String> reason, Optional<Long> totalTokens, Optional<Double> totalCostUsd) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A BudgetExceededDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param reason The `reason` detail.
+   * @param totalTokens The `total_tokens` detail.
+   * @param totalCostUsd The `total_cost_usd` detail.
+   */
+  public BudgetExceededDetails(Optional<String> kind, Optional<String> reason, Optional<Long> totalTokens, Optional<Double> totalCostUsd) {
+    this.kind = kind;
+    this.reason = reason;
+    this.totalTokens = totalTokens;
+    this.totalCostUsd = totalCostUsd;
   }
 
-  /** Builds BudgetExceededDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String reason;
-    private Long totalTokens;
-    private Double totalCostUsd;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `reason` detail. */
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    /** The `total_tokens` detail. */
-    public Builder totalTokens(Long value) {
-      this.totalTokens = value;
-      return this;
-    }
-
-    /** The `total_cost_usd` detail. */
-    public Builder totalCostUsd(Double value) {
-      this.totalCostUsd = value;
-      return this;
-    }
-
-    /** The value. */
-    public BudgetExceededDetails build() {
-      return new BudgetExceededDetails(Optional.ofNullable(kind), Optional.ofNullable(reason), Optional.ofNullable(totalTokens), Optional.ofNullable(totalCostUsd));
-    }
+  /**
+   * A BudgetExceededDetails with no member set: every member is absent.
+   */
+  public BudgetExceededDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(BudgetExceededDetails value) {

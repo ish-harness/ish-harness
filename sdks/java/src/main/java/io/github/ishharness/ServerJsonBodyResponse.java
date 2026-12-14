@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerJsonBodyResponse(String body, String contentType) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().body(body).contentType(contentType);
-  }
-
-  /** Builds a ServerJsonBodyResponse: every member unset until given. */
-  public static final class Builder {
-    private String body;
-    private String contentType;
-
-    private Builder() {}
-
-    public Builder body(String value) {
-      this.body = value;
-      return this;
-    }
-
-    public Builder contentType(String value) {
-      this.contentType = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerJsonBodyResponse build() {
-      return new ServerJsonBodyResponse(body, contentType);
-    }
+  /**
+   * A ServerJsonBodyResponse with every member given, in declared order.
+   */
+  public ServerJsonBodyResponse(String body, String contentType) {
+    this.body = body;
+    this.contentType = contentType;
   }
 
   static JsonNode encode(ServerJsonBodyResponse value) {

@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMatchesTopicRequest(Optional<String> handle, Optional<String> topic, Optional<String> pattern) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsMatchesTopicRequest with every member given, in declared order.
+   */
+  public EventsMatchesTopicRequest(Optional<String> handle, Optional<String> topic, Optional<String> pattern) {
+    this.handle = handle;
+    this.topic = topic;
+    this.pattern = pattern;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).topic(topic.orElse(null)).pattern(pattern.orElse(null));
-  }
-
-  /** Builds a EventsMatchesTopicRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String topic;
-    private String pattern;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder pattern(String value) {
-      this.pattern = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMatchesTopicRequest build() {
-      return new EventsMatchesTopicRequest(Optional.ofNullable(handle), Optional.ofNullable(topic), Optional.ofNullable(pattern));
-    }
+  /**
+   * A EventsMatchesTopicRequest with no member set: every member is absent.
+   */
+  public EventsMatchesTopicRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsMatchesTopicRequest value) {

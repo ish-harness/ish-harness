@@ -6,61 +6,16 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerResponsePlanResponse(Long status, JsonNode data, String body, String contentType, String reasonPhrase, String connection) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status).data(data).body(body).contentType(contentType).reasonPhrase(reasonPhrase).connection(connection);
-  }
-
-  /** Builds a ServerResponsePlanResponse: every member unset until given. */
-  public static final class Builder {
-    private Long status;
-    private JsonNode data;
-    private String body;
-    private String contentType;
-    private String reasonPhrase;
-    private String connection;
-
-    private Builder() {}
-
-    public Builder status(Long value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    public Builder body(String value) {
-      this.body = value;
-      return this;
-    }
-
-    public Builder contentType(String value) {
-      this.contentType = value;
-      return this;
-    }
-
-    public Builder reasonPhrase(String value) {
-      this.reasonPhrase = value;
-      return this;
-    }
-
-    public Builder connection(String value) {
-      this.connection = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerResponsePlanResponse build() {
-      return new ServerResponsePlanResponse(status, data, body, contentType, reasonPhrase, connection);
-    }
+  /**
+   * A ServerResponsePlanResponse with every member given, in declared order.
+   */
+  public ServerResponsePlanResponse(Long status, JsonNode data, String body, String contentType, String reasonPhrase, String connection) {
+    this.status = status;
+    this.data = data;
+    this.body = body;
+    this.contentType = contentType;
+    this.reasonPhrase = reasonPhrase;
+    this.connection = connection;
   }
 
   static JsonNode encode(ServerResponsePlanResponse value) {

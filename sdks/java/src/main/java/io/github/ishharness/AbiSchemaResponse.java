@@ -8,80 +8,27 @@ import java.util.*;
 public record AbiSchemaResponse(String abiVersion, Optional<String> operation, Optional<Map<String, JsonNode>> schema, Optional<String> schemaDialect, Optional<String> coverage, Optional<String> enforcement, Optional<Long> coveredOperationCount, Optional<Map<String, JsonNode>> operations, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("abi_version", "operation", "schema", "schema_dialect", "coverage", "enforcement", "covered_operation_count", "operations");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AbiSchemaResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AbiSchemaResponse(String abiVersion, Optional<String> operation, Optional<Map<String, JsonNode>> schema, Optional<String> schemaDialect, Optional<String> coverage, Optional<String> enforcement, Optional<Long> coveredOperationCount, Optional<Map<String, JsonNode>> operations, Map<String, JsonNode> extra) {
+    this.abiVersion = abiVersion;
+    this.operation = operation;
+    this.schema = schema;
+    this.schemaDialect = schemaDialect;
+    this.coverage = coverage;
+    this.enforcement = enforcement;
+    this.coveredOperationCount = coveredOperationCount;
+    this.operations = operations;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().abiVersion(abiVersion).operation(operation.orElse(null)).schema(schema.orElse(null)).schemaDialect(schemaDialect.orElse(null)).coverage(coverage.orElse(null)).enforcement(enforcement.orElse(null)).coveredOperationCount(coveredOperationCount.orElse(null)).operations(operations.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AbiSchemaResponse: every member unset until given. */
-  public static final class Builder {
-    private String abiVersion;
-    private String operation;
-    private Map<String, JsonNode> schema;
-    private String schemaDialect;
-    private String coverage;
-    private String enforcement;
-    private Long coveredOperationCount;
-    private Map<String, JsonNode> operations;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder abiVersion(String value) {
-      this.abiVersion = value;
-      return this;
-    }
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder schema(Map<String, JsonNode> value) {
-      this.schema = value;
-      return this;
-    }
-
-    public Builder schemaDialect(String value) {
-      this.schemaDialect = value;
-      return this;
-    }
-
-    public Builder coverage(String value) {
-      this.coverage = value;
-      return this;
-    }
-
-    public Builder enforcement(String value) {
-      this.enforcement = value;
-      return this;
-    }
-
-    public Builder coveredOperationCount(Long value) {
-      this.coveredOperationCount = value;
-      return this;
-    }
-
-    public Builder operations(Map<String, JsonNode> value) {
-      this.operations = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AbiSchemaResponse build() {
-      return new AbiSchemaResponse(abiVersion, Optional.ofNullable(operation), Optional.ofNullable(schema), Optional.ofNullable(schemaDialect), Optional.ofNullable(coverage), Optional.ofNullable(enforcement), Optional.ofNullable(coveredOperationCount), Optional.ofNullable(operations), extra);
-    }
+  /**
+   * A AbiSchemaResponse with only its required members; every optional member is absent.
+   */
+  public AbiSchemaResponse(String abiVersion) {
+    this(abiVersion, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AbiSchemaResponse value) {

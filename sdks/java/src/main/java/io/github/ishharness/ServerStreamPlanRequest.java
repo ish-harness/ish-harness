@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerStreamPlanRequest(Optional<ServerStreamPlanRequestFormat> format) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerStreamPlanRequest with every member given, in declared order.
+   */
+  public ServerStreamPlanRequest(Optional<ServerStreamPlanRequestFormat> format) {
+    this.format = format;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().format(format.orElse(null));
-  }
-
-  /** Builds a ServerStreamPlanRequest: every member unset until given. */
-  public static final class Builder {
-    private ServerStreamPlanRequestFormat format;
-
-    private Builder() {}
-
-    public Builder format(ServerStreamPlanRequestFormat value) {
-      this.format = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerStreamPlanRequest build() {
-      return new ServerStreamPlanRequest(Optional.ofNullable(format));
-    }
+  /**
+   * A ServerStreamPlanRequest with no member set: every member is absent.
+   */
+  public ServerStreamPlanRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ServerStreamPlanRequest value) {

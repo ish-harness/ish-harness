@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolSchemaFromSignatureResponse(Optional<String> name, Optional<String> description, Optional<Map<String, JsonNode>> parametersSchema) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolSchemaFromSignatureResponse with every member given, in declared order.
+   */
+  public ToolSchemaFromSignatureResponse(Optional<String> name, Optional<String> description, Optional<Map<String, JsonNode>> parametersSchema) {
+    this.name = name;
+    this.description = description;
+    this.parametersSchema = parametersSchema;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).description(description.orElse(null)).parametersSchema(parametersSchema.orElse(null));
-  }
-
-  /** Builds a ToolSchemaFromSignatureResponse: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private Map<String, JsonNode> parametersSchema;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder parametersSchema(Map<String, JsonNode> value) {
-      this.parametersSchema = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolSchemaFromSignatureResponse build() {
-      return new ToolSchemaFromSignatureResponse(Optional.ofNullable(name), Optional.ofNullable(description), Optional.ofNullable(parametersSchema));
-    }
+  /**
+   * A ToolSchemaFromSignatureResponse with no member set: every member is absent.
+   */
+  public ToolSchemaFromSignatureResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ToolSchemaFromSignatureResponse value) {

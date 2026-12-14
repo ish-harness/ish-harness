@@ -7,31 +7,18 @@ import java.util.*;
 
 /** The outcome of a stream's run: null while the stream runs; once it ended (or was closed), waits for the run and returns its result, or fails with the run's failure. An early stop's cancellation (close without a failure) is null. */
 public record AgentStreamResultRequest(Optional<String> stream) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentStreamResultRequest with every member given, in declared order.
+   */
+  public AgentStreamResultRequest(Optional<String> stream) {
+    this.stream = stream;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stream(stream.orElse(null));
-  }
-
-  /** Builds a AgentStreamResultRequest: every member unset until given. */
-  public static final class Builder {
-    private String stream;
-
-    private Builder() {}
-
-    public Builder stream(String value) {
-      this.stream = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamResultRequest build() {
-      return new AgentStreamResultRequest(Optional.ofNullable(stream));
-    }
+  /**
+   * A AgentStreamResultRequest with no member set: every member is absent.
+   */
+  public AgentStreamResultRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(AgentStreamResultRequest value) {

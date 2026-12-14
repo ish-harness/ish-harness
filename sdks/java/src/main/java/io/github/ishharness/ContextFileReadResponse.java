@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextFileReadResponse(String content, String output) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().content(content).output(output);
-  }
-
-  /** Builds a ContextFileReadResponse: every member unset until given. */
-  public static final class Builder {
-    private String content;
-    private String output;
-
-    private Builder() {}
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder output(String value) {
-      this.output = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextFileReadResponse build() {
-      return new ContextFileReadResponse(content, output);
-    }
+  /**
+   * A ContextFileReadResponse with every member given, in declared order.
+   */
+  public ContextFileReadResponse(String content, String output) {
+    this.content = content;
+    this.output = output;
   }
 
   static JsonNode encode(ContextFileReadResponse value) {

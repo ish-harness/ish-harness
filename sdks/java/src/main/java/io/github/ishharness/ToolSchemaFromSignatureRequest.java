@@ -7,60 +7,27 @@ import java.util.*;
 
 /** Name, description and parameters JSON Schema of a host function tool from the facts a host reads off its function; explicit values always win. Defaults: the function name (else 'primitive'), the docstring (else '&lt;entity_type&gt;: &lt;name&gt;'). self/cls and variadic parameters are skipped; a parameter whose name contains token, secret, key, password, auth or credential is marked x-ish-secret-input; one without a default is required; a non-null default becomes the property default. */
 public record ToolSchemaFromSignatureRequest(Optional<String> name, Optional<String> description, Optional<Map<String, JsonNode>> parametersSchema, Optional<String> entityType, Optional<ToolSchemaFromSignatureRequestFunction> function) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolSchemaFromSignatureRequest with every member given, in declared order.
+   * @param name Explicit tool name.
+   * @param description Explicit description.
+   * @param parametersSchema Explicit parameters schema (returned unchanged).
+   * @param entityType Entity type used in the default description.
+   * @param function The function facts; null when there is no function (only the explicit values are returned).
+   */
+  public ToolSchemaFromSignatureRequest(Optional<String> name, Optional<String> description, Optional<Map<String, JsonNode>> parametersSchema, Optional<String> entityType, Optional<ToolSchemaFromSignatureRequestFunction> function) {
+    this.name = name;
+    this.description = description;
+    this.parametersSchema = parametersSchema;
+    this.entityType = entityType;
+    this.function = function;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).description(description.orElse(null)).parametersSchema(parametersSchema.orElse(null)).entityType(entityType.orElse(null)).function(function.orElse(null));
-  }
-
-  /** Builds a ToolSchemaFromSignatureRequest: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private Map<String, JsonNode> parametersSchema;
-    private String entityType;
-    private ToolSchemaFromSignatureRequestFunction function;
-
-    private Builder() {}
-
-    /** Explicit tool name. */
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** Explicit description. */
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    /** Explicit parameters schema (returned unchanged). */
-    public Builder parametersSchema(Map<String, JsonNode> value) {
-      this.parametersSchema = value;
-      return this;
-    }
-
-    /** Entity type used in the default description. */
-    public Builder entityType(String value) {
-      this.entityType = value;
-      return this;
-    }
-
-    /** The function facts; null when there is no function (only the explicit values are returned). */
-    public Builder function(ToolSchemaFromSignatureRequestFunction value) {
-      this.function = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolSchemaFromSignatureRequest build() {
-      return new ToolSchemaFromSignatureRequest(Optional.ofNullable(name), Optional.ofNullable(description), Optional.ofNullable(parametersSchema), Optional.ofNullable(entityType), Optional.ofNullable(function));
-    }
+  /**
+   * A ToolSchemaFromSignatureRequest with no member set: every member is absent.
+   */
+  public ToolSchemaFromSignatureRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ToolSchemaFromSignatureRequest value) {

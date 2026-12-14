@@ -6,59 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotSaveRequest(Optional<String> handle, Optional<String> snapshotId, Optional<JsonNode> payload, Optional<Double> updatedAt, Optional<String> payloadText) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSnapshotSaveRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   * @param payload The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with invalid_type.
+   * @param updatedAt Unix seconds; defaults to now
+   * @param payloadText Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
+   */
+  public PersistenceSnapshotSaveRequest(Optional<String> handle, Optional<String> snapshotId, Optional<JsonNode> payload, Optional<Double> updatedAt, Optional<String> payloadText) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.payload = payload;
+    this.updatedAt = updatedAt;
+    this.payloadText = payloadText;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).payload(payload.orElse(null)).updatedAt(updatedAt.orElse(null)).payloadText(payloadText.orElse(null));
-  }
-
-  /** Builds a PersistenceSnapshotSaveRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private JsonNode payload;
-    private Double updatedAt;
-    private String payloadText;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    /** The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with invalid_type. */
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** Unix seconds; defaults to now */
-    public Builder updatedAt(Double value) {
-      this.updatedAt = value;
-      return this;
-    }
-
-    /** Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload */
-    public Builder payloadText(String value) {
-      this.payloadText = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotSaveRequest build() {
-      return new PersistenceSnapshotSaveRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(payload), Optional.ofNullable(updatedAt), Optional.ofNullable(payloadText));
-    }
+  /**
+   * A PersistenceSnapshotSaveRequest with no member set: every member is absent.
+   */
+  public PersistenceSnapshotSaveRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSnapshotSaveRequest value) {

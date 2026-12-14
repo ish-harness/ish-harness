@@ -6,25 +6,17 @@ import java.util.*;
 
 /** Values the constructor of `ProgressiveContext` carries and a request that leaves them unset gets. */
 public record ProgressiveContextOptions(Optional<String> defaultKey) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ProgressiveContextOptions with every member given, in declared order.
+   */
+  public ProgressiveContextOptions(Optional<String> defaultKey) {
+    this.defaultKey = defaultKey;
   }
 
-  /** Builds ProgressiveContextOptions: every member unset until given. */
-  public static final class Builder {
-    private String defaultKey;
-
-    private Builder() {}
-
-    public Builder defaultKey(String value) {
-      this.defaultKey = value;
-      return this;
-    }
-
-    /** The value. */
-    public ProgressiveContextOptions build() {
-      return new ProgressiveContextOptions(Optional.ofNullable(defaultKey));
-    }
+  /**
+   * A ProgressiveContextOptions with no member set: every member is absent.
+   */
+  public ProgressiveContextOptions() {
+    this(Optional.empty());
   }
 }

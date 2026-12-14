@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotReconcileResumeResponse(Boolean reconciled) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().reconciled(reconciled);
-  }
-
-  /** Builds a PersistenceSnapshotReconcileResumeResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean reconciled;
-
-    private Builder() {}
-
-    public Builder reconciled(Boolean value) {
-      this.reconciled = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotReconcileResumeResponse build() {
-      return new PersistenceSnapshotReconcileResumeResponse(reconciled);
-    }
+  /**
+   * A PersistenceSnapshotReconcileResumeResponse with every member given, in declared order.
+   */
+  public PersistenceSnapshotReconcileResumeResponse(Boolean reconciled) {
+    this.reconciled = reconciled;
   }
 
   static JsonNode encode(PersistenceSnapshotReconcileResumeResponse value) {

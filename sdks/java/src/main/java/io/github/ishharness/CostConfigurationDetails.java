@@ -7,34 +7,21 @@ import java.util.*;
 
 /** The details members of a CostConfiguration error: each is present when Rust sent it and it has its type. */
 public record CostConfigurationDetails(Optional<String> kind, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CostConfigurationDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param message The `message` detail.
+   */
+  public CostConfigurationDetails(Optional<String> kind, Optional<String> message) {
+    this.kind = kind;
+    this.message = message;
   }
 
-  /** Builds CostConfigurationDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String message;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public CostConfigurationDetails build() {
-      return new CostConfigurationDetails(Optional.ofNullable(kind), Optional.ofNullable(message));
-    }
+  /**
+   * A CostConfigurationDetails with no member set: every member is absent.
+   */
+  public CostConfigurationDetails() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(CostConfigurationDetails value) {

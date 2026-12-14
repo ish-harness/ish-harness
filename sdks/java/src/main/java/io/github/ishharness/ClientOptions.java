@@ -6,26 +6,18 @@ import java.util.*;
 
 /** Options of `Client.open`. */
 public record ClientOptions(Optional<String> nativeLibrary) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ClientOptions with every member given, in declared order.
+   * @param nativeLibrary Path of the native ISH library to load (all languages except Rust, which links the core in-process and ignores it).
+   */
+  public ClientOptions(Optional<String> nativeLibrary) {
+    this.nativeLibrary = nativeLibrary;
   }
 
-  /** Builds ClientOptions: every member unset until given. */
-  public static final class Builder {
-    private String nativeLibrary;
-
-    private Builder() {}
-
-    /** Path of the native ISH library to load (all languages except Rust, which links the core in-process and ignores it). */
-    public Builder nativeLibrary(String value) {
-      this.nativeLibrary = value;
-      return this;
-    }
-
-    /** The value. */
-    public ClientOptions build() {
-      return new ClientOptions(Optional.ofNullable(nativeLibrary));
-    }
+  /**
+   * A ClientOptions with no member set: every member is absent.
+   */
+  public ClientOptions() {
+    this(Optional.empty());
   }
 }

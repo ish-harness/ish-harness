@@ -6,69 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotSaveClaimedRequest(Optional<String> handle, Optional<String> snapshotId, Optional<Long> expectedRevision, Optional<String> claimToken, Optional<JsonNode> payload, Optional<Double> updatedAt, Optional<String> payloadText) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSnapshotSaveClaimedRequest with every member given, in declared order.
+   * @param payload The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type.
+   * @param payloadText Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload
+   */
+  public PersistenceSnapshotSaveClaimedRequest(Optional<String> handle, Optional<String> snapshotId, Optional<Long> expectedRevision, Optional<String> claimToken, Optional<JsonNode> payload, Optional<Double> updatedAt, Optional<String> payloadText) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.expectedRevision = expectedRevision;
+    this.claimToken = claimToken;
+    this.payload = payload;
+    this.updatedAt = updatedAt;
+    this.payloadText = payloadText;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).expectedRevision(expectedRevision.orElse(null)).claimToken(claimToken.orElse(null)).payload(payload.orElse(null)).updatedAt(updatedAt.orElse(null)).payloadText(payloadText.orElse(null));
-  }
-
-  /** Builds a PersistenceSnapshotSaveClaimedRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private Long expectedRevision;
-    private String claimToken;
-    private JsonNode payload;
-    private Double updatedAt;
-    private String payloadText;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder expectedRevision(Long value) {
-      this.expectedRevision = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    /** The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type. */
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder updatedAt(Double value) {
-      this.updatedAt = value;
-      return this;
-    }
-
-    /** Stored verbatim instead of the JSON encoding of payload (non-JSON text and exact formatting survive); mutually exclusive with payload */
-    public Builder payloadText(String value) {
-      this.payloadText = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotSaveClaimedRequest build() {
-      return new PersistenceSnapshotSaveClaimedRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(expectedRevision), Optional.ofNullable(claimToken), Optional.ofNullable(payload), Optional.ofNullable(updatedAt), Optional.ofNullable(payloadText));
-    }
+  /**
+   * A PersistenceSnapshotSaveClaimedRequest with no member set: every member is absent.
+   */
+  public PersistenceSnapshotSaveClaimedRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSnapshotSaveClaimedRequest value) {

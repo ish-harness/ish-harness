@@ -8,99 +8,36 @@ import java.util.*;
 public record ServerValidateBindRequest(Optional<String> host, Optional<Boolean> hasAuthToken, Optional<Double> requestTimeoutSeconds, Optional<Long> port, Optional<Long> maxBodyBytes, Optional<String> publicBaseUrl, Optional<String> webhookUrl, Optional<Double> webhookTimeoutSeconds, Optional<Long> handlerTimeoutMs, Optional<Double> keepaliveSeconds, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("host", "has_auth_token", "request_timeout_seconds", "port", "max_body_bytes", "public_base_url", "webhook_url", "webhook_timeout_seconds", "handler_timeout_ms", "keepalive_seconds");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerValidateBindRequest with every member given, in declared order.
+   * @param requestTimeoutSeconds Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1 seconds to 0.1.
+   * @param port Port the host intends to bind (0 asks the OS for a free port).
+   * @param maxBodyBytes Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid.
+   * @param publicBaseUrl Empty string is the same as omitted.
+   * @param webhookUrl Empty string is the same as omitted.
+   * @param handlerTimeoutMs Hard per-request handler timeout in milliseconds; 0 means none. Omitted or null: the default handler deadline (the request timeout) applies instead.
+   * @param keepaliveSeconds SSE keepalive interval of the events route; null or 0 selects 15.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ServerValidateBindRequest(Optional<String> host, Optional<Boolean> hasAuthToken, Optional<Double> requestTimeoutSeconds, Optional<Long> port, Optional<Long> maxBodyBytes, Optional<String> publicBaseUrl, Optional<String> webhookUrl, Optional<Double> webhookTimeoutSeconds, Optional<Long> handlerTimeoutMs, Optional<Double> keepaliveSeconds, Map<String, JsonNode> extra) {
+    this.host = host;
+    this.hasAuthToken = hasAuthToken;
+    this.requestTimeoutSeconds = requestTimeoutSeconds;
+    this.port = port;
+    this.maxBodyBytes = maxBodyBytes;
+    this.publicBaseUrl = publicBaseUrl;
+    this.webhookUrl = webhookUrl;
+    this.webhookTimeoutSeconds = webhookTimeoutSeconds;
+    this.handlerTimeoutMs = handlerTimeoutMs;
+    this.keepaliveSeconds = keepaliveSeconds;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().host(host.orElse(null)).hasAuthToken(hasAuthToken.orElse(null)).requestTimeoutSeconds(requestTimeoutSeconds.orElse(null)).port(port.orElse(null)).maxBodyBytes(maxBodyBytes.orElse(null)).publicBaseUrl(publicBaseUrl.orElse(null)).webhookUrl(webhookUrl.orElse(null)).webhookTimeoutSeconds(webhookTimeoutSeconds.orElse(null)).handlerTimeoutMs(handlerTimeoutMs.orElse(null)).keepaliveSeconds(keepaliveSeconds.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ServerValidateBindRequest: every member unset until given. */
-  public static final class Builder {
-    private String host;
-    private Boolean hasAuthToken;
-    private Double requestTimeoutSeconds;
-    private Long port;
-    private Long maxBodyBytes;
-    private String publicBaseUrl;
-    private String webhookUrl;
-    private Double webhookTimeoutSeconds;
-    private Long handlerTimeoutMs;
-    private Double keepaliveSeconds;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder host(String value) {
-      this.host = value;
-      return this;
-    }
-
-    public Builder hasAuthToken(Boolean value) {
-      this.hasAuthToken = value;
-      return this;
-    }
-
-    /** Optional server request timeout in seconds. Rust defaults to 15 seconds and clamps finite values below 0.1 seconds to 0.1. */
-    public Builder requestTimeoutSeconds(Double value) {
-      this.requestTimeoutSeconds = value;
-      return this;
-    }
-
-    /** Port the host intends to bind (0 asks the OS for a free port). */
-    public Builder port(Long value) {
-      this.port = value;
-      return this;
-    }
-
-    /** Requested body limit. Omitted or null selects the default; 0 is literal and refuses every non-empty body; negative values are invalid. */
-    public Builder maxBodyBytes(Long value) {
-      this.maxBodyBytes = value;
-      return this;
-    }
-
-    /** Empty string is the same as omitted. */
-    public Builder publicBaseUrl(String value) {
-      this.publicBaseUrl = value;
-      return this;
-    }
-
-    /** Empty string is the same as omitted. */
-    public Builder webhookUrl(String value) {
-      this.webhookUrl = value;
-      return this;
-    }
-
-    public Builder webhookTimeoutSeconds(Double value) {
-      this.webhookTimeoutSeconds = value;
-      return this;
-    }
-
-    /** Hard per-request handler timeout in milliseconds; 0 means none. Omitted or null: the default handler deadline (the request timeout) applies instead. */
-    public Builder handlerTimeoutMs(Long value) {
-      this.handlerTimeoutMs = value;
-      return this;
-    }
-
-    /** SSE keepalive interval of the events route; null or 0 selects 15. */
-    public Builder keepaliveSeconds(Double value) {
-      this.keepaliveSeconds = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerValidateBindRequest build() {
-      return new ServerValidateBindRequest(Optional.ofNullable(host), Optional.ofNullable(hasAuthToken), Optional.ofNullable(requestTimeoutSeconds), Optional.ofNullable(port), Optional.ofNullable(maxBodyBytes), Optional.ofNullable(publicBaseUrl), Optional.ofNullable(webhookUrl), Optional.ofNullable(webhookTimeoutSeconds), Optional.ofNullable(handlerTimeoutMs), Optional.ofNullable(keepaliveSeconds), extra);
-    }
+  /**
+   * A ServerValidateBindRequest with no member set: every member is absent.
+   */
+  public ServerValidateBindRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ServerValidateBindRequest value) {

@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyNormalizeCallbackResultRequest(Optional<DataPolicyNormalizeCallbackResultRequestAction> action, Optional<JsonNode> result) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPolicyNormalizeCallbackResultRequest with every member given, in declared order.
+   */
+  public DataPolicyNormalizeCallbackResultRequest(Optional<DataPolicyNormalizeCallbackResultRequestAction> action, Optional<JsonNode> result) {
+    this.action = action;
+    this.result = result;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().action(action.orElse(null)).result(result.orElse(null));
-  }
-
-  /** Builds a DataPolicyNormalizeCallbackResultRequest: every member unset until given. */
-  public static final class Builder {
-    private DataPolicyNormalizeCallbackResultRequestAction action;
-    private JsonNode result;
-
-    private Builder() {}
-
-    public Builder action(DataPolicyNormalizeCallbackResultRequestAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder result(JsonNode value) {
-      this.result = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyNormalizeCallbackResultRequest build() {
-      return new DataPolicyNormalizeCallbackResultRequest(Optional.ofNullable(action), Optional.ofNullable(result));
-    }
+  /**
+   * A DataPolicyNormalizeCallbackResultRequest with no member set: every member is absent.
+   */
+  public DataPolicyNormalizeCallbackResultRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataPolicyNormalizeCallbackResultRequest value) {

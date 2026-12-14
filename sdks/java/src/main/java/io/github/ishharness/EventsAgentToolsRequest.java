@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsAgentToolsRequest(Optional<String> agentName, Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsAgentToolsRequest with every member given, in declared order.
+   * @param handle Event bus handle: each tool is then operation-backed (events.tool_action on this bus), so hosts bind it without a callback.
+   */
+  public EventsAgentToolsRequest(Optional<String> agentName, Optional<String> handle) {
+    this.agentName = agentName;
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().agentName(agentName.orElse(null)).handle(handle.orElse(null));
-  }
-
-  /** Builds a EventsAgentToolsRequest: every member unset until given. */
-  public static final class Builder {
-    private String agentName;
-    private String handle;
-
-    private Builder() {}
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    /** Event bus handle: each tool is then operation-backed (events.tool_action on this bus), so hosts bind it without a callback. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsAgentToolsRequest build() {
-      return new EventsAgentToolsRequest(Optional.ofNullable(agentName), Optional.ofNullable(handle));
-    }
+  /**
+   * A EventsAgentToolsRequest with no member set: every member is absent.
+   */
+  public EventsAgentToolsRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsAgentToolsRequest value) {

@@ -7,61 +7,23 @@ import java.util.*;
 
 /** The options of one durable host-callback workflow step (ish_ffi_workflow_callback_step_run). */
 public record HostDurableStepOptions(Optional<Long> position, Optional<String> stepKey, Optional<Boolean> requiresApproval, Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostDurableStepOptions with every member given, in declared order.
+   */
+  public HostDurableStepOptions(Optional<Long> position, Optional<String> stepKey, Optional<Boolean> requiresApproval, Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor) {
+    this.position = position;
+    this.stepKey = stepKey;
+    this.requiresApproval = requiresApproval;
+    this.retries = retries;
+    this.backoffSeconds = backoffSeconds;
+    this.backoffFactor = backoffFactor;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().position(position.orElse(null)).stepKey(stepKey.orElse(null)).requiresApproval(requiresApproval.orElse(null)).retries(retries.orElse(null)).backoffSeconds(backoffSeconds.orElse(null)).backoffFactor(backoffFactor.orElse(null));
-  }
-
-  /** Builds a HostDurableStepOptions: every member unset until given. */
-  public static final class Builder {
-    private Long position;
-    private String stepKey;
-    private Boolean requiresApproval;
-    private Long retries;
-    private Double backoffSeconds;
-    private Double backoffFactor;
-
-    private Builder() {}
-
-    public Builder position(Long value) {
-      this.position = value;
-      return this;
-    }
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    public Builder requiresApproval(Boolean value) {
-      this.requiresApproval = value;
-      return this;
-    }
-
-    public Builder retries(Long value) {
-      this.retries = value;
-      return this;
-    }
-
-    public Builder backoffSeconds(Double value) {
-      this.backoffSeconds = value;
-      return this;
-    }
-
-    public Builder backoffFactor(Double value) {
-      this.backoffFactor = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostDurableStepOptions build() {
-      return new HostDurableStepOptions(Optional.ofNullable(position), Optional.ofNullable(stepKey), Optional.ofNullable(requiresApproval), Optional.ofNullable(retries), Optional.ofNullable(backoffSeconds), Optional.ofNullable(backoffFactor));
-    }
+  /**
+   * A HostDurableStepOptions with no member set: every member is absent.
+   */
+  public HostDurableStepOptions() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostDurableStepOptions value) {

@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyCheckRequest(Optional<String> handle, Optional<String> agentName, Optional<String> sourceTool, Optional<String> targetTool) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPolicyCheckRequest with every member given, in declared order.
+   */
+  public DataPolicyCheckRequest(Optional<String> handle, Optional<String> agentName, Optional<String> sourceTool, Optional<String> targetTool) {
+    this.handle = handle;
+    this.agentName = agentName;
+    this.sourceTool = sourceTool;
+    this.targetTool = targetTool;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).agentName(agentName.orElse(null)).sourceTool(sourceTool.orElse(null)).targetTool(targetTool.orElse(null));
-  }
-
-  /** Builds a DataPolicyCheckRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String agentName;
-    private String sourceTool;
-    private String targetTool;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    public Builder sourceTool(String value) {
-      this.sourceTool = value;
-      return this;
-    }
-
-    public Builder targetTool(String value) {
-      this.targetTool = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyCheckRequest build() {
-      return new DataPolicyCheckRequest(Optional.ofNullable(handle), Optional.ofNullable(agentName), Optional.ofNullable(sourceTool), Optional.ofNullable(targetTool));
-    }
+  /**
+   * A DataPolicyCheckRequest with no member set: every member is absent.
+   */
+  public DataPolicyCheckRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataPolicyCheckRequest value) {

@@ -8,38 +8,20 @@ import java.util.*;
 public record SecurityMaskerUnmaskResponse(String text, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("text");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityMaskerUnmaskResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SecurityMaskerUnmaskResponse(String text, Map<String, JsonNode> extra) {
+    this.text = text;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().text(text).extra(extra);
-  }
-
-  /** Builds a SecurityMaskerUnmaskResponse: every member unset until given. */
-  public static final class Builder {
-    private String text;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerUnmaskResponse build() {
-      return new SecurityMaskerUnmaskResponse(text, extra);
-    }
+  /**
+   * A SecurityMaskerUnmaskResponse with only its required members; every optional member is absent.
+   */
+  public SecurityMaskerUnmaskResponse(String text) {
+    this(text, Map.of());
   }
 
   static JsonNode encode(SecurityMaskerUnmaskResponse value) {

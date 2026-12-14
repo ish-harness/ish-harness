@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record TraceContextChildRequest(Optional<String> traceparent, Optional<String> tracestate, Optional<String> childSpanId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A TraceContextChildRequest with every member given, in declared order.
+   */
+  public TraceContextChildRequest(Optional<String> traceparent, Optional<String> tracestate, Optional<String> childSpanId) {
+    this.traceparent = traceparent;
+    this.tracestate = tracestate;
+    this.childSpanId = childSpanId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceparent(traceparent.orElse(null)).tracestate(tracestate.orElse(null)).childSpanId(childSpanId.orElse(null));
-  }
-
-  /** Builds a TraceContextChildRequest: every member unset until given. */
-  public static final class Builder {
-    private String traceparent;
-    private String tracestate;
-    private String childSpanId;
-
-    private Builder() {}
-
-    public Builder traceparent(String value) {
-      this.traceparent = value;
-      return this;
-    }
-
-    public Builder tracestate(String value) {
-      this.tracestate = value;
-      return this;
-    }
-
-    public Builder childSpanId(String value) {
-      this.childSpanId = value;
-      return this;
-    }
-
-    /** The value. */
-    public TraceContextChildRequest build() {
-      return new TraceContextChildRequest(Optional.ofNullable(traceparent), Optional.ofNullable(tracestate), Optional.ofNullable(childSpanId));
-    }
+  /**
+   * A TraceContextChildRequest with no member set: every member is absent.
+   */
+  public TraceContextChildRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(TraceContextChildRequest value) {

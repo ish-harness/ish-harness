@@ -45,8 +45,8 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   }
 
   public AsyncFleetCancelResponse cancel(AsyncFleetCancelRequest request) {
-    AsyncFleetCancelRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncFleetCancelRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncFleetCancelRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncFleetCancelRequest());
+    AsyncFleetCancelRequest prepared = new AsyncFleetCancelRequest(Optional.ofNullable(handle.id()), given.jobId());
     AsyncFleetCancelResponse response = client.call("async_fleet.cancel", Json.enc(prepared, AsyncFleetCancelRequest::encode), AsyncFleetCancelResponse::decode);
     return response;
   }
@@ -57,8 +57,8 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   }
 
   public AsyncFleetDrainResponse drain(AsyncFleetDrainRequest request) {
-    AsyncFleetDrainRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncFleetDrainRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncFleetDrainRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncFleetDrainRequest());
+    AsyncFleetDrainRequest prepared = new AsyncFleetDrainRequest(Optional.ofNullable(handle.id()), given.timeoutSeconds());
     AsyncFleetDrainResponse response = client.call("async_fleet.drain", Json.enc(prepared, AsyncFleetDrainRequest::encode), AsyncFleetDrainResponse::decode);
     return response;
   }
@@ -69,8 +69,8 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   }
 
   public AsyncFleetGetResponse get(AsyncFleetGetRequest request) {
-    AsyncFleetGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncFleetGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncFleetGetRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncFleetGetRequest());
+    AsyncFleetGetRequest prepared = new AsyncFleetGetRequest(Optional.ofNullable(handle.id()), given.jobId());
     AsyncFleetGetResponse response = client.call("async_fleet.get", Json.enc(prepared, AsyncFleetGetRequest::encode), AsyncFleetGetResponse::decode);
     return response;
   }
@@ -81,8 +81,8 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   }
 
   public AsyncFleetLaunchResponse launch(AsyncFleetLaunchRequest request) {
-    AsyncFleetLaunchRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncFleetLaunchRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncFleetLaunchRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncFleetLaunchRequest());
+    AsyncFleetLaunchRequest prepared = new AsyncFleetLaunchRequest(Optional.ofNullable(handle.id()), given.subagentName(), given.prompt());
     AsyncFleetLaunchResponse response = client.call("async_fleet.launch", Json.enc(prepared, AsyncFleetLaunchRequest::encode), AsyncFleetLaunchResponse::decode);
     return response;
   }
@@ -93,8 +93,8 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   }
 
   public AsyncFleetListResponse list(AsyncFleetListRequest request) {
-    AsyncFleetListRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncFleetListRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncFleetListRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncFleetListRequest());
+    AsyncFleetListRequest prepared = new AsyncFleetListRequest(Optional.ofNullable(handle.id()));
     AsyncFleetListResponse response = client.call("async_fleet.list", Json.enc(prepared, AsyncFleetListRequest::encode), AsyncFleetListResponse::decode);
     return response;
   }
@@ -105,8 +105,8 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   }
 
   public AsyncFleetRegisterSubagentResponse registerSubagent(AsyncFleetRegisterSubagentRequest request) {
-    AsyncFleetRegisterSubagentRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncFleetRegisterSubagentRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncFleetRegisterSubagentRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncFleetRegisterSubagentRequest());
+    AsyncFleetRegisterSubagentRequest prepared = new AsyncFleetRegisterSubagentRequest(Optional.ofNullable(handle.id()), given.name());
     AsyncFleetRegisterSubagentResponse response = client.call("async_fleet.register_subagent", Json.enc(prepared, AsyncFleetRegisterSubagentRequest::encode), AsyncFleetRegisterSubagentResponse::decode);
     return response;
   }
@@ -117,8 +117,8 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   }
 
   public AsyncFleetToolActionResponse toolAction(AsyncFleetToolActionRequest request) {
-    AsyncFleetToolActionRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncFleetToolActionRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncFleetToolActionRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncFleetToolActionRequest());
+    AsyncFleetToolActionRequest prepared = new AsyncFleetToolActionRequest(Optional.ofNullable(handle.id()), given.toolName(), given.arguments(), given.extra());
     AsyncFleetToolActionResponse response = client.call("async_fleet.tool_action", Json.enc(prepared, AsyncFleetToolActionRequest::encode), AsyncFleetToolActionResponse::decode);
     return response;
   }
@@ -129,8 +129,8 @@ public final class AsyncDelegationFleet implements AutoCloseable {
   }
 
   public AsyncFleetToolDefinitionsResponse toolDefinitions(AsyncFleetToolDefinitionsRequest request) {
-    AsyncFleetToolDefinitionsRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncFleetToolDefinitionsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncFleetToolDefinitionsRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncFleetToolDefinitionsRequest());
+    AsyncFleetToolDefinitionsRequest prepared = new AsyncFleetToolDefinitionsRequest(Optional.ofNullable(handle.id()));
     AsyncFleetToolDefinitionsResponse response = client.call("async_fleet.tool_definitions", Json.enc(prepared, AsyncFleetToolDefinitionsRequest::encode), AsyncFleetToolDefinitionsResponse::decode);
     return response;
   }

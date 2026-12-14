@@ -8,50 +8,22 @@ import java.util.*;
 public record ApprovalResumeSettleResponse(Boolean settled, Optional<String> status, Optional<String> snapshotId, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("settled", "status", "snapshot_id");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSettleResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ApprovalResumeSettleResponse(Boolean settled, Optional<String> status, Optional<String> snapshotId, Map<String, JsonNode> extra) {
+    this.settled = settled;
+    this.status = status;
+    this.snapshotId = snapshotId;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().settled(settled).status(status.orElse(null)).snapshotId(snapshotId.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ApprovalResumeSettleResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean settled;
-    private String status;
-    private String snapshotId;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder settled(Boolean value) {
-      this.settled = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSettleResponse build() {
-      return new ApprovalResumeSettleResponse(settled, Optional.ofNullable(status), Optional.ofNullable(snapshotId), extra);
-    }
+  /**
+   * A ApprovalResumeSettleResponse with only its required members; every optional member is absent.
+   */
+  public ApprovalResumeSettleResponse(Boolean settled) {
+    this(settled, Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ApprovalResumeSettleResponse value) {

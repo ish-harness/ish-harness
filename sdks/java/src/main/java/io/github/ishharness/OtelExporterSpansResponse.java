@@ -8,44 +8,21 @@ import java.util.*;
 public record OtelExporterSpansResponse(Optional<Boolean> recorded, Optional<List<JsonNode>> spans, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("recorded", "spans");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelExporterSpansResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public OtelExporterSpansResponse(Optional<Boolean> recorded, Optional<List<JsonNode>> spans, Map<String, JsonNode> extra) {
+    this.recorded = recorded;
+    this.spans = spans;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().recorded(recorded.orElse(null)).spans(spans.orElse(null)).extra(extra);
-  }
-
-  /** Builds a OtelExporterSpansResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean recorded;
-    private List<JsonNode> spans;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder recorded(Boolean value) {
-      this.recorded = value;
-      return this;
-    }
-
-    public Builder spans(List<JsonNode> value) {
-      this.spans = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelExporterSpansResponse build() {
-      return new OtelExporterSpansResponse(Optional.ofNullable(recorded), Optional.ofNullable(spans), extra);
-    }
+  /**
+   * A OtelExporterSpansResponse with no member set: every member is absent.
+   */
+  public OtelExporterSpansResponse() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(OtelExporterSpansResponse value) {

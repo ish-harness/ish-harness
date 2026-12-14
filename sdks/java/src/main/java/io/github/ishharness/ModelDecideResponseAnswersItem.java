@@ -8,57 +8,24 @@ import java.util.*;
 public record ModelDecideResponseAnswersItem(String name, JsonNode answer, Optional<Double> confidence, Optional<Map<String, JsonNode>> probabilities, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("name", "answer", "confidence", "probabilities");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelDecideResponseAnswersItem with every member given, in declared order.
+   * @param probabilities Map of option to probability.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ModelDecideResponseAnswersItem(String name, JsonNode answer, Optional<Double> confidence, Optional<Map<String, JsonNode>> probabilities, Map<String, JsonNode> extra) {
+    this.name = name;
+    this.answer = answer;
+    this.confidence = confidence;
+    this.probabilities = probabilities;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).answer(answer).confidence(confidence.orElse(null)).probabilities(probabilities.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ModelDecideResponseAnswersItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private JsonNode answer;
-    private Double confidence;
-    private Map<String, JsonNode> probabilities;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder answer(JsonNode value) {
-      this.answer = value;
-      return this;
-    }
-
-    public Builder confidence(Double value) {
-      this.confidence = value;
-      return this;
-    }
-
-    /** Map of option to probability. */
-    public Builder probabilities(Map<String, JsonNode> value) {
-      this.probabilities = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelDecideResponseAnswersItem build() {
-      return new ModelDecideResponseAnswersItem(name, answer, Optional.ofNullable(confidence), Optional.ofNullable(probabilities), extra);
-    }
+  /**
+   * A ModelDecideResponseAnswersItem with only its required members; every optional member is absent.
+   */
+  public ModelDecideResponseAnswersItem(String name, JsonNode answer) {
+    this(name, answer, Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ModelDecideResponseAnswersItem value) {

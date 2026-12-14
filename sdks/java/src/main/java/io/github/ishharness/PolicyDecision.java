@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PolicyDecision(Boolean allowed, Optional<String> reason, Optional<String> sanitizedPayload) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PolicyDecision with every member given, in declared order.
+   */
+  public PolicyDecision(Boolean allowed, Optional<String> reason, Optional<String> sanitizedPayload) {
+    this.allowed = allowed;
+    this.reason = reason;
+    this.sanitizedPayload = sanitizedPayload;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().allowed(allowed).reason(reason.orElse(null)).sanitizedPayload(sanitizedPayload.orElse(null));
-  }
-
-  /** Builds a PolicyDecision: every member unset until given. */
-  public static final class Builder {
-    private Boolean allowed;
-    private String reason;
-    private String sanitizedPayload;
-
-    private Builder() {}
-
-    public Builder allowed(Boolean value) {
-      this.allowed = value;
-      return this;
-    }
-
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    public Builder sanitizedPayload(String value) {
-      this.sanitizedPayload = value;
-      return this;
-    }
-
-    /** The value. */
-    public PolicyDecision build() {
-      return new PolicyDecision(allowed, Optional.ofNullable(reason), Optional.ofNullable(sanitizedPayload));
-    }
+  /**
+   * A PolicyDecision with only its required members; every optional member is absent.
+   */
+  public PolicyDecision(Boolean allowed) {
+    this(allowed, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PolicyDecision value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityMaskerHasResponse(Boolean hasToken) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().hasToken(hasToken);
-  }
-
-  /** Builds a SecurityMaskerHasResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean hasToken;
-
-    private Builder() {}
-
-    public Builder hasToken(Boolean value) {
-      this.hasToken = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerHasResponse build() {
-      return new SecurityMaskerHasResponse(hasToken);
-    }
+  /**
+   * A SecurityMaskerHasResponse with every member given, in declared order.
+   */
+  public SecurityMaskerHasResponse(Boolean hasToken) {
+    this.hasToken = hasToken;
   }
 
   static JsonNode encode(SecurityMaskerHasResponse value) {

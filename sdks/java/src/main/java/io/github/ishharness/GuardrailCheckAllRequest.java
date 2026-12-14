@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record GuardrailCheckAllRequest(Optional<List<String>> handles, Optional<GuardrailCheckAllRequestStage> stage, Optional<String> payload) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A GuardrailCheckAllRequest with every member given, in declared order.
+   */
+  public GuardrailCheckAllRequest(Optional<List<String>> handles, Optional<GuardrailCheckAllRequestStage> stage, Optional<String> payload) {
+    this.handles = handles;
+    this.stage = stage;
+    this.payload = payload;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handles(handles.orElse(null)).stage(stage.orElse(null)).payload(payload.orElse(null));
-  }
-
-  /** Builds a GuardrailCheckAllRequest: every member unset until given. */
-  public static final class Builder {
-    private List<String> handles;
-    private GuardrailCheckAllRequestStage stage;
-    private String payload;
-
-    private Builder() {}
-
-    public Builder handles(List<String> value) {
-      this.handles = value;
-      return this;
-    }
-
-    public Builder stage(GuardrailCheckAllRequestStage value) {
-      this.stage = value;
-      return this;
-    }
-
-    public Builder payload(String value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** The value. */
-    public GuardrailCheckAllRequest build() {
-      return new GuardrailCheckAllRequest(Optional.ofNullable(handles), Optional.ofNullable(stage), Optional.ofNullable(payload));
-    }
+  /**
+   * A GuardrailCheckAllRequest with no member set: every member is absent.
+   */
+  public GuardrailCheckAllRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(GuardrailCheckAllRequest value) {

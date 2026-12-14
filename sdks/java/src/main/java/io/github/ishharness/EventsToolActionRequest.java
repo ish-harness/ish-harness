@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsToolActionRequest(Optional<String> handle, Optional<String> name, Optional<Map<String, JsonNode>> arguments, Optional<String> agentName) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsToolActionRequest with every member given, in declared order.
+   */
+  public EventsToolActionRequest(Optional<String> handle, Optional<String> name, Optional<Map<String, JsonNode>> arguments, Optional<String> agentName) {
+    this.handle = handle;
+    this.name = name;
+    this.arguments = arguments;
+    this.agentName = agentName;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null)).arguments(arguments.orElse(null)).agentName(agentName.orElse(null));
-  }
-
-  /** Builds a EventsToolActionRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-    private Map<String, JsonNode> arguments;
-    private String agentName;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsToolActionRequest build() {
-      return new EventsToolActionRequest(Optional.ofNullable(handle), Optional.ofNullable(name), Optional.ofNullable(arguments), Optional.ofNullable(agentName));
-    }
+  /**
+   * A EventsToolActionRequest with no member set: every member is absent.
+   */
+  public EventsToolActionRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsToolActionRequest value) {

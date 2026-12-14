@@ -8,32 +8,19 @@ import java.util.*;
 public record PersistenceTelemetryResponse(Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of();
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceTelemetryResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public PersistenceTelemetryResponse(Map<String, JsonNode> extra) {
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().extra(extra);
-  }
-
-  /** Builds a PersistenceTelemetryResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceTelemetryResponse build() {
-      return new PersistenceTelemetryResponse(extra);
-    }
+  /**
+   * A PersistenceTelemetryResponse with no member set: every member is absent.
+   */
+  public PersistenceTelemetryResponse() {
+    this(Map.of());
   }
 
   static JsonNode encode(PersistenceTelemetryResponse value) {

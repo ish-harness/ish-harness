@@ -8,38 +8,20 @@ import java.util.*;
 public record A2aEndpointRegisterResponse(Optional<Boolean> registered, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("registered");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aEndpointRegisterResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public A2aEndpointRegisterResponse(Optional<Boolean> registered, Map<String, JsonNode> extra) {
+    this.registered = registered;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().registered(registered.orElse(null)).extra(extra);
-  }
-
-  /** Builds a A2aEndpointRegisterResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean registered;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder registered(Boolean value) {
-      this.registered = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aEndpointRegisterResponse build() {
-      return new A2aEndpointRegisterResponse(Optional.ofNullable(registered), extra);
-    }
+  /**
+   * A A2aEndpointRegisterResponse with no member set: every member is absent.
+   */
+  public A2aEndpointRegisterResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(A2aEndpointRegisterResponse value) {

@@ -8,44 +8,21 @@ import java.util.*;
 public record AgentRunResponseModelUsagesItem(Optional<Double> estimatedCostUsd, Optional<Map<String, JsonNode>> costRateProvenance, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("estimated_cost_usd", "cost_rate_provenance");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRunResponseModelUsagesItem with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AgentRunResponseModelUsagesItem(Optional<Double> estimatedCostUsd, Optional<Map<String, JsonNode>> costRateProvenance, Map<String, JsonNode> extra) {
+    this.estimatedCostUsd = estimatedCostUsd;
+    this.costRateProvenance = costRateProvenance;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().estimatedCostUsd(estimatedCostUsd.orElse(null)).costRateProvenance(costRateProvenance.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AgentRunResponseModelUsagesItem: every member unset until given. */
-  public static final class Builder {
-    private Double estimatedCostUsd;
-    private Map<String, JsonNode> costRateProvenance;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder estimatedCostUsd(Double value) {
-      this.estimatedCostUsd = value;
-      return this;
-    }
-
-    public Builder costRateProvenance(Map<String, JsonNode> value) {
-      this.costRateProvenance = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRunResponseModelUsagesItem build() {
-      return new AgentRunResponseModelUsagesItem(Optional.ofNullable(estimatedCostUsd), Optional.ofNullable(costRateProvenance), extra);
-    }
+  /**
+   * A AgentRunResponseModelUsagesItem with no member set: every member is absent.
+   */
+  public AgentRunResponseModelUsagesItem() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AgentRunResponseModelUsagesItem value) {

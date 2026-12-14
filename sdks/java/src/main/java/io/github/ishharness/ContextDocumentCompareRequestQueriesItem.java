@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextDocumentCompareRequestQueriesItem(Optional<String> label, Optional<String> query) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextDocumentCompareRequestQueriesItem with every member given, in declared order.
+   */
+  public ContextDocumentCompareRequestQueriesItem(Optional<String> label, Optional<String> query) {
+    this.label = label;
+    this.query = query;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().label(label.orElse(null)).query(query.orElse(null));
-  }
-
-  /** Builds a ContextDocumentCompareRequestQueriesItem: every member unset until given. */
-  public static final class Builder {
-    private String label;
-    private String query;
-
-    private Builder() {}
-
-    public Builder label(String value) {
-      this.label = value;
-      return this;
-    }
-
-    public Builder query(String value) {
-      this.query = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextDocumentCompareRequestQueriesItem build() {
-      return new ContextDocumentCompareRequestQueriesItem(Optional.ofNullable(label), Optional.ofNullable(query));
-    }
+  /**
+   * A ContextDocumentCompareRequestQueriesItem with no member set: every member is absent.
+   */
+  public ContextDocumentCompareRequestQueriesItem() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextDocumentCompareRequestQueriesItem value) {

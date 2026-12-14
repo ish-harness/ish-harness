@@ -8,31 +8,18 @@ import java.util.*;
 public record ConditionAll(Optional<List<Condition>> all) implements Condition {
   private static final Set<String> KNOWN = Set.of("all");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ConditionAll with every member given, in declared order.
+   */
+  public ConditionAll(Optional<List<Condition>> all) {
+    this.all = all;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().all(all.orElse(null));
-  }
-
-  /** Builds a ConditionAll: every member unset until given. */
-  public static final class Builder {
-    private List<Condition> all;
-
-    private Builder() {}
-
-    public Builder all(List<Condition> value) {
-      this.all = value;
-      return this;
-    }
-
-    /** The value. */
-    public ConditionAll build() {
-      return new ConditionAll(Optional.ofNullable(all));
-    }
+  /**
+   * A ConditionAll with no member set: every member is absent.
+   */
+  public ConditionAll() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ConditionAll value) {

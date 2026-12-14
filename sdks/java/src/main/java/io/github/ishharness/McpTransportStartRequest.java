@@ -7,86 +7,33 @@ import java.util.*;
 
 /** Start an MCP client transport: stdio when command is given, streamable HTTP when url is given (exactly one; cwd/env apply to stdio only, headers to HTTP only). */
 public record McpTransportStartRequest(Optional<List<String>> command, Optional<String> url, Optional<String> cwd, Optional<Map<String, String>> env, Optional<Map<String, String>> headers, Optional<Double> timeout, Optional<String> clientName, Optional<String> clientVersion, Optional<Long> maxCatalogPages) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportStartRequest with every member given, in declared order.
+   * @param command The server command line: starts a stdio transport. Exactly one of command and url.
+   * @param url The server URL: starts a streamable HTTP transport. Exactly one of command and url.
+   * @param cwd Working directory of a stdio server (stdio only).
+   * @param env Environment of a stdio server (stdio only).
+   * @param headers HTTP headers (HTTP only).
+   * @param timeout Request timeout in seconds. Omitted: Rust's default, 30 s.
+   * @param maxCatalogPages Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+   */
+  public McpTransportStartRequest(Optional<List<String>> command, Optional<String> url, Optional<String> cwd, Optional<Map<String, String>> env, Optional<Map<String, String>> headers, Optional<Double> timeout, Optional<String> clientName, Optional<String> clientVersion, Optional<Long> maxCatalogPages) {
+    this.command = command;
+    this.url = url;
+    this.cwd = cwd;
+    this.env = env;
+    this.headers = headers;
+    this.timeout = timeout;
+    this.clientName = clientName;
+    this.clientVersion = clientVersion;
+    this.maxCatalogPages = maxCatalogPages;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().command(command.orElse(null)).url(url.orElse(null)).cwd(cwd.orElse(null)).env(env.orElse(null)).headers(headers.orElse(null)).timeout(timeout.orElse(null)).clientName(clientName.orElse(null)).clientVersion(clientVersion.orElse(null)).maxCatalogPages(maxCatalogPages.orElse(null));
-  }
-
-  /** Builds a McpTransportStartRequest: every member unset until given. */
-  public static final class Builder {
-    private List<String> command;
-    private String url;
-    private String cwd;
-    private Map<String, String> env;
-    private Map<String, String> headers;
-    private Double timeout;
-    private String clientName;
-    private String clientVersion;
-    private Long maxCatalogPages;
-
-    private Builder() {}
-
-    /** The server command line: starts a stdio transport. Exactly one of command and url. */
-    public Builder command(List<String> value) {
-      this.command = value;
-      return this;
-    }
-
-    /** The server URL: starts a streamable HTTP transport. Exactly one of command and url. */
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    /** Working directory of a stdio server (stdio only). */
-    public Builder cwd(String value) {
-      this.cwd = value;
-      return this;
-    }
-
-    /** Environment of a stdio server (stdio only). */
-    public Builder env(Map<String, String> value) {
-      this.env = value;
-      return this;
-    }
-
-    /** HTTP headers (HTTP only). */
-    public Builder headers(Map<String, String> value) {
-      this.headers = value;
-      return this;
-    }
-
-    /** Request timeout in seconds. Omitted: Rust's default, 30 s. */
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    public Builder clientName(String value) {
-      this.clientName = value;
-      return this;
-    }
-
-    public Builder clientVersion(String value) {
-      this.clientVersion = value;
-      return this;
-    }
-
-    /** Most catalog pages one list request follows; omitted/null keeps the Rust default (64). */
-    public Builder maxCatalogPages(Long value) {
-      this.maxCatalogPages = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportStartRequest build() {
-      return new McpTransportStartRequest(Optional.ofNullable(command), Optional.ofNullable(url), Optional.ofNullable(cwd), Optional.ofNullable(env), Optional.ofNullable(headers), Optional.ofNullable(timeout), Optional.ofNullable(clientName), Optional.ofNullable(clientVersion), Optional.ofNullable(maxCatalogPages));
-    }
+  /**
+   * A McpTransportStartRequest with no member set: every member is absent.
+   */
+  public McpTransportStartRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpTransportStartRequest value) {

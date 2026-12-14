@@ -45,3 +45,29 @@ def lit(value: str) -> str:
     import json
 
     return json.dumps(value, ensure_ascii=False)
+
+
+def _esc(text: str) -> str:
+    return " ".join((text or "").replace("\\", "/").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("@", "&#64;").replace("*/", "* /").split())
+
+
+def constructors(name: str, comps: list[tuple[str, str, str, str | None]], indent: str = "  ") -> str:
+    """The plain constructors of a generated record: the canonical one (every component, in declared order) and, when some
+    component is optional, one that takes only the required components and sets each optional one to its empty value.
+    `comps` holds (type, name, doc, empty): `empty` is None for a required component, else the Java expression of its empty value."""
+    def block(summary: str, shown: list[tuple[str, str, str, str | None]]) -> str:
+        lines = [f"{indent}/**", f"{indent} * {_esc(summary)}"]
+        lines += [f"{indent} * @param {n} {_esc(d)}" for _, n, d, _ in shown if _esc(d)]
+        lines.append(f"{indent} */")
+        return "\n".join(lines) + "\n"
+
+    head = ", ".join(f"{t} {n}" for t, n, _, _ in comps)
+    sets = "".join(f"{indent}  this.{n} = {n};\n" for _, n, _, _ in comps)
+    out = block(f"A {name} with every member given, in declared order.", comps) + f"{indent}public {name}({head}) {{\n{sets}{indent}}}\n"
+    required = [c for c in comps if c[3] is None]
+    if len(required) < len(comps):
+        args = ", ".join(n if e is None else e for _, n, _, e in comps)
+        what = "only its required members; every optional member is absent" if required else "no member set: every member is absent"
+        out += (f"\n{block(f'A {name} with {what}.', required)}{indent}public {name}({', '.join(f'{t} {n}' for t, n, _, _ in required)}) {{\n"
+                f"{indent}  this({args});\n{indent}}}\n")
+    return out

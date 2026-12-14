@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsReadReferenceResponse(String content) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().content(content);
-  }
-
-  /** Builds a SkillsReadReferenceResponse: every member unset until given. */
-  public static final class Builder {
-    private String content;
-
-    private Builder() {}
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsReadReferenceResponse build() {
-      return new SkillsReadReferenceResponse(content);
-    }
+  /**
+   * A SkillsReadReferenceResponse with every member given, in declared order.
+   */
+  public SkillsReadReferenceResponse(String content) {
+    this.content = content;
   }
 
   static JsonNode encode(SkillsReadReferenceResponse value) {

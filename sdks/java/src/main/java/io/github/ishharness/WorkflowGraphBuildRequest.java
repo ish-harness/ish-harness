@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphBuildRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphBuildRequest with every member given, in declared order.
+   * @param handle workflow_graph handle of workflow.graph.create.
+   */
+  public WorkflowGraphBuildRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphBuildRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** workflow_graph handle of workflow.graph.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphBuildRequest build() {
-      return new WorkflowGraphBuildRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A WorkflowGraphBuildRequest with no member set: every member is absent.
+   */
+  public WorkflowGraphBuildRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphBuildRequest value) {

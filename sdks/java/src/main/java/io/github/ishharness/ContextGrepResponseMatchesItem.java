@@ -6,49 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextGrepResponseMatchesItem(Long lineNumber, String lineText, List<String> contextBefore, List<String> contextAfter) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().lineNumber(lineNumber).lineText(lineText).contextBefore(contextBefore).contextAfter(contextAfter);
-  }
-
-  /** Builds a ContextGrepResponseMatchesItem: every member unset until given. */
-  public static final class Builder {
-    private Long lineNumber;
-    private String lineText;
-    private List<String> contextBefore;
-    private List<String> contextAfter;
-
-    private Builder() {}
-
-    public Builder lineNumber(Long value) {
-      this.lineNumber = value;
-      return this;
-    }
-
-    public Builder lineText(String value) {
-      this.lineText = value;
-      return this;
-    }
-
-    public Builder contextBefore(List<String> value) {
-      this.contextBefore = value;
-      return this;
-    }
-
-    public Builder contextAfter(List<String> value) {
-      this.contextAfter = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextGrepResponseMatchesItem build() {
-      return new ContextGrepResponseMatchesItem(lineNumber, lineText, contextBefore, contextAfter);
-    }
+  /**
+   * A ContextGrepResponseMatchesItem with every member given, in declared order.
+   */
+  public ContextGrepResponseMatchesItem(Long lineNumber, String lineText, List<String> contextBefore, List<String> contextAfter) {
+    this.lineNumber = lineNumber;
+    this.lineText = lineText;
+    this.contextBefore = contextBefore;
+    this.contextAfter = contextAfter;
   }
 
   static JsonNode encode(ContextGrepResponseMatchesItem value) {

@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceAwaitDurableAckResponse(Boolean acknowledged, Long seq) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().acknowledged(acknowledged).seq(seq);
-  }
-
-  /** Builds a PersistenceAwaitDurableAckResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean acknowledged;
-    private Long seq;
-
-    private Builder() {}
-
-    public Builder acknowledged(Boolean value) {
-      this.acknowledged = value;
-      return this;
-    }
-
-    public Builder seq(Long value) {
-      this.seq = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceAwaitDurableAckResponse build() {
-      return new PersistenceAwaitDurableAckResponse(acknowledged, seq);
-    }
+  /**
+   * A PersistenceAwaitDurableAckResponse with every member given, in declared order.
+   */
+  public PersistenceAwaitDurableAckResponse(Boolean acknowledged, Long seq) {
+    this.acknowledged = acknowledged;
+    this.seq = seq;
   }
 
   static JsonNode encode(PersistenceAwaitDurableAckResponse value) {

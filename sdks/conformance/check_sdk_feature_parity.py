@@ -41,7 +41,7 @@ RUNTIME = ROOT / "sdks/generator/describe/runtime.json"
 ENUM_VALUE = {"value", "asstr"}
 ERROR_CODES = ROOT / "crates/ish-core/schemas/error-codes.json"
 # A language's own async / cancellation primitive or value wrapper: not part of the described API (see sdk_signature_model.py).
-NATIVE_TYPES = {"async", "blocking", "builder", "boxfuture", "future", "cancellation", "cancellationtoken", "float", "json"}
+NATIVE_TYPES = {"async", "blocking", "boxfuture", "future", "cancellation", "cancellationtoken", "float", "json"}
 # The static holder classes of C# and Java stand for the module of the others.
 HOLDERS = {"csharp": "functions", "java": "functions"}
 

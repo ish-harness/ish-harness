@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceArgumentCheckResponse(String argument) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().argument(argument);
-  }
-
-  /** Builds a PersistenceArgumentCheckResponse: every member unset until given. */
-  public static final class Builder {
-    private String argument;
-
-    private Builder() {}
-
-    public Builder argument(String value) {
-      this.argument = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceArgumentCheckResponse build() {
-      return new PersistenceArgumentCheckResponse(argument);
-    }
+  /**
+   * A PersistenceArgumentCheckResponse with every member given, in declared order.
+   */
+  public PersistenceArgumentCheckResponse(String argument) {
+    this.argument = argument;
   }
 
   static JsonNode encode(PersistenceArgumentCheckResponse value) {

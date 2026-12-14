@@ -6,63 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerStreamRecordRequest(Optional<ServerStreamRecordRequestFormat> format, Optional<String> eventType, Optional<JsonNode> data, Optional<String> comment, Optional<ServerStreamRecordRequestEventSource> eventSource, Optional<Boolean> chunked) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerStreamRecordRequest with every member given, in declared order.
+   * @param eventSource Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field.
+   * @param chunked Return the record framed as one HTTP/1.1 transfer chunk (hexadecimal byte length, CRLF, record, CRLF), for a socket host writing a chunked NDJSON stream.
+   */
+  public ServerStreamRecordRequest(Optional<ServerStreamRecordRequestFormat> format, Optional<String> eventType, Optional<JsonNode> data, Optional<String> comment, Optional<ServerStreamRecordRequestEventSource> eventSource, Optional<Boolean> chunked) {
+    this.format = format;
+    this.eventType = eventType;
+    this.data = data;
+    this.comment = comment;
+    this.eventSource = eventSource;
+    this.chunked = chunked;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().format(format.orElse(null)).eventType(eventType.orElse(null)).data(data.orElse(null)).comment(comment.orElse(null)).eventSource(eventSource.orElse(null)).chunked(chunked.orElse(null));
-  }
-
-  /** Builds a ServerStreamRecordRequest: every member unset until given. */
-  public static final class Builder {
-    private ServerStreamRecordRequestFormat format;
-    private String eventType;
-    private JsonNode data;
-    private String comment;
-    private ServerStreamRecordRequestEventSource eventSource;
-    private Boolean chunked;
-
-    private Builder() {}
-
-    public Builder format(ServerStreamRecordRequestFormat value) {
-      this.format = value;
-      return this;
-    }
-
-    public Builder eventType(String value) {
-      this.eventType = value;
-      return this;
-    }
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    public Builder comment(String value) {
-      this.comment = value;
-      return this;
-    }
-
-    /** Infer an SSE event name from event_type (agent), topic (bus), or the canonical error event (error); stream_event frames an agent StreamEvent in its SSE shape (event name event_type, data {event, data, event_id?, trace_id?, session_id?, sequence?, tool_call_id?}). For NDJSON, error adds the canonical event field. */
-    public Builder eventSource(ServerStreamRecordRequestEventSource value) {
-      this.eventSource = value;
-      return this;
-    }
-
-    /** Return the record framed as one HTTP/1.1 transfer chunk (hexadecimal byte length, CRLF, record, CRLF), for a socket host writing a chunked NDJSON stream. */
-    public Builder chunked(Boolean value) {
-      this.chunked = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerStreamRecordRequest build() {
-      return new ServerStreamRecordRequest(Optional.ofNullable(format), Optional.ofNullable(eventType), Optional.ofNullable(data), Optional.ofNullable(comment), Optional.ofNullable(eventSource), Optional.ofNullable(chunked));
-    }
+  /**
+   * A ServerStreamRecordRequest with no member set: every member is absent.
+   */
+  public ServerStreamRecordRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ServerStreamRecordRequest value) {

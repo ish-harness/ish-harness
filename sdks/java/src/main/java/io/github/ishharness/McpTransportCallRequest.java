@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpTransportCallRequest(Optional<String> handle, Optional<McpTransportCallRequestAction> action, Optional<Map<String, JsonNode>> params) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportCallRequest with every member given, in declared order.
+   */
+  public McpTransportCallRequest(Optional<String> handle, Optional<McpTransportCallRequestAction> action, Optional<Map<String, JsonNode>> params) {
+    this.handle = handle;
+    this.action = action;
+    this.params = params;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).action(action.orElse(null)).params(params.orElse(null));
-  }
-
-  /** Builds a McpTransportCallRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private McpTransportCallRequestAction action;
-    private Map<String, JsonNode> params;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder action(McpTransportCallRequestAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder params(Map<String, JsonNode> value) {
-      this.params = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportCallRequest build() {
-      return new McpTransportCallRequest(Optional.ofNullable(handle), Optional.ofNullable(action), Optional.ofNullable(params));
-    }
+  /**
+   * A McpTransportCallRequest with no member set: every member is absent.
+   */
+  public McpTransportCallRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpTransportCallRequest value) {

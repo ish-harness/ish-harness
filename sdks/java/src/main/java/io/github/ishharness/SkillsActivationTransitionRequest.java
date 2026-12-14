@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsActivationTransitionRequest(Optional<SkillsActivationTransitionRequestAction> action, Optional<List<String>> activeSkills, Optional<String> skillName, Optional<Long> maxActive) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsActivationTransitionRequest with every member given, in declared order.
+   */
+  public SkillsActivationTransitionRequest(Optional<SkillsActivationTransitionRequestAction> action, Optional<List<String>> activeSkills, Optional<String> skillName, Optional<Long> maxActive) {
+    this.action = action;
+    this.activeSkills = activeSkills;
+    this.skillName = skillName;
+    this.maxActive = maxActive;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().action(action.orElse(null)).activeSkills(activeSkills.orElse(null)).skillName(skillName.orElse(null)).maxActive(maxActive.orElse(null));
-  }
-
-  /** Builds a SkillsActivationTransitionRequest: every member unset until given. */
-  public static final class Builder {
-    private SkillsActivationTransitionRequestAction action;
-    private List<String> activeSkills;
-    private String skillName;
-    private Long maxActive;
-
-    private Builder() {}
-
-    public Builder action(SkillsActivationTransitionRequestAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder activeSkills(List<String> value) {
-      this.activeSkills = value;
-      return this;
-    }
-
-    public Builder skillName(String value) {
-      this.skillName = value;
-      return this;
-    }
-
-    public Builder maxActive(Long value) {
-      this.maxActive = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsActivationTransitionRequest build() {
-      return new SkillsActivationTransitionRequest(Optional.ofNullable(action), Optional.ofNullable(activeSkills), Optional.ofNullable(skillName), Optional.ofNullable(maxActive));
-    }
+  /**
+   * A SkillsActivationTransitionRequest with no member set: every member is absent.
+   */
+  public SkillsActivationTransitionRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsActivationTransitionRequest value) {

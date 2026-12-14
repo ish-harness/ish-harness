@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalValidateCasesRequest(Optional<List<Map<String, JsonNode>>> cases) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalValidateCasesRequest with every member given, in declared order.
+   */
+  public EvalValidateCasesRequest(Optional<List<Map<String, JsonNode>>> cases) {
+    this.cases = cases;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cases(cases.orElse(null));
-  }
-
-  /** Builds a EvalValidateCasesRequest: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> cases;
-
-    private Builder() {}
-
-    public Builder cases(List<Map<String, JsonNode>> value) {
-      this.cases = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalValidateCasesRequest build() {
-      return new EvalValidateCasesRequest(Optional.ofNullable(cases));
-    }
+  /**
+   * A EvalValidateCasesRequest with no member set: every member is absent.
+   */
+  public EvalValidateCasesRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EvalValidateCasesRequest value) {

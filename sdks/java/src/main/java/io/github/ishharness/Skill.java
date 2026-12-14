@@ -7,49 +7,21 @@ import java.util.*;
 
 /** One skill: its name, description, instruction content and the directory it was loaded from. */
 public record Skill(Optional<String> name, Optional<String> description, Optional<String> content, Optional<String> directory) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A Skill with every member given, in declared order.
+   */
+  public Skill(Optional<String> name, Optional<String> description, Optional<String> content, Optional<String> directory) {
+    this.name = name;
+    this.description = description;
+    this.content = content;
+    this.directory = directory;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).description(description.orElse(null)).content(content.orElse(null)).directory(directory.orElse(null));
-  }
-
-  /** Builds a Skill: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private String content;
-    private String directory;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder directory(String value) {
-      this.directory = value;
-      return this;
-    }
-
-    /** The value. */
-    public Skill build() {
-      return new Skill(Optional.ofNullable(name), Optional.ofNullable(description), Optional.ofNullable(content), Optional.ofNullable(directory));
-    }
+  /**
+   * A Skill with no member set: every member is absent.
+   */
+  public Skill() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(Skill value) {

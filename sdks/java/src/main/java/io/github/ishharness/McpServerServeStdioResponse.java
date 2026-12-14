@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerServeStdioResponse(Long messages) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().messages(messages);
-  }
-
-  /** Builds a McpServerServeStdioResponse: every member unset until given. */
-  public static final class Builder {
-    private Long messages;
-
-    private Builder() {}
-
-    /** Number of message lines handled (blank and over-long lines are not counted). */
-    public Builder messages(Long value) {
-      this.messages = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerServeStdioResponse build() {
-      return new McpServerServeStdioResponse(messages);
-    }
+  /**
+   * A McpServerServeStdioResponse with every member given, in declared order.
+   * @param messages Number of message lines handled (blank and over-long lines are not counted).
+   */
+  public McpServerServeStdioResponse(Long messages) {
+    this.messages = messages;
   }
 
   static JsonNode encode(McpServerServeStdioResponse value) {

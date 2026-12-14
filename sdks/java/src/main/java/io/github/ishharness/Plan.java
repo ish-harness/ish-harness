@@ -54,8 +54,8 @@ public final class Plan implements AutoCloseable {
   }
 
   public PlanUpdateResponse updateSteps(PlanUpdateRequest request) {
-    PlanUpdateRequest prepared = Optional.ofNullable(request).orElseGet(() -> PlanUpdateRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PlanUpdateRequest given = Optional.ofNullable(request).orElseGet(() -> new PlanUpdateRequest());
+    PlanUpdateRequest prepared = new PlanUpdateRequest(Optional.ofNullable(handle.id()), given.steps());
     PlanUpdateResponse response = client.call("plan.update", Json.enc(prepared, PlanUpdateRequest::encode), PlanUpdateResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class Plan implements AutoCloseable {
   }
 
   public PlanStepsResponse steps(PlanStepsRequest request) {
-    PlanStepsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PlanStepsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PlanStepsRequest given = Optional.ofNullable(request).orElseGet(() -> new PlanStepsRequest());
+    PlanStepsRequest prepared = new PlanStepsRequest(Optional.ofNullable(handle.id()));
     PlanStepsResponse response = client.call("plan.steps", Json.enc(prepared, PlanStepsRequest::encode), PlanStepsResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class Plan implements AutoCloseable {
   }
 
   public PlanMarkdownResponse toMarkdown(PlanMarkdownRequest request) {
-    PlanMarkdownRequest prepared = Optional.ofNullable(request).orElseGet(() -> PlanMarkdownRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PlanMarkdownRequest given = Optional.ofNullable(request).orElseGet(() -> new PlanMarkdownRequest());
+    PlanMarkdownRequest prepared = new PlanMarkdownRequest(Optional.ofNullable(handle.id()));
     PlanMarkdownResponse response = client.call("plan.markdown", Json.enc(prepared, PlanMarkdownRequest::encode), PlanMarkdownResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class Plan implements AutoCloseable {
   }
 
   public PlanAgentToolsResponse agentTools(PlanAgentToolsRequest request) {
-    PlanAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PlanAgentToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PlanAgentToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new PlanAgentToolsRequest());
+    PlanAgentToolsRequest prepared = new PlanAgentToolsRequest(Optional.ofNullable(handle.id()));
     PlanAgentToolsResponse response = client.call("plan.agent_tools", Json.enc(prepared, PlanAgentToolsRequest::encode), PlanAgentToolsResponse::decode);
     return response;
   }

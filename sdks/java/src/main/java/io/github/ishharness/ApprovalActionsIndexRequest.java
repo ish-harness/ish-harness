@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalActionsIndexRequest(Optional<String> toolName, Optional<JsonNode> arguments, Optional<List<Map<String, JsonNode>>> approvedActions) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalActionsIndexRequest with every member given, in declared order.
+   */
+  public ApprovalActionsIndexRequest(Optional<String> toolName, Optional<JsonNode> arguments, Optional<List<Map<String, JsonNode>>> approvedActions) {
+    this.toolName = toolName;
+    this.arguments = arguments;
+    this.approvedActions = approvedActions;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().toolName(toolName.orElse(null)).arguments(arguments.orElse(null)).approvedActions(approvedActions.orElse(null));
-  }
-
-  /** Builds a ApprovalActionsIndexRequest: every member unset until given. */
-  public static final class Builder {
-    private String toolName;
-    private JsonNode arguments;
-    private List<Map<String, JsonNode>> approvedActions;
-
-    private Builder() {}
-
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    public Builder arguments(JsonNode value) {
-      this.arguments = value;
-      return this;
-    }
-
-    public Builder approvedActions(List<Map<String, JsonNode>> value) {
-      this.approvedActions = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalActionsIndexRequest build() {
-      return new ApprovalActionsIndexRequest(Optional.ofNullable(toolName), Optional.ofNullable(arguments), Optional.ofNullable(approvedActions));
-    }
+  /**
+   * A ApprovalActionsIndexRequest with no member set: every member is absent.
+   */
+  public ApprovalActionsIndexRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalActionsIndexRequest value) {

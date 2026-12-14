@@ -43,8 +43,8 @@ public final class TransactionalSideEffect implements AutoCloseable {
   }
 
   private JsonNode executeImpl(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler statusLookup, Cancellation cancel, boolean allowAsync) {
-    TransactionalSideEffectRunRequest prepared = Optional.ofNullable(request).orElseGet(() -> TransactionalSideEffectRunRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    TransactionalSideEffectRunRequest given = Optional.ofNullable(request).orElseGet(() -> new TransactionalSideEffectRunRequest());
+    TransactionalSideEffectRunRequest prepared = new TransactionalSideEffectRunRequest(Optional.ofNullable(handle.id()), given.intentId(), given.stepId(), given.idempotencyKey(), given.toolName(), given.capabilityTier(), given.arguments(), given.registeredHandlers());
     Map<String, Session.Route> routes = new HashMap<>();
     Client.put(routes, "__ish_status_lookup", statusLookup, client);
     JsonNode response = Calls.run(client, "ish_ffi_transactional_side_effect_run_completion", Client.withNames(Json.enc(prepared, TransactionalSideEffectRunRequest::encode), "registered_handlers", Client.names(prepared.toolName(), statusLookup == null ? null : "__ish_status_lookup")), new Session(client, routes, handler.route(client), allowAsync, List.of()), cancel, 0);

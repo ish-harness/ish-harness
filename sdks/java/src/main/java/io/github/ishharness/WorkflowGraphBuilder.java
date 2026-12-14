@@ -54,8 +54,8 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
   }
 
   public void configure(WorkflowGraphConfigureRequest request) {
-    WorkflowGraphConfigureRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphConfigureRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowGraphConfigureRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphConfigureRequest());
+    WorkflowGraphConfigureRequest prepared = new WorkflowGraphConfigureRequest(Optional.ofNullable(handle.id()), given.entry(), given.maxSteps(), given.compensateOnFailure());
     client.call("workflow.graph.configure", Json.enc(prepared, WorkflowGraphConfigureRequest::encode), WorkflowGraphConfigureResponse::decode);
   }
 
@@ -68,8 +68,8 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
   }
 
   public WorkflowGraphAddNodeResponse addNode(WorkflowGraphAddNodeRequest request) {
-    WorkflowGraphAddNodeRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphAddNodeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowGraphAddNodeRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphAddNodeRequest());
+    WorkflowGraphAddNodeRequest prepared = new WorkflowGraphAddNodeRequest(Optional.ofNullable(handle.id()), given.node());
     WorkflowGraphAddNodeResponse response = client.call("workflow.graph.add_node", Json.enc(prepared, WorkflowGraphAddNodeRequest::encode), WorkflowGraphAddNodeResponse::decode);
     return response;
   }
@@ -80,8 +80,8 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
   }
 
   public WorkflowGraphAddEdgeResponse addEdge(WorkflowGraphAddEdgeRequest request) {
-    WorkflowGraphAddEdgeRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphAddEdgeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowGraphAddEdgeRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphAddEdgeRequest());
+    WorkflowGraphAddEdgeRequest prepared = new WorkflowGraphAddEdgeRequest(Optional.ofNullable(handle.id()), given.from(), given.to());
     WorkflowGraphAddEdgeResponse response = client.call("workflow.graph.add_edge", Json.enc(prepared, WorkflowGraphAddEdgeRequest::encode), WorkflowGraphAddEdgeResponse::decode);
     return response;
   }
@@ -92,8 +92,8 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
   }
 
   public void addParallel(WorkflowGraphAddParallelRequest request) {
-    WorkflowGraphAddParallelRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphAddParallelRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowGraphAddParallelRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphAddParallelRequest());
+    WorkflowGraphAddParallelRequest prepared = new WorkflowGraphAddParallelRequest(Optional.ofNullable(handle.id()), given.from(), given.targets());
     client.call("workflow.graph.add_parallel", Json.enc(prepared, WorkflowGraphAddParallelRequest::encode), WorkflowGraphAddParallelResponse::decode);
   }
 
@@ -106,8 +106,8 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
   }
 
   public WorkflowGraphAddConditionalResponse addConditional(WorkflowGraphAddConditionalRequest request) {
-    WorkflowGraphAddConditionalRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphAddConditionalRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowGraphAddConditionalRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphAddConditionalRequest());
+    WorkflowGraphAddConditionalRequest prepared = new WorkflowGraphAddConditionalRequest(Optional.ofNullable(handle.id()), given.from(), given.branches(), given.default_());
     WorkflowGraphAddConditionalResponse response = client.call("workflow.graph.add_conditional", Json.enc(prepared, WorkflowGraphAddConditionalRequest::encode), WorkflowGraphAddConditionalResponse::decode);
     return response;
   }
@@ -118,8 +118,8 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
   }
 
   public void setReducer(WorkflowGraphSetReducerRequest request) {
-    WorkflowGraphSetReducerRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphSetReducerRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowGraphSetReducerRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphSetReducerRequest());
+    WorkflowGraphSetReducerRequest prepared = new WorkflowGraphSetReducerRequest(Optional.ofNullable(handle.id()), given.field(), given.reducer());
     client.call("workflow.graph.set_reducer", Json.enc(prepared, WorkflowGraphSetReducerRequest::encode), WorkflowGraphSetReducerResponse::decode);
   }
 
@@ -132,8 +132,8 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
   }
 
   public WorkflowGraphBuildResponse build(WorkflowGraphBuildRequest request) {
-    WorkflowGraphBuildRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphBuildRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowGraphBuildRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphBuildRequest());
+    WorkflowGraphBuildRequest prepared = new WorkflowGraphBuildRequest(Optional.ofNullable(handle.id()));
     WorkflowGraphBuildResponse response = client.call("workflow.graph.build", Json.enc(prepared, WorkflowGraphBuildRequest::encode), WorkflowGraphBuildResponse::decode);
     return response;
   }
@@ -145,8 +145,8 @@ public final class WorkflowGraphBuilder implements AutoCloseable {
 
   /** Give exactly one of graph and handle. */
   public WorkflowGraphValidateResponse validate(WorkflowGraphValidateRequest request) {
-    WorkflowGraphValidateRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphValidateRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowGraphValidateRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphValidateRequest());
+    WorkflowGraphValidateRequest prepared = new WorkflowGraphValidateRequest(given.graph(), given.registeredHandlers(), Optional.ofNullable(handle.id()));
     WorkflowGraphValidateResponse response = client.call("workflow.graph.validate", Json.enc(prepared, WorkflowGraphValidateRequest::encode), WorkflowGraphValidateResponse::decode);
     return response;
   }

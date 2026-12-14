@@ -6,64 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DocumentIndexCreateRequest(Optional<Long> maxOutputChars, Optional<Long> maxReadLines, Optional<Long> fullReadChars, Optional<String> source, Optional<String> formatHint, Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DocumentIndexCreateRequest with every member given, in declared order.
+   * @param maxOutputChars Longest tool output in characters; omitted/null keeps the Rust default (9000).
+   * @param maxReadLines Most lines one read returns; omitted/null keeps the Rust default (80).
+   * @param fullReadChars Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+   */
+  public DocumentIndexCreateRequest(Optional<Long> maxOutputChars, Optional<Long> maxReadLines, Optional<Long> fullReadChars, Optional<String> source, Optional<String> formatHint, Optional<String> handle) {
+    this.maxOutputChars = maxOutputChars;
+    this.maxReadLines = maxReadLines;
+    this.fullReadChars = fullReadChars;
+    this.source = source;
+    this.formatHint = formatHint;
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxOutputChars(maxOutputChars.orElse(null)).maxReadLines(maxReadLines.orElse(null)).fullReadChars(fullReadChars.orElse(null)).source(source.orElse(null)).formatHint(formatHint.orElse(null)).handle(handle.orElse(null));
-  }
-
-  /** Builds a DocumentIndexCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Long maxOutputChars;
-    private Long maxReadLines;
-    private Long fullReadChars;
-    private String source;
-    private String formatHint;
-    private String handle;
-
-    private Builder() {}
-
-    /** Longest tool output in characters; omitted/null keeps the Rust default (9000). */
-    public Builder maxOutputChars(Long value) {
-      this.maxOutputChars = value;
-      return this;
-    }
-
-    /** Most lines one read returns; omitted/null keeps the Rust default (80). */
-    public Builder maxReadLines(Long value) {
-      this.maxReadLines = value;
-      return this;
-    }
-
-    /** Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000). */
-    public Builder fullReadChars(Long value) {
-      this.fullReadChars = value;
-      return this;
-    }
-
-    public Builder source(String value) {
-      this.source = value;
-      return this;
-    }
-
-    public Builder formatHint(String value) {
-      this.formatHint = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public DocumentIndexCreateRequest build() {
-      return new DocumentIndexCreateRequest(Optional.ofNullable(maxOutputChars), Optional.ofNullable(maxReadLines), Optional.ofNullable(fullReadChars), Optional.ofNullable(source), Optional.ofNullable(formatHint), Optional.ofNullable(handle));
-    }
+  /**
+   * A DocumentIndexCreateRequest with no member set: every member is absent.
+   */
+  public DocumentIndexCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DocumentIndexCreateRequest value) {

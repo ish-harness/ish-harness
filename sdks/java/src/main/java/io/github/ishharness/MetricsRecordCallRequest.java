@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MetricsRecordCallRequest(Optional<String> handle, Optional<String> entityType, Optional<Double> durationMs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MetricsRecordCallRequest with every member given, in declared order.
+   * @param durationMs Optional; added to total_duration_ms when numeric.
+   */
+  public MetricsRecordCallRequest(Optional<String> handle, Optional<String> entityType, Optional<Double> durationMs) {
+    this.handle = handle;
+    this.entityType = entityType;
+    this.durationMs = durationMs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).entityType(entityType.orElse(null)).durationMs(durationMs.orElse(null));
-  }
-
-  /** Builds a MetricsRecordCallRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String entityType;
-    private Double durationMs;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder entityType(String value) {
-      this.entityType = value;
-      return this;
-    }
-
-    /** Optional; added to total_duration_ms when numeric. */
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    /** The value. */
-    public MetricsRecordCallRequest build() {
-      return new MetricsRecordCallRequest(Optional.ofNullable(handle), Optional.ofNullable(entityType), Optional.ofNullable(durationMs));
-    }
+  /**
+   * A MetricsRecordCallRequest with no member set: every member is absent.
+   */
+  public MetricsRecordCallRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(MetricsRecordCallRequest value) {

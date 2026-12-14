@@ -8,62 +8,24 @@ import java.util.*;
 public record SkillsActivateStatelessResponse(String name, String description, String content, List<String> activeSkills, List<String> evicted, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("name", "description", "content", "active_skills", "evicted");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsActivateStatelessResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SkillsActivateStatelessResponse(String name, String description, String content, List<String> activeSkills, List<String> evicted, Map<String, JsonNode> extra) {
+    this.name = name;
+    this.description = description;
+    this.content = content;
+    this.activeSkills = activeSkills;
+    this.evicted = evicted;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).description(description).content(content).activeSkills(activeSkills).evicted(evicted).extra(extra);
-  }
-
-  /** Builds a SkillsActivateStatelessResponse: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private String content;
-    private List<String> activeSkills;
-    private List<String> evicted;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder activeSkills(List<String> value) {
-      this.activeSkills = value;
-      return this;
-    }
-
-    public Builder evicted(List<String> value) {
-      this.evicted = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsActivateStatelessResponse build() {
-      return new SkillsActivateStatelessResponse(name, description, content, activeSkills, evicted, extra);
-    }
+  /**
+   * A SkillsActivateStatelessResponse with only its required members; every optional member is absent.
+   */
+  public SkillsActivateStatelessResponse(String name, String description, String content, List<String> activeSkills, List<String> evicted) {
+    this(name, description, content, activeSkills, evicted, Map.of());
   }
 
   static JsonNode encode(SkillsActivateStatelessResponse value) {

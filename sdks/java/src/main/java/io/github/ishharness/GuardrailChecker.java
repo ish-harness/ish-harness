@@ -54,8 +54,8 @@ public final class GuardrailChecker implements AutoCloseable {
   }
 
   public GuardrailCheckResponse check(GuardrailCheckRequest request) {
-    GuardrailCheckRequest prepared = Optional.ofNullable(request).orElseGet(() -> GuardrailCheckRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    GuardrailCheckRequest given = Optional.ofNullable(request).orElseGet(() -> new GuardrailCheckRequest());
+    GuardrailCheckRequest prepared = new GuardrailCheckRequest(Optional.ofNullable(handle.id()), given.payload());
     GuardrailCheckResponse response = client.call("guardrail.check", Json.enc(prepared, GuardrailCheckRequest::encode), GuardrailCheckResponse::decode);
     return response;
   }

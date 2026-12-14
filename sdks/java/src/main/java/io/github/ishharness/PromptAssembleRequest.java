@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PromptAssembleRequest(Optional<String> baseInstructions, Optional<List<PromptAssembleRequestSubagentsItem>> subagents, Optional<List<PromptAssembleRequestContextProjectionsItem>> contextProjections, Optional<String> contextBlock) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PromptAssembleRequest with every member given, in declared order.
+   */
+  public PromptAssembleRequest(Optional<String> baseInstructions, Optional<List<PromptAssembleRequestSubagentsItem>> subagents, Optional<List<PromptAssembleRequestContextProjectionsItem>> contextProjections, Optional<String> contextBlock) {
+    this.baseInstructions = baseInstructions;
+    this.subagents = subagents;
+    this.contextProjections = contextProjections;
+    this.contextBlock = contextBlock;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().baseInstructions(baseInstructions.orElse(null)).subagents(subagents.orElse(null)).contextProjections(contextProjections.orElse(null)).contextBlock(contextBlock.orElse(null));
-  }
-
-  /** Builds a PromptAssembleRequest: every member unset until given. */
-  public static final class Builder {
-    private String baseInstructions;
-    private List<PromptAssembleRequestSubagentsItem> subagents;
-    private List<PromptAssembleRequestContextProjectionsItem> contextProjections;
-    private String contextBlock;
-
-    private Builder() {}
-
-    public Builder baseInstructions(String value) {
-      this.baseInstructions = value;
-      return this;
-    }
-
-    public Builder subagents(List<PromptAssembleRequestSubagentsItem> value) {
-      this.subagents = value;
-      return this;
-    }
-
-    public Builder contextProjections(List<PromptAssembleRequestContextProjectionsItem> value) {
-      this.contextProjections = value;
-      return this;
-    }
-
-    public Builder contextBlock(String value) {
-      this.contextBlock = value;
-      return this;
-    }
-
-    /** The value. */
-    public PromptAssembleRequest build() {
-      return new PromptAssembleRequest(Optional.ofNullable(baseInstructions), Optional.ofNullable(subagents), Optional.ofNullable(contextProjections), Optional.ofNullable(contextBlock));
-    }
+  /**
+   * A PromptAssembleRequest with no member set: every member is absent.
+   */
+  public PromptAssembleRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PromptAssembleRequest value) {

@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeSessionBeginRequest(Optional<String> persistenceHandle, Optional<String> snapshotId, Optional<Long> expectedRevision, Optional<Boolean> approved, Optional<String> feedback) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSessionBeginRequest with every member given, in declared order.
+   * @param persistenceHandle Persistence handle from persistence.create.
+   */
+  public ApprovalResumeSessionBeginRequest(Optional<String> persistenceHandle, Optional<String> snapshotId, Optional<Long> expectedRevision, Optional<Boolean> approved, Optional<String> feedback) {
+    this.persistenceHandle = persistenceHandle;
+    this.snapshotId = snapshotId;
+    this.expectedRevision = expectedRevision;
+    this.approved = approved;
+    this.feedback = feedback;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().persistenceHandle(persistenceHandle.orElse(null)).snapshotId(snapshotId.orElse(null)).expectedRevision(expectedRevision.orElse(null)).approved(approved.orElse(null)).feedback(feedback.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeSessionBeginRequest: every member unset until given. */
-  public static final class Builder {
-    private String persistenceHandle;
-    private String snapshotId;
-    private Long expectedRevision;
-    private Boolean approved;
-    private String feedback;
-
-    private Builder() {}
-
-    /** Persistence handle from persistence.create. */
-    public Builder persistenceHandle(String value) {
-      this.persistenceHandle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder expectedRevision(Long value) {
-      this.expectedRevision = value;
-      return this;
-    }
-
-    public Builder approved(Boolean value) {
-      this.approved = value;
-      return this;
-    }
-
-    public Builder feedback(String value) {
-      this.feedback = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSessionBeginRequest build() {
-      return new ApprovalResumeSessionBeginRequest(Optional.ofNullable(persistenceHandle), Optional.ofNullable(snapshotId), Optional.ofNullable(expectedRevision), Optional.ofNullable(approved), Optional.ofNullable(feedback));
-    }
+  /**
+   * A ApprovalResumeSessionBeginRequest with no member set: every member is absent.
+   */
+  public ApprovalResumeSessionBeginRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeSessionBeginRequest value) {

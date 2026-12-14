@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsToolActionResponse(String text, Optional<Map<String, JsonNode>> event) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsToolActionResponse with every member given, in declared order.
+   */
+  public EventsToolActionResponse(String text, Optional<Map<String, JsonNode>> event) {
+    this.text = text;
+    this.event = event;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().text(text).event(event.orElse(null));
-  }
-
-  /** Builds a EventsToolActionResponse: every member unset until given. */
-  public static final class Builder {
-    private String text;
-    private Map<String, JsonNode> event;
-
-    private Builder() {}
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    public Builder event(Map<String, JsonNode> value) {
-      this.event = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsToolActionResponse build() {
-      return new EventsToolActionResponse(text, Optional.ofNullable(event));
-    }
+  /**
+   * A EventsToolActionResponse with only its required members; every optional member is absent.
+   */
+  public EventsToolActionResponse(String text) {
+    this(text, Optional.empty());
   }
 
   static JsonNode encode(EventsToolActionResponse value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SchemaMinifyResponse(JsonNode schema) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().schema(schema);
-  }
-
-  /** Builds a SchemaMinifyResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode schema;
-
-    private Builder() {}
-
-    public Builder schema(JsonNode value) {
-      this.schema = value;
-      return this;
-    }
-
-    /** The value. */
-    public SchemaMinifyResponse build() {
-      return new SchemaMinifyResponse(schema);
-    }
+  /**
+   * A SchemaMinifyResponse with every member given, in declared order.
+   */
+  public SchemaMinifyResponse(JsonNode schema) {
+    this.schema = schema;
   }
 
   static JsonNode encode(SchemaMinifyResponse value) {

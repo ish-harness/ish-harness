@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceStepResultResponse(Optional<PersistenceStepResultResponseStep> step) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceStepResultResponse with every member given, in declared order.
+   */
+  public PersistenceStepResultResponse(Optional<PersistenceStepResultResponseStep> step) {
+    this.step = step;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().step(step.orElse(null));
-  }
-
-  /** Builds a PersistenceStepResultResponse: every member unset until given. */
-  public static final class Builder {
-    private PersistenceStepResultResponseStep step;
-
-    private Builder() {}
-
-    public Builder step(PersistenceStepResultResponseStep value) {
-      this.step = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceStepResultResponse build() {
-      return new PersistenceStepResultResponse(Optional.ofNullable(step));
-    }
+  /**
+   * A PersistenceStepResultResponse with no member set: every member is absent.
+   */
+  public PersistenceStepResultResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(PersistenceStepResultResponse value) {

@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobFormatResponse(Optional<String> text, Optional<Boolean> valid) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobFormatResponse with every member given, in declared order.
+   */
+  public AsyncJobFormatResponse(Optional<String> text, Optional<Boolean> valid) {
+    this.text = text;
+    this.valid = valid;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().text(text.orElse(null)).valid(valid.orElse(null));
-  }
-
-  /** Builds a AsyncJobFormatResponse: every member unset until given. */
-  public static final class Builder {
-    private String text;
-    private Boolean valid;
-
-    private Builder() {}
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    public Builder valid(Boolean value) {
-      this.valid = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobFormatResponse build() {
-      return new AsyncJobFormatResponse(Optional.ofNullable(text), Optional.ofNullable(valid));
-    }
+  /**
+   * A AsyncJobFormatResponse with no member set: every member is absent.
+   */
+  public AsyncJobFormatResponse() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobFormatResponse value) {

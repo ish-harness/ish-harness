@@ -8,114 +8,36 @@ import java.util.*;
 public record EvalCaseResponse(Optional<Boolean> passed, Optional<Long> turns, Optional<Double> durationMs, Optional<Long> tokens, Optional<Double> costUsd, Optional<List<String>> toolsCalled, Optional<List<String>> failureReasons, Optional<String> output, Optional<String> caseId, Optional<String> executionError, Optional<Map<String, JsonNode>> result, Optional<Map<String, JsonNode>> observed, Optional<Map<String, JsonNode>> expected, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("passed", "turns", "duration_ms", "tokens", "cost_usd", "tools_called", "failure_reasons", "output", "case_id", "execution_error", "result", "observed", "expected");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalCaseResponse with every member given, in declared order.
+   * @param executionError Bounded error message for an execution-failure result.
+   * @param result Canonical scored case result for raw AgentResult input.
+   * @param observed Canonical observed AgentResult envelope.
+   * @param expected Canonical expected assertions derived from the evaluation case.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalCaseResponse(Optional<Boolean> passed, Optional<Long> turns, Optional<Double> durationMs, Optional<Long> tokens, Optional<Double> costUsd, Optional<List<String>> toolsCalled, Optional<List<String>> failureReasons, Optional<String> output, Optional<String> caseId, Optional<String> executionError, Optional<Map<String, JsonNode>> result, Optional<Map<String, JsonNode>> observed, Optional<Map<String, JsonNode>> expected, Map<String, JsonNode> extra) {
+    this.passed = passed;
+    this.turns = turns;
+    this.durationMs = durationMs;
+    this.tokens = tokens;
+    this.costUsd = costUsd;
+    this.toolsCalled = toolsCalled;
+    this.failureReasons = failureReasons;
+    this.output = output;
+    this.caseId = caseId;
+    this.executionError = executionError;
+    this.result = result;
+    this.observed = observed;
+    this.expected = expected;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().passed(passed.orElse(null)).turns(turns.orElse(null)).durationMs(durationMs.orElse(null)).tokens(tokens.orElse(null)).costUsd(costUsd.orElse(null)).toolsCalled(toolsCalled.orElse(null)).failureReasons(failureReasons.orElse(null)).output(output.orElse(null)).caseId(caseId.orElse(null)).executionError(executionError.orElse(null)).result(result.orElse(null)).observed(observed.orElse(null)).expected(expected.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalCaseResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean passed;
-    private Long turns;
-    private Double durationMs;
-    private Long tokens;
-    private Double costUsd;
-    private List<String> toolsCalled;
-    private List<String> failureReasons;
-    private String output;
-    private String caseId;
-    private String executionError;
-    private Map<String, JsonNode> result;
-    private Map<String, JsonNode> observed;
-    private Map<String, JsonNode> expected;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder passed(Boolean value) {
-      this.passed = value;
-      return this;
-    }
-
-    public Builder turns(Long value) {
-      this.turns = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    public Builder tokens(Long value) {
-      this.tokens = value;
-      return this;
-    }
-
-    public Builder costUsd(Double value) {
-      this.costUsd = value;
-      return this;
-    }
-
-    public Builder toolsCalled(List<String> value) {
-      this.toolsCalled = value;
-      return this;
-    }
-
-    public Builder failureReasons(List<String> value) {
-      this.failureReasons = value;
-      return this;
-    }
-
-    public Builder output(String value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder caseId(String value) {
-      this.caseId = value;
-      return this;
-    }
-
-    /** Bounded error message for an execution-failure result. */
-    public Builder executionError(String value) {
-      this.executionError = value;
-      return this;
-    }
-
-    /** Canonical scored case result for raw AgentResult input. */
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    /** Canonical observed AgentResult envelope. */
-    public Builder observed(Map<String, JsonNode> value) {
-      this.observed = value;
-      return this;
-    }
-
-    /** Canonical expected assertions derived from the evaluation case. */
-    public Builder expected(Map<String, JsonNode> value) {
-      this.expected = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalCaseResponse build() {
-      return new EvalCaseResponse(Optional.ofNullable(passed), Optional.ofNullable(turns), Optional.ofNullable(durationMs), Optional.ofNullable(tokens), Optional.ofNullable(costUsd), Optional.ofNullable(toolsCalled), Optional.ofNullable(failureReasons), Optional.ofNullable(output), Optional.ofNullable(caseId), Optional.ofNullable(executionError), Optional.ofNullable(result), Optional.ofNullable(observed), Optional.ofNullable(expected), extra);
-    }
+  /**
+   * A EvalCaseResponse with no member set: every member is absent.
+   */
+  public EvalCaseResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalCaseResponse value) {

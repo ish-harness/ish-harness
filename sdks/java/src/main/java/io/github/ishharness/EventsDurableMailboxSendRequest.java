@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsDurableMailboxSendRequest(Optional<String> handle, Optional<String> topic, Optional<JsonNode> payload) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsDurableMailboxSendRequest with every member given, in declared order.
+   * @param handle Handle returned by events.durable_mailbox.open.
+   */
+  public EventsDurableMailboxSendRequest(Optional<String> handle, Optional<String> topic, Optional<JsonNode> payload) {
+    this.handle = handle;
+    this.topic = topic;
+    this.payload = payload;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).topic(topic.orElse(null)).payload(payload.orElse(null));
-  }
-
-  /** Builds a EventsDurableMailboxSendRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String topic;
-    private JsonNode payload;
-
-    private Builder() {}
-
-    /** Handle returned by events.durable_mailbox.open. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxSendRequest build() {
-      return new EventsDurableMailboxSendRequest(Optional.ofNullable(handle), Optional.ofNullable(topic), Optional.ofNullable(payload));
-    }
+  /**
+   * A EventsDurableMailboxSendRequest with no member set: every member is absent.
+   */
+  public EventsDurableMailboxSendRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsDurableMailboxSendRequest value) {

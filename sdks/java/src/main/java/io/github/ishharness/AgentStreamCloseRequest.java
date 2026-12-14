@@ -7,38 +7,20 @@ import java.util.*;
 
 /** Stop a stream early: discard the buffered events and the outstanding demand, and cancel its run. Idempotent. */
 public record AgentStreamCloseRequest(Optional<String> stream, Optional<AgentStreamCloseRequestFailure> failure) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentStreamCloseRequest with every member given, in declared order.
+   * @param failure A consumer failure: the run then ends with code stream_handler_failed instead of stream_cancelled.
+   */
+  public AgentStreamCloseRequest(Optional<String> stream, Optional<AgentStreamCloseRequestFailure> failure) {
+    this.stream = stream;
+    this.failure = failure;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stream(stream.orElse(null)).failure(failure.orElse(null));
-  }
-
-  /** Builds a AgentStreamCloseRequest: every member unset until given. */
-  public static final class Builder {
-    private String stream;
-    private AgentStreamCloseRequestFailure failure;
-
-    private Builder() {}
-
-    public Builder stream(String value) {
-      this.stream = value;
-      return this;
-    }
-
-    /** A consumer failure: the run then ends with code stream_handler_failed instead of stream_cancelled. */
-    public Builder failure(AgentStreamCloseRequestFailure value) {
-      this.failure = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamCloseRequest build() {
-      return new AgentStreamCloseRequest(Optional.ofNullable(stream), Optional.ofNullable(failure));
-    }
+  /**
+   * A AgentStreamCloseRequest with no member set: every member is absent.
+   */
+  public AgentStreamCloseRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentStreamCloseRequest value) {

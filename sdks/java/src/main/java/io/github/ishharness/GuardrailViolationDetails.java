@@ -7,48 +7,25 @@ import java.util.*;
 
 /** The details members of a GuardrailViolation error: each is present when Rust sent it and it has its type. */
 public record GuardrailViolationDetails(Optional<String> kind, Optional<String> stage, Optional<String> violationType, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A GuardrailViolationDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param stage The `stage` detail.
+   * @param violationType The `violation_type` detail.
+   * @param message The `message` detail.
+   */
+  public GuardrailViolationDetails(Optional<String> kind, Optional<String> stage, Optional<String> violationType, Optional<String> message) {
+    this.kind = kind;
+    this.stage = stage;
+    this.violationType = violationType;
+    this.message = message;
   }
 
-  /** Builds GuardrailViolationDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String stage;
-    private String violationType;
-    private String message;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `stage` detail. */
-    public Builder stage(String value) {
-      this.stage = value;
-      return this;
-    }
-
-    /** The `violation_type` detail. */
-    public Builder violationType(String value) {
-      this.violationType = value;
-      return this;
-    }
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public GuardrailViolationDetails build() {
-      return new GuardrailViolationDetails(Optional.ofNullable(kind), Optional.ofNullable(stage), Optional.ofNullable(violationType), Optional.ofNullable(message));
-    }
+  /**
+   * A GuardrailViolationDetails with no member set: every member is absent.
+   */
+  public GuardrailViolationDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(GuardrailViolationDetails value) {

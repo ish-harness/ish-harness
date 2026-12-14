@@ -20,7 +20,7 @@ import java.util.stream.StreamSupport;
 
 /** The one JSON codec of the SDK: compact UTF-8 text, unset members never sent, 64-bit integers exact, non-finite floats written as the bare tokens NaN, Infinity and -Infinity so that Rust refuses them. */
 final class Json {
-  private static final ObjectMapper MAPPER = JsonMapper.builder().disable(JsonWriteFeature.WRITE_NAN_AS_STRINGS).build();
+  private static final ObjectMapper MAPPER = new JsonMapper().configure(JsonWriteFeature.WRITE_NAN_AS_STRINGS.mappedFeature(), false);
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
   private Json() {}

@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsCallbackResultResponse(Boolean updated, AsyncJobsCallbackResultResponseStatus status, Optional<Map<String, JsonNode>> job) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsCallbackResultResponse with every member given, in declared order.
+   */
+  public AsyncJobsCallbackResultResponse(Boolean updated, AsyncJobsCallbackResultResponseStatus status, Optional<Map<String, JsonNode>> job) {
+    this.updated = updated;
+    this.status = status;
+    this.job = job;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().updated(updated).status(status).job(job.orElse(null));
-  }
-
-  /** Builds a AsyncJobsCallbackResultResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean updated;
-    private AsyncJobsCallbackResultResponseStatus status;
-    private Map<String, JsonNode> job;
-
-    private Builder() {}
-
-    public Builder updated(Boolean value) {
-      this.updated = value;
-      return this;
-    }
-
-    public Builder status(AsyncJobsCallbackResultResponseStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder job(Map<String, JsonNode> value) {
-      this.job = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsCallbackResultResponse build() {
-      return new AsyncJobsCallbackResultResponse(updated, status, Optional.ofNullable(job));
-    }
+  /**
+   * A AsyncJobsCallbackResultResponse with only its required members; every optional member is absent.
+   */
+  public AsyncJobsCallbackResultResponse(Boolean updated, AsyncJobsCallbackResultResponseStatus status) {
+    this(updated, status, Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsCallbackResultResponse value) {

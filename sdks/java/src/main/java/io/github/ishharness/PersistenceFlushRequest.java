@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceFlushRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceFlushRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   */
+  public PersistenceFlushRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a PersistenceFlushRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceFlushRequest build() {
-      return new PersistenceFlushRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A PersistenceFlushRequest with no member set: every member is absent.
+   */
+  public PersistenceFlushRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(PersistenceFlushRequest value) {

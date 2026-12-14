@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolOperationResultResponse(Optional<String> text) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolOperationResultResponse with every member given, in declared order.
+   */
+  public ToolOperationResultResponse(Optional<String> text) {
+    this.text = text;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().text(text.orElse(null));
-  }
-
-  /** Builds a ToolOperationResultResponse: every member unset until given. */
-  public static final class Builder {
-    private String text;
-
-    private Builder() {}
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolOperationResultResponse build() {
-      return new ToolOperationResultResponse(Optional.ofNullable(text));
-    }
+  /**
+   * A ToolOperationResultResponse with no member set: every member is absent.
+   */
+  public ToolOperationResultResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ToolOperationResultResponse value) {

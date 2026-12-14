@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsCancelRequest(Optional<String> handle, Optional<String> jobId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsCancelRequest with every member given, in declared order.
+   */
+  public AsyncJobsCancelRequest(Optional<String> handle, Optional<String> jobId) {
+    this.handle = handle;
+    this.jobId = jobId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).jobId(jobId.orElse(null));
-  }
-
-  /** Builds a AsyncJobsCancelRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String jobId;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsCancelRequest build() {
-      return new AsyncJobsCancelRequest(Optional.ofNullable(handle), Optional.ofNullable(jobId));
-    }
+  /**
+   * A AsyncJobsCancelRequest with no member set: every member is absent.
+   */
+  public AsyncJobsCancelRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsCancelRequest value) {

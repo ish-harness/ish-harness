@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PermissionsCheckRequest(Optional<String> handle, Optional<String> operation, Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PermissionsCheckRequest with every member given, in declared order.
+   */
+  public PermissionsCheckRequest(Optional<String> handle, Optional<String> operation, Optional<String> path) {
+    this.handle = handle;
+    this.operation = operation;
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).operation(operation.orElse(null)).path(path.orElse(null));
-  }
-
-  /** Builds a PermissionsCheckRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String operation;
-    private String path;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionsCheckRequest build() {
-      return new PermissionsCheckRequest(Optional.ofNullable(handle), Optional.ofNullable(operation), Optional.ofNullable(path));
-    }
+  /**
+   * A PermissionsCheckRequest with no member set: every member is absent.
+   */
+  public PermissionsCheckRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PermissionsCheckRequest value) {

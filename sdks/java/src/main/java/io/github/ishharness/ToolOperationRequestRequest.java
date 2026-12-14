@@ -7,39 +7,21 @@ import java.util.*;
 
 /** Plan one call of an operation-backed tool exactly as the shared Rust runner executes it: the operation (agent.run and workflow.run_step are rejected) and its payload, the object arguments with base_payload merged over them (or, with arguments_field, placed at that dotted path inside base_payload). */
 public record ToolOperationRequestRequest(Optional<ToolOperationRequestRequestTool> tool, Optional<JsonNode> arguments) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolOperationRequestRequest with every member given, in declared order.
+   * @param tool An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload, arguments_field and result_text_field; other members are ignored.
+   * @param arguments The model-generated tool arguments; anything but an object counts as no arguments
+   */
+  public ToolOperationRequestRequest(Optional<ToolOperationRequestRequestTool> tool, Optional<JsonNode> arguments) {
+    this.tool = tool;
+    this.arguments = arguments;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tool(tool.orElse(null)).arguments(arguments.orElse(null));
-  }
-
-  /** Builds a ToolOperationRequestRequest: every member unset until given. */
-  public static final class Builder {
-    private ToolOperationRequestRequestTool tool;
-    private JsonNode arguments;
-
-    private Builder() {}
-
-    /** An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload, arguments_field and result_text_field; other members are ignored. */
-    public Builder tool(ToolOperationRequestRequestTool value) {
-      this.tool = value;
-      return this;
-    }
-
-    /** The model-generated tool arguments; anything but an object counts as no arguments */
-    public Builder arguments(JsonNode value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolOperationRequestRequest build() {
-      return new ToolOperationRequestRequest(Optional.ofNullable(tool), Optional.ofNullable(arguments));
-    }
+  /**
+   * A ToolOperationRequestRequest with no member set: every member is absent.
+   */
+  public ToolOperationRequestRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ToolOperationRequestRequest value) {

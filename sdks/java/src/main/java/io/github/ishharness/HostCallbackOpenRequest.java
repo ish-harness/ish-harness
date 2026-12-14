@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HostCallbackOpenRequest(Optional<String> owner, Optional<String> handler) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostCallbackOpenRequest with every member given, in declared order.
+   * @param owner The handle that keeps the callback: a data policy handle of data_policy.create.
+   * @param handler The handler name the owner's operations call: policy_engine for a data policy.
+   */
+  public HostCallbackOpenRequest(Optional<String> owner, Optional<String> handler) {
+    this.owner = owner;
+    this.handler = handler;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().owner(owner.orElse(null)).handler(handler.orElse(null));
-  }
-
-  /** Builds a HostCallbackOpenRequest: every member unset until given. */
-  public static final class Builder {
-    private String owner;
-    private String handler;
-
-    private Builder() {}
-
-    /** The handle that keeps the callback: a data policy handle of data_policy.create. */
-    public Builder owner(String value) {
-      this.owner = value;
-      return this;
-    }
-
-    /** The handler name the owner's operations call: policy_engine for a data policy. */
-    public Builder handler(String value) {
-      this.handler = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostCallbackOpenRequest build() {
-      return new HostCallbackOpenRequest(Optional.ofNullable(owner), Optional.ofNullable(handler));
-    }
+  /**
+   * A HostCallbackOpenRequest with no member set: every member is absent.
+   */
+  public HostCallbackOpenRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostCallbackOpenRequest value) {

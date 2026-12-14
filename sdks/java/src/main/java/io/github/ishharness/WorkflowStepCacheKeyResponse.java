@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowStepCacheKeyResponse(String key) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().key(key);
-  }
-
-  /** Builds a WorkflowStepCacheKeyResponse: every member unset until given. */
-  public static final class Builder {
-    private String key;
-
-    private Builder() {}
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowStepCacheKeyResponse build() {
-      return new WorkflowStepCacheKeyResponse(key);
-    }
+  /**
+   * A WorkflowStepCacheKeyResponse with every member given, in declared order.
+   */
+  public WorkflowStepCacheKeyResponse(String key) {
+    this.key = key;
   }
 
   static JsonNode encode(WorkflowStepCacheKeyResponse value) {

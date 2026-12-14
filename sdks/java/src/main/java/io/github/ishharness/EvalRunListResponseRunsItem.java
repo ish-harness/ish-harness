@@ -6,67 +6,17 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalRunListResponseRunsItem(String runId, String inputSha256, String reportSha256, Long total, Long passed, Long failed, Double createdAt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().runId(runId).inputSha256(inputSha256).reportSha256(reportSha256).total(total).passed(passed).failed(failed).createdAt(createdAt);
-  }
-
-  /** Builds a EvalRunListResponseRunsItem: every member unset until given. */
-  public static final class Builder {
-    private String runId;
-    private String inputSha256;
-    private String reportSha256;
-    private Long total;
-    private Long passed;
-    private Long failed;
-    private Double createdAt;
-
-    private Builder() {}
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    public Builder inputSha256(String value) {
-      this.inputSha256 = value;
-      return this;
-    }
-
-    public Builder reportSha256(String value) {
-      this.reportSha256 = value;
-      return this;
-    }
-
-    public Builder total(Long value) {
-      this.total = value;
-      return this;
-    }
-
-    public Builder passed(Long value) {
-      this.passed = value;
-      return this;
-    }
-
-    public Builder failed(Long value) {
-      this.failed = value;
-      return this;
-    }
-
-    public Builder createdAt(Double value) {
-      this.createdAt = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunListResponseRunsItem build() {
-      return new EvalRunListResponseRunsItem(runId, inputSha256, reportSha256, total, passed, failed, createdAt);
-    }
+  /**
+   * A EvalRunListResponseRunsItem with every member given, in declared order.
+   */
+  public EvalRunListResponseRunsItem(String runId, String inputSha256, String reportSha256, Long total, Long passed, Long failed, Double createdAt) {
+    this.runId = runId;
+    this.inputSha256 = inputSha256;
+    this.reportSha256 = reportSha256;
+    this.total = total;
+    this.passed = passed;
+    this.failed = failed;
+    this.createdAt = createdAt;
   }
 
   static JsonNode encode(EvalRunListResponseRunsItem value) {

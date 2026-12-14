@@ -54,8 +54,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public void register(SkillsRegisterRequest request) {
-    SkillsRegisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsRegisterRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsRegisterRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsRegisterRequest());
+    SkillsRegisterRequest prepared = new SkillsRegisterRequest(Optional.ofNullable(handle.id()), given.name(), given.description(), given.content());
     client.call("skills.register", Json.enc(prepared, SkillsRegisterRequest::encode), SkillsRegisterResponse::decode);
   }
 
@@ -68,8 +68,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillLoadResult addSearchPath(SkillsAddSearchPathRequest request) {
-    SkillsAddSearchPathRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsAddSearchPathRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsAddSearchPathRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsAddSearchPathRequest());
+    SkillsAddSearchPathRequest prepared = new SkillsAddSearchPathRequest(Optional.ofNullable(handle.id()), given.path());
     SkillLoadResult response = client.call("skills.add_search_path", Json.enc(prepared, SkillsAddSearchPathRequest::encode), SkillLoadResult::decode);
     return response;
   }
@@ -80,8 +80,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillsRemoveResponse remove(SkillsRemoveRequest request) {
-    SkillsRemoveRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsRemoveRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsRemoveRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsRemoveRequest());
+    SkillsRemoveRequest prepared = new SkillsRemoveRequest(Optional.ofNullable(handle.id()), given.name());
     SkillsRemoveResponse response = client.call("skills.remove", Json.enc(prepared, SkillsRemoveRequest::encode), SkillsRemoveResponse::decode);
     return response;
   }
@@ -92,8 +92,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillsGetResponse get(SkillsGetRequest request) {
-    SkillsGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsGetRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsGetRequest());
+    SkillsGetRequest prepared = new SkillsGetRequest(Optional.ofNullable(handle.id()), given.name(), given.filePath(), given.includeDirectory(), given.skillDir(), given.record());
     SkillsGetResponse response = client.call("skills.get", Json.enc(prepared, SkillsGetRequest::encode), SkillsGetResponse::decode);
     return response;
   }
@@ -104,8 +104,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillsListResponse list(SkillsListRequest request) {
-    SkillsListRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsListRequest.builder().build()).toBuilder()
-        .handle(handle.id()).records(false).build();
+    SkillsListRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsListRequest());
+    SkillsListRequest prepared = new SkillsListRequest(Optional.ofNullable(handle.id()), Optional.ofNullable(false));
     SkillsListResponse response = client.call("skills.list", Json.enc(prepared, SkillsListRequest::encode), SkillsListResponse::decode);
     return response;
   }
@@ -116,8 +116,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillsSearchResponse search(SkillsSearchRequest request) {
-    SkillsSearchRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsSearchRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsSearchRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsSearchRequest());
+    SkillsSearchRequest prepared = new SkillsSearchRequest(Optional.ofNullable(handle.id()), given.query(), given.limit(), given.records());
     SkillsSearchResponse response = client.call("skills.search", Json.enc(prepared, SkillsSearchRequest::encode), SkillsSearchResponse::decode);
     return response;
   }
@@ -128,8 +128,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillsPromptResponse getCatalogPrompt(SkillsPromptRequest request) {
-    SkillsPromptRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsPromptRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsPromptRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsPromptRequest());
+    SkillsPromptRequest prepared = new SkillsPromptRequest(Optional.ofNullable(handle.id()), given.maxItems(), given.catalogFormat());
     SkillsPromptResponse response = client.call("skills.prompt", Json.enc(prepared, SkillsPromptRequest::encode), SkillsPromptResponse::decode);
     return response;
   }
@@ -140,8 +140,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillsActivateStatelessResponse activateStateless(SkillsActivateStatelessRequest request) {
-    SkillsActivateStatelessRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsActivateStatelessRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsActivateStatelessRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsActivateStatelessRequest());
+    SkillsActivateStatelessRequest prepared = new SkillsActivateStatelessRequest(Optional.ofNullable(handle.id()), given.name(), given.activeSkills(), given.maxActive());
     SkillsActivateStatelessResponse response = client.call("skills.activate_stateless", Json.enc(prepared, SkillsActivateStatelessRequest::encode), SkillsActivateStatelessResponse::decode);
     return response;
   }
@@ -162,8 +162,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillActivation activate(SkillsActivateRequest request) {
-    SkillsActivateRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsActivateRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsActivateRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsActivateRequest());
+    SkillsActivateRequest prepared = new SkillsActivateRequest(Optional.ofNullable(handle.id()), given.name(), given.maxActive());
     SkillActivation response = client.call("skills.activate", Json.enc(prepared, SkillsActivateRequest::encode), SkillActivation::decode);
     return response;
   }
@@ -174,8 +174,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillsActiveResponse activeSkills(SkillsActiveRequest request) {
-    SkillsActiveRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsActiveRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsActiveRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsActiveRequest());
+    SkillsActiveRequest prepared = new SkillsActiveRequest(Optional.ofNullable(handle.id()));
     SkillsActiveResponse response = client.call("skills.active", Json.enc(prepared, SkillsActiveRequest::encode), SkillsActiveResponse::decode);
     return response;
   }
@@ -186,8 +186,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillsDeactivateResponse deactivate(SkillsDeactivateRequest request) {
-    SkillsDeactivateRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsDeactivateRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsDeactivateRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsDeactivateRequest());
+    SkillsDeactivateRequest prepared = new SkillsDeactivateRequest(Optional.ofNullable(handle.id()), given.name());
     SkillsDeactivateResponse response = client.call("skills.deactivate", Json.enc(prepared, SkillsDeactivateRequest::encode), SkillsDeactivateResponse::decode);
     return response;
   }
@@ -248,8 +248,8 @@ public final class SkillCatalog implements AutoCloseable {
   }
 
   public SkillsAgentToolsResponse agentTools(SkillsAgentToolsRequest request) {
-    SkillsAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsAgentToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsAgentToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsAgentToolsRequest());
+    SkillsAgentToolsRequest prepared = new SkillsAgentToolsRequest(Optional.ofNullable(handle.id()), given.maxActive());
     SkillsAgentToolsResponse response = client.call("skills.agent_tools", Json.enc(prepared, SkillsAgentToolsRequest::encode), SkillsAgentToolsResponse::decode);
     return response;
   }
@@ -261,8 +261,8 @@ public final class SkillCatalog implements AutoCloseable {
 
   /** Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active. */
   public SkillsBindToolResponse bindTool(SkillsBindToolRequest request) {
-    SkillsBindToolRequest prepared = Optional.ofNullable(request).orElseGet(() -> SkillsBindToolRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SkillsBindToolRequest given = Optional.ofNullable(request).orElseGet(() -> new SkillsBindToolRequest());
+    SkillsBindToolRequest prepared = new SkillsBindToolRequest(Optional.ofNullable(handle.id()), given.tool(), given.skillName());
     SkillsBindToolResponse response = client.call("skills.bind_tool", Json.enc(prepared, SkillsBindToolRequest::encode), SkillsBindToolResponse::decode);
     return response;
   }

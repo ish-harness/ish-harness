@@ -7,38 +7,20 @@ import java.util.*;
 
 /** A host consumer's Reactive Streams request(n): add n to the stream's outstanding demand. Rust keeps the demand (saturating at 9223372036854775807) and discards it when the stream is closed; n that is not a positive integer fails with code invalid_argument and the message 'request must be positive' (as stream.demand.validate). agent.stream.advance with demanded true takes one unit. */
 public record AgentStreamDemandRequest(Optional<String> stream, Optional<Long> n) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentStreamDemandRequest with every member given, in declared order.
+   * @param n The number of events the consumer asks for.
+   */
+  public AgentStreamDemandRequest(Optional<String> stream, Optional<Long> n) {
+    this.stream = stream;
+    this.n = n;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stream(stream.orElse(null)).n(n.orElse(null));
-  }
-
-  /** Builds a AgentStreamDemandRequest: every member unset until given. */
-  public static final class Builder {
-    private String stream;
-    private Long n;
-
-    private Builder() {}
-
-    public Builder stream(String value) {
-      this.stream = value;
-      return this;
-    }
-
-    /** The number of events the consumer asks for. */
-    public Builder n(Long value) {
-      this.n = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamDemandRequest build() {
-      return new AgentStreamDemandRequest(Optional.ofNullable(stream), Optional.ofNullable(n));
-    }
+  /**
+   * A AgentStreamDemandRequest with no member set: every member is absent.
+   */
+  public AgentStreamDemandRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentStreamDemandRequest value) {

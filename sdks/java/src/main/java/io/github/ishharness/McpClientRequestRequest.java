@@ -6,62 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientRequestRequest(Optional<JsonNode> id, Optional<String> method, Optional<JsonNode> params, Optional<String> protocolVersion, Optional<String> clientName, Optional<String> clientVersion) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientRequestRequest with every member given, in declared order.
+   * @param params non-object values are replaced by {}
+   */
+  public McpClientRequestRequest(Optional<JsonNode> id, Optional<String> method, Optional<JsonNode> params, Optional<String> protocolVersion, Optional<String> clientName, Optional<String> clientVersion) {
+    this.id = id;
+    this.method = method;
+    this.params = params;
+    this.protocolVersion = protocolVersion;
+    this.clientName = clientName;
+    this.clientVersion = clientVersion;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).method(method.orElse(null)).params(params.orElse(null)).protocolVersion(protocolVersion.orElse(null)).clientName(clientName.orElse(null)).clientVersion(clientVersion.orElse(null));
-  }
-
-  /** Builds a McpClientRequestRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode id;
-    private String method;
-    private JsonNode params;
-    private String protocolVersion;
-    private String clientName;
-    private String clientVersion;
-
-    private Builder() {}
-
-    public Builder id(JsonNode value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder method(String value) {
-      this.method = value;
-      return this;
-    }
-
-    /** non-object values are replaced by {} */
-    public Builder params(JsonNode value) {
-      this.params = value;
-      return this;
-    }
-
-    public Builder protocolVersion(String value) {
-      this.protocolVersion = value;
-      return this;
-    }
-
-    public Builder clientName(String value) {
-      this.clientName = value;
-      return this;
-    }
-
-    public Builder clientVersion(String value) {
-      this.clientVersion = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientRequestRequest build() {
-      return new McpClientRequestRequest(Optional.ofNullable(id), Optional.ofNullable(method), Optional.ofNullable(params), Optional.ofNullable(protocolVersion), Optional.ofNullable(clientName), Optional.ofNullable(clientVersion));
-    }
+  /**
+   * A McpClientRequestRequest with no member set: every member is absent.
+   */
+  public McpClientRequestRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpClientRequestRequest value) {

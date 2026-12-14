@@ -7,43 +7,20 @@ import java.util.*;
 
 /** Opaque value from a host subagent invocation; pass it unchanged to a nested run. Rust refuses the nested run before its first model call when `agent_name` is already in `chain` (error code `subagent_cycle`) or `depth` has reached the limit (`subagent_depth_exceeded`); the envelope carries `details` {depth, max_depth, chain}. The nested run's own `max_depth` is the limit when present, otherwise the forwarded `max_depth`. */
 public record AgentRunRequestDelegation(Optional<Long> depth, Optional<Long> maxDepth, Optional<List<String>> chain) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRunRequestDelegation with every member given, in declared order.
+   */
+  public AgentRunRequestDelegation(Optional<Long> depth, Optional<Long> maxDepth, Optional<List<String>> chain) {
+    this.depth = depth;
+    this.maxDepth = maxDepth;
+    this.chain = chain;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().depth(depth.orElse(null)).maxDepth(maxDepth.orElse(null)).chain(chain.orElse(null));
-  }
-
-  /** Builds a AgentRunRequestDelegation: every member unset until given. */
-  public static final class Builder {
-    private Long depth;
-    private Long maxDepth;
-    private List<String> chain;
-
-    private Builder() {}
-
-    public Builder depth(Long value) {
-      this.depth = value;
-      return this;
-    }
-
-    public Builder maxDepth(Long value) {
-      this.maxDepth = value;
-      return this;
-    }
-
-    public Builder chain(List<String> value) {
-      this.chain = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRunRequestDelegation build() {
-      return new AgentRunRequestDelegation(Optional.ofNullable(depth), Optional.ofNullable(maxDepth), Optional.ofNullable(chain));
-    }
+  /**
+   * A AgentRunRequestDelegation with no member set: every member is absent.
+   */
+  public AgentRunRequestDelegation() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentRunRequestDelegation value) {

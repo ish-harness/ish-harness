@@ -6,50 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsGetResponse(Optional<String> content, Optional<List<String>> references, Optional<String> directory, Optional<SkillsGetResponseRecord> record) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsGetResponse with every member given, in declared order.
+   * @param record With `record: true`: the named skill's record, or null.
+   */
+  public SkillsGetResponse(Optional<String> content, Optional<List<String>> references, Optional<String> directory, Optional<SkillsGetResponseRecord> record) {
+    this.content = content;
+    this.references = references;
+    this.directory = directory;
+    this.record = record;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().content(content.orElse(null)).references(references.orElse(null)).directory(directory.orElse(null)).record(record.orElse(null));
-  }
-
-  /** Builds a SkillsGetResponse: every member unset until given. */
-  public static final class Builder {
-    private String content;
-    private List<String> references;
-    private String directory;
-    private SkillsGetResponseRecord record;
-
-    private Builder() {}
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder references(List<String> value) {
-      this.references = value;
-      return this;
-    }
-
-    public Builder directory(String value) {
-      this.directory = value;
-      return this;
-    }
-
-    /** With `record: true`: the named skill's record, or null. */
-    public Builder record(SkillsGetResponseRecord value) {
-      this.record = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsGetResponse build() {
-      return new SkillsGetResponse(Optional.ofNullable(content), Optional.ofNullable(references), Optional.ofNullable(directory), Optional.ofNullable(record));
-    }
+  /**
+   * A SkillsGetResponse with no member set: every member is absent.
+   */
+  public SkillsGetResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsGetResponse value) {

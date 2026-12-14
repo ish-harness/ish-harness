@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsUpdateClaimedRequest(Optional<String> handle, Optional<String> jobId, Optional<String> workerId, Optional<String> claimToken, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsUpdateClaimedRequest with every member given, in declared order.
+   */
+  public AsyncJobsUpdateClaimedRequest(Optional<String> handle, Optional<String> jobId, Optional<String> workerId, Optional<String> claimToken, Optional<String> message) {
+    this.handle = handle;
+    this.jobId = jobId;
+    this.workerId = workerId;
+    this.claimToken = claimToken;
+    this.message = message;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).jobId(jobId.orElse(null)).workerId(workerId.orElse(null)).claimToken(claimToken.orElse(null)).message(message.orElse(null));
-  }
-
-  /** Builds a AsyncJobsUpdateClaimedRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String jobId;
-    private String workerId;
-    private String claimToken;
-    private String message;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    public Builder workerId(String value) {
-      this.workerId = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsUpdateClaimedRequest build() {
-      return new AsyncJobsUpdateClaimedRequest(Optional.ofNullable(handle), Optional.ofNullable(jobId), Optional.ofNullable(workerId), Optional.ofNullable(claimToken), Optional.ofNullable(message));
-    }
+  /**
+   * A AsyncJobsUpdateClaimedRequest with no member set: every member is absent.
+   */
+  public AsyncJobsUpdateClaimedRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsUpdateClaimedRequest value) {

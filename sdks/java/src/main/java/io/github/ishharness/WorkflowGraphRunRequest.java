@@ -6,72 +6,29 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphRunRequest(Optional<String> handle, Optional<String> workflowId, Optional<WorkflowGraph> graph, Optional<JsonNode> initialState, Optional<Map<String, JsonNode>> stateOverrides, Optional<List<String>> registeredHandlers, Optional<Boolean> raiseOnPendingApproval) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphRunRequest with every member given, in declared order.
+   * @param handle Persistence handle that stores step snapshots.
+   * @param initialState Initial workflow state (any JSON value, normally an object).
+   * @param stateOverrides Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty.
+   * @param registeredHandlers Handler names the host can service. When present, Rust fails with "no callback registered for workflow step '&lt;name&gt;'" before any step runs if a node's handler is not listed. Omit it when the host answers every name.
+   * @param raiseOnPendingApproval When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: &lt;reason&gt;' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning the pending_approval outcome. Default false.
+   */
+  public WorkflowGraphRunRequest(Optional<String> handle, Optional<String> workflowId, Optional<WorkflowGraph> graph, Optional<JsonNode> initialState, Optional<Map<String, JsonNode>> stateOverrides, Optional<List<String>> registeredHandlers, Optional<Boolean> raiseOnPendingApproval) {
+    this.handle = handle;
+    this.workflowId = workflowId;
+    this.graph = graph;
+    this.initialState = initialState;
+    this.stateOverrides = stateOverrides;
+    this.registeredHandlers = registeredHandlers;
+    this.raiseOnPendingApproval = raiseOnPendingApproval;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).workflowId(workflowId.orElse(null)).graph(graph.orElse(null)).initialState(initialState.orElse(null)).stateOverrides(stateOverrides.orElse(null)).registeredHandlers(registeredHandlers.orElse(null)).raiseOnPendingApproval(raiseOnPendingApproval.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphRunRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String workflowId;
-    private WorkflowGraph graph;
-    private JsonNode initialState;
-    private Map<String, JsonNode> stateOverrides;
-    private List<String> registeredHandlers;
-    private Boolean raiseOnPendingApproval;
-
-    private Builder() {}
-
-    /** Persistence handle that stores step snapshots. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder graph(WorkflowGraph value) {
-      this.graph = value;
-      return this;
-    }
-
-    /** Initial workflow state (any JSON value, normally an object). */
-    public Builder initialState(JsonNode value) {
-      this.initialState = value;
-      return this;
-    }
-
-    /** Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty. */
-    public Builder stateOverrides(Map<String, JsonNode> value) {
-      this.stateOverrides = value;
-      return this;
-    }
-
-    /** Handler names the host can service. When present, Rust fails with "no callback registered for workflow step '&lt;name&gt;'" before any step runs if a node's handler is not listed. Omit it when the host answers every name. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** When true and the run pauses for approval, the call fails with code approval_required, the text 'Approval required: &lt;reason&gt;' and details {kind, reason, snapshot_id, action, step_name, state} instead of returning the pending_approval outcome. Default false. */
-    public Builder raiseOnPendingApproval(Boolean value) {
-      this.raiseOnPendingApproval = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphRunRequest build() {
-      return new WorkflowGraphRunRequest(Optional.ofNullable(handle), Optional.ofNullable(workflowId), Optional.ofNullable(graph), Optional.ofNullable(initialState), Optional.ofNullable(stateOverrides), Optional.ofNullable(registeredHandlers), Optional.ofNullable(raiseOnPendingApproval));
-    }
+  /**
+   * A WorkflowGraphRunRequest with no member set: every member is absent.
+   */
+  public WorkflowGraphRunRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphRunRequest value) {

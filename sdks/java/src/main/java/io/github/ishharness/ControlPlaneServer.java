@@ -92,8 +92,8 @@ public final class ControlPlaneServer implements AutoCloseable {
 
   /** Report a running control plane. An unknown or stopped handle fails with code invalid_argument. */
   public ControlPlaneStatus status(ControlPlaneStatusRequest request) {
-    ControlPlaneStatusRequest prepared = Optional.ofNullable(request).orElseGet(() -> ControlPlaneStatusRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ControlPlaneStatusRequest given = Optional.ofNullable(request).orElseGet(() -> new ControlPlaneStatusRequest());
+    ControlPlaneStatusRequest prepared = new ControlPlaneStatusRequest(Optional.ofNullable(handle.id()));
     ControlPlaneStatus response = client.call("control_plane.status", Json.enc(prepared, ControlPlaneStatusRequest::encode), ControlPlaneStatus::decode);
     return response;
   }
@@ -105,8 +105,8 @@ public final class ControlPlaneServer implements AutoCloseable {
 
   /** Stop accepting connections, drain open connections for up to timeout_ms and release the handle. Stopping an unknown or already stopped handle returns stopped=false. */
   public ControlPlaneStopResult stop(ControlPlaneStopRequest request) {
-    ControlPlaneStopRequest prepared = Optional.ofNullable(request).orElseGet(() -> ControlPlaneStopRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ControlPlaneStopRequest given = Optional.ofNullable(request).orElseGet(() -> new ControlPlaneStopRequest());
+    ControlPlaneStopRequest prepared = new ControlPlaneStopRequest(Optional.ofNullable(handle.id()), given.timeoutMs());
     ControlPlaneStopResult response = client.call("control_plane.stop", Json.enc(prepared, ControlPlaneStopRequest::encode), ControlPlaneStopResult::decode);
     return response;
   }

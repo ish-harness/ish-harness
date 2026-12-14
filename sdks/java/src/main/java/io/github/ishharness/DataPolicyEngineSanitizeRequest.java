@@ -7,62 +7,24 @@ import java.util.*;
 
 /** data_policy.sanitize with the host policy engine first when it is registered (request {action:'sanitize', calling_agent, source_tool, target_tool, payload}): a denial fails with permission_denied (its reason), a sanitized_payload is returned as it is, otherwise the data policy sanitizes. */
 public record DataPolicyEngineSanitizeRequest(Optional<String> handle, Optional<String> payload, Optional<String> agentName, Optional<String> sourceTool, Optional<String> targetTool, Optional<List<String>> registeredHandlers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPolicyEngineSanitizeRequest with every member given, in declared order.
+   * @param registeredHandlers Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides.
+   */
+  public DataPolicyEngineSanitizeRequest(Optional<String> handle, Optional<String> payload, Optional<String> agentName, Optional<String> sourceTool, Optional<String> targetTool, Optional<List<String>> registeredHandlers) {
+    this.handle = handle;
+    this.payload = payload;
+    this.agentName = agentName;
+    this.sourceTool = sourceTool;
+    this.targetTool = targetTool;
+    this.registeredHandlers = registeredHandlers;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).payload(payload.orElse(null)).agentName(agentName.orElse(null)).sourceTool(sourceTool.orElse(null)).targetTool(targetTool.orElse(null)).registeredHandlers(registeredHandlers.orElse(null));
-  }
-
-  /** Builds a DataPolicyEngineSanitizeRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String payload;
-    private String agentName;
-    private String sourceTool;
-    private String targetTool;
-    private List<String> registeredHandlers;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder payload(String value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    public Builder sourceTool(String value) {
-      this.sourceTool = value;
-      return this;
-    }
-
-    public Builder targetTool(String value) {
-      this.targetTool = value;
-      return this;
-    }
-
-    /** Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyEngineSanitizeRequest build() {
-      return new DataPolicyEngineSanitizeRequest(Optional.ofNullable(handle), Optional.ofNullable(payload), Optional.ofNullable(agentName), Optional.ofNullable(sourceTool), Optional.ofNullable(targetTool), Optional.ofNullable(registeredHandlers));
-    }
+  /**
+   * A DataPolicyEngineSanitizeRequest with no member set: every member is absent.
+   */
+  public DataPolicyEngineSanitizeRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataPolicyEngineSanitizeRequest value) {

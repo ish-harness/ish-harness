@@ -9,37 +9,19 @@ import java.util.*;
 public record StorageScan(Optional<String> op, Optional<String> collection) implements StorageRequest {
   private static final Set<String> KNOWN = Set.of("op", "collection");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StorageScan with every member given, in declared order.
+   */
+  public StorageScan(Optional<String> op, Optional<String> collection) {
+    this.op = op;
+    this.collection = collection;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op.orElse(null)).collection(collection.orElse(null));
-  }
-
-  /** Builds a StorageScan: every member unset until given. */
-  public static final class Builder {
-    private String op;
-    private String collection;
-
-    private Builder() {}
-
-    public Builder op(String value) {
-      this.op = value;
-      return this;
-    }
-
-    public Builder collection(String value) {
-      this.collection = value;
-      return this;
-    }
-
-    /** The value. */
-    public StorageScan build() {
-      return new StorageScan(Optional.ofNullable(op), Optional.ofNullable(collection));
-    }
+  /**
+   * A StorageScan with no member set: every member is absent.
+   */
+  public StorageScan() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(StorageScan value) {

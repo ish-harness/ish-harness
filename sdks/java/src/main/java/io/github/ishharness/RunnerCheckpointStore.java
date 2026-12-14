@@ -54,8 +54,8 @@ public final class RunnerCheckpointStore implements AutoCloseable {
   }
 
   public RunnerCheckpointGetResponse get(RunnerCheckpointGetRequest request) {
-    RunnerCheckpointGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerCheckpointGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    RunnerCheckpointGetRequest given = Optional.ofNullable(request).orElseGet(() -> new RunnerCheckpointGetRequest());
+    RunnerCheckpointGetRequest prepared = new RunnerCheckpointGetRequest(Optional.ofNullable(handle.id()), given.runId());
     RunnerCheckpointGetResponse response = client.call("runner.checkpoint.get", Json.enc(prepared, RunnerCheckpointGetRequest::encode), RunnerCheckpointGetResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class RunnerCheckpointStore implements AutoCloseable {
   }
 
   public RunnerCheckpointReconcileResponse reconcile(RunnerCheckpointReconcileRequest request) {
-    RunnerCheckpointReconcileRequest prepared = Optional.ofNullable(request).orElseGet(() -> RunnerCheckpointReconcileRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    RunnerCheckpointReconcileRequest given = Optional.ofNullable(request).orElseGet(() -> new RunnerCheckpointReconcileRequest());
+    RunnerCheckpointReconcileRequest prepared = new RunnerCheckpointReconcileRequest(Optional.ofNullable(handle.id()), given.runId(), given.expectedRevision(), given.sequence(), given.state());
     RunnerCheckpointReconcileResponse response = client.call("runner.checkpoint.reconcile", Json.enc(prepared, RunnerCheckpointReconcileRequest::encode), RunnerCheckpointReconcileResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class RunnerCheckpointStore implements AutoCloseable {
   }
 
   public void flush(PersistenceFlushRequest request) {
-    PersistenceFlushRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceFlushRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PersistenceFlushRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceFlushRequest());
+    PersistenceFlushRequest prepared = new PersistenceFlushRequest(Optional.ofNullable(handle.id()));
     client.call("persistence.flush", Json.enc(prepared, PersistenceFlushRequest::encode), PersistenceFlushResponse::decode);
   }
 

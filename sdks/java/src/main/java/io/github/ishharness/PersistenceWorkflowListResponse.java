@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceWorkflowListResponse(List<PersistenceWorkflowListResponseWorkflowsItem> workflows) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().workflows(workflows);
-  }
-
-  /** Builds a PersistenceWorkflowListResponse: every member unset until given. */
-  public static final class Builder {
-    private List<PersistenceWorkflowListResponseWorkflowsItem> workflows;
-
-    private Builder() {}
-
-    public Builder workflows(List<PersistenceWorkflowListResponseWorkflowsItem> value) {
-      this.workflows = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceWorkflowListResponse build() {
-      return new PersistenceWorkflowListResponse(workflows);
-    }
+  /**
+   * A PersistenceWorkflowListResponse with every member given, in declared order.
+   */
+  public PersistenceWorkflowListResponse(List<PersistenceWorkflowListResponseWorkflowsItem> workflows) {
+    this.workflows = workflows;
   }
 
   static JsonNode encode(PersistenceWorkflowListResponse value) {

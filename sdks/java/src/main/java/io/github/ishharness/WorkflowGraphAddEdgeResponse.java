@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphAddEdgeResponse(Long targets) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().targets(targets);
-  }
-
-  /** Builds a WorkflowGraphAddEdgeResponse: every member unset until given. */
-  public static final class Builder {
-    private Long targets;
-
-    private Builder() {}
-
-    /** Targets the source node now has. */
-    public Builder targets(Long value) {
-      this.targets = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphAddEdgeResponse build() {
-      return new WorkflowGraphAddEdgeResponse(targets);
-    }
+  /**
+   * A WorkflowGraphAddEdgeResponse with every member given, in declared order.
+   * @param targets Targets the source node now has.
+   */
+  public WorkflowGraphAddEdgeResponse(Long targets) {
+    this.targets = targets;
   }
 
   static JsonNode encode(WorkflowGraphAddEdgeResponse value) {

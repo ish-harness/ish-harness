@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record CycleDetectorRecordRequest(Optional<String> handle, Optional<String> toolName, Optional<String> payloadHash) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CycleDetectorRecordRequest with every member given, in declared order.
+   */
+  public CycleDetectorRecordRequest(Optional<String> handle, Optional<String> toolName, Optional<String> payloadHash) {
+    this.handle = handle;
+    this.toolName = toolName;
+    this.payloadHash = payloadHash;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).toolName(toolName.orElse(null)).payloadHash(payloadHash.orElse(null));
-  }
-
-  /** Builds a CycleDetectorRecordRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String toolName;
-    private String payloadHash;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    public Builder payloadHash(String value) {
-      this.payloadHash = value;
-      return this;
-    }
-
-    /** The value. */
-    public CycleDetectorRecordRequest build() {
-      return new CycleDetectorRecordRequest(Optional.ofNullable(handle), Optional.ofNullable(toolName), Optional.ofNullable(payloadHash));
-    }
+  /**
+   * A CycleDetectorRecordRequest with no member set: every member is absent.
+   */
+  public CycleDetectorRecordRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(CycleDetectorRecordRequest value) {

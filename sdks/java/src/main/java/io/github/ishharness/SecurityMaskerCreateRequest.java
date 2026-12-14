@@ -6,51 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityMaskerCreateRequest(Optional<List<String>> knownSecrets, Optional<String> sessionId, Optional<String> tenantId, Optional<Double> defaultTtlSecs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityMaskerCreateRequest with every member given, in declared order.
+   * @param sessionId Random when absent
+   * @param defaultTtlSecs Non-positive or non-finite falls back to default
+   */
+  public SecurityMaskerCreateRequest(Optional<List<String>> knownSecrets, Optional<String> sessionId, Optional<String> tenantId, Optional<Double> defaultTtlSecs) {
+    this.knownSecrets = knownSecrets;
+    this.sessionId = sessionId;
+    this.tenantId = tenantId;
+    this.defaultTtlSecs = defaultTtlSecs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().knownSecrets(knownSecrets.orElse(null)).sessionId(sessionId.orElse(null)).tenantId(tenantId.orElse(null)).defaultTtlSecs(defaultTtlSecs.orElse(null));
-  }
-
-  /** Builds a SecurityMaskerCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private List<String> knownSecrets;
-    private String sessionId;
-    private String tenantId;
-    private Double defaultTtlSecs;
-
-    private Builder() {}
-
-    public Builder knownSecrets(List<String> value) {
-      this.knownSecrets = value;
-      return this;
-    }
-
-    /** Random when absent */
-    public Builder sessionId(String value) {
-      this.sessionId = value;
-      return this;
-    }
-
-    public Builder tenantId(String value) {
-      this.tenantId = value;
-      return this;
-    }
-
-    /** Non-positive or non-finite falls back to default */
-    public Builder defaultTtlSecs(Double value) {
-      this.defaultTtlSecs = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerCreateRequest build() {
-      return new SecurityMaskerCreateRequest(Optional.ofNullable(knownSecrets), Optional.ofNullable(sessionId), Optional.ofNullable(tenantId), Optional.ofNullable(defaultTtlSecs));
-    }
+  /**
+   * A SecurityMaskerCreateRequest with no member set: every member is absent.
+   */
+  public SecurityMaskerCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecurityMaskerCreateRequest value) {

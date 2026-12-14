@@ -244,7 +244,7 @@ public final class Probes {
 
   /** One DurableWorkflow.run_graph of `request` (its handle member names the store) with the probe's host steps. */
   public static JsonNode graphRun(JsonNode request, WorkflowGraphProbeState probe) {
-    DurableWorkflow workflow = DurableWorkflow.borrow(client(), handleText(request), DurableWorkflowOptions.builder().build());
+    DurableWorkflow workflow = DurableWorkflow.borrow(client(), handleText(request), new DurableWorkflowOptions());
     WorkflowGraphRunRequest typed = sdk(() -> Host.typed(WorkflowGraphRunRequest.class, request));
     try {
       return Host.toJson(workflow.runGraph(typed, new TreeMap<>(), workflowGraphProbeStep(probe), null));
@@ -285,7 +285,7 @@ public final class Probes {
   /** Run a host-callback entry point (graph or callback step) through DurableWorkflow with `facadeStepProbe`; the
    * response data or the error. */
   public static JsonNode facadeEntry(boolean graph, JsonNode request, FacadeStepProbe probe) {
-    DurableWorkflow workflow = DurableWorkflow.borrow(client(), handleText(request), DurableWorkflowOptions.builder().build());
+    DurableWorkflow workflow = DurableWorkflow.borrow(client(), handleText(request), new DurableWorkflowOptions());
     ToolHandler handler = facadeStepProbe(probe);
     if (graph) {
       WorkflowGraphRunRequest typed = sdk(() -> Host.typed(WorkflowGraphRunRequest.class, request));
@@ -1654,21 +1654,15 @@ public final class Probes {
       return Host.raw("agent.run", request);
     }
     JsonNode copy = request.deepCopy();
-    AgentHandlers.Builder builder = AgentHandlers.builder();
     ToolHandler tool = toolHandler((name, args) -> F.textNode(toolCall(state, name, args)));
     ToolHandler subagent = toolHandler((name, args) -> F.textNode(hostSubagentInvocation(state, args)));
-    if (hasPolicy) {
-      builder.policyDecision(Host.policyHandler(Probes::onPolicyDecision));
-    }
-    if (hasLifecycle) {
-      builder.lifecycle(Host.lifecycleHandler(req -> onLifecycle(state, req)));
-    }
-    if (hasHostModel) {
-      builder.model(Host.modelHandler(req -> onModelCall(state, req)));
-    }
+    AgentHandlers given = Host.handlers(null,
+        hasLifecycle ? Host.lifecycleHandler(req -> onLifecycle(state, req)) : null,
+        hasHostModel ? Host.modelHandler(req -> onModelCall(state, req)) : null,
+        hasPolicy ? Host.policyHandler(Probes::onPolicyDecision) : null);
     AgentHandlers handlers = copy instanceof ObjectNode object
-        ? sdk(() -> Host.hostPrimitives(object, builder, new ArrayList<>(), new ArrayList<>(), tool, subagent))
-        : builder.build();
+        ? sdk(() -> Host.hostPrimitives(object, given, new ArrayList<>(), new ArrayList<>(), tool, subagent))
+        : given;
     try {
       if (stream) {
         return Host.streamAgent(copy, handlers, null, event -> onStreamEvent(state, event));

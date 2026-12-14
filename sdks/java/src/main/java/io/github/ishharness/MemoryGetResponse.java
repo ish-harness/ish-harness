@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryGetResponse(Optional<String> value) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MemoryGetResponse with every member given, in declared order.
+   */
+  public MemoryGetResponse(Optional<String> value) {
+    this.value = value;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().value(value.orElse(null));
-  }
-
-  /** Builds a MemoryGetResponse: every member unset until given. */
-  public static final class Builder {
-    private String value;
-
-    private Builder() {}
-
-    public Builder value(String value) {
-      this.value = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryGetResponse build() {
-      return new MemoryGetResponse(Optional.ofNullable(value));
-    }
+  /**
+   * A MemoryGetResponse with no member set: every member is absent.
+   */
+  public MemoryGetResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(MemoryGetResponse value) {

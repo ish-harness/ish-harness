@@ -232,8 +232,9 @@ TYPE_DECL = re.compile(r"^(?:@\S+\s+)*(?:(public|protected|private|internal)\s+)
 
 def expand_record(decl: str) -> list[str]:
     """A Java record header becomes one line per component, so adding an optional component (a new schema field) is
-    additive. The canonical constructor is not locked: callers build records through their generated Builder, which
-    keeps working when a component is added. Removing or retyping a component is still breaking."""
+    additive. The constructors of a record (the canonical one and the one of the required components) are construction, not
+    API of their own, so they are not locked (the open enum value type, a record with constants of itself, keeps its constructor:
+    it is the enum's shape). Removing or retyping a component is still breaking."""
     m = re.match(r"^(\S+: (?:public |protected )?(?:static |final )*record (\w+))\((.*)\)(.*)$", decl)
     if not m:
         return [decl]
@@ -263,6 +264,7 @@ def brace_api(path: Path, lang: str) -> list[str]:
     pending, pending_where = "", ns
     stack: list[tuple[str, str, bool, bool]] = []  # (kind, name, public, constants still open)
     declared = None  # a type declaration waiting for its opening brace
+    enum_records: set[str] = set()  # the records that hold constants of their own type: the open enum value types
 
     def track_braces(raw: str) -> None:
         nonlocal declared
@@ -301,13 +303,20 @@ def brace_api(path: Path, lang: str) -> list[str]:
                     stack[-1] = (top[0], top[1], top[2], False)
         # a public member of a type that is not itself public (a package-private or internal class) is not public API
         hidden = any(not frame[2] for frame in stack if frame[0] != "other")
-        if re.match(r"^(@\S+\s+)*(public|protected)\b", line) and not hidden:
+        # the constructors of a Java record are its construction (a value type is built by the language's literal syntax in the other
+        # SDKs), not API of their own; the open enum value type (a record with constants of itself) keeps its constructor, which is its shape
+        if lang == "java" and top and top[0] == "record" and re.match(rf"^public static final {re.escape(top[1])} \w+ = new {re.escape(top[1])}\(", line):
+            enum_records.add(top[1])
+        construction = bool(lang == "java" and top and top[0] == "record" and re.match(rf"^(@\S+\s+)*public {re.escape(top[1])}\(", line)
+                            and top[1] not in enum_records)
+        if re.match(r"^(@\S+\s+)*(public|protected)\b", line) and not hidden and not construction:
             if line.count("(") > line.count(")"):
                 pending, pending_where = line, where
             else:
                 out.extend(expand_record(normalise(line, lang, where)) if lang == "java" else [normalise(line, lang, where)])
         m = TYPE_DECL.match(re.sub(r"\[[A-Za-z][^\]]*\]\s*", "", line) if lang == "csharp" else line)
         if m:
+
             public = m.group(1) in ("public", "protected") or bool(top and top[0] == "interface" and top[2])
             if top and not (top[2]):
                 public = False

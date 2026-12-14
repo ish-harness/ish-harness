@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextStorageCreateRequest(Optional<String> storageDir) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextStorageCreateRequest with every member given, in declared order.
+   */
+  public ContextStorageCreateRequest(Optional<String> storageDir) {
+    this.storageDir = storageDir;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().storageDir(storageDir.orElse(null));
-  }
-
-  /** Builds a ContextStorageCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String storageDir;
-
-    private Builder() {}
-
-    public Builder storageDir(String value) {
-      this.storageDir = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextStorageCreateRequest build() {
-      return new ContextStorageCreateRequest(Optional.ofNullable(storageDir));
-    }
+  /**
+   * A ContextStorageCreateRequest with no member set: every member is absent.
+   */
+  public ContextStorageCreateRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ContextStorageCreateRequest value) {

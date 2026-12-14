@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HostOptionsValidateResponse(String kind) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().kind(kind);
-  }
-
-  /** Builds a HostOptionsValidateResponse: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-
-    private Builder() {}
-
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostOptionsValidateResponse build() {
-      return new HostOptionsValidateResponse(kind);
-    }
+  /**
+   * A HostOptionsValidateResponse with every member given, in declared order.
+   */
+  public HostOptionsValidateResponse(String kind) {
+    this.kind = kind;
   }
 
   static JsonNode encode(HostOptionsValidateResponse value) {

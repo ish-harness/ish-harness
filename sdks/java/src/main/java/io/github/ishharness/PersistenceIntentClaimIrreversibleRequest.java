@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceIntentClaimIrreversibleRequest(Optional<String> handle, Optional<PersistenceIntentClaimIrreversibleRequestIntent> intent) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceIntentClaimIrreversibleRequest with every member given, in declared order.
+   */
+  public PersistenceIntentClaimIrreversibleRequest(Optional<String> handle, Optional<PersistenceIntentClaimIrreversibleRequestIntent> intent) {
+    this.handle = handle;
+    this.intent = intent;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).intent(intent.orElse(null));
-  }
-
-  /** Builds a PersistenceIntentClaimIrreversibleRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private PersistenceIntentClaimIrreversibleRequestIntent intent;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder intent(PersistenceIntentClaimIrreversibleRequestIntent value) {
-      this.intent = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentClaimIrreversibleRequest build() {
-      return new PersistenceIntentClaimIrreversibleRequest(Optional.ofNullable(handle), Optional.ofNullable(intent));
-    }
+  /**
+   * A PersistenceIntentClaimIrreversibleRequest with no member set: every member is absent.
+   */
+  public PersistenceIntentClaimIrreversibleRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceIntentClaimIrreversibleRequest value) {

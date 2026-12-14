@@ -8,56 +8,23 @@ import java.util.*;
 public record ScratchpadSetRequest(Optional<String> handle, Optional<String> key, Optional<JsonNode> value, Optional<Double> timestamp, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "key", "value", "timestamp");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ScratchpadSetRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ScratchpadSetRequest(Optional<String> handle, Optional<String> key, Optional<JsonNode> value, Optional<Double> timestamp, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.key = key;
+    this.value = value;
+    this.timestamp = timestamp;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).value(value.orElse(null)).timestamp(timestamp.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ScratchpadSetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private JsonNode value;
-    private Double timestamp;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ScratchpadSetRequest build() {
-      return new ScratchpadSetRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(value), Optional.ofNullable(timestamp), extra);
-    }
+  /**
+   * A ScratchpadSetRequest with no member set: every member is absent.
+   */
+  public ScratchpadSetRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ScratchpadSetRequest value) {

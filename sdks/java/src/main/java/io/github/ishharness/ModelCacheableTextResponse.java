@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelCacheableTextResponse(ModelCacheableTextResponseBlock block) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().block(block);
-  }
-
-  /** Builds a ModelCacheableTextResponse: every member unset until given. */
-  public static final class Builder {
-    private ModelCacheableTextResponseBlock block;
-
-    private Builder() {}
-
-    public Builder block(ModelCacheableTextResponseBlock value) {
-      this.block = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelCacheableTextResponse build() {
-      return new ModelCacheableTextResponse(block);
-    }
+  /**
+   * A ModelCacheableTextResponse with every member given, in declared order.
+   */
+  public ModelCacheableTextResponse(ModelCacheableTextResponseBlock block) {
+    this.block = block;
   }
 
   static JsonNode encode(ModelCacheableTextResponse value) {

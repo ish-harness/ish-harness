@@ -61,8 +61,8 @@ public final class Scratchpad implements AutoCloseable {
   }
 
   public void set(ScratchpadSetRequest request) {
-    ScratchpadSetRequest prepared = Optional.ofNullable(request).orElseGet(() -> ScratchpadSetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ScratchpadSetRequest given = Optional.ofNullable(request).orElseGet(() -> new ScratchpadSetRequest());
+    ScratchpadSetRequest prepared = new ScratchpadSetRequest(Optional.ofNullable(handle.id()), given.key(), given.value(), given.timestamp(), given.extra());
     client.call("scratchpad.set", Json.enc(prepared, ScratchpadSetRequest::encode), ScratchpadSetResponse::decode);
   }
 
@@ -75,8 +75,8 @@ public final class Scratchpad implements AutoCloseable {
   }
 
   public ScratchpadGetResponse get(ScratchpadGetRequest request) {
-    ScratchpadGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> ScratchpadGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ScratchpadGetRequest given = Optional.ofNullable(request).orElseGet(() -> new ScratchpadGetRequest());
+    ScratchpadGetRequest prepared = new ScratchpadGetRequest(Optional.ofNullable(handle.id()), given.key(), given.extra());
     ScratchpadGetResponse response = client.call("scratchpad.get", Json.enc(prepared, ScratchpadGetRequest::encode), ScratchpadGetResponse::decode);
     return response;
   }
@@ -87,8 +87,8 @@ public final class Scratchpad implements AutoCloseable {
   }
 
   public ScratchpadExportResponse export(ScratchpadExportRequest request) {
-    ScratchpadExportRequest prepared = Optional.ofNullable(request).orElseGet(() -> ScratchpadExportRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ScratchpadExportRequest given = Optional.ofNullable(request).orElseGet(() -> new ScratchpadExportRequest());
+    ScratchpadExportRequest prepared = new ScratchpadExportRequest(Optional.ofNullable(handle.id()), given.extra());
     ScratchpadExportResponse response = client.call("scratchpad.export", Json.enc(prepared, ScratchpadExportRequest::encode), ScratchpadExportResponse::decode);
     return response;
   }
@@ -99,8 +99,8 @@ public final class Scratchpad implements AutoCloseable {
   }
 
   public ScratchpadMergeResponse merge(ScratchpadMergeRequest request) {
-    ScratchpadMergeRequest prepared = Optional.ofNullable(request).orElseGet(() -> ScratchpadMergeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ScratchpadMergeRequest given = Optional.ofNullable(request).orElseGet(() -> new ScratchpadMergeRequest());
+    ScratchpadMergeRequest prepared = new ScratchpadMergeRequest(Optional.ofNullable(handle.id()), given.nodeId(), given.entries(), given.extra());
     ScratchpadMergeResponse response = client.call("scratchpad.merge", Json.enc(prepared, ScratchpadMergeRequest::encode), ScratchpadMergeResponse::decode);
     return response;
   }

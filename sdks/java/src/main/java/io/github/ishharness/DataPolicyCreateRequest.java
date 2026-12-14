@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyCreateRequest(Optional<String> defaultMode, Optional<List<RegisterAccessRule>> rules, Optional<Boolean> maskSecrets, Optional<Boolean> maskPii, Optional<List<List<String>>> customPatterns) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPolicyCreateRequest with every member given, in declared order.
+   * @param customPatterns [pattern, replacement] pairs; malformed pairs are skipped
+   */
+  public DataPolicyCreateRequest(Optional<String> defaultMode, Optional<List<RegisterAccessRule>> rules, Optional<Boolean> maskSecrets, Optional<Boolean> maskPii, Optional<List<List<String>>> customPatterns) {
+    this.defaultMode = defaultMode;
+    this.rules = rules;
+    this.maskSecrets = maskSecrets;
+    this.maskPii = maskPii;
+    this.customPatterns = customPatterns;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().defaultMode(defaultMode.orElse(null)).rules(rules.orElse(null)).maskSecrets(maskSecrets.orElse(null)).maskPii(maskPii.orElse(null)).customPatterns(customPatterns.orElse(null));
-  }
-
-  /** Builds a DataPolicyCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String defaultMode;
-    private List<RegisterAccessRule> rules;
-    private Boolean maskSecrets;
-    private Boolean maskPii;
-    private List<List<String>> customPatterns;
-
-    private Builder() {}
-
-    public Builder defaultMode(String value) {
-      this.defaultMode = value;
-      return this;
-    }
-
-    public Builder rules(List<RegisterAccessRule> value) {
-      this.rules = value;
-      return this;
-    }
-
-    public Builder maskSecrets(Boolean value) {
-      this.maskSecrets = value;
-      return this;
-    }
-
-    public Builder maskPii(Boolean value) {
-      this.maskPii = value;
-      return this;
-    }
-
-    /** [pattern, replacement] pairs; malformed pairs are skipped */
-    public Builder customPatterns(List<List<String>> value) {
-      this.customPatterns = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyCreateRequest build() {
-      return new DataPolicyCreateRequest(Optional.ofNullable(defaultMode), Optional.ofNullable(rules), Optional.ofNullable(maskSecrets), Optional.ofNullable(maskPii), Optional.ofNullable(customPatterns));
-    }
+  /**
+   * A DataPolicyCreateRequest with no member set: every member is absent.
+   */
+  public DataPolicyCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataPolicyCreateRequest value) {

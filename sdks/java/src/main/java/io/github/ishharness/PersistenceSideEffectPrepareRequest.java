@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSideEffectPrepareRequest(Optional<String> handle, Optional<Map<String, JsonNode>> intent) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSideEffectPrepareRequest with every member given, in declared order.
+   */
+  public PersistenceSideEffectPrepareRequest(Optional<String> handle, Optional<Map<String, JsonNode>> intent) {
+    this.handle = handle;
+    this.intent = intent;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).intent(intent.orElse(null));
-  }
-
-  /** Builds a PersistenceSideEffectPrepareRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Map<String, JsonNode> intent;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder intent(Map<String, JsonNode> value) {
-      this.intent = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSideEffectPrepareRequest build() {
-      return new PersistenceSideEffectPrepareRequest(Optional.ofNullable(handle), Optional.ofNullable(intent));
-    }
+  /**
+   * A PersistenceSideEffectPrepareRequest with no member set: every member is absent.
+   */
+  public PersistenceSideEffectPrepareRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSideEffectPrepareRequest value) {

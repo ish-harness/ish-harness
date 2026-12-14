@@ -7,73 +7,30 @@ import java.util.*;
 
 /** Resolve a persistence argument the way the 0.1.2 Python resolve_persistence did: nothing or a path opens a SQLite store (persistence.create), an existing store handle is used as it is. */
 public record PersistenceResolveRequest(Optional<String> sqliteSynchronous, Optional<Long> sqliteBusyTimeoutMs, Optional<String> path, Optional<String> handle, Optional<PersistenceResolveRequestMode> mode, Optional<PersistenceResolveRequestOverflowPolicy> overflowPolicy, Optional<Long> capacity) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceResolveRequest with every member given, in declared order.
+   * @param sqliteSynchronous SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+   * @param sqliteBusyTimeoutMs SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000).
+   * @param path A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory SQLite store. Other backends are refused.
+   * @param handle An existing persistence handle, returned as it is (no store is opened). Not with path.
+   * @param mode Unknown strings fall back to DiskSync
+   * @param overflowPolicy Unknown strings fall back to Reject
+   */
+  public PersistenceResolveRequest(Optional<String> sqliteSynchronous, Optional<Long> sqliteBusyTimeoutMs, Optional<String> path, Optional<String> handle, Optional<PersistenceResolveRequestMode> mode, Optional<PersistenceResolveRequestOverflowPolicy> overflowPolicy, Optional<Long> capacity) {
+    this.sqliteSynchronous = sqliteSynchronous;
+    this.sqliteBusyTimeoutMs = sqliteBusyTimeoutMs;
+    this.path = path;
+    this.handle = handle;
+    this.mode = mode;
+    this.overflowPolicy = overflowPolicy;
+    this.capacity = capacity;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sqliteSynchronous(sqliteSynchronous.orElse(null)).sqliteBusyTimeoutMs(sqliteBusyTimeoutMs.orElse(null)).path(path.orElse(null)).handle(handle.orElse(null)).mode(mode.orElse(null)).overflowPolicy(overflowPolicy.orElse(null)).capacity(capacity.orElse(null));
-  }
-
-  /** Builds a PersistenceResolveRequest: every member unset until given. */
-  public static final class Builder {
-    private String sqliteSynchronous;
-    private Long sqliteBusyTimeoutMs;
-    private String path;
-    private String handle;
-    private PersistenceResolveRequestMode mode;
-    private PersistenceResolveRequestOverflowPolicy overflowPolicy;
-    private Long capacity;
-
-    private Builder() {}
-
-    /** SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default. */
-    public Builder sqliteSynchronous(String value) {
-      this.sqliteSynchronous = value;
-      return this;
-    }
-
-    /** SQLite busy timeout of a file-backed store in milliseconds; omitted/null keeps the Rust default (5000). */
-    public Builder sqliteBusyTimeoutMs(Long value) {
-      this.sqliteBusyTimeoutMs = value;
-      return this;
-    }
-
-    /** A SQLite path or sqlite: DSN (':memory:' for an in-memory store); omitted/null opens the default in-memory SQLite store. Other backends are refused. */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** An existing persistence handle, returned as it is (no store is opened). Not with path. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Unknown strings fall back to DiskSync */
-    public Builder mode(PersistenceResolveRequestMode value) {
-      this.mode = value;
-      return this;
-    }
-
-    /** Unknown strings fall back to Reject */
-    public Builder overflowPolicy(PersistenceResolveRequestOverflowPolicy value) {
-      this.overflowPolicy = value;
-      return this;
-    }
-
-    public Builder capacity(Long value) {
-      this.capacity = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceResolveRequest build() {
-      return new PersistenceResolveRequest(Optional.ofNullable(sqliteSynchronous), Optional.ofNullable(sqliteBusyTimeoutMs), Optional.ofNullable(path), Optional.ofNullable(handle), Optional.ofNullable(mode), Optional.ofNullable(overflowPolicy), Optional.ofNullable(capacity));
-    }
+  /**
+   * A PersistenceResolveRequest with no member set: every member is absent.
+   */
+  public PersistenceResolveRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceResolveRequest value) {

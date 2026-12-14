@@ -6,44 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalRunSaveClaimedResponse(Boolean saved, String runId, String artifactJson) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().saved(saved).runId(runId).artifactJson(artifactJson);
-  }
-
-  /** Builds a EvalRunSaveClaimedResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean saved;
-    private String runId;
-    private String artifactJson;
-
-    private Builder() {}
-
-    public Builder saved(Boolean value) {
-      this.saved = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    /** Canonical artifact JSON text exactly as Rust stored it. */
-    public Builder artifactJson(String value) {
-      this.artifactJson = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunSaveClaimedResponse build() {
-      return new EvalRunSaveClaimedResponse(saved, runId, artifactJson);
-    }
+  /**
+   * A EvalRunSaveClaimedResponse with every member given, in declared order.
+   * @param artifactJson Canonical artifact JSON text exactly as Rust stored it.
+   */
+  public EvalRunSaveClaimedResponse(Boolean saved, String runId, String artifactJson) {
+    this.saved = saved;
+    this.runId = runId;
+    this.artifactJson = artifactJson;
   }
 
   static JsonNode encode(EvalRunSaveClaimedResponse value) {

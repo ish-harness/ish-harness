@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PermissionsCreateRequest(Optional<String> defaultMode, Optional<List<PermissionRule>> rules) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PermissionsCreateRequest with every member given, in declared order.
+   * @param defaultMode Blank also means allow
+   */
+  public PermissionsCreateRequest(Optional<String> defaultMode, Optional<List<PermissionRule>> rules) {
+    this.defaultMode = defaultMode;
+    this.rules = rules;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().defaultMode(defaultMode.orElse(null)).rules(rules.orElse(null));
-  }
-
-  /** Builds a PermissionsCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String defaultMode;
-    private List<PermissionRule> rules;
-
-    private Builder() {}
-
-    /** Blank also means allow */
-    public Builder defaultMode(String value) {
-      this.defaultMode = value;
-      return this;
-    }
-
-    public Builder rules(List<PermissionRule> value) {
-      this.rules = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionsCreateRequest build() {
-      return new PermissionsCreateRequest(Optional.ofNullable(defaultMode), Optional.ofNullable(rules));
-    }
+  /**
+   * A PermissionsCreateRequest with no member set: every member is absent.
+   */
+  public PermissionsCreateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PermissionsCreateRequest value) {

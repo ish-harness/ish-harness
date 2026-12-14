@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PlanUpdateResponse(String markdown) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().markdown(markdown);
-  }
-
-  /** Builds a PlanUpdateResponse: every member unset until given. */
-  public static final class Builder {
-    private String markdown;
-
-    private Builder() {}
-
-    public Builder markdown(String value) {
-      this.markdown = value;
-      return this;
-    }
-
-    /** The value. */
-    public PlanUpdateResponse build() {
-      return new PlanUpdateResponse(markdown);
-    }
+  /**
+   * A PlanUpdateResponse with every member given, in declared order.
+   */
+  public PlanUpdateResponse(String markdown) {
+    this.markdown = markdown;
   }
 
   static JsonNode encode(PlanUpdateResponse value) {

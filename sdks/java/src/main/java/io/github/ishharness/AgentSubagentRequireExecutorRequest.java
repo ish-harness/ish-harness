@@ -7,39 +7,21 @@ import java.util.*;
 
 /** The host reports whether a host subagent has an execute handler and whether it has an agent instance; Rust decides: one with neither fails with code invalid_argument and the message 'a subagent needs an execute handler or an agent instance', the same in every SDK. */
 public record AgentSubagentRequireExecutorRequest(Optional<Boolean> execute, Optional<Boolean> agent) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentSubagentRequireExecutorRequest with every member given, in declared order.
+   * @param execute The host fact: whether the subagent has an execute handler.
+   * @param agent The host fact: whether the subagent has an agent instance.
+   */
+  public AgentSubagentRequireExecutorRequest(Optional<Boolean> execute, Optional<Boolean> agent) {
+    this.execute = execute;
+    this.agent = agent;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().execute(execute.orElse(null)).agent(agent.orElse(null));
-  }
-
-  /** Builds a AgentSubagentRequireExecutorRequest: every member unset until given. */
-  public static final class Builder {
-    private Boolean execute;
-    private Boolean agent;
-
-    private Builder() {}
-
-    /** The host fact: whether the subagent has an execute handler. */
-    public Builder execute(Boolean value) {
-      this.execute = value;
-      return this;
-    }
-
-    /** The host fact: whether the subagent has an agent instance. */
-    public Builder agent(Boolean value) {
-      this.agent = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentSubagentRequireExecutorRequest build() {
-      return new AgentSubagentRequireExecutorRequest(Optional.ofNullable(execute), Optional.ofNullable(agent));
-    }
+  /**
+   * A AgentSubagentRequireExecutorRequest with no member set: every member is absent.
+   */
+  public AgentSubagentRequireExecutorRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentSubagentRequireExecutorRequest value) {

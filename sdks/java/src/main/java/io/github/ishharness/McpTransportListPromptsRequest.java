@@ -7,32 +7,19 @@ import java.util.*;
 
 /** The server's prompts (prompts/list, every page). */
 public record McpTransportListPromptsRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportListPromptsRequest with every member given, in declared order.
+   * @param handle An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   */
+  public McpTransportListPromptsRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a McpTransportListPromptsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** An MCP transport handle from mcp.transport.start (or start_stdio / start_http). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportListPromptsRequest build() {
-      return new McpTransportListPromptsRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A McpTransportListPromptsRequest with no member set: every member is absent.
+   */
+  public McpTransportListPromptsRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(McpTransportListPromptsRequest value) {

@@ -6,57 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataBlobStoreRequest(Optional<String> handle, Optional<List<Long>> bytes, Optional<String> text, Optional<String> mimeType, Optional<String> filename) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobStoreRequest with every member given, in declared order.
+   * @param bytes Raw bytes (0-255). Takes precedence over text; non-array falls back to text.
+   * @param text UTF-8 text stored when bytes is absent (default empty).
+   */
+  public DataBlobStoreRequest(Optional<String> handle, Optional<List<Long>> bytes, Optional<String> text, Optional<String> mimeType, Optional<String> filename) {
+    this.handle = handle;
+    this.bytes = bytes;
+    this.text = text;
+    this.mimeType = mimeType;
+    this.filename = filename;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).bytes(bytes.orElse(null)).text(text.orElse(null)).mimeType(mimeType.orElse(null)).filename(filename.orElse(null));
-  }
-
-  /** Builds a DataBlobStoreRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private List<Long> bytes;
-    private String text;
-    private String mimeType;
-    private String filename;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Raw bytes (0-255). Takes precedence over text; non-array falls back to text. */
-    public Builder bytes(List<Long> value) {
-      this.bytes = value;
-      return this;
-    }
-
-    /** UTF-8 text stored when bytes is absent (default empty). */
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    public Builder mimeType(String value) {
-      this.mimeType = value;
-      return this;
-    }
-
-    public Builder filename(String value) {
-      this.filename = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobStoreRequest build() {
-      return new DataBlobStoreRequest(Optional.ofNullable(handle), Optional.ofNullable(bytes), Optional.ofNullable(text), Optional.ofNullable(mimeType), Optional.ofNullable(filename));
-    }
+  /**
+   * A DataBlobStoreRequest with no member set: every member is absent.
+   */
+  public DataBlobStoreRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataBlobStoreRequest value) {

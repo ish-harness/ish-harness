@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalAssertResponse(Boolean passed, List<String> failures) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().passed(passed).failures(failures);
-  }
-
-  /** Builds a EvalAssertResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean passed;
-    private List<String> failures;
-
-    private Builder() {}
-
-    public Builder passed(Boolean value) {
-      this.passed = value;
-      return this;
-    }
-
-    public Builder failures(List<String> value) {
-      this.failures = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalAssertResponse build() {
-      return new EvalAssertResponse(passed, failures);
-    }
+  /**
+   * A EvalAssertResponse with every member given, in declared order.
+   */
+  public EvalAssertResponse(Boolean passed, List<String> failures) {
+    this.passed = passed;
+    this.failures = failures;
   }
 
   static JsonNode encode(EvalAssertResponse value) {

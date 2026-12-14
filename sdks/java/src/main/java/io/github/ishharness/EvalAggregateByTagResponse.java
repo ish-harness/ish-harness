@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalAggregateByTagResponse(List<EvalAggregateByTagResponseGroupsItem> groups, Long tagCount) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().groups(groups).tagCount(tagCount);
-  }
-
-  /** Builds a EvalAggregateByTagResponse: every member unset until given. */
-  public static final class Builder {
-    private List<EvalAggregateByTagResponseGroupsItem> groups;
-    private Long tagCount;
-
-    private Builder() {}
-
-    public Builder groups(List<EvalAggregateByTagResponseGroupsItem> value) {
-      this.groups = value;
-      return this;
-    }
-
-    public Builder tagCount(Long value) {
-      this.tagCount = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalAggregateByTagResponse build() {
-      return new EvalAggregateByTagResponse(groups, tagCount);
-    }
+  /**
+   * A EvalAggregateByTagResponse with every member given, in declared order.
+   */
+  public EvalAggregateByTagResponse(List<EvalAggregateByTagResponseGroupsItem> groups, Long tagCount) {
+    this.groups = groups;
+    this.tagCount = tagCount;
   }
 
   static JsonNode encode(EvalAggregateByTagResponse value) {

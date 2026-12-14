@@ -7,103 +7,30 @@ import java.util.*;
 
 /** The response a host-defined model returns to the Rust agent loop. */
 public record ModelResponse(Optional<String> content, Optional<List<ToolCall>> toolCalls, Optional<Long> promptTokens, Optional<Long> cachedPromptTokens, Optional<Long> cacheWriteTokens, Optional<Long> completionTokens, Optional<Long> reasoningTokens, Optional<Long> totalTokens, Optional<Double> latencyMs, Optional<String> provider, Optional<String> model, Optional<Double> estimatedCostUsd, Optional<Map<String, JsonNode>> costRateProvenance) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelResponse with every member given, in declared order.
+   */
+  public ModelResponse(Optional<String> content, Optional<List<ToolCall>> toolCalls, Optional<Long> promptTokens, Optional<Long> cachedPromptTokens, Optional<Long> cacheWriteTokens, Optional<Long> completionTokens, Optional<Long> reasoningTokens, Optional<Long> totalTokens, Optional<Double> latencyMs, Optional<String> provider, Optional<String> model, Optional<Double> estimatedCostUsd, Optional<Map<String, JsonNode>> costRateProvenance) {
+    this.content = content;
+    this.toolCalls = toolCalls;
+    this.promptTokens = promptTokens;
+    this.cachedPromptTokens = cachedPromptTokens;
+    this.cacheWriteTokens = cacheWriteTokens;
+    this.completionTokens = completionTokens;
+    this.reasoningTokens = reasoningTokens;
+    this.totalTokens = totalTokens;
+    this.latencyMs = latencyMs;
+    this.provider = provider;
+    this.model = model;
+    this.estimatedCostUsd = estimatedCostUsd;
+    this.costRateProvenance = costRateProvenance;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().content(content.orElse(null)).toolCalls(toolCalls.orElse(null)).promptTokens(promptTokens.orElse(null)).cachedPromptTokens(cachedPromptTokens.orElse(null)).cacheWriteTokens(cacheWriteTokens.orElse(null)).completionTokens(completionTokens.orElse(null)).reasoningTokens(reasoningTokens.orElse(null)).totalTokens(totalTokens.orElse(null)).latencyMs(latencyMs.orElse(null)).provider(provider.orElse(null)).model(model.orElse(null)).estimatedCostUsd(estimatedCostUsd.orElse(null)).costRateProvenance(costRateProvenance.orElse(null));
-  }
-
-  /** Builds a ModelResponse: every member unset until given. */
-  public static final class Builder {
-    private String content;
-    private List<ToolCall> toolCalls;
-    private Long promptTokens;
-    private Long cachedPromptTokens;
-    private Long cacheWriteTokens;
-    private Long completionTokens;
-    private Long reasoningTokens;
-    private Long totalTokens;
-    private Double latencyMs;
-    private String provider;
-    private String model;
-    private Double estimatedCostUsd;
-    private Map<String, JsonNode> costRateProvenance;
-
-    private Builder() {}
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder toolCalls(List<ToolCall> value) {
-      this.toolCalls = value;
-      return this;
-    }
-
-    public Builder promptTokens(Long value) {
-      this.promptTokens = value;
-      return this;
-    }
-
-    public Builder cachedPromptTokens(Long value) {
-      this.cachedPromptTokens = value;
-      return this;
-    }
-
-    public Builder cacheWriteTokens(Long value) {
-      this.cacheWriteTokens = value;
-      return this;
-    }
-
-    public Builder completionTokens(Long value) {
-      this.completionTokens = value;
-      return this;
-    }
-
-    public Builder reasoningTokens(Long value) {
-      this.reasoningTokens = value;
-      return this;
-    }
-
-    public Builder totalTokens(Long value) {
-      this.totalTokens = value;
-      return this;
-    }
-
-    public Builder latencyMs(Double value) {
-      this.latencyMs = value;
-      return this;
-    }
-
-    public Builder provider(String value) {
-      this.provider = value;
-      return this;
-    }
-
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder estimatedCostUsd(Double value) {
-      this.estimatedCostUsd = value;
-      return this;
-    }
-
-    public Builder costRateProvenance(Map<String, JsonNode> value) {
-      this.costRateProvenance = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelResponse build() {
-      return new ModelResponse(Optional.ofNullable(content), Optional.ofNullable(toolCalls), Optional.ofNullable(promptTokens), Optional.ofNullable(cachedPromptTokens), Optional.ofNullable(cacheWriteTokens), Optional.ofNullable(completionTokens), Optional.ofNullable(reasoningTokens), Optional.ofNullable(totalTokens), Optional.ofNullable(latencyMs), Optional.ofNullable(provider), Optional.ofNullable(model), Optional.ofNullable(estimatedCostUsd), Optional.ofNullable(costRateProvenance));
-    }
+  /**
+   * A ModelResponse with no member set: every member is absent.
+   */
+  public ModelResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ModelResponse value) {

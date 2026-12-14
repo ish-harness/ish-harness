@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolOpenaiToolResponseToolFunction(String name, Optional<String> description, Optional<Map<String, JsonNode>> parameters) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolOpenaiToolResponseToolFunction with every member given, in declared order.
+   */
+  public ToolOpenaiToolResponseToolFunction(String name, Optional<String> description, Optional<Map<String, JsonNode>> parameters) {
+    this.name = name;
+    this.description = description;
+    this.parameters = parameters;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).description(description.orElse(null)).parameters(parameters.orElse(null));
-  }
-
-  /** Builds a ToolOpenaiToolResponseToolFunction: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private Map<String, JsonNode> parameters;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder parameters(Map<String, JsonNode> value) {
-      this.parameters = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolOpenaiToolResponseToolFunction build() {
-      return new ToolOpenaiToolResponseToolFunction(name, Optional.ofNullable(description), Optional.ofNullable(parameters));
-    }
+  /**
+   * A ToolOpenaiToolResponseToolFunction with only its required members; every optional member is absent.
+   */
+  public ToolOpenaiToolResponseToolFunction(String name) {
+    this(name, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ToolOpenaiToolResponseToolFunction value) {

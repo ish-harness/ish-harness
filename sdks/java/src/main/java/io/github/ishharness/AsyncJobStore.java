@@ -54,8 +54,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsLaunchResponse launch(AsyncJobsLaunchRequest request) {
-    AsyncJobsLaunchRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsLaunchRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsLaunchRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsLaunchRequest());
+    AsyncJobsLaunchRequest prepared = new AsyncJobsLaunchRequest(Optional.ofNullable(handle.id()), given.subagentName(), given.prompt());
     AsyncJobsLaunchResponse response = client.call("async_jobs.launch", Json.enc(prepared, AsyncJobsLaunchRequest::encode), AsyncJobsLaunchResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsGetResponse get(AsyncJobsGetRequest request) {
-    AsyncJobsGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsGetRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsGetRequest());
+    AsyncJobsGetRequest prepared = new AsyncJobsGetRequest(Optional.ofNullable(handle.id()), given.jobId());
     AsyncJobsGetResponse response = client.call("async_jobs.get", Json.enc(prepared, AsyncJobsGetRequest::encode), AsyncJobsGetResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsListResponse list(AsyncJobsListRequest request) {
-    AsyncJobsListRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsListRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsListRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsListRequest());
+    AsyncJobsListRequest prepared = new AsyncJobsListRequest(Optional.ofNullable(handle.id()));
     AsyncJobsListResponse response = client.call("async_jobs.list", Json.enc(prepared, AsyncJobsListRequest::encode), AsyncJobsListResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsUpdateResponse update(AsyncJobsUpdateRequest request) {
-    AsyncJobsUpdateRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsUpdateRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsUpdateRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsUpdateRequest());
+    AsyncJobsUpdateRequest prepared = new AsyncJobsUpdateRequest(Optional.ofNullable(handle.id()), given.jobId(), given.message());
     AsyncJobsUpdateResponse response = client.call("async_jobs.update", Json.enc(prepared, AsyncJobsUpdateRequest::encode), AsyncJobsUpdateResponse::decode);
     return response;
   }
@@ -102,8 +102,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsCompleteResponse complete(AsyncJobsCompleteRequest request) {
-    AsyncJobsCompleteRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsCompleteRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsCompleteRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsCompleteRequest());
+    AsyncJobsCompleteRequest prepared = new AsyncJobsCompleteRequest(Optional.ofNullable(handle.id()), given.jobId(), given.result());
     AsyncJobsCompleteResponse response = client.call("async_jobs.complete", Json.enc(prepared, AsyncJobsCompleteRequest::encode), AsyncJobsCompleteResponse::decode);
     return response;
   }
@@ -114,8 +114,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsFailResponse fail(AsyncJobsFailRequest request) {
-    AsyncJobsFailRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsFailRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsFailRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsFailRequest());
+    AsyncJobsFailRequest prepared = new AsyncJobsFailRequest(Optional.ofNullable(handle.id()), given.jobId(), given.error());
     AsyncJobsFailResponse response = client.call("async_jobs.fail", Json.enc(prepared, AsyncJobsFailRequest::encode), AsyncJobsFailResponse::decode);
     return response;
   }
@@ -126,8 +126,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsCancelResponse cancel(AsyncJobsCancelRequest request) {
-    AsyncJobsCancelRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsCancelRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsCancelRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsCancelRequest());
+    AsyncJobsCancelRequest prepared = new AsyncJobsCancelRequest(Optional.ofNullable(handle.id()), given.jobId());
     AsyncJobsCancelResponse response = client.call("async_jobs.cancel", Json.enc(prepared, AsyncJobsCancelRequest::encode), AsyncJobsCancelResponse::decode);
     return response;
   }
@@ -138,8 +138,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsReconcileResponse reconcile(AsyncJobsReconcileRequest request) {
-    AsyncJobsReconcileRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsReconcileRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsReconcileRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsReconcileRequest());
+    AsyncJobsReconcileRequest prepared = new AsyncJobsReconcileRequest(Optional.ofNullable(handle.id()), given.jobId(), given.outcome(), given.detail());
     AsyncJobsReconcileResponse response = client.call("async_jobs.reconcile", Json.enc(prepared, AsyncJobsReconcileRequest::encode), AsyncJobsReconcileResponse::decode);
     return response;
   }
@@ -150,8 +150,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsClaimResponse claim(AsyncJobsClaimRequest request) {
-    AsyncJobsClaimRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsClaimRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsClaimRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsClaimRequest());
+    AsyncJobsClaimRequest prepared = new AsyncJobsClaimRequest(Optional.ofNullable(handle.id()), given.workerId(), given.leaseSeconds());
     AsyncJobsClaimResponse response = client.call("async_jobs.claim", Json.enc(prepared, AsyncJobsClaimRequest::encode), AsyncJobsClaimResponse::decode);
     return response;
   }
@@ -162,8 +162,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsRenewResponse renew(AsyncJobsRenewRequest request) {
-    AsyncJobsRenewRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsRenewRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsRenewRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsRenewRequest());
+    AsyncJobsRenewRequest prepared = new AsyncJobsRenewRequest(Optional.ofNullable(handle.id()), given.jobId(), given.workerId(), given.claimToken(), given.leaseSeconds());
     AsyncJobsRenewResponse response = client.call("async_jobs.renew", Json.enc(prepared, AsyncJobsRenewRequest::encode), AsyncJobsRenewResponse::decode);
     return response;
   }
@@ -174,8 +174,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsReleaseResponse releaseClaim(AsyncJobsReleaseRequest request) {
-    AsyncJobsReleaseRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsReleaseRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsReleaseRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsReleaseRequest());
+    AsyncJobsReleaseRequest prepared = new AsyncJobsReleaseRequest(Optional.ofNullable(handle.id()), given.jobId(), given.workerId(), given.claimToken());
     AsyncJobsReleaseResponse response = client.call("async_jobs.release", Json.enc(prepared, AsyncJobsReleaseRequest::encode), AsyncJobsReleaseResponse::decode);
     return response;
   }
@@ -186,8 +186,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsCompleteClaimedResponse completeClaimed(AsyncJobsCompleteClaimedRequest request) {
-    AsyncJobsCompleteClaimedRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsCompleteClaimedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsCompleteClaimedRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsCompleteClaimedRequest());
+    AsyncJobsCompleteClaimedRequest prepared = new AsyncJobsCompleteClaimedRequest(Optional.ofNullable(handle.id()), given.jobId(), given.workerId(), given.claimToken(), given.result());
     AsyncJobsCompleteClaimedResponse response = client.call("async_jobs.complete_claimed", Json.enc(prepared, AsyncJobsCompleteClaimedRequest::encode), AsyncJobsCompleteClaimedResponse::decode);
     return response;
   }
@@ -198,8 +198,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsFailClaimedResponse failClaimed(AsyncJobsFailClaimedRequest request) {
-    AsyncJobsFailClaimedRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsFailClaimedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsFailClaimedRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsFailClaimedRequest());
+    AsyncJobsFailClaimedRequest prepared = new AsyncJobsFailClaimedRequest(Optional.ofNullable(handle.id()), given.jobId(), given.workerId(), given.claimToken(), given.error());
     AsyncJobsFailClaimedResponse response = client.call("async_jobs.fail_claimed", Json.enc(prepared, AsyncJobsFailClaimedRequest::encode), AsyncJobsFailClaimedResponse::decode);
     return response;
   }
@@ -210,8 +210,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsCancelClaimedResponse cancelClaimed(AsyncJobsCancelClaimedRequest request) {
-    AsyncJobsCancelClaimedRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsCancelClaimedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsCancelClaimedRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsCancelClaimedRequest());
+    AsyncJobsCancelClaimedRequest prepared = new AsyncJobsCancelClaimedRequest(Optional.ofNullable(handle.id()), given.jobId(), given.workerId(), given.claimToken());
     AsyncJobsCancelClaimedResponse response = client.call("async_jobs.cancel_claimed", Json.enc(prepared, AsyncJobsCancelClaimedRequest::encode), AsyncJobsCancelClaimedResponse::decode);
     return response;
   }
@@ -222,8 +222,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsUpdateClaimedResponse updateClaimed(AsyncJobsUpdateClaimedRequest request) {
-    AsyncJobsUpdateClaimedRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsUpdateClaimedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsUpdateClaimedRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsUpdateClaimedRequest());
+    AsyncJobsUpdateClaimedRequest prepared = new AsyncJobsUpdateClaimedRequest(Optional.ofNullable(handle.id()), given.jobId(), given.workerId(), given.claimToken(), given.message());
     AsyncJobsUpdateClaimedResponse response = client.call("async_jobs.update_claimed", Json.enc(prepared, AsyncJobsUpdateClaimedRequest::encode), AsyncJobsUpdateClaimedResponse::decode);
     return response;
   }
@@ -234,8 +234,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsCallbackResultResponse callbackResult(AsyncJobsCallbackResultRequest request) {
-    AsyncJobsCallbackResultRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsCallbackResultRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsCallbackResultRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsCallbackResultRequest());
+    AsyncJobsCallbackResultRequest prepared = new AsyncJobsCallbackResultRequest(Optional.ofNullable(handle.id()), given.jobId(), given.result(), given.error(), given.cancelled());
     AsyncJobsCallbackResultResponse response = client.call("async_jobs.callback_result", Json.enc(prepared, AsyncJobsCallbackResultRequest::encode), AsyncJobsCallbackResultResponse::decode);
     return response;
   }
@@ -246,8 +246,8 @@ public final class AsyncJobStore implements AutoCloseable {
   }
 
   public AsyncJobsToolActionResponse toolAction(AsyncJobsToolActionRequest request) {
-    AsyncJobsToolActionRequest prepared = Optional.ofNullable(request).orElseGet(() -> AsyncJobsToolActionRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AsyncJobsToolActionRequest given = Optional.ofNullable(request).orElseGet(() -> new AsyncJobsToolActionRequest());
+    AsyncJobsToolActionRequest prepared = new AsyncJobsToolActionRequest(Optional.ofNullable(handle.id()), given.toolName(), given.arguments(), given.subagents());
     AsyncJobsToolActionResponse response = client.call("async_jobs.tool_action", Json.enc(prepared, AsyncJobsToolActionRequest::encode), AsyncJobsToolActionResponse::decode);
     return response;
   }

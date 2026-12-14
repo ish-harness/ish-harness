@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxDeliveryGapsResponse(List<EventsMailboxDeliveryGapsResponseDeliveryGapsItem> deliveryGaps) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().deliveryGaps(deliveryGaps);
-  }
-
-  /** Builds a EventsMailboxDeliveryGapsResponse: every member unset until given. */
-  public static final class Builder {
-    private List<EventsMailboxDeliveryGapsResponseDeliveryGapsItem> deliveryGaps;
-
-    private Builder() {}
-
-    public Builder deliveryGaps(List<EventsMailboxDeliveryGapsResponseDeliveryGapsItem> value) {
-      this.deliveryGaps = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxDeliveryGapsResponse build() {
-      return new EventsMailboxDeliveryGapsResponse(deliveryGaps);
-    }
+  /**
+   * A EventsMailboxDeliveryGapsResponse with every member given, in declared order.
+   */
+  public EventsMailboxDeliveryGapsResponse(List<EventsMailboxDeliveryGapsResponseDeliveryGapsItem> deliveryGaps) {
+    this.deliveryGaps = deliveryGaps;
   }
 
   static JsonNode encode(EventsMailboxDeliveryGapsResponse value) {

@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerServeStdioRequest(Optional<String> handle, Optional<List<String>> registeredHandlers, Optional<Long> maxLineBytes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerServeStdioRequest with every member given, in declared order.
+   * @param handle mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it.
+   * @param registeredHandlers Handler names the host can service, as for mcp.server.handle, plus the reserved stdio handlers '__ish_stdio_read' and '__ish_stdio_write'. A missing read handler makes Rust read the process's standard input; a missing write handler makes it write the process's standard output.
+   * @param maxLineBytes Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB).
+   */
+  public McpServerServeStdioRequest(Optional<String> handle, Optional<List<String>> registeredHandlers, Optional<Long> maxLineBytes) {
+    this.handle = handle;
+    this.registeredHandlers = registeredHandlers;
+    this.maxLineBytes = maxLineBytes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).registeredHandlers(registeredHandlers.orElse(null)).maxLineBytes(maxLineBytes.orElse(null));
-  }
-
-  /** Builds a McpServerServeStdioRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private List<String> registeredHandlers;
-    private Long maxLineBytes;
-
-    private Builder() {}
-
-    /** mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Handler names the host can service, as for mcp.server.handle, plus the reserved stdio handlers '__ish_stdio_read' and '__ish_stdio_write'. A missing read handler makes Rust read the process's standard input; a missing write handler makes it write the process's standard output. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB). */
-    public Builder maxLineBytes(Long value) {
-      this.maxLineBytes = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerServeStdioRequest build() {
-      return new McpServerServeStdioRequest(Optional.ofNullable(handle), Optional.ofNullable(registeredHandlers), Optional.ofNullable(maxLineBytes));
-    }
+  /**
+   * A McpServerServeStdioRequest with no member set: every member is absent.
+   */
+  public McpServerServeStdioRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpServerServeStdioRequest value) {

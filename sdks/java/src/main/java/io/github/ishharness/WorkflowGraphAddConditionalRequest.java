@@ -6,53 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphAddConditionalRequest(Optional<String> handle, Optional<String> from, Optional<List<ConditionalBranch>> branches, Optional<String> default_) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphAddConditionalRequest with every member given, in declared order.
+   * @param handle workflow_graph handle of workflow.graph.create.
+   * @param from Source node id.
+   * @param branches First matching branch wins; replaces the source's earlier conditional edges.
+   * @param default_ Target when no branch matches.
+   */
+  public WorkflowGraphAddConditionalRequest(Optional<String> handle, Optional<String> from, Optional<List<ConditionalBranch>> branches, Optional<String> default_) {
+    this.handle = handle;
+    this.from = from;
+    this.branches = branches;
+    this.default_ = default_;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).from(from.orElse(null)).branches(branches.orElse(null)).default_(default_.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphAddConditionalRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String from;
-    private List<ConditionalBranch> branches;
-    private String default_;
-
-    private Builder() {}
-
-    /** workflow_graph handle of workflow.graph.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Source node id. */
-    public Builder from(String value) {
-      this.from = value;
-      return this;
-    }
-
-    /** First matching branch wins; replaces the source's earlier conditional edges. */
-    public Builder branches(List<ConditionalBranch> value) {
-      this.branches = value;
-      return this;
-    }
-
-    /** Target when no branch matches. */
-    public Builder default_(String value) {
-      this.default_ = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphAddConditionalRequest build() {
-      return new WorkflowGraphAddConditionalRequest(Optional.ofNullable(handle), Optional.ofNullable(from), Optional.ofNullable(branches), Optional.ofNullable(default_));
-    }
+  /**
+   * A WorkflowGraphAddConditionalRequest with no member set: every member is absent.
+   */
+  public WorkflowGraphAddConditionalRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphAddConditionalRequest value) {

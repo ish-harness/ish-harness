@@ -6,79 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryAgentToolsResponseToolsItem(String name, String operation, String description, Map<String, JsonNode> parameters, Map<String, JsonNode> basePayload, Boolean readOnly, Boolean parallelSafe, Boolean mutates, Optional<String> resultTextField) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MemoryAgentToolsResponseToolsItem with every member given, in declared order.
+   */
+  public MemoryAgentToolsResponseToolsItem(String name, String operation, String description, Map<String, JsonNode> parameters, Map<String, JsonNode> basePayload, Boolean readOnly, Boolean parallelSafe, Boolean mutates, Optional<String> resultTextField) {
+    this.name = name;
+    this.operation = operation;
+    this.description = description;
+    this.parameters = parameters;
+    this.basePayload = basePayload;
+    this.readOnly = readOnly;
+    this.parallelSafe = parallelSafe;
+    this.mutates = mutates;
+    this.resultTextField = resultTextField;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).operation(operation).description(description).parameters(parameters).basePayload(basePayload).readOnly(readOnly).parallelSafe(parallelSafe).mutates(mutates).resultTextField(resultTextField.orElse(null));
-  }
-
-  /** Builds a MemoryAgentToolsResponseToolsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String operation;
-    private String description;
-    private Map<String, JsonNode> parameters;
-    private Map<String, JsonNode> basePayload;
-    private Boolean readOnly;
-    private Boolean parallelSafe;
-    private Boolean mutates;
-    private String resultTextField;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder parameters(Map<String, JsonNode> value) {
-      this.parameters = value;
-      return this;
-    }
-
-    public Builder basePayload(Map<String, JsonNode> value) {
-      this.basePayload = value;
-      return this;
-    }
-
-    public Builder readOnly(Boolean value) {
-      this.readOnly = value;
-      return this;
-    }
-
-    public Builder parallelSafe(Boolean value) {
-      this.parallelSafe = value;
-      return this;
-    }
-
-    public Builder mutates(Boolean value) {
-      this.mutates = value;
-      return this;
-    }
-
-    public Builder resultTextField(String value) {
-      this.resultTextField = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryAgentToolsResponseToolsItem build() {
-      return new MemoryAgentToolsResponseToolsItem(name, operation, description, parameters, basePayload, readOnly, parallelSafe, mutates, Optional.ofNullable(resultTextField));
-    }
+  /**
+   * A MemoryAgentToolsResponseToolsItem with only its required members; every optional member is absent.
+   */
+  public MemoryAgentToolsResponseToolsItem(String name, String operation, String description, Map<String, JsonNode> parameters, Map<String, JsonNode> basePayload, Boolean readOnly, Boolean parallelSafe, Boolean mutates) {
+    this(name, operation, description, parameters, basePayload, readOnly, parallelSafe, mutates, Optional.empty());
   }
 
   static JsonNode encode(MemoryAgentToolsResponseToolsItem value) {

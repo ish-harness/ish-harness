@@ -6,121 +6,38 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelDecideRequest(Optional<Double> connectTimeout, Optional<Double> retryBackoffBase, Optional<Double> retryBackoffMax, Optional<String> provider, Optional<String> model, Optional<String> baseUrl, Optional<String> apiKey, Optional<String> input, Optional<List<ModelDecideRequestQuestionsItem>> questions, Optional<Double> timeout, Optional<Long> retryAttempts, Optional<Long> maxTokens, Optional<Double> temperature, Optional<String> anthropicVersion, Optional<Map<String, JsonNode>> extraHeaders) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelDecideRequest with every member given, in declared order.
+   * @param connectTimeout TCP connect timeout in seconds; omitted/null keeps the Rust default (15).
+   * @param retryBackoffBase First retry delay in seconds; omitted/null keeps the Rust default (0.5).
+   * @param retryBackoffMax Longest retry delay in seconds; omitted/null keeps the Rust default (60).
+   * @param timeout Seconds; clamped to 0.1..86400.
+   * @param retryAttempts Clamped to 10.
+   * @param extraHeaders Header name to string value.
+   */
+  public ModelDecideRequest(Optional<Double> connectTimeout, Optional<Double> retryBackoffBase, Optional<Double> retryBackoffMax, Optional<String> provider, Optional<String> model, Optional<String> baseUrl, Optional<String> apiKey, Optional<String> input, Optional<List<ModelDecideRequestQuestionsItem>> questions, Optional<Double> timeout, Optional<Long> retryAttempts, Optional<Long> maxTokens, Optional<Double> temperature, Optional<String> anthropicVersion, Optional<Map<String, JsonNode>> extraHeaders) {
+    this.connectTimeout = connectTimeout;
+    this.retryBackoffBase = retryBackoffBase;
+    this.retryBackoffMax = retryBackoffMax;
+    this.provider = provider;
+    this.model = model;
+    this.baseUrl = baseUrl;
+    this.apiKey = apiKey;
+    this.input = input;
+    this.questions = questions;
+    this.timeout = timeout;
+    this.retryAttempts = retryAttempts;
+    this.maxTokens = maxTokens;
+    this.temperature = temperature;
+    this.anthropicVersion = anthropicVersion;
+    this.extraHeaders = extraHeaders;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().connectTimeout(connectTimeout.orElse(null)).retryBackoffBase(retryBackoffBase.orElse(null)).retryBackoffMax(retryBackoffMax.orElse(null)).provider(provider.orElse(null)).model(model.orElse(null)).baseUrl(baseUrl.orElse(null)).apiKey(apiKey.orElse(null)).input(input.orElse(null)).questions(questions.orElse(null)).timeout(timeout.orElse(null)).retryAttempts(retryAttempts.orElse(null)).maxTokens(maxTokens.orElse(null)).temperature(temperature.orElse(null)).anthropicVersion(anthropicVersion.orElse(null)).extraHeaders(extraHeaders.orElse(null));
-  }
-
-  /** Builds a ModelDecideRequest: every member unset until given. */
-  public static final class Builder {
-    private Double connectTimeout;
-    private Double retryBackoffBase;
-    private Double retryBackoffMax;
-    private String provider;
-    private String model;
-    private String baseUrl;
-    private String apiKey;
-    private String input;
-    private List<ModelDecideRequestQuestionsItem> questions;
-    private Double timeout;
-    private Long retryAttempts;
-    private Long maxTokens;
-    private Double temperature;
-    private String anthropicVersion;
-    private Map<String, JsonNode> extraHeaders;
-
-    private Builder() {}
-
-    /** TCP connect timeout in seconds; omitted/null keeps the Rust default (15). */
-    public Builder connectTimeout(Double value) {
-      this.connectTimeout = value;
-      return this;
-    }
-
-    /** First retry delay in seconds; omitted/null keeps the Rust default (0.5). */
-    public Builder retryBackoffBase(Double value) {
-      this.retryBackoffBase = value;
-      return this;
-    }
-
-    /** Longest retry delay in seconds; omitted/null keeps the Rust default (60). */
-    public Builder retryBackoffMax(Double value) {
-      this.retryBackoffMax = value;
-      return this;
-    }
-
-    public Builder provider(String value) {
-      this.provider = value;
-      return this;
-    }
-
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder baseUrl(String value) {
-      this.baseUrl = value;
-      return this;
-    }
-
-    public Builder apiKey(String value) {
-      this.apiKey = value;
-      return this;
-    }
-
-    public Builder input(String value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder questions(List<ModelDecideRequestQuestionsItem> value) {
-      this.questions = value;
-      return this;
-    }
-
-    /** Seconds; clamped to 0.1..86400. */
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    /** Clamped to 10. */
-    public Builder retryAttempts(Long value) {
-      this.retryAttempts = value;
-      return this;
-    }
-
-    public Builder maxTokens(Long value) {
-      this.maxTokens = value;
-      return this;
-    }
-
-    public Builder temperature(Double value) {
-      this.temperature = value;
-      return this;
-    }
-
-    public Builder anthropicVersion(String value) {
-      this.anthropicVersion = value;
-      return this;
-    }
-
-    /** Header name to string value. */
-    public Builder extraHeaders(Map<String, JsonNode> value) {
-      this.extraHeaders = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelDecideRequest build() {
-      return new ModelDecideRequest(Optional.ofNullable(connectTimeout), Optional.ofNullable(retryBackoffBase), Optional.ofNullable(retryBackoffMax), Optional.ofNullable(provider), Optional.ofNullable(model), Optional.ofNullable(baseUrl), Optional.ofNullable(apiKey), Optional.ofNullable(input), Optional.ofNullable(questions), Optional.ofNullable(timeout), Optional.ofNullable(retryAttempts), Optional.ofNullable(maxTokens), Optional.ofNullable(temperature), Optional.ofNullable(anthropicVersion), Optional.ofNullable(extraHeaders));
-    }
+  /**
+   * A ModelDecideRequest with no member set: every member is absent.
+   */
+  public ModelDecideRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ModelDecideRequest value) {

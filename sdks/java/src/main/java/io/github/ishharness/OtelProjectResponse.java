@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelProjectResponse(JsonNode projected) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().projected(projected);
-  }
-
-  /** Builds a OtelProjectResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode projected;
-
-    private Builder() {}
-
-    public Builder projected(JsonNode value) {
-      this.projected = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelProjectResponse build() {
-      return new OtelProjectResponse(projected);
-    }
+  /**
+   * A OtelProjectResponse with every member given, in declared order.
+   */
+  public OtelProjectResponse(JsonNode projected) {
+    this.projected = projected;
   }
 
   static JsonNode encode(OtelProjectResponse value) {

@@ -6,96 +6,33 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SideEffectIntent(Optional<String> intentId, Optional<String> stepId, Optional<String> idempotencyKey, Optional<String> toolName, Optional<String> argumentsJson, Optional<SideEffectCapabilityTier> capabilityTier, Optional<SideEffectStatus> status, Optional<Double> createdAt, Optional<Double> updatedAt, Optional<String> resultJson, Optional<String> errorMessage) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SideEffectIntent with every member given, in declared order.
+   * @param argumentsJson JSON-encoded arguments string
+   * @param capabilityTier Omitted: StableIdempotency (Rust default).
+   * @param status Omitted: PendingIntent (Rust default).
+   * @param createdAt Unix seconds. Omitted: Rust's clock.
+   * @param updatedAt Unix seconds. Omitted: Rust's clock.
+   */
+  public SideEffectIntent(Optional<String> intentId, Optional<String> stepId, Optional<String> idempotencyKey, Optional<String> toolName, Optional<String> argumentsJson, Optional<SideEffectCapabilityTier> capabilityTier, Optional<SideEffectStatus> status, Optional<Double> createdAt, Optional<Double> updatedAt, Optional<String> resultJson, Optional<String> errorMessage) {
+    this.intentId = intentId;
+    this.stepId = stepId;
+    this.idempotencyKey = idempotencyKey;
+    this.toolName = toolName;
+    this.argumentsJson = argumentsJson;
+    this.capabilityTier = capabilityTier;
+    this.status = status;
+    this.createdAt = createdAt;
+    this.updatedAt = updatedAt;
+    this.resultJson = resultJson;
+    this.errorMessage = errorMessage;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().intentId(intentId.orElse(null)).stepId(stepId.orElse(null)).idempotencyKey(idempotencyKey.orElse(null)).toolName(toolName.orElse(null)).argumentsJson(argumentsJson.orElse(null)).capabilityTier(capabilityTier.orElse(null)).status(status.orElse(null)).createdAt(createdAt.orElse(null)).updatedAt(updatedAt.orElse(null)).resultJson(resultJson.orElse(null)).errorMessage(errorMessage.orElse(null));
-  }
-
-  /** Builds a SideEffectIntent: every member unset until given. */
-  public static final class Builder {
-    private String intentId;
-    private String stepId;
-    private String idempotencyKey;
-    private String toolName;
-    private String argumentsJson;
-    private SideEffectCapabilityTier capabilityTier;
-    private SideEffectStatus status;
-    private Double createdAt;
-    private Double updatedAt;
-    private String resultJson;
-    private String errorMessage;
-
-    private Builder() {}
-
-    public Builder intentId(String value) {
-      this.intentId = value;
-      return this;
-    }
-
-    public Builder stepId(String value) {
-      this.stepId = value;
-      return this;
-    }
-
-    public Builder idempotencyKey(String value) {
-      this.idempotencyKey = value;
-      return this;
-    }
-
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    /** JSON-encoded arguments string */
-    public Builder argumentsJson(String value) {
-      this.argumentsJson = value;
-      return this;
-    }
-
-    /** Omitted: StableIdempotency (Rust default). */
-    public Builder capabilityTier(SideEffectCapabilityTier value) {
-      this.capabilityTier = value;
-      return this;
-    }
-
-    /** Omitted: PendingIntent (Rust default). */
-    public Builder status(SideEffectStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    /** Unix seconds. Omitted: Rust's clock. */
-    public Builder createdAt(Double value) {
-      this.createdAt = value;
-      return this;
-    }
-
-    /** Unix seconds. Omitted: Rust's clock. */
-    public Builder updatedAt(Double value) {
-      this.updatedAt = value;
-      return this;
-    }
-
-    public Builder resultJson(String value) {
-      this.resultJson = value;
-      return this;
-    }
-
-    public Builder errorMessage(String value) {
-      this.errorMessage = value;
-      return this;
-    }
-
-    /** The value. */
-    public SideEffectIntent build() {
-      return new SideEffectIntent(Optional.ofNullable(intentId), Optional.ofNullable(stepId), Optional.ofNullable(idempotencyKey), Optional.ofNullable(toolName), Optional.ofNullable(argumentsJson), Optional.ofNullable(capabilityTier), Optional.ofNullable(status), Optional.ofNullable(createdAt), Optional.ofNullable(updatedAt), Optional.ofNullable(resultJson), Optional.ofNullable(errorMessage));
-    }
+  /**
+   * A SideEffectIntent with no member set: every member is absent.
+   */
+  public SideEffectIntent() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SideEffectIntent value) {

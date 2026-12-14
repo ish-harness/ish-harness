@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentsMdAppendRequest(Optional<String> handle, Optional<String> content) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentsMdAppendRequest with every member given, in declared order.
+   * @param handle Handle returned by the matching create operation.
+   */
+  public AgentsMdAppendRequest(Optional<String> handle, Optional<String> content) {
+    this.handle = handle;
+    this.content = content;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).content(content.orElse(null));
-  }
-
-  /** Builds a AgentsMdAppendRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String content;
-
-    private Builder() {}
-
-    /** Handle returned by the matching create operation. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentsMdAppendRequest build() {
-      return new AgentsMdAppendRequest(Optional.ofNullable(handle), Optional.ofNullable(content));
-    }
+  /**
+   * A AgentsMdAppendRequest with no member set: every member is absent.
+   */
+  public AgentsMdAppendRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentsMdAppendRequest value) {

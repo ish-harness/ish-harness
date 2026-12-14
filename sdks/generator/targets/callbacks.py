@@ -58,6 +58,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /** The handler table of one call: one host handler per name Rust dispatches to (registered_handlers). Rust keeps the
  * table's ordered names (host.handlers.add checks each name); the table keeps the handler behind each name. */
@@ -105,12 +106,12 @@ public final class HostHandlers {{
   }}
 
   private static List<String> register(List<String> table, List<String> names) {{
-    return Functions.processClient().hostHandlersAdd(HostHandlersAddRequest.builder().table(table).names(names).build()).table();
+    return Functions.processClient().hostHandlersAdd(new HostHandlersAddRequest(Optional.ofNullable(table), Optional.ofNullable(names))).table();
   }}
 
   /** `value`, after reporting its kind to Rust for `role` (host.value.require, rule callable): Rust decides and words the error. */
   static <T> T callable(String role, T value) {{
-    Functions.processClient().hostValueRequire(HostValueRequireRequest.builder().rule("callable").name(role).kind(value == null ? "null" : "callable").build());
+    Functions.processClient().hostValueRequire(new HostValueRequireRequest(Optional.of("callable"), Optional.of(value == null ? "null" : "callable"), Optional.ofNullable(role), Optional.empty()));
     return value;
   }}
 }}

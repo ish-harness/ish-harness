@@ -8,56 +8,23 @@ import java.util.*;
 public record EvalRunFinishResponse(Boolean finished, EvalRunFinishResponseStatus status, Optional<Boolean> released, Optional<Map<String, JsonNode>> result, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("finished", "status", "released", "result");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunFinishResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalRunFinishResponse(Boolean finished, EvalRunFinishResponseStatus status, Optional<Boolean> released, Optional<Map<String, JsonNode>> result, Map<String, JsonNode> extra) {
+    this.finished = finished;
+    this.status = status;
+    this.released = released;
+    this.result = result;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().finished(finished).status(status).released(released.orElse(null)).result(result.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalRunFinishResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean finished;
-    private EvalRunFinishResponseStatus status;
-    private Boolean released;
-    private Map<String, JsonNode> result;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder finished(Boolean value) {
-      this.finished = value;
-      return this;
-    }
-
-    public Builder status(EvalRunFinishResponseStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder released(Boolean value) {
-      this.released = value;
-      return this;
-    }
-
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunFinishResponse build() {
-      return new EvalRunFinishResponse(finished, status, Optional.ofNullable(released), Optional.ofNullable(result), extra);
-    }
+  /**
+   * A EvalRunFinishResponse with only its required members; every optional member is absent.
+   */
+  public EvalRunFinishResponse(Boolean finished, EvalRunFinishResponseStatus status) {
+    this(finished, status, Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalRunFinishResponse value) {

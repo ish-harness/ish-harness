@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsClaimRequest(Optional<String> handle, Optional<String> workerId, Optional<Double> leaseSeconds) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsClaimRequest with every member given, in declared order.
+   */
+  public AsyncJobsClaimRequest(Optional<String> handle, Optional<String> workerId, Optional<Double> leaseSeconds) {
+    this.handle = handle;
+    this.workerId = workerId;
+    this.leaseSeconds = leaseSeconds;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).workerId(workerId.orElse(null)).leaseSeconds(leaseSeconds.orElse(null));
-  }
-
-  /** Builds a AsyncJobsClaimRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String workerId;
-    private Double leaseSeconds;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder workerId(String value) {
-      this.workerId = value;
-      return this;
-    }
-
-    public Builder leaseSeconds(Double value) {
-      this.leaseSeconds = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsClaimRequest build() {
-      return new AsyncJobsClaimRequest(Optional.ofNullable(handle), Optional.ofNullable(workerId), Optional.ofNullable(leaseSeconds));
-    }
+  /**
+   * A AsyncJobsClaimRequest with no member set: every member is absent.
+   */
+  public AsyncJobsClaimRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsClaimRequest value) {

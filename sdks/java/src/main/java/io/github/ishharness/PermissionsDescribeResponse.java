@@ -7,37 +7,12 @@ import java.util.*;
 
 /** The manager's rules and default mode as JSON, defaults applied; permissions.create accepts it unchanged. */
 public record PermissionsDescribeResponse(List<PermissionsDescribeResponseRulesItem> rules, String defaultMode) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().rules(rules).defaultMode(defaultMode);
-  }
-
-  /** Builds a PermissionsDescribeResponse: every member unset until given. */
-  public static final class Builder {
-    private List<PermissionsDescribeResponseRulesItem> rules;
-    private String defaultMode;
-
-    private Builder() {}
-
-    public Builder rules(List<PermissionsDescribeResponseRulesItem> value) {
-      this.rules = value;
-      return this;
-    }
-
-    public Builder defaultMode(String value) {
-      this.defaultMode = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionsDescribeResponse build() {
-      return new PermissionsDescribeResponse(rules, defaultMode);
-    }
+  /**
+   * A PermissionsDescribeResponse with every member given, in declared order.
+   */
+  public PermissionsDescribeResponse(List<PermissionsDescribeResponseRulesItem> rules, String defaultMode) {
+    this.rules = rules;
+    this.defaultMode = defaultMode;
   }
 
   static JsonNode encode(PermissionsDescribeResponse value) {

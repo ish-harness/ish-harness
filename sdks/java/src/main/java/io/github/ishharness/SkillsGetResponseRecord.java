@@ -7,49 +7,21 @@ import java.util.*;
 
 /** With `record: true`: the named skill's record, or null. */
 public record SkillsGetResponseRecord(String name, String description, String content, Optional<String> directory) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsGetResponseRecord with every member given, in declared order.
+   */
+  public SkillsGetResponseRecord(String name, String description, String content, Optional<String> directory) {
+    this.name = name;
+    this.description = description;
+    this.content = content;
+    this.directory = directory;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).description(description).content(content).directory(directory.orElse(null));
-  }
-
-  /** Builds a SkillsGetResponseRecord: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private String content;
-    private String directory;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder directory(String value) {
-      this.directory = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsGetResponseRecord build() {
-      return new SkillsGetResponseRecord(name, description, content, Optional.ofNullable(directory));
-    }
+  /**
+   * A SkillsGetResponseRecord with only its required members; every optional member is absent.
+   */
+  public SkillsGetResponseRecord(String name, String description, String content) {
+    this(name, description, content, Optional.empty());
   }
 
   static JsonNode encode(SkillsGetResponseRecord value) {

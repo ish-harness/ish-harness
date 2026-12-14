@@ -6,61 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceTraceListResponseTracesItem(String traceId, String agentName, String status, String inputPrompt, Double startTime, Optional<Double> endTime) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceTraceListResponseTracesItem with every member given, in declared order.
+   */
+  public PersistenceTraceListResponseTracesItem(String traceId, String agentName, String status, String inputPrompt, Double startTime, Optional<Double> endTime) {
+    this.traceId = traceId;
+    this.agentName = agentName;
+    this.status = status;
+    this.inputPrompt = inputPrompt;
+    this.startTime = startTime;
+    this.endTime = endTime;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceId(traceId).agentName(agentName).status(status).inputPrompt(inputPrompt).startTime(startTime).endTime(endTime.orElse(null));
-  }
-
-  /** Builds a PersistenceTraceListResponseTracesItem: every member unset until given. */
-  public static final class Builder {
-    private String traceId;
-    private String agentName;
-    private String status;
-    private String inputPrompt;
-    private Double startTime;
-    private Double endTime;
-
-    private Builder() {}
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder inputPrompt(String value) {
-      this.inputPrompt = value;
-      return this;
-    }
-
-    public Builder startTime(Double value) {
-      this.startTime = value;
-      return this;
-    }
-
-    public Builder endTime(Double value) {
-      this.endTime = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceTraceListResponseTracesItem build() {
-      return new PersistenceTraceListResponseTracesItem(traceId, agentName, status, inputPrompt, startTime, Optional.ofNullable(endTime));
-    }
+  /**
+   * A PersistenceTraceListResponseTracesItem with only its required members; every optional member is absent.
+   */
+  public PersistenceTraceListResponseTracesItem(String traceId, String agentName, String status, String inputPrompt, Double startTime) {
+    this(traceId, agentName, status, inputPrompt, startTime, Optional.empty());
   }
 
   static JsonNode encode(PersistenceTraceListResponseTracesItem value) {

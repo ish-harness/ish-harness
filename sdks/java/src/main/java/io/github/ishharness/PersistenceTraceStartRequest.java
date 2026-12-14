@@ -6,57 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceTraceStartRequest(Optional<String> handle, Optional<String> traceId, Optional<String> agentName, Optional<String> inputPrompt, Optional<Double> startTime) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceTraceStartRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   * @param startTime Unix seconds; defaults to now
+   */
+  public PersistenceTraceStartRequest(Optional<String> handle, Optional<String> traceId, Optional<String> agentName, Optional<String> inputPrompt, Optional<Double> startTime) {
+    this.handle = handle;
+    this.traceId = traceId;
+    this.agentName = agentName;
+    this.inputPrompt = inputPrompt;
+    this.startTime = startTime;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).traceId(traceId.orElse(null)).agentName(agentName.orElse(null)).inputPrompt(inputPrompt.orElse(null)).startTime(startTime.orElse(null));
-  }
-
-  /** Builds a PersistenceTraceStartRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String traceId;
-    private String agentName;
-    private String inputPrompt;
-    private Double startTime;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    public Builder inputPrompt(String value) {
-      this.inputPrompt = value;
-      return this;
-    }
-
-    /** Unix seconds; defaults to now */
-    public Builder startTime(Double value) {
-      this.startTime = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceTraceStartRequest build() {
-      return new PersistenceTraceStartRequest(Optional.ofNullable(handle), Optional.ofNullable(traceId), Optional.ofNullable(agentName), Optional.ofNullable(inputPrompt), Optional.ofNullable(startTime));
-    }
+  /**
+   * A PersistenceTraceStartRequest with no member set: every member is absent.
+   */
+  public PersistenceTraceStartRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceTraceStartRequest value) {

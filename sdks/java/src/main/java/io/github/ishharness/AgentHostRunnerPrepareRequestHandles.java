@@ -7,61 +7,23 @@ import java.util.*;
 
 /** Native handle fields of the request (null = not attached) */
 public record AgentHostRunnerPrepareRequestHandles(Optional<String> secretMaskerHandle, Optional<String> dataPolicyHandle, Optional<String> blobTableHandle, Optional<String> objectTableHandle, Optional<String> persistenceHandle, Optional<String> contextHandle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentHostRunnerPrepareRequestHandles with every member given, in declared order.
+   */
+  public AgentHostRunnerPrepareRequestHandles(Optional<String> secretMaskerHandle, Optional<String> dataPolicyHandle, Optional<String> blobTableHandle, Optional<String> objectTableHandle, Optional<String> persistenceHandle, Optional<String> contextHandle) {
+    this.secretMaskerHandle = secretMaskerHandle;
+    this.dataPolicyHandle = dataPolicyHandle;
+    this.blobTableHandle = blobTableHandle;
+    this.objectTableHandle = objectTableHandle;
+    this.persistenceHandle = persistenceHandle;
+    this.contextHandle = contextHandle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().secretMaskerHandle(secretMaskerHandle.orElse(null)).dataPolicyHandle(dataPolicyHandle.orElse(null)).blobTableHandle(blobTableHandle.orElse(null)).objectTableHandle(objectTableHandle.orElse(null)).persistenceHandle(persistenceHandle.orElse(null)).contextHandle(contextHandle.orElse(null));
-  }
-
-  /** Builds a AgentHostRunnerPrepareRequestHandles: every member unset until given. */
-  public static final class Builder {
-    private String secretMaskerHandle;
-    private String dataPolicyHandle;
-    private String blobTableHandle;
-    private String objectTableHandle;
-    private String persistenceHandle;
-    private String contextHandle;
-
-    private Builder() {}
-
-    public Builder secretMaskerHandle(String value) {
-      this.secretMaskerHandle = value;
-      return this;
-    }
-
-    public Builder dataPolicyHandle(String value) {
-      this.dataPolicyHandle = value;
-      return this;
-    }
-
-    public Builder blobTableHandle(String value) {
-      this.blobTableHandle = value;
-      return this;
-    }
-
-    public Builder objectTableHandle(String value) {
-      this.objectTableHandle = value;
-      return this;
-    }
-
-    public Builder persistenceHandle(String value) {
-      this.persistenceHandle = value;
-      return this;
-    }
-
-    public Builder contextHandle(String value) {
-      this.contextHandle = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentHostRunnerPrepareRequestHandles build() {
-      return new AgentHostRunnerPrepareRequestHandles(Optional.ofNullable(secretMaskerHandle), Optional.ofNullable(dataPolicyHandle), Optional.ofNullable(blobTableHandle), Optional.ofNullable(objectTableHandle), Optional.ofNullable(persistenceHandle), Optional.ofNullable(contextHandle));
-    }
+  /**
+   * A AgentHostRunnerPrepareRequestHandles with no member set: every member is absent.
+   */
+  public AgentHostRunnerPrepareRequestHandles() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentHostRunnerPrepareRequestHandles value) {

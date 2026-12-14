@@ -6,67 +6,29 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HostSubagentRequest(Optional<String> subagentName, Optional<String> prompt, Optional<String> context, Optional<String> preparedPrompt, Optional<Map<String, String>> sourceData, Optional<HostSubagentRequestDelegation> delegation) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostSubagentRequest with every member given, in declared order.
+   * @param subagentName Always one of the declared host_subagents names.
+   * @param prompt The task exactly as the model wrote it, after alias normalisation.
+   * @param context The model's optional `context` argument; null when absent or empty.
+   * @param preparedPrompt `prompt` with the parent run's relevant source data attached (or referenced when pass_by_reference is set). It does not include `context`.
+   * @param sourceData The source-data projection selected for prepared_prompt.
+   * @param delegation State of the delegating run. Pass it unchanged as `delegation` on a nested agent run.
+   */
+  public HostSubagentRequest(Optional<String> subagentName, Optional<String> prompt, Optional<String> context, Optional<String> preparedPrompt, Optional<Map<String, String>> sourceData, Optional<HostSubagentRequestDelegation> delegation) {
+    this.subagentName = subagentName;
+    this.prompt = prompt;
+    this.context = context;
+    this.preparedPrompt = preparedPrompt;
+    this.sourceData = sourceData;
+    this.delegation = delegation;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().subagentName(subagentName.orElse(null)).prompt(prompt.orElse(null)).context(context.orElse(null)).preparedPrompt(preparedPrompt.orElse(null)).sourceData(sourceData.orElse(null)).delegation(delegation.orElse(null));
-  }
-
-  /** Builds a HostSubagentRequest: every member unset until given. */
-  public static final class Builder {
-    private String subagentName;
-    private String prompt;
-    private String context;
-    private String preparedPrompt;
-    private Map<String, String> sourceData;
-    private HostSubagentRequestDelegation delegation;
-
-    private Builder() {}
-
-    /** Always one of the declared host_subagents names. */
-    public Builder subagentName(String value) {
-      this.subagentName = value;
-      return this;
-    }
-
-    /** The task exactly as the model wrote it, after alias normalisation. */
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    /** The model's optional `context` argument; null when absent or empty. */
-    public Builder context(String value) {
-      this.context = value;
-      return this;
-    }
-
-    /** `prompt` with the parent run's relevant source data attached (or referenced when pass_by_reference is set). It does not include `context`. */
-    public Builder preparedPrompt(String value) {
-      this.preparedPrompt = value;
-      return this;
-    }
-
-    /** The source-data projection selected for prepared_prompt. */
-    public Builder sourceData(Map<String, String> value) {
-      this.sourceData = value;
-      return this;
-    }
-
-    /** State of the delegating run. Pass it unchanged as `delegation` on a nested agent run. */
-    public Builder delegation(HostSubagentRequestDelegation value) {
-      this.delegation = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostSubagentRequest build() {
-      return new HostSubagentRequest(Optional.ofNullable(subagentName), Optional.ofNullable(prompt), Optional.ofNullable(context), Optional.ofNullable(preparedPrompt), Optional.ofNullable(sourceData), Optional.ofNullable(delegation));
-    }
+  /**
+   * A HostSubagentRequest with no member set: every member is absent.
+   */
+  public HostSubagentRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostSubagentRequest value) {

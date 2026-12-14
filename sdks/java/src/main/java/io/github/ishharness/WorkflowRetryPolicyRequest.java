@@ -6,50 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowRetryPolicyRequest(Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor, Optional<Long> failedAttempt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowRetryPolicyRequest with every member given, in declared order.
+   * @param retries Clamped to 20
+   */
+  public WorkflowRetryPolicyRequest(Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor, Optional<Long> failedAttempt) {
+    this.retries = retries;
+    this.backoffSeconds = backoffSeconds;
+    this.backoffFactor = backoffFactor;
+    this.failedAttempt = failedAttempt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().retries(retries.orElse(null)).backoffSeconds(backoffSeconds.orElse(null)).backoffFactor(backoffFactor.orElse(null)).failedAttempt(failedAttempt.orElse(null));
-  }
-
-  /** Builds a WorkflowRetryPolicyRequest: every member unset until given. */
-  public static final class Builder {
-    private Long retries;
-    private Double backoffSeconds;
-    private Double backoffFactor;
-    private Long failedAttempt;
-
-    private Builder() {}
-
-    /** Clamped to 20 */
-    public Builder retries(Long value) {
-      this.retries = value;
-      return this;
-    }
-
-    public Builder backoffSeconds(Double value) {
-      this.backoffSeconds = value;
-      return this;
-    }
-
-    public Builder backoffFactor(Double value) {
-      this.backoffFactor = value;
-      return this;
-    }
-
-    public Builder failedAttempt(Long value) {
-      this.failedAttempt = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowRetryPolicyRequest build() {
-      return new WorkflowRetryPolicyRequest(Optional.ofNullable(retries), Optional.ofNullable(backoffSeconds), Optional.ofNullable(backoffFactor), Optional.ofNullable(failedAttempt));
-    }
+  /**
+   * A WorkflowRetryPolicyRequest with no member set: every member is absent.
+   */
+  public WorkflowRetryPolicyRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowRetryPolicyRequest value) {

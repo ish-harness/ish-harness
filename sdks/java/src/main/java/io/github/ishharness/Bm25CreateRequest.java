@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record Bm25CreateRequest(Optional<Double> k1, Optional<Double> b) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A Bm25CreateRequest with every member given, in declared order.
+   */
+  public Bm25CreateRequest(Optional<Double> k1, Optional<Double> b) {
+    this.k1 = k1;
+    this.b = b;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().k1(k1.orElse(null)).b(b.orElse(null));
-  }
-
-  /** Builds a Bm25CreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Double k1;
-    private Double b;
-
-    private Builder() {}
-
-    public Builder k1(Double value) {
-      this.k1 = value;
-      return this;
-    }
-
-    public Builder b(Double value) {
-      this.b = value;
-      return this;
-    }
-
-    /** The value. */
-    public Bm25CreateRequest build() {
-      return new Bm25CreateRequest(Optional.ofNullable(k1), Optional.ofNullable(b));
-    }
+  /**
+   * A Bm25CreateRequest with no member set: every member is absent.
+   */
+  public Bm25CreateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(Bm25CreateRequest value) {

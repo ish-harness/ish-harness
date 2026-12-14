@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalRunReleaseResponse(Boolean released, String runId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().released(released).runId(runId);
-  }
-
-  /** Builds a EvalRunReleaseResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean released;
-    private String runId;
-
-    private Builder() {}
-
-    public Builder released(Boolean value) {
-      this.released = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunReleaseResponse build() {
-      return new EvalRunReleaseResponse(released, runId);
-    }
+  /**
+   * A EvalRunReleaseResponse with every member given, in declared order.
+   */
+  public EvalRunReleaseResponse(Boolean released, String runId) {
+    this.released = released;
+    this.runId = runId;
   }
 
   static JsonNode encode(EvalRunReleaseResponse value) {

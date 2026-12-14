@@ -8,44 +8,21 @@ import java.util.*;
 public record AgentRunRequestApprovedActionsItem(Optional<String> name, Optional<Map<String, JsonNode>> arguments, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("name", "arguments");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRunRequestApprovedActionsItem with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AgentRunRequestApprovedActionsItem(Optional<String> name, Optional<Map<String, JsonNode>> arguments, Map<String, JsonNode> extra) {
+    this.name = name;
+    this.arguments = arguments;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).arguments(arguments.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AgentRunRequestApprovedActionsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private Map<String, JsonNode> arguments;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRunRequestApprovedActionsItem build() {
-      return new AgentRunRequestApprovedActionsItem(Optional.ofNullable(name), Optional.ofNullable(arguments), extra);
-    }
+  /**
+   * A AgentRunRequestApprovedActionsItem with no member set: every member is absent.
+   */
+  public AgentRunRequestApprovedActionsItem() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AgentRunRequestApprovedActionsItem value) {

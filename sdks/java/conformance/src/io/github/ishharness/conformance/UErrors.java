@@ -119,18 +119,25 @@ public final class UErrors {
 
   /** The handlers of a probe's run (the request's host tools moved into them). */
   private static AgentHandlers probeHandlers(Probe probe, ObjectNode request) {
-    return probeHandlers(probe, request, builder -> {});
+    return probeHandlers(probe, request, "", null);
   }
 
-  /** The handlers of a probe's run, `extra` replacing or adding handlers on the builder. */
-  private static AgentHandlers probeHandlers(Probe probe, ObjectNode request, java.util.function.Consumer<AgentHandlers.Builder> extra) {
+  /** The handlers of a probe's run: the probe's model, with the handler named by `via` ("model", "lifecycle" or "stream") replaced by `failing`. */
+  private static AgentHandlers probeHandlers(Probe probe, ObjectNode request, String via, java.util.function.Supplier<RuntimeException> failing) {
     ToolHandler tool = ToolHandler.blocking((name, arguments, cancel) -> Host.F.textNode(probe.tool.apply(arguments, cancel)));
-    AgentHandlers.Builder builder = AgentHandlers.builder().model(Host.modelHandler(ignored -> {
+    ModelHandler model = "model".equals(via) ? Host.modelHandler(ignored -> {
+      throw failing.get();
+    }) : Host.modelHandler(ignored -> {
       probe.modelCalls.incrementAndGet();
       return probe.next();
-    }));
-    extra.accept(builder);
-    return Host.hostPrimitives(request, builder, new ArrayList<>(), new ArrayList<>(), tool, tool);
+    });
+    LifecycleHandler lifecycle = "lifecycle".equals(via) ? Host.lifecycleHandler(ignored -> {
+      throw failing.get();
+    }) : null;
+    StreamHandler stream = "stream".equals(via) ? StreamHandler.blocking((event, cancel) -> {
+      throw failing.get();
+    }) : null;
+    return Host.hostPrimitives(request, Host.handlers(stream, lifecycle, model, null), new ArrayList<>(), new ArrayList<>(), tool, tool);
   }
 
   /** Run `request` with the probe's model and tool; the SDK error of a failed run is raised. */
@@ -349,20 +356,7 @@ public final class UErrors {
         throw new IshException(message, code);
       });
       ObjectNode request = (ObjectNode) toolRequest("lookup").deepCopy();
-      AgentHandlers handlers = probeHandlers(probe, request, builder -> {
-        switch (via) {
-          case "model" -> builder.model(Host.modelHandler(ignored -> {
-            throw new IshException(message, code);
-          }));
-          case "lifecycle" -> builder.lifecycle(Host.lifecycleHandler(ignored -> {
-            throw new IshException(message, code);
-          }));
-          case "stream" -> builder.stream(StreamHandler.blocking((event, cancel) -> {
-            throw new IshException(message, code);
-          }));
-          default -> {}
-        }
-      });
+      AgentHandlers handlers = probeHandlers(probe, request, via, () -> new IshException(message, code));
       ObjectNode envelope = Host.envelope(() -> Host.runAgent(request, handlers, null));
       ObjectNode result = obj();
       result.set("code", at(envelope, "code"));
@@ -377,7 +371,7 @@ public final class UErrors {
     ObjectNode created = call("persistence.create", obj().put("mode", "Memory"));
     JsonNode handleNode = at(created, "data", "handle");
     String handle = handleNode.isTextual() ? handleNode.asText() : "";
-    DurableWorkflow workflow = DurableWorkflow.borrow(Host.client(), handle, DurableWorkflowOptions.builder().build());
+    DurableWorkflow workflow = DurableWorkflow.borrow(Host.client(), handle, new DurableWorkflowOptions());
     java.util.function.BiFunction<String, Boolean, ObjectNode> runSequence = (workflowId, raise) -> {
       ObjectNode request = obj().put("workflow_id", workflowId);
       request.putObject("initial_state").put("n", 0);

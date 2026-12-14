@@ -6,79 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelLifecycleSpanResponse(String traceId, String spanId, Optional<String> parentSpanId, String name, Optional<Long> kind, Optional<String> startTimeUnixNano, Optional<String> endTimeUnixNano, List<JsonNode> attributes, Map<String, JsonNode> status) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelLifecycleSpanResponse with every member given, in declared order.
+   */
+  public OtelLifecycleSpanResponse(String traceId, String spanId, Optional<String> parentSpanId, String name, Optional<Long> kind, Optional<String> startTimeUnixNano, Optional<String> endTimeUnixNano, List<JsonNode> attributes, Map<String, JsonNode> status) {
+    this.traceId = traceId;
+    this.spanId = spanId;
+    this.parentSpanId = parentSpanId;
+    this.name = name;
+    this.kind = kind;
+    this.startTimeUnixNano = startTimeUnixNano;
+    this.endTimeUnixNano = endTimeUnixNano;
+    this.attributes = attributes;
+    this.status = status;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceId(traceId).spanId(spanId).parentSpanId(parentSpanId.orElse(null)).name(name).kind(kind.orElse(null)).startTimeUnixNano(startTimeUnixNano.orElse(null)).endTimeUnixNano(endTimeUnixNano.orElse(null)).attributes(attributes).status(status);
-  }
-
-  /** Builds a OtelLifecycleSpanResponse: every member unset until given. */
-  public static final class Builder {
-    private String traceId;
-    private String spanId;
-    private String parentSpanId;
-    private String name;
-    private Long kind;
-    private String startTimeUnixNano;
-    private String endTimeUnixNano;
-    private List<JsonNode> attributes;
-    private Map<String, JsonNode> status;
-
-    private Builder() {}
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder spanId(String value) {
-      this.spanId = value;
-      return this;
-    }
-
-    public Builder parentSpanId(String value) {
-      this.parentSpanId = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder kind(Long value) {
-      this.kind = value;
-      return this;
-    }
-
-    public Builder startTimeUnixNano(String value) {
-      this.startTimeUnixNano = value;
-      return this;
-    }
-
-    public Builder endTimeUnixNano(String value) {
-      this.endTimeUnixNano = value;
-      return this;
-    }
-
-    public Builder attributes(List<JsonNode> value) {
-      this.attributes = value;
-      return this;
-    }
-
-    public Builder status(Map<String, JsonNode> value) {
-      this.status = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelLifecycleSpanResponse build() {
-      return new OtelLifecycleSpanResponse(traceId, spanId, Optional.ofNullable(parentSpanId), name, Optional.ofNullable(kind), Optional.ofNullable(startTimeUnixNano), Optional.ofNullable(endTimeUnixNano), attributes, status);
-    }
+  /**
+   * A OtelLifecycleSpanResponse with only its required members; every optional member is absent.
+   */
+  public OtelLifecycleSpanResponse(String traceId, String spanId, String name, List<JsonNode> attributes, Map<String, JsonNode> status) {
+    this(traceId, spanId, Optional.empty(), name, Optional.empty(), Optional.empty(), Optional.empty(), attributes, status);
   }
 
   static JsonNode encode(OtelLifecycleSpanResponse value) {

@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record CryptoSha256Response(String sha256, Optional<String> backend, Optional<List<String>> cpuFeatures, Optional<Long> payloadBytes, Optional<String> hashAlgorithm) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CryptoSha256Response with every member given, in declared order.
+   * @param hashAlgorithm Present with backend details
+   */
+  public CryptoSha256Response(String sha256, Optional<String> backend, Optional<List<String>> cpuFeatures, Optional<Long> payloadBytes, Optional<String> hashAlgorithm) {
+    this.sha256 = sha256;
+    this.backend = backend;
+    this.cpuFeatures = cpuFeatures;
+    this.payloadBytes = payloadBytes;
+    this.hashAlgorithm = hashAlgorithm;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sha256(sha256).backend(backend.orElse(null)).cpuFeatures(cpuFeatures.orElse(null)).payloadBytes(payloadBytes.orElse(null)).hashAlgorithm(hashAlgorithm.orElse(null));
-  }
-
-  /** Builds a CryptoSha256Response: every member unset until given. */
-  public static final class Builder {
-    private String sha256;
-    private String backend;
-    private List<String> cpuFeatures;
-    private Long payloadBytes;
-    private String hashAlgorithm;
-
-    private Builder() {}
-
-    public Builder sha256(String value) {
-      this.sha256 = value;
-      return this;
-    }
-
-    public Builder backend(String value) {
-      this.backend = value;
-      return this;
-    }
-
-    public Builder cpuFeatures(List<String> value) {
-      this.cpuFeatures = value;
-      return this;
-    }
-
-    public Builder payloadBytes(Long value) {
-      this.payloadBytes = value;
-      return this;
-    }
-
-    /** Present with backend details */
-    public Builder hashAlgorithm(String value) {
-      this.hashAlgorithm = value;
-      return this;
-    }
-
-    /** The value. */
-    public CryptoSha256Response build() {
-      return new CryptoSha256Response(sha256, Optional.ofNullable(backend), Optional.ofNullable(cpuFeatures), Optional.ofNullable(payloadBytes), Optional.ofNullable(hashAlgorithm));
-    }
+  /**
+   * A CryptoSha256Response with only its required members; every optional member is absent.
+   */
+  public CryptoSha256Response(String sha256) {
+    this(sha256, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(CryptoSha256Response value) {

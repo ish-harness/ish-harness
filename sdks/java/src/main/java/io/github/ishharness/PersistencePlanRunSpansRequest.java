@@ -8,44 +8,21 @@ import java.util.*;
 public record PersistencePlanRunSpansRequest(Optional<List<Map<String, JsonNode>>> history, Optional<List<Map<String, JsonNode>>> modelUsages, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("history", "model_usages");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistencePlanRunSpansRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public PersistencePlanRunSpansRequest(Optional<List<Map<String, JsonNode>>> history, Optional<List<Map<String, JsonNode>>> modelUsages, Map<String, JsonNode> extra) {
+    this.history = history;
+    this.modelUsages = modelUsages;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().history(history.orElse(null)).modelUsages(modelUsages.orElse(null)).extra(extra);
-  }
-
-  /** Builds a PersistencePlanRunSpansRequest: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> history;
-    private List<Map<String, JsonNode>> modelUsages;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder history(List<Map<String, JsonNode>> value) {
-      this.history = value;
-      return this;
-    }
-
-    public Builder modelUsages(List<Map<String, JsonNode>> value) {
-      this.modelUsages = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistencePlanRunSpansRequest build() {
-      return new PersistencePlanRunSpansRequest(Optional.ofNullable(history), Optional.ofNullable(modelUsages), extra);
-    }
+  /**
+   * A PersistencePlanRunSpansRequest with no member set: every member is absent.
+   */
+  public PersistencePlanRunSpansRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(PersistencePlanRunSpansRequest value) {

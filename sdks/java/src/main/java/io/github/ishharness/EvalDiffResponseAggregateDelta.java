@@ -6,67 +6,17 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalDiffResponseAggregateDelta(Double total, Double passed, Double failed, Double accuracyPct, Double avgDurationMs, Double totalTokens, Double totalCostUsd) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().total(total).passed(passed).failed(failed).accuracyPct(accuracyPct).avgDurationMs(avgDurationMs).totalTokens(totalTokens).totalCostUsd(totalCostUsd);
-  }
-
-  /** Builds a EvalDiffResponseAggregateDelta: every member unset until given. */
-  public static final class Builder {
-    private Double total;
-    private Double passed;
-    private Double failed;
-    private Double accuracyPct;
-    private Double avgDurationMs;
-    private Double totalTokens;
-    private Double totalCostUsd;
-
-    private Builder() {}
-
-    public Builder total(Double value) {
-      this.total = value;
-      return this;
-    }
-
-    public Builder passed(Double value) {
-      this.passed = value;
-      return this;
-    }
-
-    public Builder failed(Double value) {
-      this.failed = value;
-      return this;
-    }
-
-    public Builder accuracyPct(Double value) {
-      this.accuracyPct = value;
-      return this;
-    }
-
-    public Builder avgDurationMs(Double value) {
-      this.avgDurationMs = value;
-      return this;
-    }
-
-    public Builder totalTokens(Double value) {
-      this.totalTokens = value;
-      return this;
-    }
-
-    public Builder totalCostUsd(Double value) {
-      this.totalCostUsd = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalDiffResponseAggregateDelta build() {
-      return new EvalDiffResponseAggregateDelta(total, passed, failed, accuracyPct, avgDurationMs, totalTokens, totalCostUsd);
-    }
+  /**
+   * A EvalDiffResponseAggregateDelta with every member given, in declared order.
+   */
+  public EvalDiffResponseAggregateDelta(Double total, Double passed, Double failed, Double accuracyPct, Double avgDurationMs, Double totalTokens, Double totalCostUsd) {
+    this.total = total;
+    this.passed = passed;
+    this.failed = failed;
+    this.accuracyPct = accuracyPct;
+    this.avgDurationMs = avgDurationMs;
+    this.totalTokens = totalTokens;
+    this.totalCostUsd = totalCostUsd;
   }
 
   static JsonNode encode(EvalDiffResponseAggregateDelta value) {

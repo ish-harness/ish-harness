@@ -54,8 +54,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public DataBlobStoreResponse store(DataBlobStoreRequest request) {
-    DataBlobStoreRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobStoreRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobStoreRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobStoreRequest());
+    DataBlobStoreRequest prepared = new DataBlobStoreRequest(Optional.ofNullable(handle.id()), given.bytes(), given.text(), given.mimeType(), given.filename());
     DataBlobStoreResponse response = client.call("data.blob.store", Json.enc(prepared, DataBlobStoreRequest::encode), DataBlobStoreResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public DataBlobGetResponse get(DataBlobGetRequest request) {
-    DataBlobGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobGetRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobGetRequest());
+    DataBlobGetRequest prepared = new DataBlobGetRequest(Optional.ofNullable(handle.id()), given.reference());
     DataBlobGetResponse response = client.call("data.blob.get", Json.enc(prepared, DataBlobGetRequest::encode), DataBlobGetResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public DataBlobMetadataResponse metadata(DataBlobMetadataRequest request) {
-    DataBlobMetadataRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobMetadataRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobMetadataRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobMetadataRequest());
+    DataBlobMetadataRequest prepared = new DataBlobMetadataRequest(Optional.ofNullable(handle.id()), given.reference());
     DataBlobMetadataResponse response = client.call("data.blob.metadata", Json.enc(prepared, DataBlobMetadataRequest::encode), DataBlobMetadataResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public DataBlobContainsResponse contains(DataBlobContainsRequest request) {
-    DataBlobContainsRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobContainsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobContainsRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobContainsRequest());
+    DataBlobContainsRequest prepared = new DataBlobContainsRequest(Optional.ofNullable(handle.id()), given.reference(), given.extra());
     DataBlobContainsResponse response = client.call("data.blob.contains", Json.enc(prepared, DataBlobContainsRequest::encode), DataBlobContainsResponse::decode);
     return response;
   }
@@ -102,8 +102,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public DataBlobPathResponse getPath(DataBlobPathRequest request) {
-    DataBlobPathRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobPathRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobPathRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobPathRequest());
+    DataBlobPathRequest prepared = new DataBlobPathRequest(Optional.ofNullable(handle.id()), given.reference(), given.extra());
     DataBlobPathResponse response = client.call("data.blob.path", Json.enc(prepared, DataBlobPathRequest::encode), DataBlobPathResponse::decode);
     return response;
   }
@@ -114,8 +114,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public DataBlobDeleteResponse delete(DataBlobDeleteRequest request) {
-    DataBlobDeleteRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobDeleteRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobDeleteRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobDeleteRequest());
+    DataBlobDeleteRequest prepared = new DataBlobDeleteRequest(Optional.ofNullable(handle.id()), given.reference());
     DataBlobDeleteResponse response = client.call("data.blob.delete", Json.enc(prepared, DataBlobDeleteRequest::encode), DataBlobDeleteResponse::decode);
     return response;
   }
@@ -126,8 +126,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public void clear(DataBlobClearRequest request) {
-    DataBlobClearRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobClearRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobClearRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobClearRequest());
+    DataBlobClearRequest prepared = new DataBlobClearRequest(Optional.ofNullable(handle.id()), given.extra());
     client.call("data.blob.clear", Json.enc(prepared, DataBlobClearRequest::encode), DataBlobClearResponse::decode);
   }
 
@@ -140,8 +140,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public void clearCache(DataBlobClearCacheRequest request) {
-    DataBlobClearCacheRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobClearCacheRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobClearCacheRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobClearCacheRequest());
+    DataBlobClearCacheRequest prepared = new DataBlobClearCacheRequest(Optional.ofNullable(handle.id()));
     client.call("data.blob.clear_cache", Json.enc(prepared, DataBlobClearCacheRequest::encode), DataBlobClearCacheResponse::decode);
   }
 
@@ -154,8 +154,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public void purge(DataBlobPurgeRequest request) {
-    DataBlobPurgeRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobPurgeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobPurgeRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobPurgeRequest());
+    DataBlobPurgeRequest prepared = new DataBlobPurgeRequest(Optional.ofNullable(handle.id()));
     client.call("data.blob.purge", Json.enc(prepared, DataBlobPurgeRequest::encode), DataBlobPurgeResponse::decode);
   }
 
@@ -168,8 +168,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public DataBlobCacheStatsResponse cacheStats(DataBlobCacheStatsRequest request) {
-    DataBlobCacheStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobCacheStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobCacheStatsRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobCacheStatsRequest());
+    DataBlobCacheStatsRequest prepared = new DataBlobCacheStatsRequest(Optional.ofNullable(handle.id()), given.extra());
     DataBlobCacheStatsResponse response = client.call("data.blob.cache_stats", Json.enc(prepared, DataBlobCacheStatsRequest::encode), DataBlobCacheStatsResponse::decode);
     return response;
   }
@@ -180,8 +180,8 @@ public final class BlobTable implements AutoCloseable {
   }
 
   public DataBlobLenResponse len(DataBlobLenRequest request) {
-    DataBlobLenRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataBlobLenRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataBlobLenRequest given = Optional.ofNullable(request).orElseGet(() -> new DataBlobLenRequest());
+    DataBlobLenRequest prepared = new DataBlobLenRequest(Optional.ofNullable(handle.id()));
     DataBlobLenResponse response = client.call("data.blob.len", Json.enc(prepared, DataBlobLenRequest::encode), DataBlobLenResponse::decode);
     return response;
   }

@@ -6,58 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxStatsResponse(Long len, Boolean isEmpty, Long currentBytes, EventsMailboxStatsResponseQuota quota, EventsMailboxStatsResponseOverflowPolicy overflowPolicy) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().len(len).isEmpty(isEmpty).currentBytes(currentBytes).quota(quota).overflowPolicy(overflowPolicy);
-  }
-
-  /** Builds a EventsMailboxStatsResponse: every member unset until given. */
-  public static final class Builder {
-    private Long len;
-    private Boolean isEmpty;
-    private Long currentBytes;
-    private EventsMailboxStatsResponseQuota quota;
-    private EventsMailboxStatsResponseOverflowPolicy overflowPolicy;
-
-    private Builder() {}
-
-    public Builder len(Long value) {
-      this.len = value;
-      return this;
-    }
-
-    /** True when len is 0 (same snapshot as len). */
-    public Builder isEmpty(Boolean value) {
-      this.isEmpty = value;
-      return this;
-    }
-
-    public Builder currentBytes(Long value) {
-      this.currentBytes = value;
-      return this;
-    }
-
-    /** The flow-control limits in effect, defaults included. */
-    public Builder quota(EventsMailboxStatsResponseQuota value) {
-      this.quota = value;
-      return this;
-    }
-
-    /** The overflow policy in effect. */
-    public Builder overflowPolicy(EventsMailboxStatsResponseOverflowPolicy value) {
-      this.overflowPolicy = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxStatsResponse build() {
-      return new EventsMailboxStatsResponse(len, isEmpty, currentBytes, quota, overflowPolicy);
-    }
+  /**
+   * A EventsMailboxStatsResponse with every member given, in declared order.
+   * @param isEmpty True when len is 0 (same snapshot as len).
+   * @param quota The flow-control limits in effect, defaults included.
+   * @param overflowPolicy The overflow policy in effect.
+   */
+  public EventsMailboxStatsResponse(Long len, Boolean isEmpty, Long currentBytes, EventsMailboxStatsResponseQuota quota, EventsMailboxStatsResponseOverflowPolicy overflowPolicy) {
+    this.len = len;
+    this.isEmpty = isEmpty;
+    this.currentBytes = currentBytes;
+    this.quota = quota;
+    this.overflowPolicy = overflowPolicy;
   }
 
   static JsonNode encode(EventsMailboxStatsResponse value) {

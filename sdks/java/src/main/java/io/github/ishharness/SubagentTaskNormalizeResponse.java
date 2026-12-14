@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentTaskNormalizeResponse(String subagentName, String prompt, Optional<String> context) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskNormalizeResponse with every member given, in declared order.
+   */
+  public SubagentTaskNormalizeResponse(String subagentName, String prompt, Optional<String> context) {
+    this.subagentName = subagentName;
+    this.prompt = prompt;
+    this.context = context;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().subagentName(subagentName).prompt(prompt).context(context.orElse(null));
-  }
-
-  /** Builds a SubagentTaskNormalizeResponse: every member unset until given. */
-  public static final class Builder {
-    private String subagentName;
-    private String prompt;
-    private String context;
-
-    private Builder() {}
-
-    public Builder subagentName(String value) {
-      this.subagentName = value;
-      return this;
-    }
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    public Builder context(String value) {
-      this.context = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskNormalizeResponse build() {
-      return new SubagentTaskNormalizeResponse(subagentName, prompt, Optional.ofNullable(context));
-    }
+  /**
+   * A SubagentTaskNormalizeResponse with only its required members; every optional member is absent.
+   */
+  public SubagentTaskNormalizeResponse(String subagentName, String prompt) {
+    this(subagentName, prompt, Optional.empty());
   }
 
   static JsonNode encode(SubagentTaskNormalizeResponse value) {

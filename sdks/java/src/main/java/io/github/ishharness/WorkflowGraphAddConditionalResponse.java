@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphAddConditionalResponse(Long branches) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().branches(branches);
-  }
-
-  /** Builds a WorkflowGraphAddConditionalResponse: every member unset until given. */
-  public static final class Builder {
-    private Long branches;
-
-    private Builder() {}
-
-    public Builder branches(Long value) {
-      this.branches = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphAddConditionalResponse build() {
-      return new WorkflowGraphAddConditionalResponse(branches);
-    }
+  /**
+   * A WorkflowGraphAddConditionalResponse with every member given, in declared order.
+   */
+  public WorkflowGraphAddConditionalResponse(Long branches) {
+    this.branches = branches;
   }
 
   static JsonNode encode(WorkflowGraphAddConditionalResponse value) {

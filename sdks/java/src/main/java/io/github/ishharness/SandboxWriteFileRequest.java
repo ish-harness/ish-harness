@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxWriteFileRequest(Optional<String> handle, Optional<String> path, Optional<String> content) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxWriteFileRequest with every member given, in declared order.
+   * @param handle Sandbox handle from sandbox.create
+   */
+  public SandboxWriteFileRequest(Optional<String> handle, Optional<String> path, Optional<String> content) {
+    this.handle = handle;
+    this.path = path;
+    this.content = content;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).path(path.orElse(null)).content(content.orElse(null));
-  }
-
-  /** Builds a SandboxWriteFileRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String path;
-    private String content;
-
-    private Builder() {}
-
-    /** Sandbox handle from sandbox.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxWriteFileRequest build() {
-      return new SandboxWriteFileRequest(Optional.ofNullable(handle), Optional.ofNullable(path), Optional.ofNullable(content));
-    }
+  /**
+   * A SandboxWriteFileRequest with no member set: every member is absent.
+   */
+  public SandboxWriteFileRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxWriteFileRequest value) {

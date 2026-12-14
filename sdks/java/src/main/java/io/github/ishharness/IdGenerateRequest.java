@@ -8,44 +8,21 @@ import java.util.*;
 public record IdGenerateRequest(Optional<String> prefix, Optional<Long> hexChars, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("prefix", "hex_chars");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A IdGenerateRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public IdGenerateRequest(Optional<String> prefix, Optional<Long> hexChars, Map<String, JsonNode> extra) {
+    this.prefix = prefix;
+    this.hexChars = hexChars;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().prefix(prefix.orElse(null)).hexChars(hexChars.orElse(null)).extra(extra);
-  }
-
-  /** Builds a IdGenerateRequest: every member unset until given. */
-  public static final class Builder {
-    private String prefix;
-    private Long hexChars;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder prefix(String value) {
-      this.prefix = value;
-      return this;
-    }
-
-    public Builder hexChars(Long value) {
-      this.hexChars = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public IdGenerateRequest build() {
-      return new IdGenerateRequest(Optional.ofNullable(prefix), Optional.ofNullable(hexChars), extra);
-    }
+  /**
+   * A IdGenerateRequest with no member set: every member is absent.
+   */
+  public IdGenerateRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(IdGenerateRequest value) {

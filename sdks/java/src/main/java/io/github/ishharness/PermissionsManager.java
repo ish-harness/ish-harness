@@ -54,8 +54,8 @@ public final class PermissionsManager implements AutoCloseable {
   }
 
   public PermissionsCheckResponse explain(PermissionsCheckRequest request) {
-    PermissionsCheckRequest prepared = Optional.ofNullable(request).orElseGet(() -> PermissionsCheckRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PermissionsCheckRequest given = Optional.ofNullable(request).orElseGet(() -> new PermissionsCheckRequest());
+    PermissionsCheckRequest prepared = new PermissionsCheckRequest(Optional.ofNullable(handle.id()), given.operation(), given.path());
     PermissionsCheckResponse response = client.call("permissions.check", Json.enc(prepared, PermissionsCheckRequest::encode), PermissionsCheckResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class PermissionsManager implements AutoCloseable {
   }
 
   public PermissionsCheckFileToolResponse checkFileTool(PermissionsCheckFileToolRequest request) {
-    PermissionsCheckFileToolRequest prepared = Optional.ofNullable(request).orElseGet(() -> PermissionsCheckFileToolRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PermissionsCheckFileToolRequest given = Optional.ofNullable(request).orElseGet(() -> new PermissionsCheckFileToolRequest());
+    PermissionsCheckFileToolRequest prepared = new PermissionsCheckFileToolRequest(Optional.ofNullable(handle.id()), given.toolName(), given.path());
     PermissionsCheckFileToolResponse response = client.call("permissions.check_file_tool", Json.enc(prepared, PermissionsCheckFileToolRequest::encode), PermissionsCheckFileToolResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class PermissionsManager implements AutoCloseable {
   }
 
   public PermissionsExplainFileToolResponse explainFileTool(PermissionsExplainFileToolRequest request) {
-    PermissionsExplainFileToolRequest prepared = Optional.ofNullable(request).orElseGet(() -> PermissionsExplainFileToolRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PermissionsExplainFileToolRequest given = Optional.ofNullable(request).orElseGet(() -> new PermissionsExplainFileToolRequest());
+    PermissionsExplainFileToolRequest prepared = new PermissionsExplainFileToolRequest(Optional.ofNullable(handle.id()), given.toolName(), given.path());
     PermissionsExplainFileToolResponse response = client.call("permissions.explain_file_tool", Json.enc(prepared, PermissionsExplainFileToolRequest::encode), PermissionsExplainFileToolResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class PermissionsManager implements AutoCloseable {
   }
 
   public PermissionsCheckToolCallResponse checkToolCall(PermissionsCheckToolCallRequest request) {
-    PermissionsCheckToolCallRequest prepared = Optional.ofNullable(request).orElseGet(() -> PermissionsCheckToolCallRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PermissionsCheckToolCallRequest given = Optional.ofNullable(request).orElseGet(() -> new PermissionsCheckToolCallRequest());
+    PermissionsCheckToolCallRequest prepared = new PermissionsCheckToolCallRequest(Optional.ofNullable(handle.id()), given.inputPayload(), given.toolName(), given.extra());
     PermissionsCheckToolCallResponse response = client.call("permissions.check_tool_call", Json.enc(prepared, PermissionsCheckToolCallRequest::encode), PermissionsCheckToolCallResponse::decode);
     return response;
   }
@@ -102,8 +102,8 @@ public final class PermissionsManager implements AutoCloseable {
   }
 
   public PermissionsDescribeResponse describe(PermissionsDescribeRequest request) {
-    PermissionsDescribeRequest prepared = Optional.ofNullable(request).orElseGet(() -> PermissionsDescribeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    PermissionsDescribeRequest given = Optional.ofNullable(request).orElseGet(() -> new PermissionsDescribeRequest());
+    PermissionsDescribeRequest prepared = new PermissionsDescribeRequest(Optional.ofNullable(handle.id()));
     PermissionsDescribeResponse response = client.call("permissions.describe", Json.enc(prepared, PermissionsDescribeRequest::encode), PermissionsDescribeResponse::decode);
     return response;
   }

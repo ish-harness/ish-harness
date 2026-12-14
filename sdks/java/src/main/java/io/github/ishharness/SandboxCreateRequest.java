@@ -6,88 +6,35 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxCreateRequest(Optional<Double> defaultTimeout, Optional<Long> maxCpuSeconds, Optional<Long> maxMemoryBytes, Optional<String> rootDir, Optional<Boolean> processSandbox, Optional<Boolean> strictCpu, Optional<Boolean> strictMemory, Optional<Boolean> kernelIsolation, Optional<Boolean> network) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxCreateRequest with every member given, in declared order.
+   * @param defaultTimeout Timeout, in seconds, of a command this sandbox runs (sandbox.execute and the sandbox's agent tools) without its own timeout; omitted/null keeps the Rust default (30).
+   * @param maxCpuSeconds CPU-time limit of each command this sandbox runs without its own limit. A positive value applies (in sandbox.execute strict unless strict_cpu is false); 0 or omitted/null applies none, the Rust default (see process_sandbox).
+   * @param maxMemoryBytes Memory limit of each command this sandbox runs without its own limit. A positive value applies (in sandbox.execute strict unless strict_memory is false; macOS cannot enforce it); 0 or omitted/null applies none, the Rust default (see process_sandbox).
+   * @param rootDir Directory the sandbox is rooted at (created if missing)
+   * @param processSandbox Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit.
+   * @param strictCpu true fails a command whose CPU limit cannot be enforced; false applies it best effort. Default: strict when max_cpu_seconds is positive.
+   * @param strictMemory true fails a command whose memory limit cannot be enforced; false applies it best effort. Default: strict when max_memory_bytes is positive.
+   * @param kernelIsolation Run sandbox.execute commands under OS kernel isolation (kernel_isolation_backend); a command fails closed when no backend is available.
+   * @param network Network access of kernel-isolated commands (sandbox.execute's network overrides it).
+   */
+  public SandboxCreateRequest(Optional<Double> defaultTimeout, Optional<Long> maxCpuSeconds, Optional<Long> maxMemoryBytes, Optional<String> rootDir, Optional<Boolean> processSandbox, Optional<Boolean> strictCpu, Optional<Boolean> strictMemory, Optional<Boolean> kernelIsolation, Optional<Boolean> network) {
+    this.defaultTimeout = defaultTimeout;
+    this.maxCpuSeconds = maxCpuSeconds;
+    this.maxMemoryBytes = maxMemoryBytes;
+    this.rootDir = rootDir;
+    this.processSandbox = processSandbox;
+    this.strictCpu = strictCpu;
+    this.strictMemory = strictMemory;
+    this.kernelIsolation = kernelIsolation;
+    this.network = network;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().defaultTimeout(defaultTimeout.orElse(null)).maxCpuSeconds(maxCpuSeconds.orElse(null)).maxMemoryBytes(maxMemoryBytes.orElse(null)).rootDir(rootDir.orElse(null)).processSandbox(processSandbox.orElse(null)).strictCpu(strictCpu.orElse(null)).strictMemory(strictMemory.orElse(null)).kernelIsolation(kernelIsolation.orElse(null)).network(network.orElse(null));
-  }
-
-  /** Builds a SandboxCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Double defaultTimeout;
-    private Long maxCpuSeconds;
-    private Long maxMemoryBytes;
-    private String rootDir;
-    private Boolean processSandbox;
-    private Boolean strictCpu;
-    private Boolean strictMemory;
-    private Boolean kernelIsolation;
-    private Boolean network;
-
-    private Builder() {}
-
-    /** Timeout, in seconds, of a command this sandbox runs (sandbox.execute and the sandbox's agent tools) without its own timeout; omitted/null keeps the Rust default (30). */
-    public Builder defaultTimeout(Double value) {
-      this.defaultTimeout = value;
-      return this;
-    }
-
-    /** CPU-time limit of each command this sandbox runs without its own limit. A positive value applies (in sandbox.execute strict unless strict_cpu is false); 0 or omitted/null applies none, the Rust default (see process_sandbox). */
-    public Builder maxCpuSeconds(Long value) {
-      this.maxCpuSeconds = value;
-      return this;
-    }
-
-    /** Memory limit of each command this sandbox runs without its own limit. A positive value applies (in sandbox.execute strict unless strict_memory is false; macOS cannot enforce it); 0 or omitted/null applies none, the Rust default (see process_sandbox). */
-    public Builder maxMemoryBytes(Long value) {
-      this.maxMemoryBytes = value;
-      return this;
-    }
-
-    /** Directory the sandbox is rooted at (created if missing) */
-    public Builder rootDir(String value) {
-      this.rootDir = value;
-      return this;
-    }
-
-    /** Run sandbox.execute commands under Rust's process-sandbox limits: an unset max_cpu_seconds or max_memory_bytes is the process-sandbox default (15 s CPU, 512 MiB, best effort) and 0 disables that limit. */
-    public Builder processSandbox(Boolean value) {
-      this.processSandbox = value;
-      return this;
-    }
-
-    /** true fails a command whose CPU limit cannot be enforced; false applies it best effort. Default: strict when max_cpu_seconds is positive. */
-    public Builder strictCpu(Boolean value) {
-      this.strictCpu = value;
-      return this;
-    }
-
-    /** true fails a command whose memory limit cannot be enforced; false applies it best effort. Default: strict when max_memory_bytes is positive. */
-    public Builder strictMemory(Boolean value) {
-      this.strictMemory = value;
-      return this;
-    }
-
-    /** Run sandbox.execute commands under OS kernel isolation (kernel_isolation_backend); a command fails closed when no backend is available. */
-    public Builder kernelIsolation(Boolean value) {
-      this.kernelIsolation = value;
-      return this;
-    }
-
-    /** Network access of kernel-isolated commands (sandbox.execute's network overrides it). */
-    public Builder network(Boolean value) {
-      this.network = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxCreateRequest build() {
-      return new SandboxCreateRequest(Optional.ofNullable(defaultTimeout), Optional.ofNullable(maxCpuSeconds), Optional.ofNullable(maxMemoryBytes), Optional.ofNullable(rootDir), Optional.ofNullable(processSandbox), Optional.ofNullable(strictCpu), Optional.ofNullable(strictMemory), Optional.ofNullable(kernelIsolation), Optional.ofNullable(network));
-    }
+  /**
+   * A SandboxCreateRequest with no member set: every member is absent.
+   */
+  public SandboxCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxCreateRequest value) {

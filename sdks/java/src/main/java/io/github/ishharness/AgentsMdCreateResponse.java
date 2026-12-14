@@ -6,38 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentsMdCreateResponse(String handle, String path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).path(path);
-  }
-
-  /** Builds a AgentsMdCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String path;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The resolved AGENTS.md path. */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentsMdCreateResponse build() {
-      return new AgentsMdCreateResponse(handle, path);
-    }
+  /**
+   * A AgentsMdCreateResponse with every member given, in declared order.
+   * @param path The resolved AGENTS.md path.
+   */
+  public AgentsMdCreateResponse(String handle, String path) {
+    this.handle = handle;
+    this.path = path;
   }
 
   static JsonNode encode(AgentsMdCreateResponse value) {

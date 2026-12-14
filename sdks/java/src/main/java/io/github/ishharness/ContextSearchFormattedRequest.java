@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextSearchFormattedRequest(Optional<String> handle, Optional<String> key, Optional<String> query, Optional<Boolean> useRegex, Optional<Long> maxMatches) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextSearchFormattedRequest with every member given, in declared order.
+   */
+  public ContextSearchFormattedRequest(Optional<String> handle, Optional<String> key, Optional<String> query, Optional<Boolean> useRegex, Optional<Long> maxMatches) {
+    this.handle = handle;
+    this.key = key;
+    this.query = query;
+    this.useRegex = useRegex;
+    this.maxMatches = maxMatches;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).query(query.orElse(null)).useRegex(useRegex.orElse(null)).maxMatches(maxMatches.orElse(null));
-  }
-
-  /** Builds a ContextSearchFormattedRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private String query;
-    private Boolean useRegex;
-    private Long maxMatches;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder query(String value) {
-      this.query = value;
-      return this;
-    }
-
-    public Builder useRegex(Boolean value) {
-      this.useRegex = value;
-      return this;
-    }
-
-    public Builder maxMatches(Long value) {
-      this.maxMatches = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextSearchFormattedRequest build() {
-      return new ContextSearchFormattedRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(query), Optional.ofNullable(useRegex), Optional.ofNullable(maxMatches));
-    }
+  /**
+   * A ContextSearchFormattedRequest with no member set: every member is absent.
+   */
+  public ContextSearchFormattedRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextSearchFormattedRequest value) {

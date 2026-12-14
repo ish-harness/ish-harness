@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SqlitePathIsMemoryResponse(Boolean memory) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().memory(memory);
-  }
-
-  /** Builds a SqlitePathIsMemoryResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean memory;
-
-    private Builder() {}
-
-    public Builder memory(Boolean value) {
-      this.memory = value;
-      return this;
-    }
-
-    /** The value. */
-    public SqlitePathIsMemoryResponse build() {
-      return new SqlitePathIsMemoryResponse(memory);
-    }
+  /**
+   * A SqlitePathIsMemoryResponse with every member given, in declared order.
+   */
+  public SqlitePathIsMemoryResponse(Boolean memory) {
+    this.memory = memory;
   }
 
   static JsonNode encode(SqlitePathIsMemoryResponse value) {

@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DocumentIndexSearchRequest(Optional<String> handle, Optional<String> query, Optional<Long> limit) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DocumentIndexSearchRequest with every member given, in declared order.
+   */
+  public DocumentIndexSearchRequest(Optional<String> handle, Optional<String> query, Optional<Long> limit) {
+    this.handle = handle;
+    this.query = query;
+    this.limit = limit;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).query(query.orElse(null)).limit(limit.orElse(null));
-  }
-
-  /** Builds a DocumentIndexSearchRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String query;
-    private Long limit;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder query(String value) {
-      this.query = value;
-      return this;
-    }
-
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** The value. */
-    public DocumentIndexSearchRequest build() {
-      return new DocumentIndexSearchRequest(Optional.ofNullable(handle), Optional.ofNullable(query), Optional.ofNullable(limit));
-    }
+  /**
+   * A DocumentIndexSearchRequest with no member set: every member is absent.
+   */
+  public DocumentIndexSearchRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DocumentIndexSearchRequest value) {

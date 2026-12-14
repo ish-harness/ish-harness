@@ -7,37 +7,12 @@ import java.util.*;
 
 /** The ABI version of the native core. */
 public record AbiVersion(Long major, Long minor) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().major(major).minor(minor);
-  }
-
-  /** Builds a AbiVersion: every member unset until given. */
-  public static final class Builder {
-    private Long major;
-    private Long minor;
-
-    private Builder() {}
-
-    public Builder major(Long value) {
-      this.major = value;
-      return this;
-    }
-
-    public Builder minor(Long value) {
-      this.minor = value;
-      return this;
-    }
-
-    /** The value. */
-    public AbiVersion build() {
-      return new AbiVersion(major, minor);
-    }
+  /**
+   * A AbiVersion with every member given, in declared order.
+   */
+  public AbiVersion(Long major, Long minor) {
+    this.major = major;
+    this.minor = minor;
   }
 
   static JsonNode encode(AbiVersion value) {

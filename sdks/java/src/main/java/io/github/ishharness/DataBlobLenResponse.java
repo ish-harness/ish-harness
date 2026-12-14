@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataBlobLenResponse(Long len, Boolean isEmpty) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().len(len).isEmpty(isEmpty);
-  }
-
-  /** Builds a DataBlobLenResponse: every member unset until given. */
-  public static final class Builder {
-    private Long len;
-    private Boolean isEmpty;
-
-    private Builder() {}
-
-    public Builder len(Long value) {
-      this.len = value;
-      return this;
-    }
-
-    public Builder isEmpty(Boolean value) {
-      this.isEmpty = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobLenResponse build() {
-      return new DataBlobLenResponse(len, isEmpty);
-    }
+  /**
+   * A DataBlobLenResponse with every member given, in declared order.
+   */
+  public DataBlobLenResponse(Long len, Boolean isEmpty) {
+    this.len = len;
+    this.isEmpty = isEmpty;
   }
 
   static JsonNode encode(DataBlobLenResponse value) {

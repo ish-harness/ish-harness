@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsCallbackRegisterRequest(Optional<String> handle, Optional<String> callbackId, Optional<String> pattern, Optional<String> handlerLabel) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsCallbackRegisterRequest with every member given, in declared order.
+   */
+  public EventsCallbackRegisterRequest(Optional<String> handle, Optional<String> callbackId, Optional<String> pattern, Optional<String> handlerLabel) {
+    this.handle = handle;
+    this.callbackId = callbackId;
+    this.pattern = pattern;
+    this.handlerLabel = handlerLabel;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).callbackId(callbackId.orElse(null)).pattern(pattern.orElse(null)).handlerLabel(handlerLabel.orElse(null));
-  }
-
-  /** Builds a EventsCallbackRegisterRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String callbackId;
-    private String pattern;
-    private String handlerLabel;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder callbackId(String value) {
-      this.callbackId = value;
-      return this;
-    }
-
-    public Builder pattern(String value) {
-      this.pattern = value;
-      return this;
-    }
-
-    public Builder handlerLabel(String value) {
-      this.handlerLabel = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsCallbackRegisterRequest build() {
-      return new EventsCallbackRegisterRequest(Optional.ofNullable(handle), Optional.ofNullable(callbackId), Optional.ofNullable(pattern), Optional.ofNullable(handlerLabel));
-    }
+  /**
+   * A EventsCallbackRegisterRequest with no member set: every member is absent.
+   */
+  public EventsCallbackRegisterRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsCallbackRegisterRequest value) {

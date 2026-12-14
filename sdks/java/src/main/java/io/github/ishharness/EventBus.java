@@ -61,8 +61,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsPublishResponse publish(EventsPublishRequest request) {
-    EventsPublishRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsPublishRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsPublishRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsPublishRequest());
+    EventsPublishRequest prepared = new EventsPublishRequest(Optional.ofNullable(handle.id()), given.topic(), given.payload(), given.source(), given.payloadText());
     EventsPublishResponse response = client.call("events.publish", Json.enc(prepared, EventsPublishRequest::encode), EventsPublishResponse::decode);
     return response;
   }
@@ -73,8 +73,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsPublishBatchResponse publishBatch(EventsPublishBatchRequest request) {
-    EventsPublishBatchRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsPublishBatchRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsPublishBatchRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsPublishBatchRequest());
+    EventsPublishBatchRequest prepared = new EventsPublishBatchRequest(Optional.ofNullable(handle.id()), given.events(), given.source());
     EventsPublishBatchResponse response = client.call("events.publish_batch", Json.enc(prepared, EventsPublishBatchRequest::encode), EventsPublishBatchResponse::decode);
     return response;
   }
@@ -85,8 +85,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsSubscribeResponse subscribe(EventsSubscribeRequest request) {
-    EventsSubscribeRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsSubscribeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsSubscribeRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsSubscribeRequest());
+    EventsSubscribeRequest prepared = new EventsSubscribeRequest(Optional.ofNullable(handle.id()), given.pattern());
     EventsSubscribeResponse response = client.call("events.subscribe", Json.enc(prepared, EventsSubscribeRequest::encode), EventsSubscribeResponse::decode);
     return response;
   }
@@ -97,8 +97,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsUnsubscribeResponse unsubscribe(EventsUnsubscribeRequest request) {
-    EventsUnsubscribeRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsUnsubscribeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsUnsubscribeRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsUnsubscribeRequest());
+    EventsUnsubscribeRequest prepared = new EventsUnsubscribeRequest(Optional.ofNullable(handle.id()), given.subscription());
     EventsUnsubscribeResponse response = client.call("events.unsubscribe", Json.enc(prepared, EventsUnsubscribeRequest::encode), EventsUnsubscribeResponse::decode);
     return response;
   }
@@ -109,8 +109,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsPollResponse poll(EventsPollRequest request) {
-    EventsPollRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsPollRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsPollRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsPollRequest());
+    EventsPollRequest prepared = new EventsPollRequest(Optional.ofNullable(handle.id()), given.subscription(), given.limit(), given.waitMs(), given.cancellationToken());
     EventsPollResponse response = client.call("events.poll", Json.enc(prepared, EventsPollRequest::encode), EventsPollResponse::decode);
     return response;
   }
@@ -121,8 +121,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsHistoryResponse history(EventsHistoryRequest request) {
-    EventsHistoryRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsHistoryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsHistoryRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsHistoryRequest());
+    EventsHistoryRequest prepared = new EventsHistoryRequest(Optional.ofNullable(handle.id()));
     EventsHistoryResponse response = client.call("events.history", Json.enc(prepared, EventsHistoryRequest::encode), EventsHistoryResponse::decode);
     return response;
   }
@@ -133,8 +133,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public void clearHistory(EventsClearHistoryRequest request) {
-    EventsClearHistoryRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsClearHistoryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsClearHistoryRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsClearHistoryRequest());
+    EventsClearHistoryRequest prepared = new EventsClearHistoryRequest(Optional.ofNullable(handle.id()));
     client.call("events.clear_history", Json.enc(prepared, EventsClearHistoryRequest::encode), EventsClearHistoryResponse::decode);
   }
 
@@ -147,8 +147,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsInboxResponse inbox(EventsInboxRequest request) {
-    EventsInboxRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsInboxRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsInboxRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsInboxRequest());
+    EventsInboxRequest prepared = new EventsInboxRequest(Optional.ofNullable(handle.id()), given.agent(), given.sinceTimestamp(), given.unreadOnly());
     EventsInboxResponse response = client.call("events.inbox", Json.enc(prepared, EventsInboxRequest::encode), EventsInboxResponse::decode);
     return response;
   }
@@ -159,8 +159,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsMatchesTopicResponse matchesTopic(EventsMatchesTopicRequest request) {
-    EventsMatchesTopicRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsMatchesTopicRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsMatchesTopicRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsMatchesTopicRequest());
+    EventsMatchesTopicRequest prepared = new EventsMatchesTopicRequest(Optional.ofNullable(handle.id()), given.topic(), given.pattern());
     EventsMatchesTopicResponse response = client.call("events.matches_topic", Json.enc(prepared, EventsMatchesTopicRequest::encode), EventsMatchesTopicResponse::decode);
     return response;
   }
@@ -172,8 +172,8 @@ public final class EventBus implements AutoCloseable {
 
   /** ISH events.failures request/response */
   public EventsFailuresResponse deliveryFailures(EventsFailuresRequest request) {
-    EventsFailuresRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsFailuresRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsFailuresRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsFailuresRequest());
+    EventsFailuresRequest prepared = new EventsFailuresRequest(Optional.ofNullable(handle.id()));
     EventsFailuresResponse response = client.call("events.failures", Json.enc(prepared, EventsFailuresRequest::encode), EventsFailuresResponse::decode);
     return response;
   }
@@ -185,8 +185,8 @@ public final class EventBus implements AutoCloseable {
 
   /** ISH events.clear_failures request/response */
   public void clearDeliveryFailures(EventsClearFailuresRequest request) {
-    EventsClearFailuresRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsClearFailuresRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsClearFailuresRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsClearFailuresRequest());
+    EventsClearFailuresRequest prepared = new EventsClearFailuresRequest(Optional.ofNullable(handle.id()));
     client.call("events.clear_failures", Json.enc(prepared, EventsClearFailuresRequest::encode), EventsClearFailuresResponse::decode);
   }
 
@@ -200,8 +200,8 @@ public final class EventBus implements AutoCloseable {
 
   /** ISH events.record_failure request/response */
   public void recordFailure(EventsRecordFailureRequest request) {
-    EventsRecordFailureRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsRecordFailureRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsRecordFailureRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsRecordFailureRequest());
+    EventsRecordFailureRequest prepared = new EventsRecordFailureRequest(Optional.ofNullable(handle.id()), given.failure());
     client.call("events.record_failure", Json.enc(prepared, EventsRecordFailureRequest::encode), EventsRecordFailureResponse::decode);
   }
 
@@ -214,8 +214,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsCallbackRegisterResponse registerCallback(EventsCallbackRegisterRequest request) {
-    EventsCallbackRegisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsCallbackRegisterRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsCallbackRegisterRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsCallbackRegisterRequest());
+    EventsCallbackRegisterRequest prepared = new EventsCallbackRegisterRequest(Optional.ofNullable(handle.id()), given.callbackId(), given.pattern(), given.handlerLabel());
     EventsCallbackRegisterResponse response = client.call("events.callback.register", Json.enc(prepared, EventsCallbackRegisterRequest::encode), EventsCallbackRegisterResponse::decode);
     return response;
   }
@@ -226,8 +226,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsCallbackUnregisterResponse unregisterCallback(EventsCallbackUnregisterRequest request) {
-    EventsCallbackUnregisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsCallbackUnregisterRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsCallbackUnregisterRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsCallbackUnregisterRequest());
+    EventsCallbackUnregisterRequest prepared = new EventsCallbackUnregisterRequest(Optional.ofNullable(handle.id()), given.registrationId());
     EventsCallbackUnregisterResponse response = client.call("events.callback.unregister", Json.enc(prepared, EventsCallbackUnregisterRequest::encode), EventsCallbackUnregisterResponse::decode);
     return response;
   }
@@ -238,8 +238,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsCallbackPlanResponse callbackPlan(EventsCallbackPlanRequest request) {
-    EventsCallbackPlanRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsCallbackPlanRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsCallbackPlanRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsCallbackPlanRequest());
+    EventsCallbackPlanRequest prepared = new EventsCallbackPlanRequest(Optional.ofNullable(handle.id()), given.topic());
     EventsCallbackPlanResponse response = client.call("events.callback.plan", Json.enc(prepared, EventsCallbackPlanRequest::encode), EventsCallbackPlanResponse::decode);
     return response;
   }
@@ -250,8 +250,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public void recordCallbackFailure(EventsCallbackFailureRequest request) {
-    EventsCallbackFailureRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsCallbackFailureRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsCallbackFailureRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsCallbackFailureRequest());
+    EventsCallbackFailureRequest prepared = new EventsCallbackFailureRequest(Optional.ofNullable(handle.id()), given.eventId(), given.topic(), given.handlerLabel());
     client.call("events.callback.failure", Json.enc(prepared, EventsCallbackFailureRequest::encode), EventsCallbackFailureResponse::decode);
   }
 
@@ -264,8 +264,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsAgentToolsResponse agentTools(EventsAgentToolsRequest request) {
-    EventsAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsAgentToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsAgentToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsAgentToolsRequest());
+    EventsAgentToolsRequest prepared = new EventsAgentToolsRequest(given.agentName(), Optional.ofNullable(handle.id()));
     EventsAgentToolsResponse response = client.call("events.agent_tools", Json.enc(prepared, EventsAgentToolsRequest::encode), EventsAgentToolsResponse::decode);
     return response;
   }
@@ -276,8 +276,8 @@ public final class EventBus implements AutoCloseable {
   }
 
   public EventsToolActionResponse runTool(EventsToolActionRequest request) {
-    EventsToolActionRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsToolActionRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsToolActionRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsToolActionRequest());
+    EventsToolActionRequest prepared = new EventsToolActionRequest(Optional.ofNullable(handle.id()), given.name(), given.arguments(), given.agentName());
     EventsToolActionResponse response = client.call("events.tool_action", Json.enc(prepared, EventsToolActionRequest::encode), EventsToolActionResponse::decode);
     return response;
   }

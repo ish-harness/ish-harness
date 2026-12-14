@@ -7,46 +7,23 @@ import java.util.*;
 
 /** The host reports a state it found and cannot proceed from; Rust raises the error with its code and text, the same in every SDK, and the operation always fails. closed: client (client_closed 'the ISH client is closed'), runner (runner_closed 'the runner is closed'), stream (stream_closed 'the stream is closed'), http_stream (stream_closed 'the HTTP stream is closed'), handle (handle_closed '&lt;name&gt; is closed'). missing: http_stream (stream_not_open 'no open stream for request &lt;name&gt;'), host_persistence (host_callback_not_registered 'no host persistence object is attached'). not_registered: handler ('no host handler for &lt;name&gt;'), tool ('no callback registered for tool &lt;name&gt;'), workflow_step ('no callback registered for workflow step &lt;name&gt;'), workflow_step_store ('no WorkflowStepStore is registered for this handle'), subagent ('host subagent &lt;name&gt; is not registered'), all host_callback_not_registered. not_implemented: host_persistence ('host persistence does not implement &lt;name&gt;'), storage_connector ('the connector does not implement &lt;name&gt;'), host_callback_not_registered. unknown: host_persistence ('unknown host persistence hook &lt;name&gt;'), storage_connector ('unknown storage connector operation &lt;name&gt;'), invalid_argument. Any other subject/state pair, or a missing name where the text names one, is invalid_argument. */
 public record HostStateRequireRequest(Optional<HostStateRequireRequestSubject> subject, Optional<HostStateRequireRequestState> state, Optional<String> name) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostStateRequireRequest with every member given, in declared order.
+   * @param subject What the host found in that state.
+   * @param state The state: closed, missing, not_registered, not_implemented or unknown.
+   * @param name The name the error text mentions (a tool, step, handler, subagent, hook, connector method, request id or object); required where the text names one.
+   */
+  public HostStateRequireRequest(Optional<HostStateRequireRequestSubject> subject, Optional<HostStateRequireRequestState> state, Optional<String> name) {
+    this.subject = subject;
+    this.state = state;
+    this.name = name;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().subject(subject.orElse(null)).state(state.orElse(null)).name(name.orElse(null));
-  }
-
-  /** Builds a HostStateRequireRequest: every member unset until given. */
-  public static final class Builder {
-    private HostStateRequireRequestSubject subject;
-    private HostStateRequireRequestState state;
-    private String name;
-
-    private Builder() {}
-
-    /** What the host found in that state. */
-    public Builder subject(HostStateRequireRequestSubject value) {
-      this.subject = value;
-      return this;
-    }
-
-    /** The state: closed, missing, not_registered, not_implemented or unknown. */
-    public Builder state(HostStateRequireRequestState value) {
-      this.state = value;
-      return this;
-    }
-
-    /** The name the error text mentions (a tool, step, handler, subagent, hook, connector method, request id or object); required where the text names one. */
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostStateRequireRequest build() {
-      return new HostStateRequireRequest(Optional.ofNullable(subject), Optional.ofNullable(state), Optional.ofNullable(name));
-    }
+  /**
+   * A HostStateRequireRequest with no member set: every member is absent.
+   */
+  public HostStateRequireRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostStateRequireRequest value) {

@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceAwaitDurableAckRequest(Optional<String> handle, Optional<Long> seq, Optional<Double> timeoutMs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceAwaitDurableAckRequest with every member given, in declared order.
+   */
+  public PersistenceAwaitDurableAckRequest(Optional<String> handle, Optional<Long> seq, Optional<Double> timeoutMs) {
+    this.handle = handle;
+    this.seq = seq;
+    this.timeoutMs = timeoutMs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).seq(seq.orElse(null)).timeoutMs(timeoutMs.orElse(null));
-  }
-
-  /** Builds a PersistenceAwaitDurableAckRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long seq;
-    private Double timeoutMs;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder seq(Long value) {
-      this.seq = value;
-      return this;
-    }
-
-    public Builder timeoutMs(Double value) {
-      this.timeoutMs = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceAwaitDurableAckRequest build() {
-      return new PersistenceAwaitDurableAckRequest(Optional.ofNullable(handle), Optional.ofNullable(seq), Optional.ofNullable(timeoutMs));
-    }
+  /**
+   * A PersistenceAwaitDurableAckRequest with no member set: every member is absent.
+   */
+  public PersistenceAwaitDurableAckRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceAwaitDurableAckRequest value) {

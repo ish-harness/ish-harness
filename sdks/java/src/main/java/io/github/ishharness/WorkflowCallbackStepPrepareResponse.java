@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowCallbackStepPrepareResponse(JsonNode status, Optional<JsonNode> input, Optional<JsonNode> output, Optional<String> snapshotId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowCallbackStepPrepareResponse with every member given, in declared order.
+   */
+  public WorkflowCallbackStepPrepareResponse(JsonNode status, Optional<JsonNode> input, Optional<JsonNode> output, Optional<String> snapshotId) {
+    this.status = status;
+    this.input = input;
+    this.output = output;
+    this.snapshotId = snapshotId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status).input(input.orElse(null)).output(output.orElse(null)).snapshotId(snapshotId.orElse(null));
-  }
-
-  /** Builds a WorkflowCallbackStepPrepareResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode status;
-    private JsonNode input;
-    private JsonNode output;
-    private String snapshotId;
-
-    private Builder() {}
-
-    public Builder status(JsonNode value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder input(JsonNode value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowCallbackStepPrepareResponse build() {
-      return new WorkflowCallbackStepPrepareResponse(status, Optional.ofNullable(input), Optional.ofNullable(output), Optional.ofNullable(snapshotId));
-    }
+  /**
+   * A WorkflowCallbackStepPrepareResponse with only its required members; every optional member is absent.
+   */
+  public WorkflowCallbackStepPrepareResponse(JsonNode status) {
+    this(status, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowCallbackStepPrepareResponse value) {

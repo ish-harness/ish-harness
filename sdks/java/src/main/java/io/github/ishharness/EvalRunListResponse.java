@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalRunListResponse(List<EvalRunListResponseRunsItem> runs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().runs(runs);
-  }
-
-  /** Builds a EvalRunListResponse: every member unset until given. */
-  public static final class Builder {
-    private List<EvalRunListResponseRunsItem> runs;
-
-    private Builder() {}
-
-    public Builder runs(List<EvalRunListResponseRunsItem> value) {
-      this.runs = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunListResponse build() {
-      return new EvalRunListResponse(runs);
-    }
+  /**
+   * A EvalRunListResponse with every member given, in declared order.
+   */
+  public EvalRunListResponse(List<EvalRunListResponseRunsItem> runs) {
+    this.runs = runs;
   }
 
   static JsonNode encode(EvalRunListResponse value) {

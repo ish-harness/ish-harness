@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HttpServerOpenRequest(Optional<List<HttpServerOpenRequestHandlersItem>> handlers, Optional<HttpServerOptions> options) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HttpServerOpenRequest with every member given, in declared order.
+   * @param handlers The handlers the host serves; run is required. A route whose handler is missing is answered 501 not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame).
+   * @param options The server options (the SDK's HttpServerOptions); omitted: every default.
+   */
+  public HttpServerOpenRequest(Optional<List<HttpServerOpenRequestHandlersItem>> handlers, Optional<HttpServerOptions> options) {
+    this.handlers = handlers;
+    this.options = options;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handlers(handlers.orElse(null)).options(options.orElse(null));
-  }
-
-  /** Builds a HttpServerOpenRequest: every member unset until given. */
-  public static final class Builder {
-    private List<HttpServerOpenRequestHandlersItem> handlers;
-    private HttpServerOptions options;
-
-    private Builder() {}
-
-    /** The handlers the host serves; run is required. A route whose handler is missing is answered 501 not_configured (a missing events handler: an empty event stream, 200 with the SSE head and no frame). */
-    public Builder handlers(List<HttpServerOpenRequestHandlersItem> value) {
-      this.handlers = value;
-      return this;
-    }
-
-    /** The server options (the SDK's HttpServerOptions); omitted: every default. */
-    public Builder options(HttpServerOptions value) {
-      this.options = value;
-      return this;
-    }
-
-    /** The value. */
-    public HttpServerOpenRequest build() {
-      return new HttpServerOpenRequest(Optional.ofNullable(handlers), Optional.ofNullable(options));
-    }
+  /**
+   * A HttpServerOpenRequest with no member set: every member is absent.
+   */
+  public HttpServerOpenRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HttpServerOpenRequest value) {

@@ -8,92 +8,29 @@ import java.util.*;
 public record ContextDocumentStatsResponse(String format, Long sourceCharacters, Long inspectCalls, Long searchCalls, Long searchNoHits, Long readCalls, Long fullReadCalls, Long fullReadCharacters, Long returnedCharacters, Long indexedPassages, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("format", "source_characters", "inspect_calls", "search_calls", "search_no_hits", "read_calls", "full_read_calls", "full_read_characters", "returned_characters", "indexed_passages");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextDocumentStatsResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ContextDocumentStatsResponse(String format, Long sourceCharacters, Long inspectCalls, Long searchCalls, Long searchNoHits, Long readCalls, Long fullReadCalls, Long fullReadCharacters, Long returnedCharacters, Long indexedPassages, Map<String, JsonNode> extra) {
+    this.format = format;
+    this.sourceCharacters = sourceCharacters;
+    this.inspectCalls = inspectCalls;
+    this.searchCalls = searchCalls;
+    this.searchNoHits = searchNoHits;
+    this.readCalls = readCalls;
+    this.fullReadCalls = fullReadCalls;
+    this.fullReadCharacters = fullReadCharacters;
+    this.returnedCharacters = returnedCharacters;
+    this.indexedPassages = indexedPassages;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().format(format).sourceCharacters(sourceCharacters).inspectCalls(inspectCalls).searchCalls(searchCalls).searchNoHits(searchNoHits).readCalls(readCalls).fullReadCalls(fullReadCalls).fullReadCharacters(fullReadCharacters).returnedCharacters(returnedCharacters).indexedPassages(indexedPassages).extra(extra);
-  }
-
-  /** Builds a ContextDocumentStatsResponse: every member unset until given. */
-  public static final class Builder {
-    private String format;
-    private Long sourceCharacters;
-    private Long inspectCalls;
-    private Long searchCalls;
-    private Long searchNoHits;
-    private Long readCalls;
-    private Long fullReadCalls;
-    private Long fullReadCharacters;
-    private Long returnedCharacters;
-    private Long indexedPassages;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder format(String value) {
-      this.format = value;
-      return this;
-    }
-
-    public Builder sourceCharacters(Long value) {
-      this.sourceCharacters = value;
-      return this;
-    }
-
-    public Builder inspectCalls(Long value) {
-      this.inspectCalls = value;
-      return this;
-    }
-
-    public Builder searchCalls(Long value) {
-      this.searchCalls = value;
-      return this;
-    }
-
-    public Builder searchNoHits(Long value) {
-      this.searchNoHits = value;
-      return this;
-    }
-
-    public Builder readCalls(Long value) {
-      this.readCalls = value;
-      return this;
-    }
-
-    public Builder fullReadCalls(Long value) {
-      this.fullReadCalls = value;
-      return this;
-    }
-
-    public Builder fullReadCharacters(Long value) {
-      this.fullReadCharacters = value;
-      return this;
-    }
-
-    public Builder returnedCharacters(Long value) {
-      this.returnedCharacters = value;
-      return this;
-    }
-
-    public Builder indexedPassages(Long value) {
-      this.indexedPassages = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextDocumentStatsResponse build() {
-      return new ContextDocumentStatsResponse(format, sourceCharacters, inspectCalls, searchCalls, searchNoHits, readCalls, fullReadCalls, fullReadCharacters, returnedCharacters, indexedPassages, extra);
-    }
+  /**
+   * A ContextDocumentStatsResponse with only its required members; every optional member is absent.
+   */
+  public ContextDocumentStatsResponse(String format, Long sourceCharacters, Long inspectCalls, Long searchCalls, Long searchNoHits, Long readCalls, Long fullReadCalls, Long fullReadCharacters, Long returnedCharacters, Long indexedPassages) {
+    this(format, sourceCharacters, inspectCalls, searchCalls, searchNoHits, readCalls, fullReadCalls, fullReadCharacters, returnedCharacters, indexedPassages, Map.of());
   }
 
   static JsonNode encode(ContextDocumentStatsResponse value) {

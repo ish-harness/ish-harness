@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemorySearchResponse(List<MemoryEntry> results, String promptBlock) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().results(results).promptBlock(promptBlock);
-  }
-
-  /** Builds a MemorySearchResponse: every member unset until given. */
-  public static final class Builder {
-    private List<MemoryEntry> results;
-    private String promptBlock;
-
-    private Builder() {}
-
-    public Builder results(List<MemoryEntry> value) {
-      this.results = value;
-      return this;
-    }
-
-    public Builder promptBlock(String value) {
-      this.promptBlock = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemorySearchResponse build() {
-      return new MemorySearchResponse(results, promptBlock);
-    }
+  /**
+   * A MemorySearchResponse with every member given, in declared order.
+   */
+  public MemorySearchResponse(List<MemoryEntry> results, String promptBlock) {
+    this.results = results;
+    this.promptBlock = promptBlock;
   }
 
   static JsonNode encode(MemorySearchResponse value) {

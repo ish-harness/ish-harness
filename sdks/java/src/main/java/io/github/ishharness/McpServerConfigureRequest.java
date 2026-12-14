@@ -6,59 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerConfigureRequest(Optional<String> handle, Optional<String> serverName, Optional<String> serverVersion, Optional<String> instructions, Optional<Long> catalogPageSize) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerConfigureRequest with every member given, in declared order.
+   * @param handle mcp_server handle of mcp.server.create.
+   * @param serverName Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+   * @param serverVersion Server version in the initialize result; omitted, null or empty selects the ISH core version.
+   * @param catalogPageSize Items per catalog list page; null keeps the Rust default (100).
+   */
+  public McpServerConfigureRequest(Optional<String> handle, Optional<String> serverName, Optional<String> serverVersion, Optional<String> instructions, Optional<Long> catalogPageSize) {
+    this.handle = handle;
+    this.serverName = serverName;
+    this.serverVersion = serverVersion;
+    this.instructions = instructions;
+    this.catalogPageSize = catalogPageSize;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).serverName(serverName.orElse(null)).serverVersion(serverVersion.orElse(null)).instructions(instructions.orElse(null)).catalogPageSize(catalogPageSize.orElse(null));
-  }
-
-  /** Builds a McpServerConfigureRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String serverName;
-    private String serverVersion;
-    private String instructions;
-    private Long catalogPageSize;
-
-    private Builder() {}
-
-    /** mcp_server handle of mcp.server.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'. */
-    public Builder serverName(String value) {
-      this.serverName = value;
-      return this;
-    }
-
-    /** Server version in the initialize result; omitted, null or empty selects the ISH core version. */
-    public Builder serverVersion(String value) {
-      this.serverVersion = value;
-      return this;
-    }
-
-    public Builder instructions(String value) {
-      this.instructions = value;
-      return this;
-    }
-
-    /** Items per catalog list page; null keeps the Rust default (100). */
-    public Builder catalogPageSize(Long value) {
-      this.catalogPageSize = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerConfigureRequest build() {
-      return new McpServerConfigureRequest(Optional.ofNullable(handle), Optional.ofNullable(serverName), Optional.ofNullable(serverVersion), Optional.ofNullable(instructions), Optional.ofNullable(catalogPageSize));
-    }
+  /**
+   * A McpServerConfigureRequest with no member set: every member is absent.
+   */
+  public McpServerConfigureRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpServerConfigureRequest value) {

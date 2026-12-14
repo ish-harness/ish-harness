@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentTaskSchemaRequest(Optional<Boolean> standalone, Optional<Map<String, String>> subagents, Optional<Boolean> includeDescription, Optional<String> unknownName, Optional<List<SubagentTaskSchemaRequestHostSubagentsItem>> hostSubagents) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskSchemaRequest with every member given, in declared order.
+   * @param standalone Build a named task tool from exactly one host subagent descriptor.
+   */
+  public SubagentTaskSchemaRequest(Optional<Boolean> standalone, Optional<Map<String, String>> subagents, Optional<Boolean> includeDescription, Optional<String> unknownName, Optional<List<SubagentTaskSchemaRequestHostSubagentsItem>> hostSubagents) {
+    this.standalone = standalone;
+    this.subagents = subagents;
+    this.includeDescription = includeDescription;
+    this.unknownName = unknownName;
+    this.hostSubagents = hostSubagents;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().standalone(standalone.orElse(null)).subagents(subagents.orElse(null)).includeDescription(includeDescription.orElse(null)).unknownName(unknownName.orElse(null)).hostSubagents(hostSubagents.orElse(null));
-  }
-
-  /** Builds a SubagentTaskSchemaRequest: every member unset until given. */
-  public static final class Builder {
-    private Boolean standalone;
-    private Map<String, String> subagents;
-    private Boolean includeDescription;
-    private String unknownName;
-    private List<SubagentTaskSchemaRequestHostSubagentsItem> hostSubagents;
-
-    private Builder() {}
-
-    /** Build a named task tool from exactly one host subagent descriptor. */
-    public Builder standalone(Boolean value) {
-      this.standalone = value;
-      return this;
-    }
-
-    public Builder subagents(Map<String, String> value) {
-      this.subagents = value;
-      return this;
-    }
-
-    public Builder includeDescription(Boolean value) {
-      this.includeDescription = value;
-      return this;
-    }
-
-    public Builder unknownName(String value) {
-      this.unknownName = value;
-      return this;
-    }
-
-    public Builder hostSubagents(List<SubagentTaskSchemaRequestHostSubagentsItem> value) {
-      this.hostSubagents = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskSchemaRequest build() {
-      return new SubagentTaskSchemaRequest(Optional.ofNullable(standalone), Optional.ofNullable(subagents), Optional.ofNullable(includeDescription), Optional.ofNullable(unknownName), Optional.ofNullable(hostSubagents));
-    }
+  /**
+   * A SubagentTaskSchemaRequest with no member set: every member is absent.
+   */
+  public SubagentTaskSchemaRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SubagentTaskSchemaRequest value) {

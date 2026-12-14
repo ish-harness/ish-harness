@@ -7,62 +7,29 @@ import java.util.*;
 
 /** The details members of a Ambiguity error: each is present when Rust sent it and it has its type. */
 public record AmbiguityDetails(Optional<String> kind, Optional<String> resolution, Optional<String> reference, Optional<List<JsonNode>> sources, Optional<String> errorClass, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AmbiguityDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param resolution The `resolution` detail.
+   * @param reference The `reference` detail.
+   * @param sources The `sources` detail.
+   * @param errorClass The `error_class` detail.
+   * @param message The `message` detail.
+   */
+  public AmbiguityDetails(Optional<String> kind, Optional<String> resolution, Optional<String> reference, Optional<List<JsonNode>> sources, Optional<String> errorClass, Optional<String> message) {
+    this.kind = kind;
+    this.resolution = resolution;
+    this.reference = reference;
+    this.sources = sources;
+    this.errorClass = errorClass;
+    this.message = message;
   }
 
-  /** Builds AmbiguityDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String resolution;
-    private String reference;
-    private List<JsonNode> sources;
-    private String errorClass;
-    private String message;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `resolution` detail. */
-    public Builder resolution(String value) {
-      this.resolution = value;
-      return this;
-    }
-
-    /** The `reference` detail. */
-    public Builder reference(String value) {
-      this.reference = value;
-      return this;
-    }
-
-    /** The `sources` detail. */
-    public Builder sources(List<JsonNode> value) {
-      this.sources = value;
-      return this;
-    }
-
-    /** The `error_class` detail. */
-    public Builder errorClass(String value) {
-      this.errorClass = value;
-      return this;
-    }
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public AmbiguityDetails build() {
-      return new AmbiguityDetails(Optional.ofNullable(kind), Optional.ofNullable(resolution), Optional.ofNullable(reference), Optional.ofNullable(sources), Optional.ofNullable(errorClass), Optional.ofNullable(message));
-    }
+  /**
+   * A AmbiguityDetails with no member set: every member is absent.
+   */
+  public AmbiguityDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AmbiguityDetails value) {

@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record TraceContextParseRequest(Optional<String> traceparent, Optional<String> tracestate) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A TraceContextParseRequest with every member given, in declared order.
+   */
+  public TraceContextParseRequest(Optional<String> traceparent, Optional<String> tracestate) {
+    this.traceparent = traceparent;
+    this.tracestate = tracestate;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceparent(traceparent.orElse(null)).tracestate(tracestate.orElse(null));
-  }
-
-  /** Builds a TraceContextParseRequest: every member unset until given. */
-  public static final class Builder {
-    private String traceparent;
-    private String tracestate;
-
-    private Builder() {}
-
-    public Builder traceparent(String value) {
-      this.traceparent = value;
-      return this;
-    }
-
-    public Builder tracestate(String value) {
-      this.tracestate = value;
-      return this;
-    }
-
-    /** The value. */
-    public TraceContextParseRequest build() {
-      return new TraceContextParseRequest(Optional.ofNullable(traceparent), Optional.ofNullable(tracestate));
-    }
+  /**
+   * A TraceContextParseRequest with no member set: every member is absent.
+   */
+  public TraceContextParseRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(TraceContextParseRequest value) {

@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aMessageSendRequest(Optional<String> handle, Optional<Map<String, JsonNode>> message, Optional<List<String>> registeredHandlers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aMessageSendRequest with every member given, in declared order.
+   * @param handle A2A message log handle.
+   * @param message Message from a2a.message.create. Its recipient names the host handler.
+   * @param registeredHandlers Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.
+   */
+  public A2aMessageSendRequest(Optional<String> handle, Optional<Map<String, JsonNode>> message, Optional<List<String>> registeredHandlers) {
+    this.handle = handle;
+    this.message = message;
+    this.registeredHandlers = registeredHandlers;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).message(message.orElse(null)).registeredHandlers(registeredHandlers.orElse(null));
-  }
-
-  /** Builds a A2aMessageSendRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Map<String, JsonNode> message;
-    private List<String> registeredHandlers;
-
-    private Builder() {}
-
-    /** A2A message log handle. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Message from a2a.message.create. Its recipient names the host handler. */
-    public Builder message(Map<String, JsonNode> value) {
-      this.message = value;
-      return this;
-    }
-
-    /** Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aMessageSendRequest build() {
-      return new A2aMessageSendRequest(Optional.ofNullable(handle), Optional.ofNullable(message), Optional.ofNullable(registeredHandlers));
-    }
+  /**
+   * A A2aMessageSendRequest with no member set: every member is absent.
+   */
+  public A2aMessageSendRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(A2aMessageSendRequest value) {

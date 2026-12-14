@@ -8,51 +8,23 @@ import java.util.*;
 public record ModelProviderNormalizeResponse(String model, String baseUrl, Optional<String> apiKey, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("model", "base_url", "api_key");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelProviderNormalizeResponse with every member given, in declared order.
+   * @param apiKey The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ModelProviderNormalizeResponse(String model, String baseUrl, Optional<String> apiKey, Map<String, JsonNode> extra) {
+    this.model = model;
+    this.baseUrl = baseUrl;
+    this.apiKey = apiKey;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().model(model).baseUrl(baseUrl).apiKey(apiKey.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ModelProviderNormalizeResponse: every member unset until given. */
-  public static final class Builder {
-    private String model;
-    private String baseUrl;
-    private String apiKey;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder baseUrl(String value) {
-      this.baseUrl = value;
-      return this;
-    }
-
-    /** The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here. */
-    public Builder apiKey(String value) {
-      this.apiKey = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelProviderNormalizeResponse build() {
-      return new ModelProviderNormalizeResponse(model, baseUrl, Optional.ofNullable(apiKey), extra);
-    }
+  /**
+   * A ModelProviderNormalizeResponse with only its required members; every optional member is absent.
+   */
+  public ModelProviderNormalizeResponse(String model, String baseUrl) {
+    this(model, baseUrl, Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ModelProviderNormalizeResponse value) {

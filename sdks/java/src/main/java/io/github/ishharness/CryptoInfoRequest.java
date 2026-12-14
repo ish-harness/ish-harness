@@ -8,39 +8,21 @@ import java.util.*;
 public record CryptoInfoRequest(Optional<Long> payloadBytes, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("payload_bytes");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CryptoInfoRequest with every member given, in declared order.
+   * @param payloadBytes Echoed in the response
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public CryptoInfoRequest(Optional<Long> payloadBytes, Map<String, JsonNode> extra) {
+    this.payloadBytes = payloadBytes;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().payloadBytes(payloadBytes.orElse(null)).extra(extra);
-  }
-
-  /** Builds a CryptoInfoRequest: every member unset until given. */
-  public static final class Builder {
-    private Long payloadBytes;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** Echoed in the response */
-    public Builder payloadBytes(Long value) {
-      this.payloadBytes = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public CryptoInfoRequest build() {
-      return new CryptoInfoRequest(Optional.ofNullable(payloadBytes), extra);
-    }
+  /**
+   * A CryptoInfoRequest with no member set: every member is absent.
+   */
+  public CryptoInfoRequest() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(CryptoInfoRequest value) {

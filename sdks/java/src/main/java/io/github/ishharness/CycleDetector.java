@@ -54,8 +54,8 @@ public final class CycleDetector implements AutoCloseable {
   }
 
   public CycleDetectorRecordResponse record(CycleDetectorRecordRequest request) {
-    CycleDetectorRecordRequest prepared = Optional.ofNullable(request).orElseGet(() -> CycleDetectorRecordRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    CycleDetectorRecordRequest given = Optional.ofNullable(request).orElseGet(() -> new CycleDetectorRecordRequest());
+    CycleDetectorRecordRequest prepared = new CycleDetectorRecordRequest(Optional.ofNullable(handle.id()), given.toolName(), given.payloadHash());
     CycleDetectorRecordResponse response = client.call("cycle_detector.record", Json.enc(prepared, CycleDetectorRecordRequest::encode), CycleDetectorRecordResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class CycleDetector implements AutoCloseable {
   }
 
   public CycleDetectorRecordEventResponse recordEvent(CycleDetectorRecordEventRequest request) {
-    CycleDetectorRecordEventRequest prepared = Optional.ofNullable(request).orElseGet(() -> CycleDetectorRecordEventRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    CycleDetectorRecordEventRequest given = Optional.ofNullable(request).orElseGet(() -> new CycleDetectorRecordEventRequest());
+    CycleDetectorRecordEventRequest prepared = new CycleDetectorRecordEventRequest(Optional.ofNullable(handle.id()), given.toolName(), given.payloadJson());
     CycleDetectorRecordEventResponse response = client.call("cycle_detector.record_event", Json.enc(prepared, CycleDetectorRecordEventRequest::encode), CycleDetectorRecordEventResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class CycleDetector implements AutoCloseable {
   }
 
   public CycleDetectorBeforeToolResponse beforeTool(CycleDetectorBeforeToolRequest request) {
-    CycleDetectorBeforeToolRequest prepared = Optional.ofNullable(request).orElseGet(() -> CycleDetectorBeforeToolRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    CycleDetectorBeforeToolRequest given = Optional.ofNullable(request).orElseGet(() -> new CycleDetectorBeforeToolRequest());
+    CycleDetectorBeforeToolRequest prepared = new CycleDetectorBeforeToolRequest(given.action(), Optional.ofNullable(handle.id()), given.payload(), given.toolName(), given.extra());
     CycleDetectorBeforeToolResponse response = client.call("cycle_detector.before_tool", Json.enc(prepared, CycleDetectorBeforeToolRequest::encode), CycleDetectorBeforeToolResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class CycleDetector implements AutoCloseable {
   }
 
   public CycleDetectorHistoryResponse history(CycleDetectorHistoryRequest request) {
-    CycleDetectorHistoryRequest prepared = Optional.ofNullable(request).orElseGet(() -> CycleDetectorHistoryRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    CycleDetectorHistoryRequest given = Optional.ofNullable(request).orElseGet(() -> new CycleDetectorHistoryRequest());
+    CycleDetectorHistoryRequest prepared = new CycleDetectorHistoryRequest(Optional.ofNullable(handle.id()));
     CycleDetectorHistoryResponse response = client.call("cycle_detector.history", Json.enc(prepared, CycleDetectorHistoryRequest::encode), CycleDetectorHistoryResponse::decode);
     return response;
   }

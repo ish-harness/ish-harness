@@ -6,66 +6,30 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxCreateResponse(Double defaultTimeout, Optional<Long> maxCpuSeconds, Optional<Long> maxMemoryBytes, String handle, Optional<String> kernelIsolationBackend, String rootDir) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxCreateResponse with every member given, in declared order.
+   * @param defaultTimeout Effective command timeout in seconds.
+   * @param maxCpuSeconds Effective CPU-seconds limit; null means none.
+   * @param maxMemoryBytes Effective memory limit; null means none.
+   * @param kernelIsolationBackend Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable
+   * @param rootDir Canonical sandbox root directory.
+   */
+  public SandboxCreateResponse(Double defaultTimeout, Optional<Long> maxCpuSeconds, Optional<Long> maxMemoryBytes, String handle, Optional<String> kernelIsolationBackend, String rootDir) {
+    this.defaultTimeout = defaultTimeout;
+    this.maxCpuSeconds = maxCpuSeconds;
+    this.maxMemoryBytes = maxMemoryBytes;
+    this.handle = handle;
+    this.kernelIsolationBackend = kernelIsolationBackend;
+    this.rootDir = rootDir;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().defaultTimeout(defaultTimeout).maxCpuSeconds(maxCpuSeconds.orElse(null)).maxMemoryBytes(maxMemoryBytes.orElse(null)).handle(handle).kernelIsolationBackend(kernelIsolationBackend.orElse(null)).rootDir(rootDir);
-  }
-
-  /** Builds a SandboxCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private Double defaultTimeout;
-    private Long maxCpuSeconds;
-    private Long maxMemoryBytes;
-    private String handle;
-    private String kernelIsolationBackend;
-    private String rootDir;
-
-    private Builder() {}
-
-    /** Effective command timeout in seconds. */
-    public Builder defaultTimeout(Double value) {
-      this.defaultTimeout = value;
-      return this;
-    }
-
-    /** Effective CPU-seconds limit; null means none. */
-    public Builder maxCpuSeconds(Long value) {
-      this.maxCpuSeconds = value;
-      return this;
-    }
-
-    /** Effective memory limit; null means none. */
-    public Builder maxMemoryBytes(Long value) {
-      this.maxMemoryBytes = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable */
-    public Builder kernelIsolationBackend(String value) {
-      this.kernelIsolationBackend = value;
-      return this;
-    }
-
-    /** Canonical sandbox root directory. */
-    public Builder rootDir(String value) {
-      this.rootDir = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxCreateResponse build() {
-      return new SandboxCreateResponse(defaultTimeout, Optional.ofNullable(maxCpuSeconds), Optional.ofNullable(maxMemoryBytes), handle, Optional.ofNullable(kernelIsolationBackend), rootDir);
-    }
+  /**
+   * A SandboxCreateResponse with only its required members; every optional member is absent.
+   * @param defaultTimeout Effective command timeout in seconds.
+   * @param rootDir Canonical sandbox root directory.
+   */
+  public SandboxCreateResponse(Double defaultTimeout, String handle, String rootDir) {
+    this(defaultTimeout, Optional.empty(), Optional.empty(), handle, Optional.empty(), rootDir);
   }
 
   static JsonNode encode(SandboxCreateResponse value) {

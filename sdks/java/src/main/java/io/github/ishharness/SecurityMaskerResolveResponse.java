@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityMaskerResolveResponse(String secret) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().secret(secret);
-  }
-
-  /** Builds a SecurityMaskerResolveResponse: every member unset until given. */
-  public static final class Builder {
-    private String secret;
-
-    private Builder() {}
-
-    public Builder secret(String value) {
-      this.secret = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerResolveResponse build() {
-      return new SecurityMaskerResolveResponse(secret);
-    }
+  /**
+   * A SecurityMaskerResolveResponse with every member given, in declared order.
+   */
+  public SecurityMaskerResolveResponse(String secret) {
+    this.secret = secret;
   }
 
   static JsonNode encode(SecurityMaskerResolveResponse value) {

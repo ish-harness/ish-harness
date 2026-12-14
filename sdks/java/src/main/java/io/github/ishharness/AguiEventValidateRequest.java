@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AguiEventValidateRequest(Optional<AguiEventValidateRequestEventType> eventType, Optional<JsonNode> data, Optional<Double> timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AguiEventValidateRequest with every member given, in declared order.
+   * @param timestamp defaults to now
+   */
+  public AguiEventValidateRequest(Optional<AguiEventValidateRequestEventType> eventType, Optional<JsonNode> data, Optional<Double> timestamp) {
+    this.eventType = eventType;
+    this.data = data;
+    this.timestamp = timestamp;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().eventType(eventType.orElse(null)).data(data.orElse(null)).timestamp(timestamp.orElse(null));
-  }
-
-  /** Builds a AguiEventValidateRequest: every member unset until given. */
-  public static final class Builder {
-    private AguiEventValidateRequestEventType eventType;
-    private JsonNode data;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder eventType(AguiEventValidateRequestEventType value) {
-      this.eventType = value;
-      return this;
-    }
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    /** defaults to now */
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public AguiEventValidateRequest build() {
-      return new AguiEventValidateRequest(Optional.ofNullable(eventType), Optional.ofNullable(data), Optional.ofNullable(timestamp));
-    }
+  /**
+   * A AguiEventValidateRequest with no member set: every member is absent.
+   */
+  public AguiEventValidateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AguiEventValidateRequest value) {

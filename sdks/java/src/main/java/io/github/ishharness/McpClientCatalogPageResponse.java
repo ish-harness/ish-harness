@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientCatalogPageResponse(List<JsonNode> items, Optional<String> nextCursor) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientCatalogPageResponse with every member given, in declared order.
+   */
+  public McpClientCatalogPageResponse(List<JsonNode> items, Optional<String> nextCursor) {
+    this.items = items;
+    this.nextCursor = nextCursor;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().items(items).nextCursor(nextCursor.orElse(null));
-  }
-
-  /** Builds a McpClientCatalogPageResponse: every member unset until given. */
-  public static final class Builder {
-    private List<JsonNode> items;
-    private String nextCursor;
-
-    private Builder() {}
-
-    public Builder items(List<JsonNode> value) {
-      this.items = value;
-      return this;
-    }
-
-    public Builder nextCursor(String value) {
-      this.nextCursor = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientCatalogPageResponse build() {
-      return new McpClientCatalogPageResponse(items, Optional.ofNullable(nextCursor));
-    }
+  /**
+   * A McpClientCatalogPageResponse with only its required members; every optional member is absent.
+   */
+  public McpClientCatalogPageResponse(List<JsonNode> items) {
+    this(items, Optional.empty());
   }
 
   static JsonNode encode(McpClientCatalogPageResponse value) {

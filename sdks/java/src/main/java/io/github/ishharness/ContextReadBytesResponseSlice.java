@@ -7,67 +7,17 @@ import java.util.*;
 
 /** null when key is missing or offset is out of range */
 public record ContextReadBytesResponseSlice(String key, Long totalBytes, Long offset, Long limit, String content, Boolean hasMore, Long revision) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().key(key).totalBytes(totalBytes).offset(offset).limit(limit).content(content).hasMore(hasMore).revision(revision);
-  }
-
-  /** Builds a ContextReadBytesResponseSlice: every member unset until given. */
-  public static final class Builder {
-    private String key;
-    private Long totalBytes;
-    private Long offset;
-    private Long limit;
-    private String content;
-    private Boolean hasMore;
-    private Long revision;
-
-    private Builder() {}
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder totalBytes(Long value) {
-      this.totalBytes = value;
-      return this;
-    }
-
-    public Builder offset(Long value) {
-      this.offset = value;
-      return this;
-    }
-
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder hasMore(Boolean value) {
-      this.hasMore = value;
-      return this;
-    }
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextReadBytesResponseSlice build() {
-      return new ContextReadBytesResponseSlice(key, totalBytes, offset, limit, content, hasMore, revision);
-    }
+  /**
+   * A ContextReadBytesResponseSlice with every member given, in declared order.
+   */
+  public ContextReadBytesResponseSlice(String key, Long totalBytes, Long offset, Long limit, String content, Boolean hasMore, Long revision) {
+    this.key = key;
+    this.totalBytes = totalBytes;
+    this.offset = offset;
+    this.limit = limit;
+    this.content = content;
+    this.hasMore = hasMore;
+    this.revision = revision;
   }
 
   static JsonNode encode(ContextReadBytesResponseSlice value) {

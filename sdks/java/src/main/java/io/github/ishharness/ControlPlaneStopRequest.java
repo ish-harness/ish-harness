@@ -7,39 +7,21 @@ import java.util.*;
 
 /** Stop accepting connections, drain open connections for up to timeout_ms and release the handle. Stopping an unknown or already stopped handle returns stopped=false. */
 public record ControlPlaneStopRequest(Optional<String> handle, Optional<Long> timeoutMs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ControlPlaneStopRequest with every member given, in declared order.
+   * @param handle Handle returned by control_plane.start.
+   * @param timeoutMs How long open connections may finish before they are dropped.
+   */
+  public ControlPlaneStopRequest(Optional<String> handle, Optional<Long> timeoutMs) {
+    this.handle = handle;
+    this.timeoutMs = timeoutMs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).timeoutMs(timeoutMs.orElse(null));
-  }
-
-  /** Builds a ControlPlaneStopRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long timeoutMs;
-
-    private Builder() {}
-
-    /** Handle returned by control_plane.start. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** How long open connections may finish before they are dropped. */
-    public Builder timeoutMs(Long value) {
-      this.timeoutMs = value;
-      return this;
-    }
-
-    /** The value. */
-    public ControlPlaneStopRequest build() {
-      return new ControlPlaneStopRequest(Optional.ofNullable(handle), Optional.ofNullable(timeoutMs));
-    }
+  /**
+   * A ControlPlaneStopRequest with no member set: every member is absent.
+   */
+  public ControlPlaneStopRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ControlPlaneStopRequest value) {

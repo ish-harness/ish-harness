@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsClearFailuresResponse(Boolean cleared) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cleared(cleared);
-  }
-
-  /** Builds a EventsClearFailuresResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean cleared;
-
-    private Builder() {}
-
-    public Builder cleared(Boolean value) {
-      this.cleared = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsClearFailuresResponse build() {
-      return new EventsClearFailuresResponse(cleared);
-    }
+  /**
+   * A EventsClearFailuresResponse with every member given, in declared order.
+   */
+  public EventsClearFailuresResponse(Boolean cleared) {
+    this.cleared = cleared;
   }
 
   static JsonNode encode(EventsClearFailuresResponse value) {

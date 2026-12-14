@@ -6,53 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentHostRunnerPrepareResponse(Map<String, JsonNode> request, Boolean hostModel, List<JsonNode> toolNames, List<String> warnings) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().request(request).hostModel(hostModel).toolNames(toolNames).warnings(warnings);
-  }
-
-  /** Builds a AgentHostRunnerPrepareResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> request;
-    private Boolean hostModel;
-    private List<JsonNode> toolNames;
-    private List<String> warnings;
-
-    private Builder() {}
-
-    /** The agent.run request (null fields dropped except system_prompt) */
-    public Builder request(Map<String, JsonNode> value) {
-      this.request = value;
-      return this;
-    }
-
-    /** The host must serve the model (__ish_model) */
-    public Builder hostModel(Boolean value) {
-      this.hostModel = value;
-      return this;
-    }
-
-    /** Descriptor name of each host tool, in input order */
-    public Builder toolNames(List<JsonNode> value) {
-      this.toolNames = value;
-      return this;
-    }
-
-    /** Always present (empty when none): the host passes them in its run request as host_warnings and Rust returns them as warnings on the run result. */
-    public Builder warnings(List<String> value) {
-      this.warnings = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentHostRunnerPrepareResponse build() {
-      return new AgentHostRunnerPrepareResponse(request, hostModel, toolNames, warnings);
-    }
+  /**
+   * A AgentHostRunnerPrepareResponse with every member given, in declared order.
+   * @param request The agent.run request (null fields dropped except system_prompt)
+   * @param hostModel The host must serve the model (__ish_model)
+   * @param toolNames Descriptor name of each host tool, in input order
+   * @param warnings Always present (empty when none): the host passes them in its run request as host_warnings and Rust returns them as warnings on the run result.
+   */
+  public AgentHostRunnerPrepareResponse(Map<String, JsonNode> request, Boolean hostModel, List<JsonNode> toolNames, List<String> warnings) {
+    this.request = request;
+    this.hostModel = hostModel;
+    this.toolNames = toolNames;
+    this.warnings = warnings;
   }
 
   static JsonNode encode(AgentHostRunnerPrepareResponse value) {

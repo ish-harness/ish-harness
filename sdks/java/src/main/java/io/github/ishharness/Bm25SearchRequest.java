@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record Bm25SearchRequest(Optional<String> handle, Optional<String> query, Optional<Long> topK) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A Bm25SearchRequest with every member given, in declared order.
+   */
+  public Bm25SearchRequest(Optional<String> handle, Optional<String> query, Optional<Long> topK) {
+    this.handle = handle;
+    this.query = query;
+    this.topK = topK;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).query(query.orElse(null)).topK(topK.orElse(null));
-  }
-
-  /** Builds a Bm25SearchRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String query;
-    private Long topK;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder query(String value) {
-      this.query = value;
-      return this;
-    }
-
-    public Builder topK(Long value) {
-      this.topK = value;
-      return this;
-    }
-
-    /** The value. */
-    public Bm25SearchRequest build() {
-      return new Bm25SearchRequest(Optional.ofNullable(handle), Optional.ofNullable(query), Optional.ofNullable(topK));
-    }
+  /**
+   * A Bm25SearchRequest with no member set: every member is absent.
+   */
+  public Bm25SearchRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(Bm25SearchRequest value) {

@@ -8,62 +8,24 @@ import java.util.*;
 public record ChatMessage(Optional<String> role, Optional<String> content, Optional<String> name, Optional<String> toolCallId, Optional<List<ToolCall>> toolCalls, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("role", "content", "name", "tool_call_id", "tool_calls");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ChatMessage with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ChatMessage(Optional<String> role, Optional<String> content, Optional<String> name, Optional<String> toolCallId, Optional<List<ToolCall>> toolCalls, Map<String, JsonNode> extra) {
+    this.role = role;
+    this.content = content;
+    this.name = name;
+    this.toolCallId = toolCallId;
+    this.toolCalls = toolCalls;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().role(role.orElse(null)).content(content.orElse(null)).name(name.orElse(null)).toolCallId(toolCallId.orElse(null)).toolCalls(toolCalls.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ChatMessage: every member unset until given. */
-  public static final class Builder {
-    private String role;
-    private String content;
-    private String name;
-    private String toolCallId;
-    private List<ToolCall> toolCalls;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder role(String value) {
-      this.role = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder toolCallId(String value) {
-      this.toolCallId = value;
-      return this;
-    }
-
-    public Builder toolCalls(List<ToolCall> value) {
-      this.toolCalls = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ChatMessage build() {
-      return new ChatMessage(Optional.ofNullable(role), Optional.ofNullable(content), Optional.ofNullable(name), Optional.ofNullable(toolCallId), Optional.ofNullable(toolCalls), extra);
-    }
+  /**
+   * A ChatMessage with no member set: every member is absent.
+   */
+  public ChatMessage() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ChatMessage value) {

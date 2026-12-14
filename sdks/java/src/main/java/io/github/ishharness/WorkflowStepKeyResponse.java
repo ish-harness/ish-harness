@@ -8,38 +8,20 @@ import java.util.*;
 public record WorkflowStepKeyResponse(String stepKey, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("step_key");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowStepKeyResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public WorkflowStepKeyResponse(String stepKey, Map<String, JsonNode> extra) {
+    this.stepKey = stepKey;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stepKey(stepKey).extra(extra);
-  }
-
-  /** Builds a WorkflowStepKeyResponse: every member unset until given. */
-  public static final class Builder {
-    private String stepKey;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowStepKeyResponse build() {
-      return new WorkflowStepKeyResponse(stepKey, extra);
-    }
+  /**
+   * A WorkflowStepKeyResponse with only its required members; every optional member is absent.
+   */
+  public WorkflowStepKeyResponse(String stepKey) {
+    this(stepKey, Map.of());
   }
 
   static JsonNode encode(WorkflowStepKeyResponse value) {

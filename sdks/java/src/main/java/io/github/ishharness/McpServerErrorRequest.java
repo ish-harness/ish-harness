@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerErrorRequest(Optional<JsonNode> id, Optional<Long> code, Optional<String> message, Optional<McpServerErrorRequestFailureKind> failureKind) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerErrorRequest with every member given, in declared order.
+   */
+  public McpServerErrorRequest(Optional<JsonNode> id, Optional<Long> code, Optional<String> message, Optional<McpServerErrorRequestFailureKind> failureKind) {
+    this.id = id;
+    this.code = code;
+    this.message = message;
+    this.failureKind = failureKind;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).code(code.orElse(null)).message(message.orElse(null)).failureKind(failureKind.orElse(null));
-  }
-
-  /** Builds a McpServerErrorRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode id;
-    private Long code;
-    private String message;
-    private McpServerErrorRequestFailureKind failureKind;
-
-    private Builder() {}
-
-    public Builder id(JsonNode value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder code(Long value) {
-      this.code = value;
-      return this;
-    }
-
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    public Builder failureKind(McpServerErrorRequestFailureKind value) {
-      this.failureKind = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerErrorRequest build() {
-      return new McpServerErrorRequest(Optional.ofNullable(id), Optional.ofNullable(code), Optional.ofNullable(message), Optional.ofNullable(failureKind));
-    }
+  /**
+   * A McpServerErrorRequest with no member set: every member is absent.
+   */
+  public McpServerErrorRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpServerErrorRequest value) {

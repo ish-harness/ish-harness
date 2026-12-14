@@ -7,32 +7,19 @@ import java.util.*;
 
 /** Close any handle: Rust performs the teardown of its kind (an agent stream is stopped, an async fleet cancels its jobs and waits for its handlers, an MCP client closes its transport, a control plane server stops with its default timeout, an HTTP server stops, a persistence store flushes, an event bus drops its subscriptions, an OTel exporter cancels its exports, permissions, mailboxes and every other store are dropped) so no SDK chooses a close operation per kind. Idempotent: an unknown or already closed handle is closed false. */
 public record HandleCloseRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HandleCloseRequest with every member given, in declared order.
+   * @param handle Any registry handle.
+   */
+  public HandleCloseRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a HandleCloseRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** Any registry handle. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public HandleCloseRequest build() {
-      return new HandleCloseRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A HandleCloseRequest with no member set: every member is absent.
+   */
+  public HandleCloseRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(HandleCloseRequest value) {

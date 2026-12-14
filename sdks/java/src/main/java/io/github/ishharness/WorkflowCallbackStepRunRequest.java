@@ -6,90 +6,32 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowCallbackStepRunRequest(Optional<String> handle, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<Long> position, Optional<JsonNode> input, Optional<Boolean> requiresApproval, Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowCallbackStepRunRequest with every member given, in declared order.
+   * @param handle Persistence handle, or a workflow-adapter store handle.
+   * @param stepKey Idempotency key; workflow.step_key derives a canonical one.
+   * @param position Workflow position the host used to derive step_key (workflow.step_key). Rust takes the idempotency key from step_key and ignores this member; it is accepted so a host can carry the position it used.
+   * @param input JSON input passed to the callback and compared on replay.
+   * @param retries Rust caps retries at 20.
+   */
+  public WorkflowCallbackStepRunRequest(Optional<String> handle, Optional<String> workflowId, Optional<String> stepName, Optional<String> stepKey, Optional<Long> position, Optional<JsonNode> input, Optional<Boolean> requiresApproval, Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor) {
+    this.handle = handle;
+    this.workflowId = workflowId;
+    this.stepName = stepName;
+    this.stepKey = stepKey;
+    this.position = position;
+    this.input = input;
+    this.requiresApproval = requiresApproval;
+    this.retries = retries;
+    this.backoffSeconds = backoffSeconds;
+    this.backoffFactor = backoffFactor;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).workflowId(workflowId.orElse(null)).stepName(stepName.orElse(null)).stepKey(stepKey.orElse(null)).position(position.orElse(null)).input(input.orElse(null)).requiresApproval(requiresApproval.orElse(null)).retries(retries.orElse(null)).backoffSeconds(backoffSeconds.orElse(null)).backoffFactor(backoffFactor.orElse(null));
-  }
-
-  /** Builds a WorkflowCallbackStepRunRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String workflowId;
-    private String stepName;
-    private String stepKey;
-    private Long position;
-    private JsonNode input;
-    private Boolean requiresApproval;
-    private Long retries;
-    private Double backoffSeconds;
-    private Double backoffFactor;
-
-    private Builder() {}
-
-    /** Persistence handle, or a workflow-adapter store handle. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    /** Idempotency key; workflow.step_key derives a canonical one. */
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    /** Workflow position the host used to derive step_key (workflow.step_key). Rust takes the idempotency key from step_key and ignores this member; it is accepted so a host can carry the position it used. */
-    public Builder position(Long value) {
-      this.position = value;
-      return this;
-    }
-
-    /** JSON input passed to the callback and compared on replay. */
-    public Builder input(JsonNode value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder requiresApproval(Boolean value) {
-      this.requiresApproval = value;
-      return this;
-    }
-
-    /** Rust caps retries at 20. */
-    public Builder retries(Long value) {
-      this.retries = value;
-      return this;
-    }
-
-    public Builder backoffSeconds(Double value) {
-      this.backoffSeconds = value;
-      return this;
-    }
-
-    public Builder backoffFactor(Double value) {
-      this.backoffFactor = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowCallbackStepRunRequest build() {
-      return new WorkflowCallbackStepRunRequest(Optional.ofNullable(handle), Optional.ofNullable(workflowId), Optional.ofNullable(stepName), Optional.ofNullable(stepKey), Optional.ofNullable(position), Optional.ofNullable(input), Optional.ofNullable(requiresApproval), Optional.ofNullable(retries), Optional.ofNullable(backoffSeconds), Optional.ofNullable(backoffFactor));
-    }
+  /**
+   * A WorkflowCallbackStepRunRequest with no member set: every member is absent.
+   */
+  public WorkflowCallbackStepRunRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowCallbackStepRunRequest value) {

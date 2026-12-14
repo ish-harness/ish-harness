@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpTransportListResourcesResponse(List<Map<String, JsonNode>> resources) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().resources(resources);
-  }
-
-  /** Builds a McpTransportListResourcesResponse: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> resources;
-
-    private Builder() {}
-
-    public Builder resources(List<Map<String, JsonNode>> value) {
-      this.resources = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportListResourcesResponse build() {
-      return new McpTransportListResourcesResponse(resources);
-    }
+  /**
+   * A McpTransportListResourcesResponse with every member given, in declared order.
+   */
+  public McpTransportListResourcesResponse(List<Map<String, JsonNode>> resources) {
+    this.resources = resources;
   }
 
   static JsonNode encode(McpTransportListResourcesResponse value) {

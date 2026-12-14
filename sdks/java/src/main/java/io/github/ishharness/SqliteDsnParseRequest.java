@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SqliteDsnParseRequest(Optional<String> dsn) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SqliteDsnParseRequest with every member given, in declared order.
+   */
+  public SqliteDsnParseRequest(Optional<String> dsn) {
+    this.dsn = dsn;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().dsn(dsn.orElse(null));
-  }
-
-  /** Builds a SqliteDsnParseRequest: every member unset until given. */
-  public static final class Builder {
-    private String dsn;
-
-    private Builder() {}
-
-    public Builder dsn(String value) {
-      this.dsn = value;
-      return this;
-    }
-
-    /** The value. */
-    public SqliteDsnParseRequest build() {
-      return new SqliteDsnParseRequest(Optional.ofNullable(dsn));
-    }
+  /**
+   * A SqliteDsnParseRequest with no member set: every member is absent.
+   */
+  public SqliteDsnParseRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(SqliteDsnParseRequest value) {

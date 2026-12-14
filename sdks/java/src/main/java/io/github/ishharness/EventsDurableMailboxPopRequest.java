@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsDurableMailboxPopRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsDurableMailboxPopRequest with every member given, in declared order.
+   * @param handle Handle returned by events.durable_mailbox.open.
+   */
+  public EventsDurableMailboxPopRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a EventsDurableMailboxPopRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** Handle returned by events.durable_mailbox.open. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxPopRequest build() {
-      return new EventsDurableMailboxPopRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A EventsDurableMailboxPopRequest with no member set: every member is absent.
+   */
+  public EventsDurableMailboxPopRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EventsDurableMailboxPopRequest value) {

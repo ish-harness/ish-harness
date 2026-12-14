@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AguiEventValidateResponse(Boolean valid, Optional<Double> timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AguiEventValidateResponse with every member given, in declared order.
+   */
+  public AguiEventValidateResponse(Boolean valid, Optional<Double> timestamp) {
+    this.valid = valid;
+    this.timestamp = timestamp;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().valid(valid).timestamp(timestamp.orElse(null));
-  }
-
-  /** Builds a AguiEventValidateResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean valid;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder valid(Boolean value) {
-      this.valid = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public AguiEventValidateResponse build() {
-      return new AguiEventValidateResponse(valid, Optional.ofNullable(timestamp));
-    }
+  /**
+   * A AguiEventValidateResponse with only its required members; every optional member is absent.
+   */
+  public AguiEventValidateResponse(Boolean valid) {
+    this(valid, Optional.empty());
   }
 
   static JsonNode encode(AguiEventValidateResponse value) {

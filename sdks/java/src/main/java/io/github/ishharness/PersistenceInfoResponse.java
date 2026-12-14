@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceInfoResponse(PersistenceInfoResponseWalMode walMode) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().walMode(walMode);
-  }
-
-  /** Builds a PersistenceInfoResponse: every member unset until given. */
-  public static final class Builder {
-    private PersistenceInfoResponseWalMode walMode;
-
-    private Builder() {}
-
-    public Builder walMode(PersistenceInfoResponseWalMode value) {
-      this.walMode = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceInfoResponse build() {
-      return new PersistenceInfoResponse(walMode);
-    }
+  /**
+   * A PersistenceInfoResponse with every member given, in declared order.
+   */
+  public PersistenceInfoResponse(PersistenceInfoResponseWalMode walMode) {
+    this.walMode = walMode;
   }
 
   static JsonNode encode(PersistenceInfoResponse value) {

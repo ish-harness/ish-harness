@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryPromptResponse(String promptBlock) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().promptBlock(promptBlock);
-  }
-
-  /** Builds a MemoryPromptResponse: every member unset until given. */
-  public static final class Builder {
-    private String promptBlock;
-
-    private Builder() {}
-
-    public Builder promptBlock(String value) {
-      this.promptBlock = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryPromptResponse build() {
-      return new MemoryPromptResponse(promptBlock);
-    }
+  /**
+   * A MemoryPromptResponse with every member given, in declared order.
+   */
+  public MemoryPromptResponse(String promptBlock) {
+    this.promptBlock = promptBlock;
   }
 
   static JsonNode encode(MemoryPromptResponse value) {

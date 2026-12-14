@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryStoreResponse(Boolean ok) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().ok(ok);
-  }
-
-  /** Builds a MemoryStoreResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean ok;
-
-    private Builder() {}
-
-    public Builder ok(Boolean value) {
-      this.ok = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryStoreResponse build() {
-      return new MemoryStoreResponse(ok);
-    }
+  /**
+   * A MemoryStoreResponse with every member given, in declared order.
+   */
+  public MemoryStoreResponse(Boolean ok) {
+    this.ok = ok;
   }
 
   static JsonNode encode(MemoryStoreResponse value) {

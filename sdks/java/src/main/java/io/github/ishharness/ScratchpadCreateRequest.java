@@ -8,38 +8,20 @@ import java.util.*;
 public record ScratchpadCreateRequest(Optional<String> nodeId, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("node_id");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ScratchpadCreateRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ScratchpadCreateRequest(Optional<String> nodeId, Map<String, JsonNode> extra) {
+    this.nodeId = nodeId;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().nodeId(nodeId.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ScratchpadCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String nodeId;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder nodeId(String value) {
-      this.nodeId = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ScratchpadCreateRequest build() {
-      return new ScratchpadCreateRequest(Optional.ofNullable(nodeId), extra);
-    }
+  /**
+   * A ScratchpadCreateRequest with no member set: every member is absent.
+   */
+  public ScratchpadCreateRequest() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ScratchpadCreateRequest value) {

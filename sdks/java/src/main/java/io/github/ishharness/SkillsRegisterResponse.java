@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsRegisterResponse(Boolean registered) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().registered(registered);
-  }
-
-  /** Builds a SkillsRegisterResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean registered;
-
-    private Builder() {}
-
-    public Builder registered(Boolean value) {
-      this.registered = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsRegisterResponse build() {
-      return new SkillsRegisterResponse(registered);
-    }
+  /**
+   * A SkillsRegisterResponse with every member given, in declared order.
+   */
+  public SkillsRegisterResponse(Boolean registered) {
+    this.registered = registered;
   }
 
   static JsonNode encode(SkillsRegisterResponse value) {

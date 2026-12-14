@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RemoteAgentRunRequest(Optional<String> url, Optional<String> prompt, Optional<String> apiKey, Optional<Double> timeout) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RemoteAgentRunRequest with every member given, in declared order.
+   */
+  public RemoteAgentRunRequest(Optional<String> url, Optional<String> prompt, Optional<String> apiKey, Optional<Double> timeout) {
+    this.url = url;
+    this.prompt = prompt;
+    this.apiKey = apiKey;
+    this.timeout = timeout;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().url(url.orElse(null)).prompt(prompt.orElse(null)).apiKey(apiKey.orElse(null)).timeout(timeout.orElse(null));
-  }
-
-  /** Builds a RemoteAgentRunRequest: every member unset until given. */
-  public static final class Builder {
-    private String url;
-    private String prompt;
-    private String apiKey;
-    private Double timeout;
-
-    private Builder() {}
-
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    public Builder apiKey(String value) {
-      this.apiKey = value;
-      return this;
-    }
-
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    /** The value. */
-    public RemoteAgentRunRequest build() {
-      return new RemoteAgentRunRequest(Optional.ofNullable(url), Optional.ofNullable(prompt), Optional.ofNullable(apiKey), Optional.ofNullable(timeout));
-    }
+  /**
+   * A RemoteAgentRunRequest with no member set: every member is absent.
+   */
+  public RemoteAgentRunRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RemoteAgentRunRequest value) {

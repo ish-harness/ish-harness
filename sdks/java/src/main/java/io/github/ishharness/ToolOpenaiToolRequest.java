@@ -7,52 +7,24 @@ import java.util.*;
 
 /** A tool definition as an OpenAI function tool. */
 public record ToolOpenaiToolRequest(Optional<String> name, Optional<String> description, Optional<Map<String, JsonNode>> parametersSchema, Optional<Boolean> minify) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolOpenaiToolRequest with every member given, in declared order.
+   * @param description Omitted from the tool when absent or empty.
+   * @param parametersSchema JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters. Omitted when absent.
+   * @param minify Minify the schema first (schema.minify).
+   */
+  public ToolOpenaiToolRequest(Optional<String> name, Optional<String> description, Optional<Map<String, JsonNode>> parametersSchema, Optional<Boolean> minify) {
+    this.name = name;
+    this.description = description;
+    this.parametersSchema = parametersSchema;
+    this.minify = minify;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).description(description.orElse(null)).parametersSchema(parametersSchema.orElse(null)).minify(minify.orElse(null));
-  }
-
-  /** Builds a ToolOpenaiToolRequest: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private Map<String, JsonNode> parametersSchema;
-    private Boolean minify;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** Omitted from the tool when absent or empty. */
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    /** JSON schema of the arguments; its provider form (schema.provider.normalize) becomes function.parameters. Omitted when absent. */
-    public Builder parametersSchema(Map<String, JsonNode> value) {
-      this.parametersSchema = value;
-      return this;
-    }
-
-    /** Minify the schema first (schema.minify). */
-    public Builder minify(Boolean value) {
-      this.minify = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolOpenaiToolRequest build() {
-      return new ToolOpenaiToolRequest(Optional.ofNullable(name), Optional.ofNullable(description), Optional.ofNullable(parametersSchema), Optional.ofNullable(minify));
-    }
+  /**
+   * A ToolOpenaiToolRequest with no member set: every member is absent.
+   */
+  public ToolOpenaiToolRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ToolOpenaiToolRequest value) {

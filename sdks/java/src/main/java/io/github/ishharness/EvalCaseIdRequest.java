@@ -8,45 +8,22 @@ import java.util.*;
 public record EvalCaseIdRequest(Optional<String> input, Optional<String> id, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("input", "id");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalCaseIdRequest with every member given, in declared order.
+   * @param id An explicit case id; when present and non-empty it is the result, otherwise the id is derived from input.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalCaseIdRequest(Optional<String> input, Optional<String> id, Map<String, JsonNode> extra) {
+    this.input = input;
+    this.id = id;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().input(input.orElse(null)).id(id.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalCaseIdRequest: every member unset until given. */
-  public static final class Builder {
-    private String input;
-    private String id;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder input(String value) {
-      this.input = value;
-      return this;
-    }
-
-    /** An explicit case id; when present and non-empty it is the result, otherwise the id is derived from input. */
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalCaseIdRequest build() {
-      return new EvalCaseIdRequest(Optional.ofNullable(input), Optional.ofNullable(id), extra);
-    }
+  /**
+   * A EvalCaseIdRequest with no member set: every member is absent.
+   */
+  public EvalCaseIdRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalCaseIdRequest value) {

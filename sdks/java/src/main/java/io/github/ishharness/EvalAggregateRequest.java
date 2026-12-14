@@ -8,38 +8,20 @@ import java.util.*;
 public record EvalAggregateRequest(Optional<List<Map<String, JsonNode>>> results, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("results");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalAggregateRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalAggregateRequest(Optional<List<Map<String, JsonNode>>> results, Map<String, JsonNode> extra) {
+    this.results = results;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().results(results.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalAggregateRequest: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> results;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder results(List<Map<String, JsonNode>> value) {
-      this.results = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalAggregateRequest build() {
-      return new EvalAggregateRequest(Optional.ofNullable(results), extra);
-    }
+  /**
+   * A EvalAggregateRequest with no member set: every member is absent.
+   */
+  public EvalAggregateRequest() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalAggregateRequest value) {

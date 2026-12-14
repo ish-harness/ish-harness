@@ -6,49 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record TraceContextChildResponseTraceparent(String version, String traceId, String parentId, String traceFlags) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().version(version).traceId(traceId).parentId(parentId).traceFlags(traceFlags);
-  }
-
-  /** Builds a TraceContextChildResponseTraceparent: every member unset until given. */
-  public static final class Builder {
-    private String version;
-    private String traceId;
-    private String parentId;
-    private String traceFlags;
-
-    private Builder() {}
-
-    public Builder version(String value) {
-      this.version = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder parentId(String value) {
-      this.parentId = value;
-      return this;
-    }
-
-    public Builder traceFlags(String value) {
-      this.traceFlags = value;
-      return this;
-    }
-
-    /** The value. */
-    public TraceContextChildResponseTraceparent build() {
-      return new TraceContextChildResponseTraceparent(version, traceId, parentId, traceFlags);
-    }
+  /**
+   * A TraceContextChildResponseTraceparent with every member given, in declared order.
+   */
+  public TraceContextChildResponseTraceparent(String version, String traceId, String parentId, String traceFlags) {
+    this.version = version;
+    this.traceId = traceId;
+    this.parentId = parentId;
+    this.traceFlags = traceFlags;
   }
 
   static JsonNode encode(TraceContextChildResponseTraceparent value) {

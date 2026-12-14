@@ -8,118 +8,35 @@ import java.util.*;
 public record EvalAssertRequest(Optional<String> content, Optional<Long> turns, Optional<Long> totalTokens, Optional<List<String>> toolsCalled, Optional<List<String>> expectedTools, Optional<List<String>> expectedToolSequence, Optional<List<EvalAssertRequestExpectedToolCallsItem>> expectedToolCalls, Optional<List<EvalAssertRequestObservedToolCallsItem>> observedToolCalls, Optional<List<String>> forbiddenTools, Optional<String> expectedOutputContains, Optional<String> expectedRegex, Optional<Map<String, JsonNode>> expectedOutputSchema, Optional<Long> maxTurns, Optional<Long> maxTokens, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("content", "turns", "total_tokens", "tools_called", "expected_tools", "expected_tool_sequence", "expected_tool_calls", "observed_tool_calls", "forbidden_tools", "expected_output_contains", "expected_regex", "expected_output_schema", "max_turns", "max_tokens");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalAssertRequest with every member given, in declared order.
+   * @param expectedToolSequence Exact ordered sequence of tool calls expected in the run.
+   * @param expectedOutputSchema JSON Schema subset checked against the output parsed as JSON.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalAssertRequest(Optional<String> content, Optional<Long> turns, Optional<Long> totalTokens, Optional<List<String>> toolsCalled, Optional<List<String>> expectedTools, Optional<List<String>> expectedToolSequence, Optional<List<EvalAssertRequestExpectedToolCallsItem>> expectedToolCalls, Optional<List<EvalAssertRequestObservedToolCallsItem>> observedToolCalls, Optional<List<String>> forbiddenTools, Optional<String> expectedOutputContains, Optional<String> expectedRegex, Optional<Map<String, JsonNode>> expectedOutputSchema, Optional<Long> maxTurns, Optional<Long> maxTokens, Map<String, JsonNode> extra) {
+    this.content = content;
+    this.turns = turns;
+    this.totalTokens = totalTokens;
+    this.toolsCalled = toolsCalled;
+    this.expectedTools = expectedTools;
+    this.expectedToolSequence = expectedToolSequence;
+    this.expectedToolCalls = expectedToolCalls;
+    this.observedToolCalls = observedToolCalls;
+    this.forbiddenTools = forbiddenTools;
+    this.expectedOutputContains = expectedOutputContains;
+    this.expectedRegex = expectedRegex;
+    this.expectedOutputSchema = expectedOutputSchema;
+    this.maxTurns = maxTurns;
+    this.maxTokens = maxTokens;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().content(content.orElse(null)).turns(turns.orElse(null)).totalTokens(totalTokens.orElse(null)).toolsCalled(toolsCalled.orElse(null)).expectedTools(expectedTools.orElse(null)).expectedToolSequence(expectedToolSequence.orElse(null)).expectedToolCalls(expectedToolCalls.orElse(null)).observedToolCalls(observedToolCalls.orElse(null)).forbiddenTools(forbiddenTools.orElse(null)).expectedOutputContains(expectedOutputContains.orElse(null)).expectedRegex(expectedRegex.orElse(null)).expectedOutputSchema(expectedOutputSchema.orElse(null)).maxTurns(maxTurns.orElse(null)).maxTokens(maxTokens.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalAssertRequest: every member unset until given. */
-  public static final class Builder {
-    private String content;
-    private Long turns;
-    private Long totalTokens;
-    private List<String> toolsCalled;
-    private List<String> expectedTools;
-    private List<String> expectedToolSequence;
-    private List<EvalAssertRequestExpectedToolCallsItem> expectedToolCalls;
-    private List<EvalAssertRequestObservedToolCallsItem> observedToolCalls;
-    private List<String> forbiddenTools;
-    private String expectedOutputContains;
-    private String expectedRegex;
-    private Map<String, JsonNode> expectedOutputSchema;
-    private Long maxTurns;
-    private Long maxTokens;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder turns(Long value) {
-      this.turns = value;
-      return this;
-    }
-
-    public Builder totalTokens(Long value) {
-      this.totalTokens = value;
-      return this;
-    }
-
-    public Builder toolsCalled(List<String> value) {
-      this.toolsCalled = value;
-      return this;
-    }
-
-    public Builder expectedTools(List<String> value) {
-      this.expectedTools = value;
-      return this;
-    }
-
-    /** Exact ordered sequence of tool calls expected in the run. */
-    public Builder expectedToolSequence(List<String> value) {
-      this.expectedToolSequence = value;
-      return this;
-    }
-
-    public Builder expectedToolCalls(List<EvalAssertRequestExpectedToolCallsItem> value) {
-      this.expectedToolCalls = value;
-      return this;
-    }
-
-    public Builder observedToolCalls(List<EvalAssertRequestObservedToolCallsItem> value) {
-      this.observedToolCalls = value;
-      return this;
-    }
-
-    public Builder forbiddenTools(List<String> value) {
-      this.forbiddenTools = value;
-      return this;
-    }
-
-    public Builder expectedOutputContains(String value) {
-      this.expectedOutputContains = value;
-      return this;
-    }
-
-    public Builder expectedRegex(String value) {
-      this.expectedRegex = value;
-      return this;
-    }
-
-    /** JSON Schema subset checked against the output parsed as JSON. */
-    public Builder expectedOutputSchema(Map<String, JsonNode> value) {
-      this.expectedOutputSchema = value;
-      return this;
-    }
-
-    public Builder maxTurns(Long value) {
-      this.maxTurns = value;
-      return this;
-    }
-
-    public Builder maxTokens(Long value) {
-      this.maxTokens = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalAssertRequest build() {
-      return new EvalAssertRequest(Optional.ofNullable(content), Optional.ofNullable(turns), Optional.ofNullable(totalTokens), Optional.ofNullable(toolsCalled), Optional.ofNullable(expectedTools), Optional.ofNullable(expectedToolSequence), Optional.ofNullable(expectedToolCalls), Optional.ofNullable(observedToolCalls), Optional.ofNullable(forbiddenTools), Optional.ofNullable(expectedOutputContains), Optional.ofNullable(expectedRegex), Optional.ofNullable(expectedOutputSchema), Optional.ofNullable(maxTurns), Optional.ofNullable(maxTokens), extra);
-    }
+  /**
+   * A EvalAssertRequest with no member set: every member is absent.
+   */
+  public EvalAssertRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalAssertRequest value) {

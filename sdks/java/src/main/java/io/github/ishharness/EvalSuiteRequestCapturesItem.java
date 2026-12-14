@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalSuiteRequestCapturesItem(Optional<String> id, Optional<Map<String, JsonNode>> observed) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalSuiteRequestCapturesItem with every member given, in declared order.
+   */
+  public EvalSuiteRequestCapturesItem(Optional<String> id, Optional<Map<String, JsonNode>> observed) {
+    this.id = id;
+    this.observed = observed;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).observed(observed.orElse(null));
-  }
-
-  /** Builds a EvalSuiteRequestCapturesItem: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private Map<String, JsonNode> observed;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder observed(Map<String, JsonNode> value) {
-      this.observed = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalSuiteRequestCapturesItem build() {
-      return new EvalSuiteRequestCapturesItem(Optional.ofNullable(id), Optional.ofNullable(observed));
-    }
+  /**
+   * A EvalSuiteRequestCapturesItem with no member set: every member is absent.
+   */
+  public EvalSuiteRequestCapturesItem() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalSuiteRequestCapturesItem value) {

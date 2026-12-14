@@ -8,62 +8,24 @@ import java.util.*;
 public record SandboxAssessResponse(Map<String, JsonNode> profile, Optional<String> backend, Boolean accepted, List<String> unsupported, String isolationLevel, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("profile", "backend", "accepted", "unsupported", "isolation_level");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxAssessResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SandboxAssessResponse(Map<String, JsonNode> profile, Optional<String> backend, Boolean accepted, List<String> unsupported, String isolationLevel, Map<String, JsonNode> extra) {
+    this.profile = profile;
+    this.backend = backend;
+    this.accepted = accepted;
+    this.unsupported = unsupported;
+    this.isolationLevel = isolationLevel;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().profile(profile).backend(backend.orElse(null)).accepted(accepted).unsupported(unsupported).isolationLevel(isolationLevel).extra(extra);
-  }
-
-  /** Builds a SandboxAssessResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> profile;
-    private String backend;
-    private Boolean accepted;
-    private List<String> unsupported;
-    private String isolationLevel;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder profile(Map<String, JsonNode> value) {
-      this.profile = value;
-      return this;
-    }
-
-    public Builder backend(String value) {
-      this.backend = value;
-      return this;
-    }
-
-    public Builder accepted(Boolean value) {
-      this.accepted = value;
-      return this;
-    }
-
-    public Builder unsupported(List<String> value) {
-      this.unsupported = value;
-      return this;
-    }
-
-    public Builder isolationLevel(String value) {
-      this.isolationLevel = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxAssessResponse build() {
-      return new SandboxAssessResponse(profile, Optional.ofNullable(backend), accepted, unsupported, isolationLevel, extra);
-    }
+  /**
+   * A SandboxAssessResponse with only its required members; every optional member is absent.
+   */
+  public SandboxAssessResponse(Map<String, JsonNode> profile, Boolean accepted, List<String> unsupported, String isolationLevel) {
+    this(profile, Optional.empty(), accepted, unsupported, isolationLevel, Map.of());
   }
 
   static JsonNode encode(SandboxAssessResponse value) {

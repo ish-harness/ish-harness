@@ -9,51 +9,23 @@ import java.util.*;
 public record ToolSchemaFromSignatureRequestFunction(Optional<String> name, Optional<String> doc, Optional<List<ToolSchemaFromSignatureRequestFunctionParametersItem>> parameters, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("name", "doc", "parameters");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolSchemaFromSignatureRequestFunction with every member given, in declared order.
+   * @param parameters null when the signature could not be read (no properties).
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ToolSchemaFromSignatureRequestFunction(Optional<String> name, Optional<String> doc, Optional<List<ToolSchemaFromSignatureRequestFunctionParametersItem>> parameters, Map<String, JsonNode> extra) {
+    this.name = name;
+    this.doc = doc;
+    this.parameters = parameters;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).doc(doc.orElse(null)).parameters(parameters.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ToolSchemaFromSignatureRequestFunction: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String doc;
-    private List<ToolSchemaFromSignatureRequestFunctionParametersItem> parameters;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder doc(String value) {
-      this.doc = value;
-      return this;
-    }
-
-    /** null when the signature could not be read (no properties). */
-    public Builder parameters(List<ToolSchemaFromSignatureRequestFunctionParametersItem> value) {
-      this.parameters = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolSchemaFromSignatureRequestFunction build() {
-      return new ToolSchemaFromSignatureRequestFunction(Optional.ofNullable(name), Optional.ofNullable(doc), Optional.ofNullable(parameters), extra);
-    }
+  /**
+   * A ToolSchemaFromSignatureRequestFunction with no member set: every member is absent.
+   */
+  public ToolSchemaFromSignatureRequestFunction() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ToolSchemaFromSignatureRequestFunction value) {

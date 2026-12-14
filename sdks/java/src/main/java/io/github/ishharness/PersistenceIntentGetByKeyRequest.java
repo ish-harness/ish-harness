@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceIntentGetByKeyRequest(Optional<String> handle, Optional<String> idempotencyKey) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceIntentGetByKeyRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   */
+  public PersistenceIntentGetByKeyRequest(Optional<String> handle, Optional<String> idempotencyKey) {
+    this.handle = handle;
+    this.idempotencyKey = idempotencyKey;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).idempotencyKey(idempotencyKey.orElse(null));
-  }
-
-  /** Builds a PersistenceIntentGetByKeyRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String idempotencyKey;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder idempotencyKey(String value) {
-      this.idempotencyKey = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentGetByKeyRequest build() {
-      return new PersistenceIntentGetByKeyRequest(Optional.ofNullable(handle), Optional.ofNullable(idempotencyKey));
-    }
+  /**
+   * A PersistenceIntentGetByKeyRequest with no member set: every member is absent.
+   */
+  public PersistenceIntentGetByKeyRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceIntentGetByKeyRequest value) {

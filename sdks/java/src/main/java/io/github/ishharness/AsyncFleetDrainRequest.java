@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetDrainRequest(Optional<String> handle, Optional<Double> timeoutSeconds) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncFleetDrainRequest with every member given, in declared order.
+   * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param timeoutSeconds How long to wait for running jobs to finish. Omitted or null waits the default 30 seconds; 0 only checks without waiting; negative or non-numeric values are rejected; values above 86400 are clamped.
+   */
+  public AsyncFleetDrainRequest(Optional<String> handle, Optional<Double> timeoutSeconds) {
+    this.handle = handle;
+    this.timeoutSeconds = timeoutSeconds;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).timeoutSeconds(timeoutSeconds.orElse(null));
-  }
-
-  /** Builds a AsyncFleetDrainRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Double timeoutSeconds;
-
-    private Builder() {}
-
-    /** Async delegation fleet handle from ish_ffi_async_jobs_open_fleet. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** How long to wait for running jobs to finish. Omitted or null waits the default 30 seconds; 0 only checks without waiting; negative or non-numeric values are rejected; values above 86400 are clamped. */
-    public Builder timeoutSeconds(Double value) {
-      this.timeoutSeconds = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetDrainRequest build() {
-      return new AsyncFleetDrainRequest(Optional.ofNullable(handle), Optional.ofNullable(timeoutSeconds));
-    }
+  /**
+   * A AsyncFleetDrainRequest with no member set: every member is absent.
+   */
+  public AsyncFleetDrainRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncFleetDrainRequest value) {

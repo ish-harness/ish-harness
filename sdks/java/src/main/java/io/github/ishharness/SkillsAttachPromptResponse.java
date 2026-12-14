@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsAttachPromptResponse(String prompt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().prompt(prompt);
-  }
-
-  /** Builds a SkillsAttachPromptResponse: every member unset until given. */
-  public static final class Builder {
-    private String prompt;
-
-    private Builder() {}
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsAttachPromptResponse build() {
-      return new SkillsAttachPromptResponse(prompt);
-    }
+  /**
+   * A SkillsAttachPromptResponse with every member given, in declared order.
+   */
+  public SkillsAttachPromptResponse(String prompt) {
+    this.prompt = prompt;
   }
 
   static JsonNode encode(SkillsAttachPromptResponse value) {

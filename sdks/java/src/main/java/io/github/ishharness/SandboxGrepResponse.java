@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxGrepResponse(String output) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().output(output);
-  }
-
-  /** Builds a SandboxGrepResponse: every member unset until given. */
-  public static final class Builder {
-    private String output;
-
-    private Builder() {}
-
-    public Builder output(String value) {
-      this.output = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxGrepResponse build() {
-      return new SandboxGrepResponse(output);
-    }
+  /**
+   * A SandboxGrepResponse with every member given, in declared order.
+   */
+  public SandboxGrepResponse(String output) {
+    this.output = output;
   }
 
   static JsonNode encode(SandboxGrepResponse value) {

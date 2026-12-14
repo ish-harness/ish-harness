@@ -6,78 +6,30 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record TransactionalSideEffectRunRequest(Optional<String> handle, Optional<String> intentId, Optional<String> stepId, Optional<String> idempotencyKey, Optional<String> toolName, Optional<TransactionalSideEffectRunRequestCapabilityTier> capabilityTier, Optional<JsonNode> arguments, Optional<List<String>> registeredHandlers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A TransactionalSideEffectRunRequest with every member given, in declared order.
+   * @param handle Persistence handle that stores the intent.
+   * @param toolName Name passed to the callback.
+   * @param capabilityTier What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted.
+   * @param arguments Arguments passed to the callback as JSON. Defaults to null.
+   * @param registeredHandlers Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present, Rust fails with "no callback registered for tool '&lt;name&gt;'" before any persistence change if tool_name is not listed. Omit it when the host answers every name.
+   */
+  public TransactionalSideEffectRunRequest(Optional<String> handle, Optional<String> intentId, Optional<String> stepId, Optional<String> idempotencyKey, Optional<String> toolName, Optional<TransactionalSideEffectRunRequestCapabilityTier> capabilityTier, Optional<JsonNode> arguments, Optional<List<String>> registeredHandlers) {
+    this.handle = handle;
+    this.intentId = intentId;
+    this.stepId = stepId;
+    this.idempotencyKey = idempotencyKey;
+    this.toolName = toolName;
+    this.capabilityTier = capabilityTier;
+    this.arguments = arguments;
+    this.registeredHandlers = registeredHandlers;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).intentId(intentId.orElse(null)).stepId(stepId.orElse(null)).idempotencyKey(idempotencyKey.orElse(null)).toolName(toolName.orElse(null)).capabilityTier(capabilityTier.orElse(null)).arguments(arguments.orElse(null)).registeredHandlers(registeredHandlers.orElse(null));
-  }
-
-  /** Builds a TransactionalSideEffectRunRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String intentId;
-    private String stepId;
-    private String idempotencyKey;
-    private String toolName;
-    private TransactionalSideEffectRunRequestCapabilityTier capabilityTier;
-    private JsonNode arguments;
-    private List<String> registeredHandlers;
-
-    private Builder() {}
-
-    /** Persistence handle that stores the intent. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder intentId(String value) {
-      this.intentId = value;
-      return this;
-    }
-
-    public Builder stepId(String value) {
-      this.stepId = value;
-      return this;
-    }
-
-    public Builder idempotencyKey(String value) {
-      this.idempotencyKey = value;
-      return this;
-    }
-
-    /** Name passed to the callback. */
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    /** What the side effect supports. snake_case spellings (stable_idempotency, status_lookup, neither) are also accepted. */
-    public Builder capabilityTier(TransactionalSideEffectRunRequestCapabilityTier value) {
-      this.capabilityTier = value;
-      return this;
-    }
-
-    /** Arguments passed to the callback as JSON. Defaults to null. */
-    public Builder arguments(JsonNode value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present, Rust fails with "no callback registered for tool '&lt;name&gt;'" before any persistence change if tool_name is not listed. Omit it when the host answers every name. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** The value. */
-    public TransactionalSideEffectRunRequest build() {
-      return new TransactionalSideEffectRunRequest(Optional.ofNullable(handle), Optional.ofNullable(intentId), Optional.ofNullable(stepId), Optional.ofNullable(idempotencyKey), Optional.ofNullable(toolName), Optional.ofNullable(capabilityTier), Optional.ofNullable(arguments), Optional.ofNullable(registeredHandlers));
-    }
+  /**
+   * A TransactionalSideEffectRunRequest with no member set: every member is absent.
+   */
+  public TransactionalSideEffectRunRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(TransactionalSideEffectRunRequest value) {

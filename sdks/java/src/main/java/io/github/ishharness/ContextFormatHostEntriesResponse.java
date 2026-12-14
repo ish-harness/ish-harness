@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextFormatHostEntriesResponse(String prompt, List<ContextFormatHostEntriesResponseEntriesItem> entries) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().prompt(prompt).entries(entries);
-  }
-
-  /** Builds a ContextFormatHostEntriesResponse: every member unset until given. */
-  public static final class Builder {
-    private String prompt;
-    private List<ContextFormatHostEntriesResponseEntriesItem> entries;
-
-    private Builder() {}
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    public Builder entries(List<ContextFormatHostEntriesResponseEntriesItem> value) {
-      this.entries = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextFormatHostEntriesResponse build() {
-      return new ContextFormatHostEntriesResponse(prompt, entries);
-    }
+  /**
+   * A ContextFormatHostEntriesResponse with every member given, in declared order.
+   */
+  public ContextFormatHostEntriesResponse(String prompt, List<ContextFormatHostEntriesResponseEntriesItem> entries) {
+    this.prompt = prompt;
+    this.entries = entries;
   }
 
   static JsonNode encode(ContextFormatHostEntriesResponse value) {

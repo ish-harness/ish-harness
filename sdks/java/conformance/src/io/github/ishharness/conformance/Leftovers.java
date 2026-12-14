@@ -88,18 +88,15 @@ public final class Leftovers {
       script.toolCalls.add(call);
       return Host.F.textNode(name + ":ok");
     });
-    AgentHandlers.Builder builder = AgentHandlers.builder();
-    builder.model(Host.modelHandler(request1 -> {
+    ModelHandler model = Host.modelHandler(request1 -> {
       script.modelRequests.add(request1);
       return script.nextResponse();
-    }));
-    if (script.policy != null) {
-      builder.policyDecision(Host.policyHandler(request1 -> {
-        script.policyRequests.add(request1.deepCopy());
-        return script.policy.apply(request1);
-      }));
-    }
-    return Host.hostPrimitives(request, builder, new ArrayList<>(), new ArrayList<>(), tool, tool);
+    });
+    PolicyDecisionHandler policy = script.policy == null ? null : Host.policyHandler(request1 -> {
+      script.policyRequests.add(request1.deepCopy());
+      return script.policy.apply(request1);
+    });
+    return Host.hostPrimitives(request, Host.handlers(null, null, model, policy), new ArrayList<>(), new ArrayList<>(), tool, tool);
   }
 
   /** Run `request` through the SDK's agent run; the envelope. */
@@ -476,11 +473,11 @@ public final class Leftovers {
     ToolHandler tool = ToolHandler.asynchronous((name, arguments, cancel) ->
         CompletableFuture.supplyAsync(() -> (JsonNode) Host.F.textNode("echo:ok"), CompletableFuture.delayedExecutor(10, TimeUnit.MILLISECONDS)));
     return Host.envelope(() -> {
-      AgentHandlers.Builder builder = AgentHandlers.builder().model(Host.modelHandler(ignored -> {
+      ModelHandler model = Host.modelHandler(ignored -> {
         int call = calls.getAndIncrement();
         return call % 2 == 0 ? toolCall("echo", value("x")) : content("done");
-      }));
-      AgentHandlers handlers = Host.hostPrimitives(request, builder, new ArrayList<>(), new ArrayList<>(), tool, tool);
+      });
+      AgentHandlers handlers = Host.hostPrimitives(request, Host.handlers(null, null, model, null), new ArrayList<>(), new ArrayList<>(), tool, tool);
       if (blocking) {
         return Host.runAgent(request, handlers, null);
       }

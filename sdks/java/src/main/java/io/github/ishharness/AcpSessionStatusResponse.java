@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AcpSessionStatusResponse(Optional<String> status) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AcpSessionStatusResponse with every member given, in declared order.
+   */
+  public AcpSessionStatusResponse(Optional<String> status) {
+    this.status = status;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status.orElse(null));
-  }
-
-  /** Builds a AcpSessionStatusResponse: every member unset until given. */
-  public static final class Builder {
-    private String status;
-
-    private Builder() {}
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    /** The value. */
-    public AcpSessionStatusResponse build() {
-      return new AcpSessionStatusResponse(Optional.ofNullable(status));
-    }
+  /**
+   * A AcpSessionStatusResponse with no member set: every member is absent.
+   */
+  public AcpSessionStatusResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(AcpSessionStatusResponse value) {

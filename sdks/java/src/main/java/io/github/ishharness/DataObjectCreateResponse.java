@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataObjectCreateResponse(Optional<Long> capacityBytes, String handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataObjectCreateResponse with every member given, in declared order.
+   * @param capacityBytes Effective retention bound in bytes (0 = unbounded).
+   */
+  public DataObjectCreateResponse(Optional<Long> capacityBytes, String handle) {
+    this.capacityBytes = capacityBytes;
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().capacityBytes(capacityBytes.orElse(null)).handle(handle);
-  }
-
-  /** Builds a DataObjectCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private Long capacityBytes;
-    private String handle;
-
-    private Builder() {}
-
-    /** Effective retention bound in bytes (0 = unbounded). */
-    public Builder capacityBytes(Long value) {
-      this.capacityBytes = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataObjectCreateResponse build() {
-      return new DataObjectCreateResponse(Optional.ofNullable(capacityBytes), handle);
-    }
+  /**
+   * A DataObjectCreateResponse with only its required members; every optional member is absent.
+   */
+  public DataObjectCreateResponse(String handle) {
+    this(Optional.empty(), handle);
   }
 
   static JsonNode encode(DataObjectCreateResponse value) {

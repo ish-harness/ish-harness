@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentStreamResultResponse(Optional<Map<String, JsonNode>> result) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentStreamResultResponse with every member given, in declared order.
+   * @param result The run's result (the agent.run response), or null.
+   */
+  public AgentStreamResultResponse(Optional<Map<String, JsonNode>> result) {
+    this.result = result;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().result(result.orElse(null));
-  }
-
-  /** Builds a AgentStreamResultResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> result;
-
-    private Builder() {}
-
-    /** The run's result (the agent.run response), or null. */
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamResultResponse build() {
-      return new AgentStreamResultResponse(Optional.ofNullable(result));
-    }
+  /**
+   * A AgentStreamResultResponse with no member set: every member is absent.
+   */
+  public AgentStreamResultResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(AgentStreamResultResponse value) {

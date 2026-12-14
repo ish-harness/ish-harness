@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalQualityGateRequest(Optional<Map<String, JsonNode>> artifact, Optional<Map<String, JsonNode>> policy) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalQualityGateRequest with every member given, in declared order.
+   */
+  public EvalQualityGateRequest(Optional<Map<String, JsonNode>> artifact, Optional<Map<String, JsonNode>> policy) {
+    this.artifact = artifact;
+    this.policy = policy;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().artifact(artifact.orElse(null)).policy(policy.orElse(null));
-  }
-
-  /** Builds a EvalQualityGateRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> artifact;
-    private Map<String, JsonNode> policy;
-
-    private Builder() {}
-
-    public Builder artifact(Map<String, JsonNode> value) {
-      this.artifact = value;
-      return this;
-    }
-
-    public Builder policy(Map<String, JsonNode> value) {
-      this.policy = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalQualityGateRequest build() {
-      return new EvalQualityGateRequest(Optional.ofNullable(artifact), Optional.ofNullable(policy));
-    }
+  /**
+   * A EvalQualityGateRequest with no member set: every member is absent.
+   */
+  public EvalQualityGateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalQualityGateRequest value) {

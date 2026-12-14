@@ -6,80 +6,27 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSpanLogRequest(Optional<String> handle, Optional<String> spanId, Optional<String> traceId, Optional<String> name, Optional<String> entityType, Optional<String> parentSpanId, Optional<JsonNode> output, Optional<Double> durationMs, Optional<String> outputText) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSpanLogRequest with every member given, in declared order.
+   * @param outputText Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive); mutually exclusive with output
+   */
+  public PersistenceSpanLogRequest(Optional<String> handle, Optional<String> spanId, Optional<String> traceId, Optional<String> name, Optional<String> entityType, Optional<String> parentSpanId, Optional<JsonNode> output, Optional<Double> durationMs, Optional<String> outputText) {
+    this.handle = handle;
+    this.spanId = spanId;
+    this.traceId = traceId;
+    this.name = name;
+    this.entityType = entityType;
+    this.parentSpanId = parentSpanId;
+    this.output = output;
+    this.durationMs = durationMs;
+    this.outputText = outputText;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).spanId(spanId.orElse(null)).traceId(traceId.orElse(null)).name(name.orElse(null)).entityType(entityType.orElse(null)).parentSpanId(parentSpanId.orElse(null)).output(output.orElse(null)).durationMs(durationMs.orElse(null)).outputText(outputText.orElse(null));
-  }
-
-  /** Builds a PersistenceSpanLogRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String spanId;
-    private String traceId;
-    private String name;
-    private String entityType;
-    private String parentSpanId;
-    private JsonNode output;
-    private Double durationMs;
-    private String outputText;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder spanId(String value) {
-      this.spanId = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder entityType(String value) {
-      this.entityType = value;
-      return this;
-    }
-
-    public Builder parentSpanId(String value) {
-      this.parentSpanId = value;
-      return this;
-    }
-
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    /** Stored verbatim instead of the JSON encoding of output (non-JSON text and exact formatting survive); mutually exclusive with output */
-    public Builder outputText(String value) {
-      this.outputText = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSpanLogRequest build() {
-      return new PersistenceSpanLogRequest(Optional.ofNullable(handle), Optional.ofNullable(spanId), Optional.ofNullable(traceId), Optional.ofNullable(name), Optional.ofNullable(entityType), Optional.ofNullable(parentSpanId), Optional.ofNullable(output), Optional.ofNullable(durationMs), Optional.ofNullable(outputText));
-    }
+  /**
+   * A PersistenceSpanLogRequest with no member set: every member is absent.
+   */
+  public PersistenceSpanLogRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSpanLogRequest value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataBlobClearCacheResponse(Boolean cleared) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cleared(cleared);
-  }
-
-  /** Builds a DataBlobClearCacheResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean cleared;
-
-    private Builder() {}
-
-    public Builder cleared(Boolean value) {
-      this.cleared = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobClearCacheResponse build() {
-      return new DataBlobClearCacheResponse(cleared);
-    }
+  /**
+   * A DataBlobClearCacheResponse with every member given, in declared order.
+   */
+  public DataBlobClearCacheResponse(Boolean cleared) {
+    this.cleared = cleared;
   }
 
   static JsonNode encode(DataBlobClearCacheResponse value) {

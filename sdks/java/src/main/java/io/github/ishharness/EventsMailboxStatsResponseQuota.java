@@ -7,49 +7,14 @@ import java.util.*;
 
 /** The flow-control limits in effect, defaults included. */
 public record EventsMailboxStatsResponseQuota(Long maxQueueMessages, Long maxQueueBytes, Long maxMessageBytes, Long maxTenantBacklogBytes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxQueueMessages(maxQueueMessages).maxQueueBytes(maxQueueBytes).maxMessageBytes(maxMessageBytes).maxTenantBacklogBytes(maxTenantBacklogBytes);
-  }
-
-  /** Builds a EventsMailboxStatsResponseQuota: every member unset until given. */
-  public static final class Builder {
-    private Long maxQueueMessages;
-    private Long maxQueueBytes;
-    private Long maxMessageBytes;
-    private Long maxTenantBacklogBytes;
-
-    private Builder() {}
-
-    public Builder maxQueueMessages(Long value) {
-      this.maxQueueMessages = value;
-      return this;
-    }
-
-    public Builder maxQueueBytes(Long value) {
-      this.maxQueueBytes = value;
-      return this;
-    }
-
-    public Builder maxMessageBytes(Long value) {
-      this.maxMessageBytes = value;
-      return this;
-    }
-
-    public Builder maxTenantBacklogBytes(Long value) {
-      this.maxTenantBacklogBytes = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxStatsResponseQuota build() {
-      return new EventsMailboxStatsResponseQuota(maxQueueMessages, maxQueueBytes, maxMessageBytes, maxTenantBacklogBytes);
-    }
+  /**
+   * A EventsMailboxStatsResponseQuota with every member given, in declared order.
+   */
+  public EventsMailboxStatsResponseQuota(Long maxQueueMessages, Long maxQueueBytes, Long maxMessageBytes, Long maxTenantBacklogBytes) {
+    this.maxQueueMessages = maxQueueMessages;
+    this.maxQueueBytes = maxQueueBytes;
+    this.maxMessageBytes = maxMessageBytes;
+    this.maxTenantBacklogBytes = maxTenantBacklogBytes;
   }
 
   static JsonNode encode(EventsMailboxStatsResponseQuota value) {

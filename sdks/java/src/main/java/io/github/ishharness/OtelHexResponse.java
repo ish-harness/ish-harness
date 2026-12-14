@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelHexResponse(String hex) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().hex(hex);
-  }
-
-  /** Builds a OtelHexResponse: every member unset until given. */
-  public static final class Builder {
-    private String hex;
-
-    private Builder() {}
-
-    public Builder hex(String value) {
-      this.hex = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelHexResponse build() {
-      return new OtelHexResponse(hex);
-    }
+  /**
+   * A OtelHexResponse with every member given, in declared order.
+   */
+  public OtelHexResponse(String hex) {
+    this.hex = hex;
   }
 
   static JsonNode encode(OtelHexResponse value) {

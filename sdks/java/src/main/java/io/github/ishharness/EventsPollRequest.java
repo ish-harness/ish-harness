@@ -6,59 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsPollRequest(Optional<String> handle, Optional<String> subscription, Optional<Long> limit, Optional<Long> waitMs, Optional<Long> cancellationToken) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsPollRequest with every member given, in declared order.
+   * @param handle Optional event bus handle; when set the subscription must belong to it.
+   * @param limit clamped to 1..1000
+   * @param waitMs block up to this long (capped at 60000) for an event
+   * @param cancellationToken A token id from ish_ffi_cancellation_token_create; when it is cancelled the wait ends with code stream_cancelled.
+   */
+  public EventsPollRequest(Optional<String> handle, Optional<String> subscription, Optional<Long> limit, Optional<Long> waitMs, Optional<Long> cancellationToken) {
+    this.handle = handle;
+    this.subscription = subscription;
+    this.limit = limit;
+    this.waitMs = waitMs;
+    this.cancellationToken = cancellationToken;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).subscription(subscription.orElse(null)).limit(limit.orElse(null)).waitMs(waitMs.orElse(null)).cancellationToken(cancellationToken.orElse(null));
-  }
-
-  /** Builds a EventsPollRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String subscription;
-    private Long limit;
-    private Long waitMs;
-    private Long cancellationToken;
-
-    private Builder() {}
-
-    /** Optional event bus handle; when set the subscription must belong to it. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder subscription(String value) {
-      this.subscription = value;
-      return this;
-    }
-
-    /** clamped to 1..1000 */
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** block up to this long (capped at 60000) for an event */
-    public Builder waitMs(Long value) {
-      this.waitMs = value;
-      return this;
-    }
-
-    /** A token id from ish_ffi_cancellation_token_create; when it is cancelled the wait ends with code stream_cancelled. */
-    public Builder cancellationToken(Long value) {
-      this.cancellationToken = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsPollRequest build() {
-      return new EventsPollRequest(Optional.ofNullable(handle), Optional.ofNullable(subscription), Optional.ofNullable(limit), Optional.ofNullable(waitMs), Optional.ofNullable(cancellationToken));
-    }
+  /**
+   * A EventsPollRequest with no member set: every member is absent.
+   */
+  public EventsPollRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsPollRequest value) {

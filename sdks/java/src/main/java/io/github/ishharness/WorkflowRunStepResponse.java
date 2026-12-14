@@ -8,57 +8,25 @@ import java.util.*;
 public record WorkflowRunStepResponse(String status, JsonNode output, Optional<String> snapshotId, Optional<String> error, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("status", "output", "snapshot_id", "error");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowRunStepResponse with every member given, in declared order.
+   * @param output Step output or null
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public WorkflowRunStepResponse(String status, JsonNode output, Optional<String> snapshotId, Optional<String> error, Map<String, JsonNode> extra) {
+    this.status = status;
+    this.output = output;
+    this.snapshotId = snapshotId;
+    this.error = error;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status).output(output).snapshotId(snapshotId.orElse(null)).error(error.orElse(null)).extra(extra);
-  }
-
-  /** Builds a WorkflowRunStepResponse: every member unset until given. */
-  public static final class Builder {
-    private String status;
-    private JsonNode output;
-    private String snapshotId;
-    private String error;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    /** Step output or null */
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowRunStepResponse build() {
-      return new WorkflowRunStepResponse(status, output, Optional.ofNullable(snapshotId), Optional.ofNullable(error), extra);
-    }
+  /**
+   * A WorkflowRunStepResponse with only its required members; every optional member is absent.
+   * @param output Step output or null
+   */
+  public WorkflowRunStepResponse(String status, JsonNode output) {
+    this(status, output, Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(WorkflowRunStepResponse value) {

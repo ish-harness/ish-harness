@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EnvVerifyRequest(Optional<String> baseDir, Optional<Map<String, JsonNode>> fileHashes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EnvVerifyRequest with every member given, in declared order.
+   * @param baseDir Directory the hashed files are relative to.
+   * @param fileHashes Map of relative path to expected sha256 hex digest; non-string values are ignored.
+   */
+  public EnvVerifyRequest(Optional<String> baseDir, Optional<Map<String, JsonNode>> fileHashes) {
+    this.baseDir = baseDir;
+    this.fileHashes = fileHashes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().baseDir(baseDir.orElse(null)).fileHashes(fileHashes.orElse(null));
-  }
-
-  /** Builds a EnvVerifyRequest: every member unset until given. */
-  public static final class Builder {
-    private String baseDir;
-    private Map<String, JsonNode> fileHashes;
-
-    private Builder() {}
-
-    /** Directory the hashed files are relative to. */
-    public Builder baseDir(String value) {
-      this.baseDir = value;
-      return this;
-    }
-
-    /** Map of relative path to expected sha256 hex digest; non-string values are ignored. */
-    public Builder fileHashes(Map<String, JsonNode> value) {
-      this.fileHashes = value;
-      return this;
-    }
-
-    /** The value. */
-    public EnvVerifyRequest build() {
-      return new EnvVerifyRequest(Optional.ofNullable(baseDir), Optional.ofNullable(fileHashes));
-    }
+  /**
+   * A EnvVerifyRequest with no member set: every member is absent.
+   */
+  public EnvVerifyRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EnvVerifyRequest value) {

@@ -8,38 +8,20 @@ import java.util.*;
 public record DataBlobClearResponse(Optional<Boolean> cleared, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("cleared");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobClearResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public DataBlobClearResponse(Optional<Boolean> cleared, Map<String, JsonNode> extra) {
+    this.cleared = cleared;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cleared(cleared.orElse(null)).extra(extra);
-  }
-
-  /** Builds a DataBlobClearResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean cleared;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder cleared(Boolean value) {
-      this.cleared = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobClearResponse build() {
-      return new DataBlobClearResponse(Optional.ofNullable(cleared), extra);
-    }
+  /**
+   * A DataBlobClearResponse with no member set: every member is absent.
+   */
+  public DataBlobClearResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(DataBlobClearResponse value) {

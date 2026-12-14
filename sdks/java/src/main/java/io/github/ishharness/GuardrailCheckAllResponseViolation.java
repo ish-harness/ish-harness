@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record GuardrailCheckAllResponseViolation(String stage, String violationType, String message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stage(stage).violationType(violationType).message(message);
-  }
-
-  /** Builds a GuardrailCheckAllResponseViolation: every member unset until given. */
-  public static final class Builder {
-    private String stage;
-    private String violationType;
-    private String message;
-
-    private Builder() {}
-
-    public Builder stage(String value) {
-      this.stage = value;
-      return this;
-    }
-
-    public Builder violationType(String value) {
-      this.violationType = value;
-      return this;
-    }
-
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public GuardrailCheckAllResponseViolation build() {
-      return new GuardrailCheckAllResponseViolation(stage, violationType, message);
-    }
+  /**
+   * A GuardrailCheckAllResponseViolation with every member given, in declared order.
+   */
+  public GuardrailCheckAllResponseViolation(String stage, String violationType, String message) {
+    this.stage = stage;
+    this.violationType = violationType;
+    this.message = message;
   }
 
   static JsonNode encode(GuardrailCheckAllResponseViolation value) {

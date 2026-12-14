@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalRunListRequest(Optional<String> handle, Optional<Long> limit) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunListRequest with every member given, in declared order.
+   */
+  public EvalRunListRequest(Optional<String> handle, Optional<Long> limit) {
+    this.handle = handle;
+    this.limit = limit;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).limit(limit.orElse(null));
-  }
-
-  /** Builds a EvalRunListRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long limit;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunListRequest build() {
-      return new EvalRunListRequest(Optional.ofNullable(handle), Optional.ofNullable(limit));
-    }
+  /**
+   * A EvalRunListRequest with no member set: every member is absent.
+   */
+  public EvalRunListRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalRunListRequest value) {

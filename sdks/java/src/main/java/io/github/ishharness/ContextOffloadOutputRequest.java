@@ -6,61 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextOffloadOutputRequest(Optional<String> output, Optional<Long> maxBytes, Optional<String> directory, Optional<String> entityName, Optional<String> spanId, Optional<Long> previewChars) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextOffloadOutputRequest with every member given, in declared order.
+   */
+  public ContextOffloadOutputRequest(Optional<String> output, Optional<Long> maxBytes, Optional<String> directory, Optional<String> entityName, Optional<String> spanId, Optional<Long> previewChars) {
+    this.output = output;
+    this.maxBytes = maxBytes;
+    this.directory = directory;
+    this.entityName = entityName;
+    this.spanId = spanId;
+    this.previewChars = previewChars;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().output(output.orElse(null)).maxBytes(maxBytes.orElse(null)).directory(directory.orElse(null)).entityName(entityName.orElse(null)).spanId(spanId.orElse(null)).previewChars(previewChars.orElse(null));
-  }
-
-  /** Builds a ContextOffloadOutputRequest: every member unset until given. */
-  public static final class Builder {
-    private String output;
-    private Long maxBytes;
-    private String directory;
-    private String entityName;
-    private String spanId;
-    private Long previewChars;
-
-    private Builder() {}
-
-    public Builder output(String value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder maxBytes(Long value) {
-      this.maxBytes = value;
-      return this;
-    }
-
-    public Builder directory(String value) {
-      this.directory = value;
-      return this;
-    }
-
-    public Builder entityName(String value) {
-      this.entityName = value;
-      return this;
-    }
-
-    public Builder spanId(String value) {
-      this.spanId = value;
-      return this;
-    }
-
-    public Builder previewChars(Long value) {
-      this.previewChars = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextOffloadOutputRequest build() {
-      return new ContextOffloadOutputRequest(Optional.ofNullable(output), Optional.ofNullable(maxBytes), Optional.ofNullable(directory), Optional.ofNullable(entityName), Optional.ofNullable(spanId), Optional.ofNullable(previewChars));
-    }
+  /**
+   * A ContextOffloadOutputRequest with no member set: every member is absent.
+   */
+  public ContextOffloadOutputRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextOffloadOutputRequest value) {

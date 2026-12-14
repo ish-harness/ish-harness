@@ -6,45 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aMessageSendResponse(A2aMessageSendResponseStatus status, Optional<String> error, Optional<JsonNode> result) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aMessageSendResponse with every member given, in declared order.
+   * @param error Rust's routing error when status is not dispatched.
+   * @param result The recipient handler's JSON result when status is dispatched.
+   */
+  public A2aMessageSendResponse(A2aMessageSendResponseStatus status, Optional<String> error, Optional<JsonNode> result) {
+    this.status = status;
+    this.error = error;
+    this.result = result;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status).error(error.orElse(null)).result(result.orElse(null));
-  }
-
-  /** Builds a A2aMessageSendResponse: every member unset until given. */
-  public static final class Builder {
-    private A2aMessageSendResponseStatus status;
-    private String error;
-    private JsonNode result;
-
-    private Builder() {}
-
-    public Builder status(A2aMessageSendResponseStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    /** Rust's routing error when status is not dispatched. */
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** The recipient handler's JSON result when status is dispatched. */
-    public Builder result(JsonNode value) {
-      this.result = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aMessageSendResponse build() {
-      return new A2aMessageSendResponse(status, Optional.ofNullable(error), Optional.ofNullable(result));
-    }
+  /**
+   * A A2aMessageSendResponse with only its required members; every optional member is absent.
+   */
+  public A2aMessageSendResponse(A2aMessageSendResponseStatus status) {
+    this(status, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(A2aMessageSendResponse value) {

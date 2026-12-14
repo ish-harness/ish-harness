@@ -6,90 +6,32 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerCompleteToolRequest(Optional<JsonNode> id, Optional<String> text, Optional<Map<String, JsonNode>> toolResult, Optional<JsonNode> toolValue, Optional<McpServerCompleteToolRequestToolError> toolError, Optional<Map<String, JsonNode>> outputSchema, Optional<Boolean> isError, Optional<Boolean> modern, Optional<String> serverName, Optional<String> serverVersion) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerCompleteToolRequest with every member given, in declared order.
+   * @param toolResult Complete normalized MCP tool result; takes precedence over text.
+   * @param toolError Host callback failure details; Rust formats the canonical MCP tool error result.
+   * @param outputSchema When present, validate structuredContent before returning success.
+   * @param serverName Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'.
+   * @param serverVersion Server version in the initialize result; omitted, null or empty selects the ISH core version.
+   */
+  public McpServerCompleteToolRequest(Optional<JsonNode> id, Optional<String> text, Optional<Map<String, JsonNode>> toolResult, Optional<JsonNode> toolValue, Optional<McpServerCompleteToolRequestToolError> toolError, Optional<Map<String, JsonNode>> outputSchema, Optional<Boolean> isError, Optional<Boolean> modern, Optional<String> serverName, Optional<String> serverVersion) {
+    this.id = id;
+    this.text = text;
+    this.toolResult = toolResult;
+    this.toolValue = toolValue;
+    this.toolError = toolError;
+    this.outputSchema = outputSchema;
+    this.isError = isError;
+    this.modern = modern;
+    this.serverName = serverName;
+    this.serverVersion = serverVersion;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).text(text.orElse(null)).toolResult(toolResult.orElse(null)).toolValue(toolValue.orElse(null)).toolError(toolError.orElse(null)).outputSchema(outputSchema.orElse(null)).isError(isError.orElse(null)).modern(modern.orElse(null)).serverName(serverName.orElse(null)).serverVersion(serverVersion.orElse(null));
-  }
-
-  /** Builds a McpServerCompleteToolRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode id;
-    private String text;
-    private Map<String, JsonNode> toolResult;
-    private JsonNode toolValue;
-    private McpServerCompleteToolRequestToolError toolError;
-    private Map<String, JsonNode> outputSchema;
-    private Boolean isError;
-    private Boolean modern;
-    private String serverName;
-    private String serverVersion;
-
-    private Builder() {}
-
-    public Builder id(JsonNode value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** Complete normalized MCP tool result; takes precedence over text. */
-    public Builder toolResult(Map<String, JsonNode> value) {
-      this.toolResult = value;
-      return this;
-    }
-
-    public Builder toolValue(JsonNode value) {
-      this.toolValue = value;
-      return this;
-    }
-
-    /** Host callback failure details; Rust formats the canonical MCP tool error result. */
-    public Builder toolError(McpServerCompleteToolRequestToolError value) {
-      this.toolError = value;
-      return this;
-    }
-
-    /** When present, validate structuredContent before returning success. */
-    public Builder outputSchema(Map<String, JsonNode> value) {
-      this.outputSchema = value;
-      return this;
-    }
-
-    public Builder isError(Boolean value) {
-      this.isError = value;
-      return this;
-    }
-
-    public Builder modern(Boolean value) {
-      this.modern = value;
-      return this;
-    }
-
-    /** Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'. */
-    public Builder serverName(String value) {
-      this.serverName = value;
-      return this;
-    }
-
-    /** Server version in the initialize result; omitted, null or empty selects the ISH core version. */
-    public Builder serverVersion(String value) {
-      this.serverVersion = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerCompleteToolRequest build() {
-      return new McpServerCompleteToolRequest(Optional.ofNullable(id), Optional.ofNullable(text), Optional.ofNullable(toolResult), Optional.ofNullable(toolValue), Optional.ofNullable(toolError), Optional.ofNullable(outputSchema), Optional.ofNullable(isError), Optional.ofNullable(modern), Optional.ofNullable(serverName), Optional.ofNullable(serverVersion));
-    }
+  /**
+   * A McpServerCompleteToolRequest with no member set: every member is absent.
+   */
+  public McpServerCompleteToolRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpServerCompleteToolRequest value) {

@@ -7,44 +7,21 @@ import java.util.*;
 
 /** Send any MCP request method; returns its result. */
 public record McpTransportRequestRequest(Optional<String> handle, Optional<String> method, Optional<Map<String, JsonNode>> params) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportRequestRequest with every member given, in declared order.
+   * @param handle An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   */
+  public McpTransportRequestRequest(Optional<String> handle, Optional<String> method, Optional<Map<String, JsonNode>> params) {
+    this.handle = handle;
+    this.method = method;
+    this.params = params;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).method(method.orElse(null)).params(params.orElse(null));
-  }
-
-  /** Builds a McpTransportRequestRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String method;
-    private Map<String, JsonNode> params;
-
-    private Builder() {}
-
-    /** An MCP transport handle from mcp.transport.start (or start_stdio / start_http). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder method(String value) {
-      this.method = value;
-      return this;
-    }
-
-    public Builder params(Map<String, JsonNode> value) {
-      this.params = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportRequestRequest build() {
-      return new McpTransportRequestRequest(Optional.ofNullable(handle), Optional.ofNullable(method), Optional.ofNullable(params));
-    }
+  /**
+   * A McpTransportRequestRequest with no member set: every member is absent.
+   */
+  public McpTransportRequestRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpTransportRequestRequest value) {

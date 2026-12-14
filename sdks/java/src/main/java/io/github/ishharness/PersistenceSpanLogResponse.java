@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSpanLogResponse(Boolean logged) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().logged(logged);
-  }
-
-  /** Builds a PersistenceSpanLogResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean logged;
-
-    private Builder() {}
-
-    public Builder logged(Boolean value) {
-      this.logged = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSpanLogResponse build() {
-      return new PersistenceSpanLogResponse(logged);
-    }
+  /**
+   * A PersistenceSpanLogResponse with every member given, in declared order.
+   */
+  public PersistenceSpanLogResponse(Boolean logged) {
+    this.logged = logged;
   }
 
   static JsonNode encode(PersistenceSpanLogResponse value) {

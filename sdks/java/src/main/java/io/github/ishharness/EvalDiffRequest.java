@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalDiffRequest(Optional<String> beforeArtifactJson, Optional<String> afterArtifactJson, Optional<List<Map<String, JsonNode>>> beforeCases, Optional<List<Map<String, JsonNode>>> afterCases) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalDiffRequest with every member given, in declared order.
+   */
+  public EvalDiffRequest(Optional<String> beforeArtifactJson, Optional<String> afterArtifactJson, Optional<List<Map<String, JsonNode>>> beforeCases, Optional<List<Map<String, JsonNode>>> afterCases) {
+    this.beforeArtifactJson = beforeArtifactJson;
+    this.afterArtifactJson = afterArtifactJson;
+    this.beforeCases = beforeCases;
+    this.afterCases = afterCases;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().beforeArtifactJson(beforeArtifactJson.orElse(null)).afterArtifactJson(afterArtifactJson.orElse(null)).beforeCases(beforeCases.orElse(null)).afterCases(afterCases.orElse(null));
-  }
-
-  /** Builds a EvalDiffRequest: every member unset until given. */
-  public static final class Builder {
-    private String beforeArtifactJson;
-    private String afterArtifactJson;
-    private List<Map<String, JsonNode>> beforeCases;
-    private List<Map<String, JsonNode>> afterCases;
-
-    private Builder() {}
-
-    public Builder beforeArtifactJson(String value) {
-      this.beforeArtifactJson = value;
-      return this;
-    }
-
-    public Builder afterArtifactJson(String value) {
-      this.afterArtifactJson = value;
-      return this;
-    }
-
-    public Builder beforeCases(List<Map<String, JsonNode>> value) {
-      this.beforeCases = value;
-      return this;
-    }
-
-    public Builder afterCases(List<Map<String, JsonNode>> value) {
-      this.afterCases = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalDiffRequest build() {
-      return new EvalDiffRequest(Optional.ofNullable(beforeArtifactJson), Optional.ofNullable(afterArtifactJson), Optional.ofNullable(beforeCases), Optional.ofNullable(afterCases));
-    }
+  /**
+   * A EvalDiffRequest with no member set: every member is absent.
+   */
+  public EvalDiffRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalDiffRequest value) {

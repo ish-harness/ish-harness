@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowCallbackStepFinishResponse(JsonNode status, JsonNode output, Optional<String> snapshotId, Optional<String> error) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowCallbackStepFinishResponse with every member given, in declared order.
+   */
+  public WorkflowCallbackStepFinishResponse(JsonNode status, JsonNode output, Optional<String> snapshotId, Optional<String> error) {
+    this.status = status;
+    this.output = output;
+    this.snapshotId = snapshotId;
+    this.error = error;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status).output(output).snapshotId(snapshotId.orElse(null)).error(error.orElse(null));
-  }
-
-  /** Builds a WorkflowCallbackStepFinishResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode status;
-    private JsonNode output;
-    private String snapshotId;
-    private String error;
-
-    private Builder() {}
-
-    public Builder status(JsonNode value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowCallbackStepFinishResponse build() {
-      return new WorkflowCallbackStepFinishResponse(status, output, Optional.ofNullable(snapshotId), Optional.ofNullable(error));
-    }
+  /**
+   * A WorkflowCallbackStepFinishResponse with only its required members; every optional member is absent.
+   */
+  public WorkflowCallbackStepFinishResponse(JsonNode status, JsonNode output) {
+    this(status, output, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowCallbackStepFinishResponse value) {

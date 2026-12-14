@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerHandleResponse(Optional<Map<String, JsonNode>> response) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerHandleResponse with every member given, in declared order.
+   * @param response The JSON-RPC response to write, or null when the message needs none (a notification).
+   */
+  public McpServerHandleResponse(Optional<Map<String, JsonNode>> response) {
+    this.response = response;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().response(response.orElse(null));
-  }
-
-  /** Builds a McpServerHandleResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> response;
-
-    private Builder() {}
-
-    /** The JSON-RPC response to write, or null when the message needs none (a notification). */
-    public Builder response(Map<String, JsonNode> value) {
-      this.response = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerHandleResponse build() {
-      return new McpServerHandleResponse(Optional.ofNullable(response));
-    }
+  /**
+   * A McpServerHandleResponse with no member set: every member is absent.
+   */
+  public McpServerHandleResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(McpServerHandleResponse value) {

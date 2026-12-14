@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aLimitsResponse(Long defaultCapacity, Long defaultMaxBytes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().defaultCapacity(defaultCapacity).defaultMaxBytes(defaultMaxBytes);
-  }
-
-  /** Builds a A2aLimitsResponse: every member unset until given. */
-  public static final class Builder {
-    private Long defaultCapacity;
-    private Long defaultMaxBytes;
-
-    private Builder() {}
-
-    public Builder defaultCapacity(Long value) {
-      this.defaultCapacity = value;
-      return this;
-    }
-
-    public Builder defaultMaxBytes(Long value) {
-      this.defaultMaxBytes = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aLimitsResponse build() {
-      return new A2aLimitsResponse(defaultCapacity, defaultMaxBytes);
-    }
+  /**
+   * A A2aLimitsResponse with every member given, in declared order.
+   */
+  public A2aLimitsResponse(Long defaultCapacity, Long defaultMaxBytes) {
+    this.defaultCapacity = defaultCapacity;
+    this.defaultMaxBytes = defaultMaxBytes;
   }
 
   static JsonNode encode(A2aLimitsResponse value) {

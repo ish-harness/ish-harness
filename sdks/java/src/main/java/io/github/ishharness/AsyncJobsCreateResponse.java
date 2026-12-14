@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsCreateResponse(Optional<String> sqliteSynchronous, String handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsCreateResponse with every member given, in declared order.
+   * @param sqliteSynchronous SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store.
+   */
+  public AsyncJobsCreateResponse(Optional<String> sqliteSynchronous, String handle) {
+    this.sqliteSynchronous = sqliteSynchronous;
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sqliteSynchronous(sqliteSynchronous.orElse(null)).handle(handle);
-  }
-
-  /** Builds a AsyncJobsCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private String sqliteSynchronous;
-    private String handle;
-
-    private Builder() {}
-
-    /** SQLite synchronous setting of the store, read back from SQLite; null for an in-memory store. */
-    public Builder sqliteSynchronous(String value) {
-      this.sqliteSynchronous = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsCreateResponse build() {
-      return new AsyncJobsCreateResponse(Optional.ofNullable(sqliteSynchronous), handle);
-    }
+  /**
+   * A AsyncJobsCreateResponse with only its required members; every optional member is absent.
+   */
+  public AsyncJobsCreateResponse(String handle) {
+    this(Optional.empty(), handle);
   }
 
   static JsonNode encode(AsyncJobsCreateResponse value) {

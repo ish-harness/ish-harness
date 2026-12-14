@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSideEffectPrepareResponse(PersistenceSideEffectPrepareResponseAction action, String intentId, Optional<String> resultJson) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSideEffectPrepareResponse with every member given, in declared order.
+   */
+  public PersistenceSideEffectPrepareResponse(PersistenceSideEffectPrepareResponseAction action, String intentId, Optional<String> resultJson) {
+    this.action = action;
+    this.intentId = intentId;
+    this.resultJson = resultJson;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().action(action).intentId(intentId).resultJson(resultJson.orElse(null));
-  }
-
-  /** Builds a PersistenceSideEffectPrepareResponse: every member unset until given. */
-  public static final class Builder {
-    private PersistenceSideEffectPrepareResponseAction action;
-    private String intentId;
-    private String resultJson;
-
-    private Builder() {}
-
-    public Builder action(PersistenceSideEffectPrepareResponseAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder intentId(String value) {
-      this.intentId = value;
-      return this;
-    }
-
-    public Builder resultJson(String value) {
-      this.resultJson = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSideEffectPrepareResponse build() {
-      return new PersistenceSideEffectPrepareResponse(action, intentId, Optional.ofNullable(resultJson));
-    }
+  /**
+   * A PersistenceSideEffectPrepareResponse with only its required members; every optional member is absent.
+   */
+  public PersistenceSideEffectPrepareResponse(PersistenceSideEffectPrepareResponseAction action, String intentId) {
+    this(action, intentId, Optional.empty());
   }
 
   static JsonNode encode(PersistenceSideEffectPrepareResponse value) {

@@ -8,56 +8,23 @@ import java.util.*;
 public record ServerRouteRequest(Optional<String> method, Optional<String> target, Optional<String> body, Optional<String> accept, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("method", "target", "body", "accept");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerRouteRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ServerRouteRequest(Optional<String> method, Optional<String> target, Optional<String> body, Optional<String> accept, Map<String, JsonNode> extra) {
+    this.method = method;
+    this.target = target;
+    this.body = body;
+    this.accept = accept;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().method(method.orElse(null)).target(target.orElse(null)).body(body.orElse(null)).accept(accept.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ServerRouteRequest: every member unset until given. */
-  public static final class Builder {
-    private String method;
-    private String target;
-    private String body;
-    private String accept;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder method(String value) {
-      this.method = value;
-      return this;
-    }
-
-    public Builder target(String value) {
-      this.target = value;
-      return this;
-    }
-
-    public Builder body(String value) {
-      this.body = value;
-      return this;
-    }
-
-    public Builder accept(String value) {
-      this.accept = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerRouteRequest build() {
-      return new ServerRouteRequest(Optional.ofNullable(method), Optional.ofNullable(target), Optional.ofNullable(body), Optional.ofNullable(accept), extra);
-    }
+  /**
+   * A ServerRouteRequest with no member set: every member is absent.
+   */
+  public ServerRouteRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ServerRouteRequest value) {

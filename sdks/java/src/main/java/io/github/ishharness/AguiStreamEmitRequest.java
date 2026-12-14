@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AguiStreamEmitRequest(Optional<String> handle, Optional<AguiStreamEmitRequestEventType> eventType, Optional<JsonNode> data, Optional<Double> timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AguiStreamEmitRequest with every member given, in declared order.
+   */
+  public AguiStreamEmitRequest(Optional<String> handle, Optional<AguiStreamEmitRequestEventType> eventType, Optional<JsonNode> data, Optional<Double> timestamp) {
+    this.handle = handle;
+    this.eventType = eventType;
+    this.data = data;
+    this.timestamp = timestamp;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).eventType(eventType.orElse(null)).data(data.orElse(null)).timestamp(timestamp.orElse(null));
-  }
-
-  /** Builds a AguiStreamEmitRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private AguiStreamEmitRequestEventType eventType;
-    private JsonNode data;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder eventType(AguiStreamEmitRequestEventType value) {
-      this.eventType = value;
-      return this;
-    }
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public AguiStreamEmitRequest build() {
-      return new AguiStreamEmitRequest(Optional.ofNullable(handle), Optional.ofNullable(eventType), Optional.ofNullable(data), Optional.ofNullable(timestamp));
-    }
+  /**
+   * A AguiStreamEmitRequest with no member set: every member is absent.
+   */
+  public AguiStreamEmitRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AguiStreamEmitRequest value) {

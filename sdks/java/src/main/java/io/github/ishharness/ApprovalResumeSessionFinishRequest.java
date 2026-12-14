@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeSessionFinishRequest(Optional<String> handle, Optional<ApprovalResumeSessionFinishRequestStatus> status) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSessionFinishRequest with every member given, in declared order.
+   */
+  public ApprovalResumeSessionFinishRequest(Optional<String> handle, Optional<ApprovalResumeSessionFinishRequestStatus> status) {
+    this.handle = handle;
+    this.status = status;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).status(status.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeSessionFinishRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private ApprovalResumeSessionFinishRequestStatus status;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder status(ApprovalResumeSessionFinishRequestStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSessionFinishRequest build() {
-      return new ApprovalResumeSessionFinishRequest(Optional.ofNullable(handle), Optional.ofNullable(status));
-    }
+  /**
+   * A ApprovalResumeSessionFinishRequest with no member set: every member is absent.
+   */
+  public ApprovalResumeSessionFinishRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeSessionFinishRequest value) {

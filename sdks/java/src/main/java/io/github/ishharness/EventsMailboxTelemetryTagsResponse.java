@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxTelemetryTagsResponse(EventsMailboxTelemetryTagsResponseTags tags) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tags(tags);
-  }
-
-  /** Builds a EventsMailboxTelemetryTagsResponse: every member unset until given. */
-  public static final class Builder {
-    private EventsMailboxTelemetryTagsResponseTags tags;
-
-    private Builder() {}
-
-    public Builder tags(EventsMailboxTelemetryTagsResponseTags value) {
-      this.tags = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxTelemetryTagsResponse build() {
-      return new EventsMailboxTelemetryTagsResponse(tags);
-    }
+  /**
+   * A EventsMailboxTelemetryTagsResponse with every member given, in declared order.
+   */
+  public EventsMailboxTelemetryTagsResponse(EventsMailboxTelemetryTagsResponseTags tags) {
+    this.tags = tags;
   }
 
   static JsonNode encode(EventsMailboxTelemetryTagsResponse value) {

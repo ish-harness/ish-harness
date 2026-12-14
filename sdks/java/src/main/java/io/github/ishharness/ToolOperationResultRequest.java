@@ -7,39 +7,21 @@ import java.util.*;
 
 /** The tool result text of an operation-backed tool call: the result_text_field string of data (an error when data lacks it), or null when the descriptor names no result_text_field (the host encodes data as JSON text). */
 public record ToolOperationResultRequest(Optional<ToolOperationResultRequestTool> tool, Optional<JsonNode> data) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolOperationResultRequest with every member given, in declared order.
+   * @param tool An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload and result_text_field; other members are ignored.
+   * @param data The data of the tool operation's response
+   */
+  public ToolOperationResultRequest(Optional<ToolOperationResultRequestTool> tool, Optional<JsonNode> data) {
+    this.tool = tool;
+    this.data = data;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tool(tool.orElse(null)).data(data.orElse(null));
-  }
-
-  /** Builds a ToolOperationResultRequest: every member unset until given. */
-  public static final class Builder {
-    private ToolOperationResultRequestTool tool;
-    private JsonNode data;
-
-    private Builder() {}
-
-    /** An operation-backed tool descriptor (the agent.run tool descriptor contract): operation, optional base_payload and result_text_field; other members are ignored. */
-    public Builder tool(ToolOperationResultRequestTool value) {
-      this.tool = value;
-      return this;
-    }
-
-    /** The data of the tool operation's response */
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolOperationResultRequest build() {
-      return new ToolOperationResultRequest(Optional.ofNullable(tool), Optional.ofNullable(data));
-    }
+  /**
+   * A ToolOperationResultRequest with no member set: every member is absent.
+   */
+  public ToolOperationResultRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ToolOperationResultRequest value) {

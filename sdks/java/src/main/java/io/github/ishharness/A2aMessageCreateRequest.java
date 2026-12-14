@@ -6,62 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aMessageCreateRequest(Optional<String> handle, Optional<String> sender, Optional<String> recipient, Optional<String> action, Optional<JsonNode> payload, Optional<String> correlationId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aMessageCreateRequest with every member given, in declared order.
+   * @param correlationId Empty string generates a corr_ id; null stays null
+   */
+  public A2aMessageCreateRequest(Optional<String> handle, Optional<String> sender, Optional<String> recipient, Optional<String> action, Optional<JsonNode> payload, Optional<String> correlationId) {
+    this.handle = handle;
+    this.sender = sender;
+    this.recipient = recipient;
+    this.action = action;
+    this.payload = payload;
+    this.correlationId = correlationId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).sender(sender.orElse(null)).recipient(recipient.orElse(null)).action(action.orElse(null)).payload(payload.orElse(null)).correlationId(correlationId.orElse(null));
-  }
-
-  /** Builds a A2aMessageCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String sender;
-    private String recipient;
-    private String action;
-    private JsonNode payload;
-    private String correlationId;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder sender(String value) {
-      this.sender = value;
-      return this;
-    }
-
-    public Builder recipient(String value) {
-      this.recipient = value;
-      return this;
-    }
-
-    public Builder action(String value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** Empty string generates a corr_ id; null stays null */
-    public Builder correlationId(String value) {
-      this.correlationId = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aMessageCreateRequest build() {
-      return new A2aMessageCreateRequest(Optional.ofNullable(handle), Optional.ofNullable(sender), Optional.ofNullable(recipient), Optional.ofNullable(action), Optional.ofNullable(payload), Optional.ofNullable(correlationId));
-    }
+  /**
+   * A A2aMessageCreateRequest with no member set: every member is absent.
+   */
+  public A2aMessageCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(A2aMessageCreateRequest value) {

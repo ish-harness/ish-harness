@@ -6,63 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentTaskPrepareRequest(Optional<String> prompt, Optional<List<SubagentTaskPrepareRequestSourceDataItem>> sourceData, Optional<Boolean> passByReference, Optional<String> subagentInstructions, Optional<SubagentTaskPrepareRequestExecutor> executor, Optional<String> context) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskPrepareRequest with every member given, in declared order.
+   * @param executor How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins.
+   * @param context The context string of the task (with executor).
+   */
+  public SubagentTaskPrepareRequest(Optional<String> prompt, Optional<List<SubagentTaskPrepareRequestSourceDataItem>> sourceData, Optional<Boolean> passByReference, Optional<String> subagentInstructions, Optional<SubagentTaskPrepareRequestExecutor> executor, Optional<String> context) {
+    this.prompt = prompt;
+    this.sourceData = sourceData;
+    this.passByReference = passByReference;
+    this.subagentInstructions = subagentInstructions;
+    this.executor = executor;
+    this.context = context;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().prompt(prompt.orElse(null)).sourceData(sourceData.orElse(null)).passByReference(passByReference.orElse(null)).subagentInstructions(subagentInstructions.orElse(null)).executor(executor.orElse(null)).context(context.orElse(null));
-  }
-
-  /** Builds a SubagentTaskPrepareRequest: every member unset until given. */
-  public static final class Builder {
-    private String prompt;
-    private List<SubagentTaskPrepareRequestSourceDataItem> sourceData;
-    private Boolean passByReference;
-    private String subagentInstructions;
-    private SubagentTaskPrepareRequestExecutor executor;
-    private String context;
-
-    private Builder() {}
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    public Builder sourceData(List<SubagentTaskPrepareRequestSourceDataItem> value) {
-      this.sourceData = value;
-      return this;
-    }
-
-    public Builder passByReference(Boolean value) {
-      this.passByReference = value;
-      return this;
-    }
-
-    public Builder subagentInstructions(String value) {
-      this.subagentInstructions = value;
-      return this;
-    }
-
-    /** How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins. */
-    public Builder executor(SubagentTaskPrepareRequestExecutor value) {
-      this.executor = value;
-      return this;
-    }
-
-    /** The context string of the task (with executor). */
-    public Builder context(String value) {
-      this.context = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskPrepareRequest build() {
-      return new SubagentTaskPrepareRequest(Optional.ofNullable(prompt), Optional.ofNullable(sourceData), Optional.ofNullable(passByReference), Optional.ofNullable(subagentInstructions), Optional.ofNullable(executor), Optional.ofNullable(context));
-    }
+  /**
+   * A SubagentTaskPrepareRequest with no member set: every member is absent.
+   */
+  public SubagentTaskPrepareRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SubagentTaskPrepareRequest value) {

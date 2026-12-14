@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AcpServeRpcRequest(Optional<String> handle, Optional<String> request, Optional<List<String>> registeredHandlers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AcpServeRpcRequest with every member given, in declared order.
+   * @param handle ACP session manager handle.
+   * @param request JSON-RPC 2.0 request line.
+   * @param registeredHandlers Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.
+   */
+  public AcpServeRpcRequest(Optional<String> handle, Optional<String> request, Optional<List<String>> registeredHandlers) {
+    this.handle = handle;
+    this.request = request;
+    this.registeredHandlers = registeredHandlers;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).request(request.orElse(null)).registeredHandlers(registeredHandlers.orElse(null));
-  }
-
-  /** Builds a AcpServeRpcRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String request;
-    private List<String> registeredHandlers;
-
-    private Builder() {}
-
-    /** ACP session manager handle. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** JSON-RPC 2.0 request line. */
-    public Builder request(String value) {
-      this.request = value;
-      return this;
-    }
-
-    /** Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** The value. */
-    public AcpServeRpcRequest build() {
-      return new AcpServeRpcRequest(Optional.ofNullable(handle), Optional.ofNullable(request), Optional.ofNullable(registeredHandlers));
-    }
+  /**
+   * A AcpServeRpcRequest with no member set: every member is absent.
+   */
+  public AcpServeRpcRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AcpServeRpcRequest value) {

@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsReadReferenceRequest(Optional<String> skillDir, Optional<String> skillName, Optional<String> relativePath) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsReadReferenceRequest with every member given, in declared order.
+   */
+  public SkillsReadReferenceRequest(Optional<String> skillDir, Optional<String> skillName, Optional<String> relativePath) {
+    this.skillDir = skillDir;
+    this.skillName = skillName;
+    this.relativePath = relativePath;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().skillDir(skillDir.orElse(null)).skillName(skillName.orElse(null)).relativePath(relativePath.orElse(null));
-  }
-
-  /** Builds a SkillsReadReferenceRequest: every member unset until given. */
-  public static final class Builder {
-    private String skillDir;
-    private String skillName;
-    private String relativePath;
-
-    private Builder() {}
-
-    public Builder skillDir(String value) {
-      this.skillDir = value;
-      return this;
-    }
-
-    public Builder skillName(String value) {
-      this.skillName = value;
-      return this;
-    }
-
-    public Builder relativePath(String value) {
-      this.relativePath = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsReadReferenceRequest build() {
-      return new SkillsReadReferenceRequest(Optional.ofNullable(skillDir), Optional.ofNullable(skillName), Optional.ofNullable(relativePath));
-    }
+  /**
+   * A SkillsReadReferenceRequest with no member set: every member is absent.
+   */
+  public SkillsReadReferenceRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsReadReferenceRequest value) {

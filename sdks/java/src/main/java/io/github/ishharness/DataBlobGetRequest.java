@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataBlobGetRequest(Optional<String> handle, Optional<String> reference) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobGetRequest with every member given, in declared order.
+   */
+  public DataBlobGetRequest(Optional<String> handle, Optional<String> reference) {
+    this.handle = handle;
+    this.reference = reference;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).reference(reference.orElse(null));
-  }
-
-  /** Builds a DataBlobGetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String reference;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder reference(String value) {
-      this.reference = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobGetRequest build() {
-      return new DataBlobGetRequest(Optional.ofNullable(handle), Optional.ofNullable(reference));
-    }
+  /**
+   * A DataBlobGetRequest with no member set: every member is absent.
+   */
+  public DataBlobGetRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataBlobGetRequest value) {

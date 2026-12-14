@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowStepInputMatchesRequest(Optional<String> storedJson, Optional<String> currentJson) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowStepInputMatchesRequest with every member given, in declared order.
+   */
+  public WorkflowStepInputMatchesRequest(Optional<String> storedJson, Optional<String> currentJson) {
+    this.storedJson = storedJson;
+    this.currentJson = currentJson;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().storedJson(storedJson.orElse(null)).currentJson(currentJson.orElse(null));
-  }
-
-  /** Builds a WorkflowStepInputMatchesRequest: every member unset until given. */
-  public static final class Builder {
-    private String storedJson;
-    private String currentJson;
-
-    private Builder() {}
-
-    public Builder storedJson(String value) {
-      this.storedJson = value;
-      return this;
-    }
-
-    public Builder currentJson(String value) {
-      this.currentJson = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowStepInputMatchesRequest build() {
-      return new WorkflowStepInputMatchesRequest(Optional.ofNullable(storedJson), Optional.ofNullable(currentJson));
-    }
+  /**
+   * A WorkflowStepInputMatchesRequest with no member set: every member is absent.
+   */
+  public WorkflowStepInputMatchesRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowStepInputMatchesRequest value) {

@@ -7,44 +7,21 @@ import java.util.*;
 
 /** Call one tool (tools/call); returns its text result (an error result's text included). */
 public record McpTransportCallToolRequest(Optional<String> handle, Optional<String> name, Optional<Map<String, JsonNode>> arguments) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportCallToolRequest with every member given, in declared order.
+   * @param handle An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   */
+  public McpTransportCallToolRequest(Optional<String> handle, Optional<String> name, Optional<Map<String, JsonNode>> arguments) {
+    this.handle = handle;
+    this.name = name;
+    this.arguments = arguments;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null)).arguments(arguments.orElse(null));
-  }
-
-  /** Builds a McpTransportCallToolRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-    private Map<String, JsonNode> arguments;
-
-    private Builder() {}
-
-    /** An MCP transport handle from mcp.transport.start (or start_stdio / start_http). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportCallToolRequest build() {
-      return new McpTransportCallToolRequest(Optional.ofNullable(handle), Optional.ofNullable(name), Optional.ofNullable(arguments));
-    }
+  /**
+   * A McpTransportCallToolRequest with no member set: every member is absent.
+   */
+  public McpTransportCallToolRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpTransportCallToolRequest value) {

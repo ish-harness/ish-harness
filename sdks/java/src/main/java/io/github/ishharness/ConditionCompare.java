@@ -9,44 +9,21 @@ import java.util.*;
 public record ConditionCompare(Optional<ConditionCompareOp> op, Optional<String> path, Optional<JsonNode> value) implements Condition {
   private static final Set<String> KNOWN = Set.of("op", "path", "value");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ConditionCompare with every member given, in declared order.
+   * @param value Literal to compare with; an absent value is the same as null.
+   */
+  public ConditionCompare(Optional<ConditionCompareOp> op, Optional<String> path, Optional<JsonNode> value) {
+    this.op = op;
+    this.path = path;
+    this.value = value;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op.orElse(null)).path(path.orElse(null)).value(value.orElse(null));
-  }
-
-  /** Builds a ConditionCompare: every member unset until given. */
-  public static final class Builder {
-    private ConditionCompareOp op;
-    private String path;
-    private JsonNode value;
-
-    private Builder() {}
-
-    public Builder op(ConditionCompareOp value) {
-      this.op = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** Literal to compare with; an absent value is the same as null. */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    /** The value. */
-    public ConditionCompare build() {
-      return new ConditionCompare(Optional.ofNullable(op), Optional.ofNullable(path), Optional.ofNullable(value));
-    }
+  /**
+   * A ConditionCompare with no member set: every member is absent.
+   */
+  public ConditionCompare() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ConditionCompare value) {

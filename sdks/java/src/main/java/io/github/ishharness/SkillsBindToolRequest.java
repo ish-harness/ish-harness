@@ -7,44 +7,21 @@ import java.util.*;
 
 /** Bind a tool to a skill of this catalog: an agent run exposes it only while the skill is active. */
 public record SkillsBindToolRequest(Optional<String> handle, Optional<Map<String, JsonNode>> tool, Optional<String> skillName) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsBindToolRequest with every member given, in declared order.
+   * @param tool A tool definition (any object).
+   */
+  public SkillsBindToolRequest(Optional<String> handle, Optional<Map<String, JsonNode>> tool, Optional<String> skillName) {
+    this.handle = handle;
+    this.tool = tool;
+    this.skillName = skillName;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).tool(tool.orElse(null)).skillName(skillName.orElse(null));
-  }
-
-  /** Builds a SkillsBindToolRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Map<String, JsonNode> tool;
-    private String skillName;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** A tool definition (any object). */
-    public Builder tool(Map<String, JsonNode> value) {
-      this.tool = value;
-      return this;
-    }
-
-    public Builder skillName(String value) {
-      this.skillName = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsBindToolRequest build() {
-      return new SkillsBindToolRequest(Optional.ofNullable(handle), Optional.ofNullable(tool), Optional.ofNullable(skillName));
-    }
+  /**
+   * A SkillsBindToolRequest with no member set: every member is absent.
+   */
+  public SkillsBindToolRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsBindToolRequest value) {

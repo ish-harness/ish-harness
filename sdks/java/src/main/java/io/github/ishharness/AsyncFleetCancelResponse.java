@@ -8,60 +8,29 @@ import java.util.*;
 public record AsyncFleetCancelResponse(AsyncFleetCancelResponseAction action, String text, Optional<Map<String, JsonNode>> job, Optional<Boolean> cancelCallback, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("action", "text", "job", "cancel_callback");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncFleetCancelResponse with every member given, in declared order.
+   * @param action What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).
+   * @param text The user-facing message, as the fleet tool result.
+   * @param job The affected job, when there is one.
+   * @param cancelCallback True when the job was running and the host handler was asked to stop.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AsyncFleetCancelResponse(AsyncFleetCancelResponseAction action, String text, Optional<Map<String, JsonNode>> job, Optional<Boolean> cancelCallback, Map<String, JsonNode> extra) {
+    this.action = action;
+    this.text = text;
+    this.job = job;
+    this.cancelCallback = cancelCallback;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().action(action).text(text).job(job.orElse(null)).cancelCallback(cancelCallback.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AsyncFleetCancelResponse: every member unset until given. */
-  public static final class Builder {
-    private AsyncFleetCancelResponseAction action;
-    private String text;
-    private Map<String, JsonNode> job;
-    private Boolean cancelCallback;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested). */
-    public Builder action(AsyncFleetCancelResponseAction value) {
-      this.action = value;
-      return this;
-    }
-
-    /** The user-facing message, as the fleet tool result. */
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** The affected job, when there is one. */
-    public Builder job(Map<String, JsonNode> value) {
-      this.job = value;
-      return this;
-    }
-
-    /** True when the job was running and the host handler was asked to stop. */
-    public Builder cancelCallback(Boolean value) {
-      this.cancelCallback = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetCancelResponse build() {
-      return new AsyncFleetCancelResponse(action, text, Optional.ofNullable(job), Optional.ofNullable(cancelCallback), extra);
-    }
+  /**
+   * A AsyncFleetCancelResponse with only its required members; every optional member is absent.
+   * @param action What Rust did: respond (text only), launch (a job thread was started) or cancel (a cancel was requested).
+   * @param text The user-facing message, as the fleet tool result.
+   */
+  public AsyncFleetCancelResponse(AsyncFleetCancelResponseAction action, String text) {
+    this(action, text, Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AsyncFleetCancelResponse value) {

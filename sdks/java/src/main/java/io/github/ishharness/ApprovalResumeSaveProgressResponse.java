@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeSaveProgressResponse(Boolean saved, Optional<Long> revision, Optional<Map<String, JsonNode>> snapshot) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSaveProgressResponse with every member given, in declared order.
+   * @param snapshot The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+   */
+  public ApprovalResumeSaveProgressResponse(Boolean saved, Optional<Long> revision, Optional<Map<String, JsonNode>> snapshot) {
+    this.saved = saved;
+    this.revision = revision;
+    this.snapshot = snapshot;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().saved(saved).revision(revision.orElse(null)).snapshot(snapshot.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeSaveProgressResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean saved;
-    private Long revision;
-    private Map<String, JsonNode> snapshot;
-
-    private Builder() {}
-
-    public Builder saved(Boolean value) {
-      this.saved = value;
-      return this;
-    }
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    /** The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected. */
-    public Builder snapshot(Map<String, JsonNode> value) {
-      this.snapshot = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSaveProgressResponse build() {
-      return new ApprovalResumeSaveProgressResponse(saved, Optional.ofNullable(revision), Optional.ofNullable(snapshot));
-    }
+  /**
+   * A ApprovalResumeSaveProgressResponse with only its required members; every optional member is absent.
+   */
+  public ApprovalResumeSaveProgressResponse(Boolean saved) {
+    this(saved, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeSaveProgressResponse value) {

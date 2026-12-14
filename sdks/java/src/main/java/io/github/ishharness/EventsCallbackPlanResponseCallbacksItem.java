@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsCallbackPlanResponseCallbacksItem(String callbackId, String handlerLabel) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().callbackId(callbackId).handlerLabel(handlerLabel);
-  }
-
-  /** Builds a EventsCallbackPlanResponseCallbacksItem: every member unset until given. */
-  public static final class Builder {
-    private String callbackId;
-    private String handlerLabel;
-
-    private Builder() {}
-
-    public Builder callbackId(String value) {
-      this.callbackId = value;
-      return this;
-    }
-
-    public Builder handlerLabel(String value) {
-      this.handlerLabel = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsCallbackPlanResponseCallbacksItem build() {
-      return new EventsCallbackPlanResponseCallbacksItem(callbackId, handlerLabel);
-    }
+  /**
+   * A EventsCallbackPlanResponseCallbacksItem with every member given, in declared order.
+   */
+  public EventsCallbackPlanResponseCallbacksItem(String callbackId, String handlerLabel) {
+    this.callbackId = callbackId;
+    this.handlerLabel = handlerLabel;
   }
 
   static JsonNode encode(EventsCallbackPlanResponseCallbacksItem value) {

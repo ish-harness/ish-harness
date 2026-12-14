@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsActivationFormatResponse(String promptBlock, String confirmation) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().promptBlock(promptBlock).confirmation(confirmation);
-  }
-
-  /** Builds a SkillsActivationFormatResponse: every member unset until given. */
-  public static final class Builder {
-    private String promptBlock;
-    private String confirmation;
-
-    private Builder() {}
-
-    public Builder promptBlock(String value) {
-      this.promptBlock = value;
-      return this;
-    }
-
-    public Builder confirmation(String value) {
-      this.confirmation = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsActivationFormatResponse build() {
-      return new SkillsActivationFormatResponse(promptBlock, confirmation);
-    }
+  /**
+   * A SkillsActivationFormatResponse with every member given, in declared order.
+   */
+  public SkillsActivationFormatResponse(String promptBlock, String confirmation) {
+    this.promptBlock = promptBlock;
+    this.confirmation = confirmation;
   }
 
   static JsonNode encode(SkillsActivationFormatResponse value) {

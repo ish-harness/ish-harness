@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record Bm25AddResponse(Long docId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().docId(docId);
-  }
-
-  /** Builds a Bm25AddResponse: every member unset until given. */
-  public static final class Builder {
-    private Long docId;
-
-    private Builder() {}
-
-    public Builder docId(Long value) {
-      this.docId = value;
-      return this;
-    }
-
-    /** The value. */
-    public Bm25AddResponse build() {
-      return new Bm25AddResponse(docId);
-    }
+  /**
+   * A Bm25AddResponse with every member given, in declared order.
+   */
+  public Bm25AddResponse(Long docId) {
+    this.docId = docId;
   }
 
   static JsonNode encode(Bm25AddResponse value) {

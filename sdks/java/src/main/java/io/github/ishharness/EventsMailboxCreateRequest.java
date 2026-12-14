@@ -6,62 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxCreateRequest(Optional<Long> maxQueueMessages, Optional<Long> maxQueueBytes, Optional<Long> maxMessageBytes, Optional<Long> maxTenantBacklogBytes, Optional<EventsMailboxCreateRequestOverflowPolicy> overflowPolicy, Optional<String> tenantId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsMailboxCreateRequest with every member given, in declared order.
+   * @param tenantId Optional in-process quota aggregation key. Omission isolates this mailbox.
+   */
+  public EventsMailboxCreateRequest(Optional<Long> maxQueueMessages, Optional<Long> maxQueueBytes, Optional<Long> maxMessageBytes, Optional<Long> maxTenantBacklogBytes, Optional<EventsMailboxCreateRequestOverflowPolicy> overflowPolicy, Optional<String> tenantId) {
+    this.maxQueueMessages = maxQueueMessages;
+    this.maxQueueBytes = maxQueueBytes;
+    this.maxMessageBytes = maxMessageBytes;
+    this.maxTenantBacklogBytes = maxTenantBacklogBytes;
+    this.overflowPolicy = overflowPolicy;
+    this.tenantId = tenantId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxQueueMessages(maxQueueMessages.orElse(null)).maxQueueBytes(maxQueueBytes.orElse(null)).maxMessageBytes(maxMessageBytes.orElse(null)).maxTenantBacklogBytes(maxTenantBacklogBytes.orElse(null)).overflowPolicy(overflowPolicy.orElse(null)).tenantId(tenantId.orElse(null));
-  }
-
-  /** Builds a EventsMailboxCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Long maxQueueMessages;
-    private Long maxQueueBytes;
-    private Long maxMessageBytes;
-    private Long maxTenantBacklogBytes;
-    private EventsMailboxCreateRequestOverflowPolicy overflowPolicy;
-    private String tenantId;
-
-    private Builder() {}
-
-    public Builder maxQueueMessages(Long value) {
-      this.maxQueueMessages = value;
-      return this;
-    }
-
-    public Builder maxQueueBytes(Long value) {
-      this.maxQueueBytes = value;
-      return this;
-    }
-
-    public Builder maxMessageBytes(Long value) {
-      this.maxMessageBytes = value;
-      return this;
-    }
-
-    public Builder maxTenantBacklogBytes(Long value) {
-      this.maxTenantBacklogBytes = value;
-      return this;
-    }
-
-    public Builder overflowPolicy(EventsMailboxCreateRequestOverflowPolicy value) {
-      this.overflowPolicy = value;
-      return this;
-    }
-
-    /** Optional in-process quota aggregation key. Omission isolates this mailbox. */
-    public Builder tenantId(String value) {
-      this.tenantId = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxCreateRequest build() {
-      return new EventsMailboxCreateRequest(Optional.ofNullable(maxQueueMessages), Optional.ofNullable(maxQueueBytes), Optional.ofNullable(maxMessageBytes), Optional.ofNullable(maxTenantBacklogBytes), Optional.ofNullable(overflowPolicy), Optional.ofNullable(tenantId));
-    }
+  /**
+   * A EventsMailboxCreateRequest with no member set: every member is absent.
+   */
+  public EventsMailboxCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsMailboxCreateRequest value) {

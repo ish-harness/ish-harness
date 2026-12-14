@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PlanStepsResponse(List<PlanStepsResponseStepsItem> steps) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().steps(steps);
-  }
-
-  /** Builds a PlanStepsResponse: every member unset until given. */
-  public static final class Builder {
-    private List<PlanStepsResponseStepsItem> steps;
-
-    private Builder() {}
-
-    public Builder steps(List<PlanStepsResponseStepsItem> value) {
-      this.steps = value;
-      return this;
-    }
-
-    /** The value. */
-    public PlanStepsResponse build() {
-      return new PlanStepsResponse(steps);
-    }
+  /**
+   * A PlanStepsResponse with every member given, in declared order.
+   */
+  public PlanStepsResponse(List<PlanStepsResponseStepsItem> steps) {
+    this.steps = steps;
   }
 
   static JsonNode encode(PlanStepsResponse value) {

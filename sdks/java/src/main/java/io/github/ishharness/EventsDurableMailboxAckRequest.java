@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsDurableMailboxAckRequest(Optional<String> handle, Optional<Long> seq, Optional<String> leaseToken) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsDurableMailboxAckRequest with every member given, in declared order.
+   */
+  public EventsDurableMailboxAckRequest(Optional<String> handle, Optional<Long> seq, Optional<String> leaseToken) {
+    this.handle = handle;
+    this.seq = seq;
+    this.leaseToken = leaseToken;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).seq(seq.orElse(null)).leaseToken(leaseToken.orElse(null));
-  }
-
-  /** Builds a EventsDurableMailboxAckRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long seq;
-    private String leaseToken;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder seq(Long value) {
-      this.seq = value;
-      return this;
-    }
-
-    public Builder leaseToken(String value) {
-      this.leaseToken = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxAckRequest build() {
-      return new EventsDurableMailboxAckRequest(Optional.ofNullable(handle), Optional.ofNullable(seq), Optional.ofNullable(leaseToken));
-    }
+  /**
+   * A EventsDurableMailboxAckRequest with no member set: every member is absent.
+   */
+  public EventsDurableMailboxAckRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsDurableMailboxAckRequest value) {

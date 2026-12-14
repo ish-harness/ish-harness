@@ -8,56 +8,23 @@ import java.util.*;
 public record CycleDetectorHistoryResponseCyclesItem(String toolName, Long count, JsonNode payload, Double timestamp, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("tool_name", "count", "payload", "timestamp");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CycleDetectorHistoryResponseCyclesItem with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public CycleDetectorHistoryResponseCyclesItem(String toolName, Long count, JsonNode payload, Double timestamp, Map<String, JsonNode> extra) {
+    this.toolName = toolName;
+    this.count = count;
+    this.payload = payload;
+    this.timestamp = timestamp;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().toolName(toolName).count(count).payload(payload).timestamp(timestamp).extra(extra);
-  }
-
-  /** Builds a CycleDetectorHistoryResponseCyclesItem: every member unset until given. */
-  public static final class Builder {
-    private String toolName;
-    private Long count;
-    private JsonNode payload;
-    private Double timestamp;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    public Builder count(Long value) {
-      this.count = value;
-      return this;
-    }
-
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public CycleDetectorHistoryResponseCyclesItem build() {
-      return new CycleDetectorHistoryResponseCyclesItem(toolName, count, payload, timestamp, extra);
-    }
+  /**
+   * A CycleDetectorHistoryResponseCyclesItem with only its required members; every optional member is absent.
+   */
+  public CycleDetectorHistoryResponseCyclesItem(String toolName, Long count, JsonNode payload, Double timestamp) {
+    this(toolName, count, payload, timestamp, Map.of());
   }
 
   static JsonNode encode(CycleDetectorHistoryResponseCyclesItem value) {

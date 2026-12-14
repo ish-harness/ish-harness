@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentTaskSchemaRequestHostSubagentsItem(Optional<String> name, Optional<String> description, Optional<Boolean> returnDirect, Optional<Boolean> requiresApproval) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskSchemaRequestHostSubagentsItem with every member given, in declared order.
+   */
+  public SubagentTaskSchemaRequestHostSubagentsItem(Optional<String> name, Optional<String> description, Optional<Boolean> returnDirect, Optional<Boolean> requiresApproval) {
+    this.name = name;
+    this.description = description;
+    this.returnDirect = returnDirect;
+    this.requiresApproval = requiresApproval;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).description(description.orElse(null)).returnDirect(returnDirect.orElse(null)).requiresApproval(requiresApproval.orElse(null));
-  }
-
-  /** Builds a SubagentTaskSchemaRequestHostSubagentsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private Boolean returnDirect;
-    private Boolean requiresApproval;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder returnDirect(Boolean value) {
-      this.returnDirect = value;
-      return this;
-    }
-
-    public Builder requiresApproval(Boolean value) {
-      this.requiresApproval = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskSchemaRequestHostSubagentsItem build() {
-      return new SubagentTaskSchemaRequestHostSubagentsItem(Optional.ofNullable(name), Optional.ofNullable(description), Optional.ofNullable(returnDirect), Optional.ofNullable(requiresApproval));
-    }
+  /**
+   * A SubagentTaskSchemaRequestHostSubagentsItem with no member set: every member is absent.
+   */
+  public SubagentTaskSchemaRequestHostSubagentsItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SubagentTaskSchemaRequestHostSubagentsItem value) {

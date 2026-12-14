@@ -6,73 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceTelemetryRequest(Optional<String> handle, Optional<PersistenceTelemetryRequestAction> action, Optional<Long> diagnosticCapacity, Optional<String> operation, Optional<String> errorType, Optional<String> message, Optional<Double> timestamp, Optional<Double> elapsedMs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceTelemetryRequest with every member given, in declared order.
+   */
+  public PersistenceTelemetryRequest(Optional<String> handle, Optional<PersistenceTelemetryRequestAction> action, Optional<Long> diagnosticCapacity, Optional<String> operation, Optional<String> errorType, Optional<String> message, Optional<Double> timestamp, Optional<Double> elapsedMs) {
+    this.handle = handle;
+    this.action = action;
+    this.diagnosticCapacity = diagnosticCapacity;
+    this.operation = operation;
+    this.errorType = errorType;
+    this.message = message;
+    this.timestamp = timestamp;
+    this.elapsedMs = elapsedMs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).action(action.orElse(null)).diagnosticCapacity(diagnosticCapacity.orElse(null)).operation(operation.orElse(null)).errorType(errorType.orElse(null)).message(message.orElse(null)).timestamp(timestamp.orElse(null)).elapsedMs(elapsedMs.orElse(null));
-  }
-
-  /** Builds a PersistenceTelemetryRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private PersistenceTelemetryRequestAction action;
-    private Long diagnosticCapacity;
-    private String operation;
-    private String errorType;
-    private String message;
-    private Double timestamp;
-    private Double elapsedMs;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder action(PersistenceTelemetryRequestAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder diagnosticCapacity(Long value) {
-      this.diagnosticCapacity = value;
-      return this;
-    }
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder errorType(String value) {
-      this.errorType = value;
-      return this;
-    }
-
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    public Builder elapsedMs(Double value) {
-      this.elapsedMs = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceTelemetryRequest build() {
-      return new PersistenceTelemetryRequest(Optional.ofNullable(handle), Optional.ofNullable(action), Optional.ofNullable(diagnosticCapacity), Optional.ofNullable(operation), Optional.ofNullable(errorType), Optional.ofNullable(message), Optional.ofNullable(timestamp), Optional.ofNullable(elapsedMs));
-    }
+  /**
+   * A PersistenceTelemetryRequest with no member set: every member is absent.
+   */
+  public PersistenceTelemetryRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceTelemetryRequest value) {

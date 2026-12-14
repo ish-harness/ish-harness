@@ -8,50 +8,22 @@ import java.util.*;
 public record MetricsSnapshotResponse(Map<String, JsonNode> calls, Long errors, Double totalDurationMs, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("calls", "errors", "total_duration_ms");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MetricsSnapshotResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public MetricsSnapshotResponse(Map<String, JsonNode> calls, Long errors, Double totalDurationMs, Map<String, JsonNode> extra) {
+    this.calls = calls;
+    this.errors = errors;
+    this.totalDurationMs = totalDurationMs;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().calls(calls).errors(errors).totalDurationMs(totalDurationMs).extra(extra);
-  }
-
-  /** Builds a MetricsSnapshotResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> calls;
-    private Long errors;
-    private Double totalDurationMs;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder calls(Map<String, JsonNode> value) {
-      this.calls = value;
-      return this;
-    }
-
-    public Builder errors(Long value) {
-      this.errors = value;
-      return this;
-    }
-
-    public Builder totalDurationMs(Double value) {
-      this.totalDurationMs = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public MetricsSnapshotResponse build() {
-      return new MetricsSnapshotResponse(calls, errors, totalDurationMs, extra);
-    }
+  /**
+   * A MetricsSnapshotResponse with only its required members; every optional member is absent.
+   */
+  public MetricsSnapshotResponse(Map<String, JsonNode> calls, Long errors, Double totalDurationMs) {
+    this(calls, errors, totalDurationMs, Map.of());
   }
 
   static JsonNode encode(MetricsSnapshotResponse value) {

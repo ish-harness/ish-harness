@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextPromptProjectionResponse(String value) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().value(value);
-  }
-
-  /** Builds a ContextPromptProjectionResponse: every member unset until given. */
-  public static final class Builder {
-    private String value;
-
-    private Builder() {}
-
-    public Builder value(String value) {
-      this.value = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextPromptProjectionResponse build() {
-      return new ContextPromptProjectionResponse(value);
-    }
+  /**
+   * A ContextPromptProjectionResponse with every member given, in declared order.
+   */
+  public ContextPromptProjectionResponse(String value) {
+    this.value = value;
   }
 
   static JsonNode encode(ContextPromptProjectionResponse value) {

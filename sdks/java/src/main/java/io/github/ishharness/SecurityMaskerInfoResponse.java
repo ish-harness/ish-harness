@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityMaskerInfoResponse(String sessionId, String tenantId, Double defaultTtlSecs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sessionId(sessionId).tenantId(tenantId).defaultTtlSecs(defaultTtlSecs);
-  }
-
-  /** Builds a SecurityMaskerInfoResponse: every member unset until given. */
-  public static final class Builder {
-    private String sessionId;
-    private String tenantId;
-    private Double defaultTtlSecs;
-
-    private Builder() {}
-
-    public Builder sessionId(String value) {
-      this.sessionId = value;
-      return this;
-    }
-
-    public Builder tenantId(String value) {
-      this.tenantId = value;
-      return this;
-    }
-
-    public Builder defaultTtlSecs(Double value) {
-      this.defaultTtlSecs = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerInfoResponse build() {
-      return new SecurityMaskerInfoResponse(sessionId, tenantId, defaultTtlSecs);
-    }
+  /**
+   * A SecurityMaskerInfoResponse with every member given, in declared order.
+   */
+  public SecurityMaskerInfoResponse(String sessionId, String tenantId, Double defaultTtlSecs) {
+    this.sessionId = sessionId;
+    this.tenantId = tenantId;
+    this.defaultTtlSecs = defaultTtlSecs;
   }
 
   static JsonNode encode(SecurityMaskerInfoResponse value) {

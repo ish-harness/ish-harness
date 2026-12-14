@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentStreamAdvanceResponse(Optional<Map<String, JsonNode>> event, Optional<Long> pending) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentStreamAdvanceResponse with every member given, in declared order.
+   * @param event A stream event, as Rust emits it.
+   * @param pending The demand still outstanding after this pull; present only when the request set demanded.
+   */
+  public AgentStreamAdvanceResponse(Optional<Map<String, JsonNode>> event, Optional<Long> pending) {
+    this.event = event;
+    this.pending = pending;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().event(event.orElse(null)).pending(pending.orElse(null));
-  }
-
-  /** Builds a AgentStreamAdvanceResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> event;
-    private Long pending;
-
-    private Builder() {}
-
-    /** A stream event, as Rust emits it. */
-    public Builder event(Map<String, JsonNode> value) {
-      this.event = value;
-      return this;
-    }
-
-    /** The demand still outstanding after this pull; present only when the request set demanded. */
-    public Builder pending(Long value) {
-      this.pending = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamAdvanceResponse build() {
-      return new AgentStreamAdvanceResponse(Optional.ofNullable(event), Optional.ofNullable(pending));
-    }
+  /**
+   * A AgentStreamAdvanceResponse with no member set: every member is absent.
+   */
+  public AgentStreamAdvanceResponse() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentStreamAdvanceResponse value) {

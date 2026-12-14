@@ -7,43 +7,20 @@ import java.util.*;
 
 /** How the host runs the subagent: execute (it has an execute handler), agent (it has an agent instance), accepts_context. Neither execute nor agent is refused; an execute handler wins. */
 public record SubagentTaskPrepareRequestExecutor(Optional<Boolean> execute, Optional<Boolean> agent, Optional<Boolean> acceptsContext) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskPrepareRequestExecutor with every member given, in declared order.
+   */
+  public SubagentTaskPrepareRequestExecutor(Optional<Boolean> execute, Optional<Boolean> agent, Optional<Boolean> acceptsContext) {
+    this.execute = execute;
+    this.agent = agent;
+    this.acceptsContext = acceptsContext;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().execute(execute.orElse(null)).agent(agent.orElse(null)).acceptsContext(acceptsContext.orElse(null));
-  }
-
-  /** Builds a SubagentTaskPrepareRequestExecutor: every member unset until given. */
-  public static final class Builder {
-    private Boolean execute;
-    private Boolean agent;
-    private Boolean acceptsContext;
-
-    private Builder() {}
-
-    public Builder execute(Boolean value) {
-      this.execute = value;
-      return this;
-    }
-
-    public Builder agent(Boolean value) {
-      this.agent = value;
-      return this;
-    }
-
-    public Builder acceptsContext(Boolean value) {
-      this.acceptsContext = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskPrepareRequestExecutor build() {
-      return new SubagentTaskPrepareRequestExecutor(Optional.ofNullable(execute), Optional.ofNullable(agent), Optional.ofNullable(acceptsContext));
-    }
+  /**
+   * A SubagentTaskPrepareRequestExecutor with no member set: every member is absent.
+   */
+  public SubagentTaskPrepareRequestExecutor() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SubagentTaskPrepareRequestExecutor value) {

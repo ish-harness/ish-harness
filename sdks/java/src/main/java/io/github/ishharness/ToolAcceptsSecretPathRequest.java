@@ -8,50 +8,22 @@ import java.util.*;
 public record ToolAcceptsSecretPathRequest(Optional<List<String>> secretInputPaths, Optional<JsonNode> schema, Optional<String> path, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("secret_input_paths", "schema", "path");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolAcceptsSecretPathRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ToolAcceptsSecretPathRequest(Optional<List<String>> secretInputPaths, Optional<JsonNode> schema, Optional<String> path, Map<String, JsonNode> extra) {
+    this.secretInputPaths = secretInputPaths;
+    this.schema = schema;
+    this.path = path;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().secretInputPaths(secretInputPaths.orElse(null)).schema(schema.orElse(null)).path(path.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ToolAcceptsSecretPathRequest: every member unset until given. */
-  public static final class Builder {
-    private List<String> secretInputPaths;
-    private JsonNode schema;
-    private String path;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder secretInputPaths(List<String> value) {
-      this.secretInputPaths = value;
-      return this;
-    }
-
-    public Builder schema(JsonNode value) {
-      this.schema = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolAcceptsSecretPathRequest build() {
-      return new ToolAcceptsSecretPathRequest(Optional.ofNullable(secretInputPaths), Optional.ofNullable(schema), Optional.ofNullable(path), extra);
-    }
+  /**
+   * A ToolAcceptsSecretPathRequest with no member set: every member is absent.
+   */
+  public ToolAcceptsSecretPathRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ToolAcceptsSecretPathRequest value) {

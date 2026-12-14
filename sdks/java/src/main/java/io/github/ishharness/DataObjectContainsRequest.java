@@ -8,44 +8,21 @@ import java.util.*;
 public record DataObjectContainsRequest(Optional<String> handle, Optional<String> reference, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "reference");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataObjectContainsRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public DataObjectContainsRequest(Optional<String> handle, Optional<String> reference, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.reference = reference;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).reference(reference.orElse(null)).extra(extra);
-  }
-
-  /** Builds a DataObjectContainsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String reference;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder reference(String value) {
-      this.reference = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataObjectContainsRequest build() {
-      return new DataObjectContainsRequest(Optional.ofNullable(handle), Optional.ofNullable(reference), extra);
-    }
+  /**
+   * A DataObjectContainsRequest with no member set: every member is absent.
+   */
+  public DataObjectContainsRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(DataObjectContainsRequest value) {

@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentDefinitionNormalizeResponse(Map<String, JsonNode> definition) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().definition(definition);
-  }
-
-  /** Builds a SubagentDefinitionNormalizeResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> definition;
-
-    private Builder() {}
-
-    /** The normalized definition (an agent.run subagents item). */
-    public Builder definition(Map<String, JsonNode> value) {
-      this.definition = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentDefinitionNormalizeResponse build() {
-      return new SubagentDefinitionNormalizeResponse(definition);
-    }
+  /**
+   * A SubagentDefinitionNormalizeResponse with every member given, in declared order.
+   * @param definition The normalized definition (an agent.run subagents item).
+   */
+  public SubagentDefinitionNormalizeResponse(Map<String, JsonNode> definition) {
+    this.definition = definition;
   }
 
   static JsonNode encode(SubagentDefinitionNormalizeResponse value) {

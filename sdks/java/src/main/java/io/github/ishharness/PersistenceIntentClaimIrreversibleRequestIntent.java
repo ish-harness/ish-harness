@@ -8,98 +8,30 @@ import java.util.*;
 public record PersistenceIntentClaimIrreversibleRequestIntent(Optional<String> intentId, Optional<String> stepId, Optional<String> idempotencyKey, Optional<String> toolName, Optional<String> argumentsJson, Optional<PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier> capabilityTier, Optional<String> status, Optional<Double> createdAt, Optional<Double> updatedAt, Optional<JsonNode> resultJson, Optional<JsonNode> errorMessage, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("intent_id", "step_id", "idempotency_key", "tool_name", "arguments_json", "capability_tier", "status", "created_at", "updated_at", "result_json", "error_message");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceIntentClaimIrreversibleRequestIntent with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent(Optional<String> intentId, Optional<String> stepId, Optional<String> idempotencyKey, Optional<String> toolName, Optional<String> argumentsJson, Optional<PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier> capabilityTier, Optional<String> status, Optional<Double> createdAt, Optional<Double> updatedAt, Optional<JsonNode> resultJson, Optional<JsonNode> errorMessage, Map<String, JsonNode> extra) {
+    this.intentId = intentId;
+    this.stepId = stepId;
+    this.idempotencyKey = idempotencyKey;
+    this.toolName = toolName;
+    this.argumentsJson = argumentsJson;
+    this.capabilityTier = capabilityTier;
+    this.status = status;
+    this.createdAt = createdAt;
+    this.updatedAt = updatedAt;
+    this.resultJson = resultJson;
+    this.errorMessage = errorMessage;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().intentId(intentId.orElse(null)).stepId(stepId.orElse(null)).idempotencyKey(idempotencyKey.orElse(null)).toolName(toolName.orElse(null)).argumentsJson(argumentsJson.orElse(null)).capabilityTier(capabilityTier.orElse(null)).status(status.orElse(null)).createdAt(createdAt.orElse(null)).updatedAt(updatedAt.orElse(null)).resultJson(resultJson.orElse(null)).errorMessage(errorMessage.orElse(null)).extra(extra);
-  }
-
-  /** Builds a PersistenceIntentClaimIrreversibleRequestIntent: every member unset until given. */
-  public static final class Builder {
-    private String intentId;
-    private String stepId;
-    private String idempotencyKey;
-    private String toolName;
-    private String argumentsJson;
-    private PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier capabilityTier;
-    private String status;
-    private Double createdAt;
-    private Double updatedAt;
-    private JsonNode resultJson;
-    private JsonNode errorMessage;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder intentId(String value) {
-      this.intentId = value;
-      return this;
-    }
-
-    public Builder stepId(String value) {
-      this.stepId = value;
-      return this;
-    }
-
-    public Builder idempotencyKey(String value) {
-      this.idempotencyKey = value;
-      return this;
-    }
-
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    public Builder argumentsJson(String value) {
-      this.argumentsJson = value;
-      return this;
-    }
-
-    public Builder capabilityTier(PersistenceIntentClaimIrreversibleRequestIntentCapabilityTier value) {
-      this.capabilityTier = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder createdAt(Double value) {
-      this.createdAt = value;
-      return this;
-    }
-
-    public Builder updatedAt(Double value) {
-      this.updatedAt = value;
-      return this;
-    }
-
-    public Builder resultJson(JsonNode value) {
-      this.resultJson = value;
-      return this;
-    }
-
-    public Builder errorMessage(JsonNode value) {
-      this.errorMessage = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentClaimIrreversibleRequestIntent build() {
-      return new PersistenceIntentClaimIrreversibleRequestIntent(Optional.ofNullable(intentId), Optional.ofNullable(stepId), Optional.ofNullable(idempotencyKey), Optional.ofNullable(toolName), Optional.ofNullable(argumentsJson), Optional.ofNullable(capabilityTier), Optional.ofNullable(status), Optional.ofNullable(createdAt), Optional.ofNullable(updatedAt), Optional.ofNullable(resultJson), Optional.ofNullable(errorMessage), extra);
-    }
+  /**
+   * A PersistenceIntentClaimIrreversibleRequestIntent with no member set: every member is absent.
+   */
+  public PersistenceIntentClaimIrreversibleRequestIntent() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(PersistenceIntentClaimIrreversibleRequestIntent value) {

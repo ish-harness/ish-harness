@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelResolveExporterResponse(String endpoint, Map<String, String> headers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().endpoint(endpoint).headers(headers);
-  }
-
-  /** Builds a OtelResolveExporterResponse: every member unset until given. */
-  public static final class Builder {
-    private String endpoint;
-    private Map<String, String> headers;
-
-    private Builder() {}
-
-    public Builder endpoint(String value) {
-      this.endpoint = value;
-      return this;
-    }
-
-    public Builder headers(Map<String, String> value) {
-      this.headers = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelResolveExporterResponse build() {
-      return new OtelResolveExporterResponse(endpoint, headers);
-    }
+  /**
+   * A OtelResolveExporterResponse with every member given, in declared order.
+   */
+  public OtelResolveExporterResponse(String endpoint, Map<String, String> headers) {
+    this.endpoint = endpoint;
+    this.headers = headers;
   }
 
   static JsonNode encode(OtelResolveExporterResponse value) {

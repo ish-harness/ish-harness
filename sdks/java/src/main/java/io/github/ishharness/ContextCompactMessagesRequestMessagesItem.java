@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextCompactMessagesRequestMessagesItem(Optional<String> role, Optional<String> content, Optional<String> name, Optional<String> toolCallId, Optional<List<ContextCompactMessagesRequestMessagesItemToolCallsItem>> toolCalls) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextCompactMessagesRequestMessagesItem with every member given, in declared order.
+   */
+  public ContextCompactMessagesRequestMessagesItem(Optional<String> role, Optional<String> content, Optional<String> name, Optional<String> toolCallId, Optional<List<ContextCompactMessagesRequestMessagesItemToolCallsItem>> toolCalls) {
+    this.role = role;
+    this.content = content;
+    this.name = name;
+    this.toolCallId = toolCallId;
+    this.toolCalls = toolCalls;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().role(role.orElse(null)).content(content.orElse(null)).name(name.orElse(null)).toolCallId(toolCallId.orElse(null)).toolCalls(toolCalls.orElse(null));
-  }
-
-  /** Builds a ContextCompactMessagesRequestMessagesItem: every member unset until given. */
-  public static final class Builder {
-    private String role;
-    private String content;
-    private String name;
-    private String toolCallId;
-    private List<ContextCompactMessagesRequestMessagesItemToolCallsItem> toolCalls;
-
-    private Builder() {}
-
-    public Builder role(String value) {
-      this.role = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder toolCallId(String value) {
-      this.toolCallId = value;
-      return this;
-    }
-
-    public Builder toolCalls(List<ContextCompactMessagesRequestMessagesItemToolCallsItem> value) {
-      this.toolCalls = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextCompactMessagesRequestMessagesItem build() {
-      return new ContextCompactMessagesRequestMessagesItem(Optional.ofNullable(role), Optional.ofNullable(content), Optional.ofNullable(name), Optional.ofNullable(toolCallId), Optional.ofNullable(toolCalls));
-    }
+  /**
+   * A ContextCompactMessagesRequestMessagesItem with no member set: every member is absent.
+   */
+  public ContextCompactMessagesRequestMessagesItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextCompactMessagesRequestMessagesItem value) {

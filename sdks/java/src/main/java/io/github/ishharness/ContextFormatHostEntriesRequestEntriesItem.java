@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextFormatHostEntriesRequestEntriesItem(Optional<String> key, Optional<String> text) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextFormatHostEntriesRequestEntriesItem with every member given, in declared order.
+   */
+  public ContextFormatHostEntriesRequestEntriesItem(Optional<String> key, Optional<String> text) {
+    this.key = key;
+    this.text = text;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().key(key.orElse(null)).text(text.orElse(null));
-  }
-
-  /** Builds a ContextFormatHostEntriesRequestEntriesItem: every member unset until given. */
-  public static final class Builder {
-    private String key;
-    private String text;
-
-    private Builder() {}
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextFormatHostEntriesRequestEntriesItem build() {
-      return new ContextFormatHostEntriesRequestEntriesItem(Optional.ofNullable(key), Optional.ofNullable(text));
-    }
+  /**
+   * A ContextFormatHostEntriesRequestEntriesItem with no member set: every member is absent.
+   */
+  public ContextFormatHostEntriesRequestEntriesItem() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextFormatHostEntriesRequestEntriesItem value) {

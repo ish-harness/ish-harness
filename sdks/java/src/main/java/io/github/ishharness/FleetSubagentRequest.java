@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record FleetSubagentRequest(Optional<String> jobId, Optional<String> prompt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A FleetSubagentRequest with every member given, in declared order.
+   * @param prompt The job's prompt as launched.
+   */
+  public FleetSubagentRequest(Optional<String> jobId, Optional<String> prompt) {
+    this.jobId = jobId;
+    this.prompt = prompt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().jobId(jobId.orElse(null)).prompt(prompt.orElse(null));
-  }
-
-  /** Builds a FleetSubagentRequest: every member unset until given. */
-  public static final class Builder {
-    private String jobId;
-    private String prompt;
-
-    private Builder() {}
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    /** The job's prompt as launched. */
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    /** The value. */
-    public FleetSubagentRequest build() {
-      return new FleetSubagentRequest(Optional.ofNullable(jobId), Optional.ofNullable(prompt));
-    }
+  /**
+   * A FleetSubagentRequest with no member set: every member is absent.
+   */
+  public FleetSubagentRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(FleetSubagentRequest value) {

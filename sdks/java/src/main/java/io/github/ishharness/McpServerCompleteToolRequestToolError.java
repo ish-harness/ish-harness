@@ -7,37 +7,19 @@ import java.util.*;
 
 /** Host callback failure details; Rust formats the canonical MCP tool error result. */
 public record McpServerCompleteToolRequestToolError(Optional<JsonNode> kind, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerCompleteToolRequestToolError with every member given, in declared order.
+   */
+  public McpServerCompleteToolRequestToolError(Optional<JsonNode> kind, Optional<String> message) {
+    this.kind = kind;
+    this.message = message;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().kind(kind.orElse(null)).message(message.orElse(null));
-  }
-
-  /** Builds a McpServerCompleteToolRequestToolError: every member unset until given. */
-  public static final class Builder {
-    private JsonNode kind;
-    private String message;
-
-    private Builder() {}
-
-    public Builder kind(JsonNode value) {
-      this.kind = value;
-      return this;
-    }
-
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerCompleteToolRequestToolError build() {
-      return new McpServerCompleteToolRequestToolError(Optional.ofNullable(kind), Optional.ofNullable(message));
-    }
+  /**
+   * A McpServerCompleteToolRequestToolError with no member set: every member is absent.
+   */
+  public McpServerCompleteToolRequestToolError() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpServerCompleteToolRequestToolError value) {

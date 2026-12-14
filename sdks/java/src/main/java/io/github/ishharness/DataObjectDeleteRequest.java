@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataObjectDeleteRequest(Optional<String> handle, Optional<String> reference) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataObjectDeleteRequest with every member given, in declared order.
+   */
+  public DataObjectDeleteRequest(Optional<String> handle, Optional<String> reference) {
+    this.handle = handle;
+    this.reference = reference;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).reference(reference.orElse(null));
-  }
-
-  /** Builds a DataObjectDeleteRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String reference;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder reference(String value) {
-      this.reference = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataObjectDeleteRequest build() {
-      return new DataObjectDeleteRequest(Optional.ofNullable(handle), Optional.ofNullable(reference));
-    }
+  /**
+   * A DataObjectDeleteRequest with no member set: every member is absent.
+   */
+  public DataObjectDeleteRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataObjectDeleteRequest value) {

@@ -7,32 +7,19 @@ import java.util.*;
 
 /** A portable subagent definition as an agent.run `subagents` item: unset (null) members, return_direct false and an empty subagents are left out; children are normalized the same way. */
 public record SubagentDefinitionNormalizeRequest(Optional<Map<String, JsonNode>> definition) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentDefinitionNormalizeRequest with every member given, in declared order.
+   * @param definition A portable subagent definition: name, description, instructions, tools, max_turns, max_depth, pass_by_reference, model, return_direct, subagents (child definitions); null members are unset.
+   */
+  public SubagentDefinitionNormalizeRequest(Optional<Map<String, JsonNode>> definition) {
+    this.definition = definition;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().definition(definition.orElse(null));
-  }
-
-  /** Builds a SubagentDefinitionNormalizeRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> definition;
-
-    private Builder() {}
-
-    /** A portable subagent definition: name, description, instructions, tools, max_turns, max_depth, pass_by_reference, model, return_direct, subagents (child definitions); null members are unset. */
-    public Builder definition(Map<String, JsonNode> value) {
-      this.definition = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentDefinitionNormalizeRequest build() {
-      return new SubagentDefinitionNormalizeRequest(Optional.ofNullable(definition));
-    }
+  /**
+   * A SubagentDefinitionNormalizeRequest with no member set: every member is absent.
+   */
+  public SubagentDefinitionNormalizeRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(SubagentDefinitionNormalizeRequest value) {

@@ -8,86 +8,28 @@ import java.util.*;
 public record PlanAgentToolsResponseToolsItem(String name, String operation, Optional<String> resultTextField, Optional<String> description, Map<String, JsonNode> parameters, Map<String, JsonNode> basePayload, Optional<Boolean> readOnly, Optional<Boolean> parallelSafe, Optional<Boolean> mutates, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("name", "operation", "result_text_field", "description", "parameters", "base_payload", "read_only", "parallel_safe", "mutates");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PlanAgentToolsResponseToolsItem with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public PlanAgentToolsResponseToolsItem(String name, String operation, Optional<String> resultTextField, Optional<String> description, Map<String, JsonNode> parameters, Map<String, JsonNode> basePayload, Optional<Boolean> readOnly, Optional<Boolean> parallelSafe, Optional<Boolean> mutates, Map<String, JsonNode> extra) {
+    this.name = name;
+    this.operation = operation;
+    this.resultTextField = resultTextField;
+    this.description = description;
+    this.parameters = parameters;
+    this.basePayload = basePayload;
+    this.readOnly = readOnly;
+    this.parallelSafe = parallelSafe;
+    this.mutates = mutates;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).operation(operation).resultTextField(resultTextField.orElse(null)).description(description.orElse(null)).parameters(parameters).basePayload(basePayload).readOnly(readOnly.orElse(null)).parallelSafe(parallelSafe.orElse(null)).mutates(mutates.orElse(null)).extra(extra);
-  }
-
-  /** Builds a PlanAgentToolsResponseToolsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String operation;
-    private String resultTextField;
-    private String description;
-    private Map<String, JsonNode> parameters;
-    private Map<String, JsonNode> basePayload;
-    private Boolean readOnly;
-    private Boolean parallelSafe;
-    private Boolean mutates;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder resultTextField(String value) {
-      this.resultTextField = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder parameters(Map<String, JsonNode> value) {
-      this.parameters = value;
-      return this;
-    }
-
-    public Builder basePayload(Map<String, JsonNode> value) {
-      this.basePayload = value;
-      return this;
-    }
-
-    public Builder readOnly(Boolean value) {
-      this.readOnly = value;
-      return this;
-    }
-
-    public Builder parallelSafe(Boolean value) {
-      this.parallelSafe = value;
-      return this;
-    }
-
-    public Builder mutates(Boolean value) {
-      this.mutates = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public PlanAgentToolsResponseToolsItem build() {
-      return new PlanAgentToolsResponseToolsItem(name, operation, Optional.ofNullable(resultTextField), Optional.ofNullable(description), parameters, basePayload, Optional.ofNullable(readOnly), Optional.ofNullable(parallelSafe), Optional.ofNullable(mutates), extra);
-    }
+  /**
+   * A PlanAgentToolsResponseToolsItem with only its required members; every optional member is absent.
+   */
+  public PlanAgentToolsResponseToolsItem(String name, String operation, Map<String, JsonNode> parameters, Map<String, JsonNode> basePayload) {
+    this(name, operation, Optional.empty(), Optional.empty(), parameters, basePayload, Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(PlanAgentToolsResponseToolsItem value) {

@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelExporterOnLifecycleRequest(Optional<String> handle, Optional<Map<String, JsonNode>> request) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelExporterOnLifecycleRequest with every member given, in declared order.
+   */
+  public OtelExporterOnLifecycleRequest(Optional<String> handle, Optional<Map<String, JsonNode>> request) {
+    this.handle = handle;
+    this.request = request;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).request(request.orElse(null));
-  }
-
-  /** Builds a OtelExporterOnLifecycleRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Map<String, JsonNode> request;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder request(Map<String, JsonNode> value) {
-      this.request = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelExporterOnLifecycleRequest build() {
-      return new OtelExporterOnLifecycleRequest(Optional.ofNullable(handle), Optional.ofNullable(request));
-    }
+  /**
+   * A OtelExporterOnLifecycleRequest with no member set: every member is absent.
+   */
+  public OtelExporterOnLifecycleRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(OtelExporterOnLifecycleRequest value) {

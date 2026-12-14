@@ -7,39 +7,21 @@ import java.util.*;
 
 /** Registers host handler names in a handler table (HostHandlers in every SDK): the ordered names a host-handler call registers (registered_handlers). The host keeps the handler behind each name. */
 public record HostHandlersAddRequest(Optional<List<String>> table, Optional<List<String>> names) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostHandlersAddRequest with every member given, in declared order.
+   * @param table The table's names so far, in order (an empty table when absent).
+   * @param names The names to register, in order. A name already in the table keeps its place (registering it again replaces its handler); a new one is appended.
+   */
+  public HostHandlersAddRequest(Optional<List<String>> table, Optional<List<String>> names) {
+    this.table = table;
+    this.names = names;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().table(table.orElse(null)).names(names.orElse(null));
-  }
-
-  /** Builds a HostHandlersAddRequest: every member unset until given. */
-  public static final class Builder {
-    private List<String> table;
-    private List<String> names;
-
-    private Builder() {}
-
-    /** The table's names so far, in order (an empty table when absent). */
-    public Builder table(List<String> value) {
-      this.table = value;
-      return this;
-    }
-
-    /** The names to register, in order. A name already in the table keeps its place (registering it again replaces its handler); a new one is appended. */
-    public Builder names(List<String> value) {
-      this.names = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostHandlersAddRequest build() {
-      return new HostHandlersAddRequest(Optional.ofNullable(table), Optional.ofNullable(names));
-    }
+  /**
+   * A HostHandlersAddRequest with no member set: every member is absent.
+   */
+  public HostHandlersAddRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostHandlersAddRequest value) {

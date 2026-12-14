@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PlanAgentToolsResponse(List<PlanAgentToolsResponseToolsItem> tools) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tools(tools);
-  }
-
-  /** Builds a PlanAgentToolsResponse: every member unset until given. */
-  public static final class Builder {
-    private List<PlanAgentToolsResponseToolsItem> tools;
-
-    private Builder() {}
-
-    /** Agent tool descriptors for the plan handle (the update_plan tool bound to it); pass them as agent.run tools. */
-    public Builder tools(List<PlanAgentToolsResponseToolsItem> value) {
-      this.tools = value;
-      return this;
-    }
-
-    /** The value. */
-    public PlanAgentToolsResponse build() {
-      return new PlanAgentToolsResponse(tools);
-    }
+  /**
+   * A PlanAgentToolsResponse with every member given, in declared order.
+   * @param tools Agent tool descriptors for the plan handle (the update_plan tool bound to it); pass them as agent.run tools.
+   */
+  public PlanAgentToolsResponse(List<PlanAgentToolsResponseToolsItem> tools) {
+    this.tools = tools;
   }
 
   static JsonNode encode(PlanAgentToolsResponse value) {

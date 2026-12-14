@@ -17,7 +17,7 @@ public final class ProgressiveContext implements AutoCloseable {
   private ProgressiveContext(Client client, HandleCell handle, ProgressiveContextOptions options) {
     this.client = client;
     this.handle = handle;
-    this.options = Optional.ofNullable(options).orElseGet(() -> ProgressiveContextOptions.builder().build());
+    this.options = Optional.ofNullable(options).orElseGet(() -> new ProgressiveContextOptions());
   }
 
   /** Borrows a handle another class owns; `close` never releases it. */
@@ -45,8 +45,8 @@ public final class ProgressiveContext implements AutoCloseable {
   }
 
   public ContextAgentToolsResponse agentTools(ContextAgentToolsRequest request) {
-    ContextAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> ContextAgentToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).blackboardOnly(true).defaultKey(request.defaultKey().or(() -> options.defaultKey()).orElse(null)).build();
+    ContextAgentToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new ContextAgentToolsRequest());
+    ContextAgentToolsRequest prepared = new ContextAgentToolsRequest(Optional.ofNullable(handle.id()), given.agentName(), request.defaultKey().or(() -> options.defaultKey()), Optional.ofNullable(true), given.storageDir(), given.specsOnlyWithArtifacts());
     ContextAgentToolsResponse response = client.call("context.agent_tools", Json.enc(prepared, ContextAgentToolsRequest::encode), ContextAgentToolsResponse::decode);
     return response;
   }

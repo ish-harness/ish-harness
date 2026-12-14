@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxDeleteRequest(Optional<String> handle, Optional<String> path, Optional<Boolean> recursive) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxDeleteRequest with every member given, in declared order.
+   * @param handle Sandbox handle from sandbox.create
+   */
+  public SandboxDeleteRequest(Optional<String> handle, Optional<String> path, Optional<Boolean> recursive) {
+    this.handle = handle;
+    this.path = path;
+    this.recursive = recursive;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).path(path.orElse(null)).recursive(recursive.orElse(null));
-  }
-
-  /** Builds a SandboxDeleteRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String path;
-    private Boolean recursive;
-
-    private Builder() {}
-
-    /** Sandbox handle from sandbox.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    public Builder recursive(Boolean value) {
-      this.recursive = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxDeleteRequest build() {
-      return new SandboxDeleteRequest(Optional.ofNullable(handle), Optional.ofNullable(path), Optional.ofNullable(recursive));
-    }
+  /**
+   * A SandboxDeleteRequest with no member set: every member is absent.
+   */
+  public SandboxDeleteRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxDeleteRequest value) {

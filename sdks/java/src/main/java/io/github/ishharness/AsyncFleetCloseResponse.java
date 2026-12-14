@@ -6,39 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetCloseResponse(Boolean closed, Long cancelled) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().closed(closed).cancelled(cancelled);
-  }
-
-  /** Builds a AsyncFleetCloseResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean closed;
-    private Long cancelled;
-
-    private Builder() {}
-
-    /** True when this call closed the fleet, or waited for the close that was already running; false when the fleet was closed before the call or the handle is unknown. */
-    public Builder closed(Boolean value) {
-      this.closed = value;
-      return this;
-    }
-
-    /** The number of running jobs the close cancelled. */
-    public Builder cancelled(Long value) {
-      this.cancelled = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetCloseResponse build() {
-      return new AsyncFleetCloseResponse(closed, cancelled);
-    }
+  /**
+   * A AsyncFleetCloseResponse with every member given, in declared order.
+   * @param closed True when this call closed the fleet, or waited for the close that was already running; false when the fleet was closed before the call or the handle is unknown.
+   * @param cancelled The number of running jobs the close cancelled.
+   */
+  public AsyncFleetCloseResponse(Boolean closed, Long cancelled) {
+    this.closed = closed;
+    this.cancelled = cancelled;
   }
 
   static JsonNode encode(AsyncFleetCloseResponse value) {

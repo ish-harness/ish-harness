@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aStatsResponse(Long retainedBytes, Long maxMessages, Long maxBytes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().retainedBytes(retainedBytes).maxMessages(maxMessages).maxBytes(maxBytes);
-  }
-
-  /** Builds a A2aStatsResponse: every member unset until given. */
-  public static final class Builder {
-    private Long retainedBytes;
-    private Long maxMessages;
-    private Long maxBytes;
-
-    private Builder() {}
-
-    public Builder retainedBytes(Long value) {
-      this.retainedBytes = value;
-      return this;
-    }
-
-    public Builder maxMessages(Long value) {
-      this.maxMessages = value;
-      return this;
-    }
-
-    public Builder maxBytes(Long value) {
-      this.maxBytes = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aStatsResponse build() {
-      return new A2aStatsResponse(retainedBytes, maxMessages, maxBytes);
-    }
+  /**
+   * A A2aStatsResponse with every member given, in declared order.
+   */
+  public A2aStatsResponse(Long retainedBytes, Long maxMessages, Long maxBytes) {
+    this.retainedBytes = retainedBytes;
+    this.maxMessages = maxMessages;
+    this.maxBytes = maxBytes;
   }
 
   static JsonNode encode(A2aStatsResponse value) {

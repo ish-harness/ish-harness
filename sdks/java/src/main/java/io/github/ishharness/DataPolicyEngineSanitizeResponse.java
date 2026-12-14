@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyEngineSanitizeResponse(String sanitized) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sanitized(sanitized);
-  }
-
-  /** Builds a DataPolicyEngineSanitizeResponse: every member unset until given. */
-  public static final class Builder {
-    private String sanitized;
-
-    private Builder() {}
-
-    public Builder sanitized(String value) {
-      this.sanitized = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyEngineSanitizeResponse build() {
-      return new DataPolicyEngineSanitizeResponse(sanitized);
-    }
+  /**
+   * A DataPolicyEngineSanitizeResponse with every member given, in declared order.
+   */
+  public DataPolicyEngineSanitizeResponse(String sanitized) {
+    this.sanitized = sanitized;
   }
 
   static JsonNode encode(DataPolicyEngineSanitizeResponse value) {

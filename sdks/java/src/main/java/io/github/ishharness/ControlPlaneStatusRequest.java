@@ -7,32 +7,19 @@ import java.util.*;
 
 /** Report a running control plane. An unknown or stopped handle fails with code invalid_argument. */
 public record ControlPlaneStatusRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ControlPlaneStatusRequest with every member given, in declared order.
+   * @param handle Handle returned by control_plane.start.
+   */
+  public ControlPlaneStatusRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a ControlPlaneStatusRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** Handle returned by control_plane.start. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public ControlPlaneStatusRequest build() {
-      return new ControlPlaneStatusRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A ControlPlaneStatusRequest with no member set: every member is absent.
+   */
+  public ControlPlaneStatusRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ControlPlaneStatusRequest value) {

@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextDocumentCompareRequest(Optional<String> handle, Optional<String> key, Optional<List<ContextDocumentCompareRequestQueriesItem>> queries, Optional<Long> limitEach) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextDocumentCompareRequest with every member given, in declared order.
+   */
+  public ContextDocumentCompareRequest(Optional<String> handle, Optional<String> key, Optional<List<ContextDocumentCompareRequestQueriesItem>> queries, Optional<Long> limitEach) {
+    this.handle = handle;
+    this.key = key;
+    this.queries = queries;
+    this.limitEach = limitEach;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).queries(queries.orElse(null)).limitEach(limitEach.orElse(null));
-  }
-
-  /** Builds a ContextDocumentCompareRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private List<ContextDocumentCompareRequestQueriesItem> queries;
-    private Long limitEach;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder queries(List<ContextDocumentCompareRequestQueriesItem> value) {
-      this.queries = value;
-      return this;
-    }
-
-    public Builder limitEach(Long value) {
-      this.limitEach = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextDocumentCompareRequest build() {
-      return new ContextDocumentCompareRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(queries), Optional.ofNullable(limitEach));
-    }
+  /**
+   * A ContextDocumentCompareRequest with no member set: every member is absent.
+   */
+  public ContextDocumentCompareRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextDocumentCompareRequest value) {

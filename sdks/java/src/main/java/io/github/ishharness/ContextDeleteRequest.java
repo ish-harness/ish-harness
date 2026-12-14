@@ -6,57 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextDeleteRequest(Optional<String> handle, Optional<String> key, Optional<Long> expectedRev, Optional<Map<String, JsonNode>> snapshot, Optional<Boolean> requireExisting) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextDeleteRequest with every member given, in declared order.
+   * @param snapshot The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
+   * @param requireExisting A missing key is an error (as with expected_rev) instead of deleted: false
+   */
+  public ContextDeleteRequest(Optional<String> handle, Optional<String> key, Optional<Long> expectedRev, Optional<Map<String, JsonNode>> snapshot, Optional<Boolean> requireExisting) {
+    this.handle = handle;
+    this.key = key;
+    this.expectedRev = expectedRev;
+    this.snapshot = snapshot;
+    this.requireExisting = requireExisting;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).expectedRev(expectedRev.orElse(null)).snapshot(snapshot.orElse(null)).requireExisting(requireExisting.orElse(null));
-  }
-
-  /** Builds a ContextDeleteRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private Long expectedRev;
-    private Map<String, JsonNode> snapshot;
-    private Boolean requireExisting;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder expectedRev(Long value) {
-      this.expectedRev = value;
-      return this;
-    }
-
-    /** The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected. */
-    public Builder snapshot(Map<String, JsonNode> value) {
-      this.snapshot = value;
-      return this;
-    }
-
-    /** A missing key is an error (as with expected_rev) instead of deleted: false */
-    public Builder requireExisting(Boolean value) {
-      this.requireExisting = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextDeleteRequest build() {
-      return new ContextDeleteRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(expectedRev), Optional.ofNullable(snapshot), Optional.ofNullable(requireExisting));
-    }
+  /**
+   * A ContextDeleteRequest with no member set: every member is absent.
+   */
+  public ContextDeleteRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextDeleteRequest value) {

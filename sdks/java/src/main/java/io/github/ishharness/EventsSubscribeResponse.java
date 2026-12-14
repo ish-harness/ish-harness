@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsSubscribeResponse(Optional<String> subscription) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsSubscribeResponse with every member given, in declared order.
+   */
+  public EventsSubscribeResponse(Optional<String> subscription) {
+    this.subscription = subscription;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().subscription(subscription.orElse(null));
-  }
-
-  /** Builds a EventsSubscribeResponse: every member unset until given. */
-  public static final class Builder {
-    private String subscription;
-
-    private Builder() {}
-
-    public Builder subscription(String value) {
-      this.subscription = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsSubscribeResponse build() {
-      return new EventsSubscribeResponse(Optional.ofNullable(subscription));
-    }
+  /**
+   * A EventsSubscribeResponse with no member set: every member is absent.
+   */
+  public EventsSubscribeResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EventsSubscribeResponse value) {

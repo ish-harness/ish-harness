@@ -8,51 +8,23 @@ import java.util.*;
 public record CycleDetectorRecordEventResponse(Boolean cycle, Long repeatedCalls, Optional<CycleDetectorRecordEventResponseRecord> record, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("cycle", "repeated_calls", "record");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CycleDetectorRecordEventResponse with every member given, in declared order.
+   * @param record Present only when a cycle was detected.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public CycleDetectorRecordEventResponse(Boolean cycle, Long repeatedCalls, Optional<CycleDetectorRecordEventResponseRecord> record, Map<String, JsonNode> extra) {
+    this.cycle = cycle;
+    this.repeatedCalls = repeatedCalls;
+    this.record = record;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cycle(cycle).repeatedCalls(repeatedCalls).record(record.orElse(null)).extra(extra);
-  }
-
-  /** Builds a CycleDetectorRecordEventResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean cycle;
-    private Long repeatedCalls;
-    private CycleDetectorRecordEventResponseRecord record;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder cycle(Boolean value) {
-      this.cycle = value;
-      return this;
-    }
-
-    public Builder repeatedCalls(Long value) {
-      this.repeatedCalls = value;
-      return this;
-    }
-
-    /** Present only when a cycle was detected. */
-    public Builder record(CycleDetectorRecordEventResponseRecord value) {
-      this.record = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public CycleDetectorRecordEventResponse build() {
-      return new CycleDetectorRecordEventResponse(cycle, repeatedCalls, Optional.ofNullable(record), extra);
-    }
+  /**
+   * A CycleDetectorRecordEventResponse with only its required members; every optional member is absent.
+   */
+  public CycleDetectorRecordEventResponse(Boolean cycle, Long repeatedCalls) {
+    this(cycle, repeatedCalls, Optional.empty(), Map.of());
   }
 
   static JsonNode encode(CycleDetectorRecordEventResponse value) {

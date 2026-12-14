@@ -54,8 +54,8 @@ public final class ACPServer implements AutoCloseable {
   }
 
   public AcpHandleRpcResponse handleRpc(AcpHandleRpcRequest request) {
-    AcpHandleRpcRequest prepared = Optional.ofNullable(request).orElseGet(() -> AcpHandleRpcRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AcpHandleRpcRequest given = Optional.ofNullable(request).orElseGet(() -> new AcpHandleRpcRequest());
+    AcpHandleRpcRequest prepared = new AcpHandleRpcRequest(Optional.ofNullable(handle.id()), given.request());
     AcpHandleRpcResponse response = client.call("acp.handle_rpc", Json.enc(prepared, AcpHandleRpcRequest::encode), AcpHandleRpcResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class ACPServer implements AutoCloseable {
   }
 
   public AcpCompleteTurnResponse completeTurn(AcpCompleteTurnRequest request) {
-    AcpCompleteTurnRequest prepared = Optional.ofNullable(request).orElseGet(() -> AcpCompleteTurnRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AcpCompleteTurnRequest given = Optional.ofNullable(request).orElseGet(() -> new AcpCompleteTurnRequest());
+    AcpCompleteTurnRequest prepared = new AcpCompleteTurnRequest(Optional.ofNullable(handle.id()), given.id(), given.idJson(), given.request(), given.response(), given.sessionId(), given.error());
     AcpCompleteTurnResponse response = client.call("acp.complete_turn", Json.enc(prepared, AcpCompleteTurnRequest::encode), AcpCompleteTurnResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class ACPServer implements AutoCloseable {
   }
 
   public AcpSessionStatusResponse sessionStatus(AcpSessionStatusRequest request) {
-    AcpSessionStatusRequest prepared = Optional.ofNullable(request).orElseGet(() -> AcpSessionStatusRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AcpSessionStatusRequest given = Optional.ofNullable(request).orElseGet(() -> new AcpSessionStatusRequest());
+    AcpSessionStatusRequest prepared = new AcpSessionStatusRequest(Optional.ofNullable(handle.id()), given.sessionId());
     AcpSessionStatusResponse response = client.call("acp.session_status", Json.enc(prepared, AcpSessionStatusRequest::encode), AcpSessionStatusResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class ACPServer implements AutoCloseable {
   }
 
   private AcpServeRpcResponse serveRpcImpl(AcpServeRpcRequest request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {
-    AcpServeRpcRequest prepared = Optional.ofNullable(request).orElseGet(() -> AcpServeRpcRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AcpServeRpcRequest given = Optional.ofNullable(request).orElseGet(() -> new AcpServeRpcRequest());
+    AcpServeRpcRequest prepared = new AcpServeRpcRequest(Optional.ofNullable(handle.id()), given.request(), given.registeredHandlers());
     AcpServeRpcResponse response = AcpServeRpcResponse.decode(client.runHandlers("acp.serve_rpc", Json.enc(prepared, AcpServeRpcRequest::encode), handlers, cancel, allowAsync));
     return response;
   }

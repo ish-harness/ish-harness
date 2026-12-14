@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSessionSaveMessageResponse(Boolean saved) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().saved(saved);
-  }
-
-  /** Builds a PersistenceSessionSaveMessageResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean saved;
-
-    private Builder() {}
-
-    public Builder saved(Boolean value) {
-      this.saved = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSessionSaveMessageResponse build() {
-      return new PersistenceSessionSaveMessageResponse(saved);
-    }
+  /**
+   * A PersistenceSessionSaveMessageResponse with every member given, in declared order.
+   */
+  public PersistenceSessionSaveMessageResponse(Boolean saved) {
+    this.saved = saved;
   }
 
   static JsonNode encode(PersistenceSessionSaveMessageResponse value) {

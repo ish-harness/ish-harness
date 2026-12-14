@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AguiStreamReceiveResponseEvent(AguiStreamReceiveResponseEventEventType eventType, JsonNode data, Double timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().eventType(eventType).data(data).timestamp(timestamp);
-  }
-
-  /** Builds a AguiStreamReceiveResponseEvent: every member unset until given. */
-  public static final class Builder {
-    private AguiStreamReceiveResponseEventEventType eventType;
-    private JsonNode data;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder eventType(AguiStreamReceiveResponseEventEventType value) {
-      this.eventType = value;
-      return this;
-    }
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public AguiStreamReceiveResponseEvent build() {
-      return new AguiStreamReceiveResponseEvent(eventType, data, timestamp);
-    }
+  /**
+   * A AguiStreamReceiveResponseEvent with every member given, in declared order.
+   */
+  public AguiStreamReceiveResponseEvent(AguiStreamReceiveResponseEventEventType eventType, JsonNode data, Double timestamp) {
+    this.eventType = eventType;
+    this.data = data;
+    this.timestamp = timestamp;
   }
 
   static JsonNode encode(AguiStreamReceiveResponseEvent value) {

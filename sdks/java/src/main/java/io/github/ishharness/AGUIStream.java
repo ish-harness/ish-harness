@@ -54,8 +54,8 @@ public final class AGUIStream implements AutoCloseable {
   }
 
   public AguiStreamEmitResponse emit(AguiStreamEmitRequest request) {
-    AguiStreamEmitRequest prepared = Optional.ofNullable(request).orElseGet(() -> AguiStreamEmitRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AguiStreamEmitRequest given = Optional.ofNullable(request).orElseGet(() -> new AguiStreamEmitRequest());
+    AguiStreamEmitRequest prepared = new AguiStreamEmitRequest(Optional.ofNullable(handle.id()), given.eventType(), given.data(), given.timestamp());
     AguiStreamEmitResponse response = client.call("agui.stream.emit", Json.enc(prepared, AguiStreamEmitRequest::encode), AguiStreamEmitResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class AGUIStream implements AutoCloseable {
   }
 
   public AguiStreamReceiveResponse receive(AguiStreamReceiveRequest request) {
-    AguiStreamReceiveRequest prepared = Optional.ofNullable(request).orElseGet(() -> AguiStreamReceiveRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AguiStreamReceiveRequest given = Optional.ofNullable(request).orElseGet(() -> new AguiStreamReceiveRequest());
+    AguiStreamReceiveRequest prepared = new AguiStreamReceiveRequest(Optional.ofNullable(handle.id()), given.timeoutMs());
     AguiStreamReceiveResponse response = client.call("agui.stream.receive", Json.enc(prepared, AguiStreamReceiveRequest::encode), AguiStreamReceiveResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class AGUIStream implements AutoCloseable {
   }
 
   public AguiStreamCloseResponse closeStream(AguiStreamCloseRequest request) {
-    AguiStreamCloseRequest prepared = Optional.ofNullable(request).orElseGet(() -> AguiStreamCloseRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    AguiStreamCloseRequest given = Optional.ofNullable(request).orElseGet(() -> new AguiStreamCloseRequest());
+    AguiStreamCloseRequest prepared = new AguiStreamCloseRequest(Optional.ofNullable(handle.id()));
     AguiStreamCloseResponse response = client.call("agui.stream.close", Json.enc(prepared, AguiStreamCloseRequest::encode), AguiStreamCloseResponse::decode);
     return response;
   }

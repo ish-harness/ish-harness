@@ -7,43 +7,13 @@ import java.util.*;
 
 /** Present when status is pending_approval: the approval request a host raises as-is (its approval-required error). reason is "Workflow step '&lt;node_id&gt;' requires manual approval." and action is the node as a tool call without arguments. */
 public record WorkflowGraphRunResponseApproval(String reason, String snapshotId, WorkflowGraphRunResponseApprovalAction action) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().reason(reason).snapshotId(snapshotId).action(action);
-  }
-
-  /** Builds a WorkflowGraphRunResponseApproval: every member unset until given. */
-  public static final class Builder {
-    private String reason;
-    private String snapshotId;
-    private WorkflowGraphRunResponseApprovalAction action;
-
-    private Builder() {}
-
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder action(WorkflowGraphRunResponseApprovalAction value) {
-      this.action = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphRunResponseApproval build() {
-      return new WorkflowGraphRunResponseApproval(reason, snapshotId, action);
-    }
+  /**
+   * A WorkflowGraphRunResponseApproval with every member given, in declared order.
+   */
+  public WorkflowGraphRunResponseApproval(String reason, String snapshotId, WorkflowGraphRunResponseApprovalAction action) {
+    this.reason = reason;
+    this.snapshotId = snapshotId;
+    this.action = action;
   }
 
   static JsonNode encode(WorkflowGraphRunResponseApproval value) {

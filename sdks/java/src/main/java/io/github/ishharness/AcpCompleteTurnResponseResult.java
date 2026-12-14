@@ -9,44 +9,21 @@ import java.util.*;
 public record AcpCompleteTurnResponseResult(JsonNode response, Optional<String> sessionId, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("response", "sessionId");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AcpCompleteTurnResponseResult with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AcpCompleteTurnResponseResult(JsonNode response, Optional<String> sessionId, Map<String, JsonNode> extra) {
+    this.response = response;
+    this.sessionId = sessionId;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().response(response).sessionId(sessionId.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AcpCompleteTurnResponseResult: every member unset until given. */
-  public static final class Builder {
-    private JsonNode response;
-    private String sessionId;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder response(JsonNode value) {
-      this.response = value;
-      return this;
-    }
-
-    public Builder sessionId(String value) {
-      this.sessionId = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AcpCompleteTurnResponseResult build() {
-      return new AcpCompleteTurnResponseResult(response, Optional.ofNullable(sessionId), extra);
-    }
+  /**
+   * A AcpCompleteTurnResponseResult with only its required members; every optional member is absent.
+   */
+  public AcpCompleteTurnResponseResult(JsonNode response) {
+    this(response, Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AcpCompleteTurnResponseResult value) {

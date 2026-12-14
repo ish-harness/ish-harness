@@ -54,8 +54,8 @@ public final class ApprovalResumeSession implements AutoCloseable {
   }
 
   public ApprovalResumeSessionStateResponse state(ApprovalResumeSessionStateRequest request) {
-    ApprovalResumeSessionStateRequest prepared = Optional.ofNullable(request).orElseGet(() -> ApprovalResumeSessionStateRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ApprovalResumeSessionStateRequest given = Optional.ofNullable(request).orElseGet(() -> new ApprovalResumeSessionStateRequest());
+    ApprovalResumeSessionStateRequest prepared = new ApprovalResumeSessionStateRequest(Optional.ofNullable(handle.id()));
     ApprovalResumeSessionStateResponse response = client.call("approval.resume.session.state", Json.enc(prepared, ApprovalResumeSessionStateRequest::encode), ApprovalResumeSessionStateResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class ApprovalResumeSession implements AutoCloseable {
   }
 
   public ApprovalResumeSessionSaveProgressResponse saveProgress(ApprovalResumeSessionSaveProgressRequest request) {
-    ApprovalResumeSessionSaveProgressRequest prepared = Optional.ofNullable(request).orElseGet(() -> ApprovalResumeSessionSaveProgressRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ApprovalResumeSessionSaveProgressRequest given = Optional.ofNullable(request).orElseGet(() -> new ApprovalResumeSessionSaveProgressRequest());
+    ApprovalResumeSessionSaveProgressRequest prepared = new ApprovalResumeSessionSaveProgressRequest(Optional.ofNullable(handle.id()), given.history());
     ApprovalResumeSessionSaveProgressResponse response = client.call("approval.resume.session.save_progress", Json.enc(prepared, ApprovalResumeSessionSaveProgressRequest::encode), ApprovalResumeSessionSaveProgressResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class ApprovalResumeSession implements AutoCloseable {
   }
 
   public ApprovalResumeSessionFinishResponse finish(ApprovalResumeSessionFinishRequest request) {
-    ApprovalResumeSessionFinishRequest prepared = Optional.ofNullable(request).orElseGet(() -> ApprovalResumeSessionFinishRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ApprovalResumeSessionFinishRequest given = Optional.ofNullable(request).orElseGet(() -> new ApprovalResumeSessionFinishRequest());
+    ApprovalResumeSessionFinishRequest prepared = new ApprovalResumeSessionFinishRequest(Optional.ofNullable(handle.id()), given.status());
     ApprovalResumeSessionFinishResponse response = client.call("approval.resume.session.finish", Json.enc(prepared, ApprovalResumeSessionFinishRequest::encode), ApprovalResumeSessionFinishResponse::decode);
     return response;
   }
@@ -91,8 +91,8 @@ public final class ApprovalResumeSession implements AutoCloseable {
 
   /** approval.resume.inspect for the session's claimed snapshot. */
   public ApprovalResumeSessionInspectResponse inspect(ApprovalResumeSessionInspectRequest request) {
-    ApprovalResumeSessionInspectRequest prepared = Optional.ofNullable(request).orElseGet(() -> ApprovalResumeSessionInspectRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ApprovalResumeSessionInspectRequest given = Optional.ofNullable(request).orElseGet(() -> new ApprovalResumeSessionInspectRequest());
+    ApprovalResumeSessionInspectRequest prepared = new ApprovalResumeSessionInspectRequest(Optional.ofNullable(handle.id()), given.verifyEnvironment(), given.onDrift(), given.baseDir());
     ApprovalResumeSessionInspectResponse response = client.call("approval.resume.session.inspect", Json.enc(prepared, ApprovalResumeSessionInspectRequest::encode), ApprovalResumeSessionInspectResponse::decode);
     return response;
   }
@@ -104,8 +104,8 @@ public final class ApprovalResumeSession implements AutoCloseable {
 
   /** approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished. */
   public ApprovalResumeSessionSettleResponse settle(ApprovalResumeSessionSettleRequest request) {
-    ApprovalResumeSessionSettleRequest prepared = Optional.ofNullable(request).orElseGet(() -> ApprovalResumeSessionSettleRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    ApprovalResumeSessionSettleRequest given = Optional.ofNullable(request).orElseGet(() -> new ApprovalResumeSessionSettleRequest());
+    ApprovalResumeSessionSettleRequest prepared = new ApprovalResumeSessionSettleRequest(Optional.ofNullable(handle.id()), given.outcome(), given.history(), given.action(), given.previousSnapshotId(), given.nextSnapshotId(), given.traceId(), given.sourceData(), given.inheritedSourceData());
     ApprovalResumeSessionSettleResponse response = client.call("approval.resume.session.settle", Json.enc(prepared, ApprovalResumeSessionSettleRequest::encode), ApprovalResumeSessionSettleResponse::decode);
     return response;
   }

@@ -6,49 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AbiValidation(String operation, Boolean schemaAvailable, Boolean valid, List<String> errors) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().operation(operation).schemaAvailable(schemaAvailable).valid(valid).errors(errors);
-  }
-
-  /** Builds a AbiValidation: every member unset until given. */
-  public static final class Builder {
-    private String operation;
-    private Boolean schemaAvailable;
-    private Boolean valid;
-    private List<String> errors;
-
-    private Builder() {}
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder schemaAvailable(Boolean value) {
-      this.schemaAvailable = value;
-      return this;
-    }
-
-    public Builder valid(Boolean value) {
-      this.valid = value;
-      return this;
-    }
-
-    public Builder errors(List<String> value) {
-      this.errors = value;
-      return this;
-    }
-
-    /** The value. */
-    public AbiValidation build() {
-      return new AbiValidation(operation, schemaAvailable, valid, errors);
-    }
+  /**
+   * A AbiValidation with every member given, in declared order.
+   */
+  public AbiValidation(String operation, Boolean schemaAvailable, Boolean valid, List<String> errors) {
+    this.operation = operation;
+    this.schemaAvailable = schemaAvailable;
+    this.valid = valid;
+    this.errors = errors;
   }
 
   static JsonNode encode(AbiValidation value) {

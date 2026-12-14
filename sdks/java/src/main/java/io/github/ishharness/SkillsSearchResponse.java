@@ -6,39 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsSearchResponse(List<String> skills, Optional<List<SkillsSearchResponseRecordsItem>> records) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsSearchResponse with every member given, in declared order.
+   * @param skills Matching skill names.
+   * @param records With `records: true`: each listed skill the catalog holds, in list order.
+   */
+  public SkillsSearchResponse(List<String> skills, Optional<List<SkillsSearchResponseRecordsItem>> records) {
+    this.skills = skills;
+    this.records = records;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().skills(skills).records(records.orElse(null));
-  }
-
-  /** Builds a SkillsSearchResponse: every member unset until given. */
-  public static final class Builder {
-    private List<String> skills;
-    private List<SkillsSearchResponseRecordsItem> records;
-
-    private Builder() {}
-
-    /** Matching skill names. */
-    public Builder skills(List<String> value) {
-      this.skills = value;
-      return this;
-    }
-
-    /** With `records: true`: each listed skill the catalog holds, in list order. */
-    public Builder records(List<SkillsSearchResponseRecordsItem> value) {
-      this.records = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsSearchResponse build() {
-      return new SkillsSearchResponse(skills, Optional.ofNullable(records));
-    }
+  /**
+   * A SkillsSearchResponse with only its required members; every optional member is absent.
+   * @param skills Matching skill names.
+   */
+  public SkillsSearchResponse(List<String> skills) {
+    this(skills, Optional.empty());
   }
 
   static JsonNode encode(SkillsSearchResponse value) {

@@ -7,34 +7,21 @@ import java.util.*;
 
 /** The details members of a StructuredOutputConfiguration error: each is present when Rust sent it and it has its type. */
 public record StructuredOutputConfigurationDetails(Optional<String> kind, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StructuredOutputConfigurationDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param message The `message` detail.
+   */
+  public StructuredOutputConfigurationDetails(Optional<String> kind, Optional<String> message) {
+    this.kind = kind;
+    this.message = message;
   }
 
-  /** Builds StructuredOutputConfigurationDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String message;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public StructuredOutputConfigurationDetails build() {
-      return new StructuredOutputConfigurationDetails(Optional.ofNullable(kind), Optional.ofNullable(message));
-    }
+  /**
+   * A StructuredOutputConfigurationDetails with no member set: every member is absent.
+   */
+  public StructuredOutputConfigurationDetails() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(StructuredOutputConfigurationDetails value) {

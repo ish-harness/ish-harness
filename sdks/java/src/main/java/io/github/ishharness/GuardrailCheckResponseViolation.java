@@ -9,44 +9,21 @@ import java.util.*;
 public record GuardrailCheckResponseViolation(GuardrailCheckResponseViolationType type, String message, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("type", "message");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A GuardrailCheckResponseViolation with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public GuardrailCheckResponseViolation(GuardrailCheckResponseViolationType type, String message, Map<String, JsonNode> extra) {
+    this.type = type;
+    this.message = message;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().type(type).message(message).extra(extra);
-  }
-
-  /** Builds a GuardrailCheckResponseViolation: every member unset until given. */
-  public static final class Builder {
-    private GuardrailCheckResponseViolationType type;
-    private String message;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder type(GuardrailCheckResponseViolationType value) {
-      this.type = value;
-      return this;
-    }
-
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public GuardrailCheckResponseViolation build() {
-      return new GuardrailCheckResponseViolation(type, message, extra);
-    }
+  /**
+   * A GuardrailCheckResponseViolation with only its required members; every optional member is absent.
+   */
+  public GuardrailCheckResponseViolation(GuardrailCheckResponseViolationType type, String message) {
+    this(type, message, Map.of());
   }
 
   static JsonNode encode(GuardrailCheckResponseViolation value) {

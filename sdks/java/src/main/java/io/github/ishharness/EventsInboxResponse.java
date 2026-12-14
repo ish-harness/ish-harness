@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsInboxResponse(List<EventsInboxResponseEventsItem> events) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().events(events);
-  }
-
-  /** Builds a EventsInboxResponse: every member unset until given. */
-  public static final class Builder {
-    private List<EventsInboxResponseEventsItem> events;
-
-    private Builder() {}
-
-    public Builder events(List<EventsInboxResponseEventsItem> value) {
-      this.events = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsInboxResponse build() {
-      return new EventsInboxResponse(events);
-    }
+  /**
+   * A EventsInboxResponse with every member given, in declared order.
+   */
+  public EventsInboxResponse(List<EventsInboxResponseEventsItem> events) {
+    this.events = events;
   }
 
   static JsonNode encode(EventsInboxResponse value) {

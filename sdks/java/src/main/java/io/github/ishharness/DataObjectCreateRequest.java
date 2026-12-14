@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataObjectCreateRequest(Optional<Long> capacityBytes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataObjectCreateRequest with every member given, in declared order.
+   * @param capacityBytes Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps the Rust default (64 MiB).
+   */
+  public DataObjectCreateRequest(Optional<Long> capacityBytes) {
+    this.capacityBytes = capacityBytes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().capacityBytes(capacityBytes.orElse(null));
-  }
-
-  /** Builds a DataObjectCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Long capacityBytes;
-
-    private Builder() {}
-
-    /** Most payload bytes retained before the oldest objects are evicted; 0 means unbounded; omitted/null keeps the Rust default (64 MiB). */
-    public Builder capacityBytes(Long value) {
-      this.capacityBytes = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataObjectCreateRequest build() {
-      return new DataObjectCreateRequest(Optional.ofNullable(capacityBytes));
-    }
+  /**
+   * A DataObjectCreateRequest with no member set: every member is absent.
+   */
+  public DataObjectCreateRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(DataObjectCreateRequest value) {

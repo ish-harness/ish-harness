@@ -6,45 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryCreateRequest(Optional<String> defaultScope, Optional<String> persistenceHandle, Optional<String> namespace) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MemoryCreateRequest with every member given, in declared order.
+   * @param persistenceHandle Optional persistence handle for durable state.
+   * @param namespace Required with persistence_handle; isolates durable state.
+   */
+  public MemoryCreateRequest(Optional<String> defaultScope, Optional<String> persistenceHandle, Optional<String> namespace) {
+    this.defaultScope = defaultScope;
+    this.persistenceHandle = persistenceHandle;
+    this.namespace = namespace;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().defaultScope(defaultScope.orElse(null)).persistenceHandle(persistenceHandle.orElse(null)).namespace(namespace.orElse(null));
-  }
-
-  /** Builds a MemoryCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String defaultScope;
-    private String persistenceHandle;
-    private String namespace;
-
-    private Builder() {}
-
-    public Builder defaultScope(String value) {
-      this.defaultScope = value;
-      return this;
-    }
-
-    /** Optional persistence handle for durable state. */
-    public Builder persistenceHandle(String value) {
-      this.persistenceHandle = value;
-      return this;
-    }
-
-    /** Required with persistence_handle; isolates durable state. */
-    public Builder namespace(String value) {
-      this.namespace = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryCreateRequest build() {
-      return new MemoryCreateRequest(Optional.ofNullable(defaultScope), Optional.ofNullable(persistenceHandle), Optional.ofNullable(namespace));
-    }
+  /**
+   * A MemoryCreateRequest with no member set: every member is absent.
+   */
+  public MemoryCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(MemoryCreateRequest value) {

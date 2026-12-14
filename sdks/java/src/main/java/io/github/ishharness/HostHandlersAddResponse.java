@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HostHandlersAddResponse(List<String> table) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().table(table);
-  }
-
-  /** Builds a HostHandlersAddResponse: every member unset until given. */
-  public static final class Builder {
-    private List<String> table;
-
-    private Builder() {}
-
-    /** The table's names after the registration, one entry per name, in order. */
-    public Builder table(List<String> value) {
-      this.table = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostHandlersAddResponse build() {
-      return new HostHandlersAddResponse(table);
-    }
+  /**
+   * A HostHandlersAddResponse with every member given, in declared order.
+   * @param table The table's names after the registration, one entry per name, in order.
+   */
+  public HostHandlersAddResponse(List<String> table) {
+    this.table = table;
   }
 
   static JsonNode encode(HostHandlersAddResponse value) {

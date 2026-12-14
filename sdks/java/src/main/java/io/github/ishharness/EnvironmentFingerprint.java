@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EnvironmentFingerprint(Map<String, String> fileHashes, Double timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().fileHashes(fileHashes).timestamp(timestamp);
-  }
-
-  /** Builds a EnvironmentFingerprint: every member unset until given. */
-  public static final class Builder {
-    private Map<String, String> fileHashes;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder fileHashes(Map<String, String> value) {
-      this.fileHashes = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public EnvironmentFingerprint build() {
-      return new EnvironmentFingerprint(fileHashes, timestamp);
-    }
+  /**
+   * A EnvironmentFingerprint with every member given, in declared order.
+   */
+  public EnvironmentFingerprint(Map<String, String> fileHashes, Double timestamp) {
+    this.fileHashes = fileHashes;
+    this.timestamp = timestamp;
   }
 
   static JsonNode encode(EnvironmentFingerprint value) {

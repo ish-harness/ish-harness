@@ -6,51 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HostSubagentDescriptor(Optional<String> name, Optional<String> description, Optional<Boolean> returnDirect, Optional<Boolean> requiresApproval) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HostSubagentDescriptor with every member given, in declared order.
+   * @param returnDirect Return the child's result as the final answer. Applies when exactly one host subagent is declared.
+   * @param requiresApproval Any child that requires approval makes the whole `task` tool require approval.
+   */
+  public HostSubagentDescriptor(Optional<String> name, Optional<String> description, Optional<Boolean> returnDirect, Optional<Boolean> requiresApproval) {
+    this.name = name;
+    this.description = description;
+    this.returnDirect = returnDirect;
+    this.requiresApproval = requiresApproval;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).description(description.orElse(null)).returnDirect(returnDirect.orElse(null)).requiresApproval(requiresApproval.orElse(null));
-  }
-
-  /** Builds a HostSubagentDescriptor: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private Boolean returnDirect;
-    private Boolean requiresApproval;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    /** Return the child's result as the final answer. Applies when exactly one host subagent is declared. */
-    public Builder returnDirect(Boolean value) {
-      this.returnDirect = value;
-      return this;
-    }
-
-    /** Any child that requires approval makes the whole `task` tool require approval. */
-    public Builder requiresApproval(Boolean value) {
-      this.requiresApproval = value;
-      return this;
-    }
-
-    /** The value. */
-    public HostSubagentDescriptor build() {
-      return new HostSubagentDescriptor(Optional.ofNullable(name), Optional.ofNullable(description), Optional.ofNullable(returnDirect), Optional.ofNullable(requiresApproval));
-    }
+  /**
+   * A HostSubagentDescriptor with no member set: every member is absent.
+   */
+  public HostSubagentDescriptor() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HostSubagentDescriptor value) {

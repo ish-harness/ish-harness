@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextAppendRequest(Optional<String> handle, Optional<String> key, Optional<String> content, Optional<String> author, Optional<Long> expectedRev) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextAppendRequest with every member given, in declared order.
+   */
+  public ContextAppendRequest(Optional<String> handle, Optional<String> key, Optional<String> content, Optional<String> author, Optional<Long> expectedRev) {
+    this.handle = handle;
+    this.key = key;
+    this.content = content;
+    this.author = author;
+    this.expectedRev = expectedRev;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).content(content.orElse(null)).author(author.orElse(null)).expectedRev(expectedRev.orElse(null));
-  }
-
-  /** Builds a ContextAppendRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private String content;
-    private String author;
-    private Long expectedRev;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder author(String value) {
-      this.author = value;
-      return this;
-    }
-
-    public Builder expectedRev(Long value) {
-      this.expectedRev = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextAppendRequest build() {
-      return new ContextAppendRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(content), Optional.ofNullable(author), Optional.ofNullable(expectedRev));
-    }
+  /**
+   * A ContextAppendRequest with no member set: every member is absent.
+   */
+  public ContextAppendRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextAppendRequest value) {

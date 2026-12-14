@@ -8,38 +8,20 @@ import java.util.*;
 public record TraceContextFormatResponse(String traceparent, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("traceparent");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A TraceContextFormatResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public TraceContextFormatResponse(String traceparent, Map<String, JsonNode> extra) {
+    this.traceparent = traceparent;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceparent(traceparent).extra(extra);
-  }
-
-  /** Builds a TraceContextFormatResponse: every member unset until given. */
-  public static final class Builder {
-    private String traceparent;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder traceparent(String value) {
-      this.traceparent = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public TraceContextFormatResponse build() {
-      return new TraceContextFormatResponse(traceparent, extra);
-    }
+  /**
+   * A TraceContextFormatResponse with only its required members; every optional member is absent.
+   */
+  public TraceContextFormatResponse(String traceparent) {
+    this(traceparent, Map.of());
   }
 
   static JsonNode encode(TraceContextFormatResponse value) {

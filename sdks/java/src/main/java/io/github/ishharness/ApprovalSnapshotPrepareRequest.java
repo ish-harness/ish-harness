@@ -8,50 +8,22 @@ import java.util.*;
 public record ApprovalSnapshotPrepareRequest(Optional<String> snapshotId, Optional<Map<String, JsonNode>> action, Optional<List<Map<String, JsonNode>>> history, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("snapshot_id", "action", "history");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalSnapshotPrepareRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ApprovalSnapshotPrepareRequest(Optional<String> snapshotId, Optional<Map<String, JsonNode>> action, Optional<List<Map<String, JsonNode>>> history, Map<String, JsonNode> extra) {
+    this.snapshotId = snapshotId;
+    this.action = action;
+    this.history = history;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().snapshotId(snapshotId.orElse(null)).action(action.orElse(null)).history(history.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ApprovalSnapshotPrepareRequest: every member unset until given. */
-  public static final class Builder {
-    private String snapshotId;
-    private Map<String, JsonNode> action;
-    private List<Map<String, JsonNode>> history;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder action(Map<String, JsonNode> value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder history(List<Map<String, JsonNode>> value) {
-      this.history = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalSnapshotPrepareRequest build() {
-      return new ApprovalSnapshotPrepareRequest(Optional.ofNullable(snapshotId), Optional.ofNullable(action), Optional.ofNullable(history), extra);
-    }
+  /**
+   * A ApprovalSnapshotPrepareRequest with no member set: every member is absent.
+   */
+  public ApprovalSnapshotPrepareRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ApprovalSnapshotPrepareRequest value) {

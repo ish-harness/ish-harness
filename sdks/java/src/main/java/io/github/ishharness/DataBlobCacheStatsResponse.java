@@ -8,44 +8,21 @@ import java.util.*;
 public record DataBlobCacheStatsResponse(Optional<Long> cachedBytes, Optional<Long> cacheCapacityBytes, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("cached_bytes", "cache_capacity_bytes");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobCacheStatsResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public DataBlobCacheStatsResponse(Optional<Long> cachedBytes, Optional<Long> cacheCapacityBytes, Map<String, JsonNode> extra) {
+    this.cachedBytes = cachedBytes;
+    this.cacheCapacityBytes = cacheCapacityBytes;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cachedBytes(cachedBytes.orElse(null)).cacheCapacityBytes(cacheCapacityBytes.orElse(null)).extra(extra);
-  }
-
-  /** Builds a DataBlobCacheStatsResponse: every member unset until given. */
-  public static final class Builder {
-    private Long cachedBytes;
-    private Long cacheCapacityBytes;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder cachedBytes(Long value) {
-      this.cachedBytes = value;
-      return this;
-    }
-
-    public Builder cacheCapacityBytes(Long value) {
-      this.cacheCapacityBytes = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobCacheStatsResponse build() {
-      return new DataBlobCacheStatsResponse(Optional.ofNullable(cachedBytes), Optional.ofNullable(cacheCapacityBytes), extra);
-    }
+  /**
+   * A DataBlobCacheStatsResponse with no member set: every member is absent.
+   */
+  public DataBlobCacheStatsResponse() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(DataBlobCacheStatsResponse value) {

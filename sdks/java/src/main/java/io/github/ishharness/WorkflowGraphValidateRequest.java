@@ -7,45 +7,22 @@ import java.util.*;
 
 /** Give exactly one of graph and handle. */
 public record WorkflowGraphValidateRequest(Optional<WorkflowGraph> graph, Optional<List<String>> registeredHandlers, Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphValidateRequest with every member given, in declared order.
+   * @param registeredHandlers The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name.
+   * @param handle workflow_graph handle of workflow.graph.create, instead of graph.
+   */
+  public WorkflowGraphValidateRequest(Optional<WorkflowGraph> graph, Optional<List<String>> registeredHandlers, Optional<String> handle) {
+    this.graph = graph;
+    this.registeredHandlers = registeredHandlers;
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().graph(graph.orElse(null)).registeredHandlers(registeredHandlers.orElse(null)).handle(handle.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphValidateRequest: every member unset until given. */
-  public static final class Builder {
-    private WorkflowGraph graph;
-    private List<String> registeredHandlers;
-    private String handle;
-
-    private Builder() {}
-
-    public Builder graph(WorkflowGraph value) {
-      this.graph = value;
-      return this;
-    }
-
-    /** The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** workflow_graph handle of workflow.graph.create, instead of graph. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphValidateRequest build() {
-      return new WorkflowGraphValidateRequest(Optional.ofNullable(graph), Optional.ofNullable(registeredHandlers), Optional.ofNullable(handle));
-    }
+  /**
+   * A WorkflowGraphValidateRequest with no member set: every member is absent.
+   */
+  public WorkflowGraphValidateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphValidateRequest value) {

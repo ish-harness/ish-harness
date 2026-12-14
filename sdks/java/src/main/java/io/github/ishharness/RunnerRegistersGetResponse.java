@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersGetResponse(Map<String, JsonNode> value) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().value(value);
-  }
-
-  /** Builds a RunnerRegistersGetResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> value;
-
-    private Builder() {}
-
-    /** The register as the worker sees it: its own scope, else the root's. */
-    public Builder value(Map<String, JsonNode> value) {
-      this.value = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersGetResponse build() {
-      return new RunnerRegistersGetResponse(value);
-    }
+  /**
+   * A RunnerRegistersGetResponse with every member given, in declared order.
+   * @param value The register as the worker sees it: its own scope, else the root's.
+   */
+  public RunnerRegistersGetResponse(Map<String, JsonNode> value) {
+    this.value = value;
   }
 
   static JsonNode encode(RunnerRegistersGetResponse value) {

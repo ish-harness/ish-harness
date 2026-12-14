@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record StatisticsPercentilesRequest(Optional<List<Double>> values) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StatisticsPercentilesRequest with every member given, in declared order.
+   */
+  public StatisticsPercentilesRequest(Optional<List<Double>> values) {
+    this.values = values;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().values(values.orElse(null));
-  }
-
-  /** Builds a StatisticsPercentilesRequest: every member unset until given. */
-  public static final class Builder {
-    private List<Double> values;
-
-    private Builder() {}
-
-    public Builder values(List<Double> value) {
-      this.values = value;
-      return this;
-    }
-
-    /** The value. */
-    public StatisticsPercentilesRequest build() {
-      return new StatisticsPercentilesRequest(Optional.ofNullable(values));
-    }
+  /**
+   * A StatisticsPercentilesRequest with no member set: every member is absent.
+   */
+  public StatisticsPercentilesRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(StatisticsPercentilesRequest value) {

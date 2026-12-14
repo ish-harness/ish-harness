@@ -8,38 +8,20 @@ import java.util.*;
 public record PersistenceIntentGetResponse(Optional<PersistenceIntentGetResponseIntent> intent, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("intent");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceIntentGetResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public PersistenceIntentGetResponse(Optional<PersistenceIntentGetResponseIntent> intent, Map<String, JsonNode> extra) {
+    this.intent = intent;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().intent(intent.orElse(null)).extra(extra);
-  }
-
-  /** Builds a PersistenceIntentGetResponse: every member unset until given. */
-  public static final class Builder {
-    private PersistenceIntentGetResponseIntent intent;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder intent(PersistenceIntentGetResponseIntent value) {
-      this.intent = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentGetResponse build() {
-      return new PersistenceIntentGetResponse(Optional.ofNullable(intent), extra);
-    }
+  /**
+   * A PersistenceIntentGetResponse with no member set: every member is absent.
+   */
+  public PersistenceIntentGetResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(PersistenceIntentGetResponse value) {

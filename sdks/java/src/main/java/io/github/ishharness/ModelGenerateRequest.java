@@ -6,53 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelGenerateRequest(Optional<Map<String, JsonNode>> model, Optional<List<Map<String, JsonNode>>> messages, Optional<List<Map<String, JsonNode>>> tools, Optional<Double> timeout) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelGenerateRequest with every member given, in declared order.
+   * @param model Model configuration exactly as agent.run reads it (provider, model, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...).
+   * @param messages Chat messages to send.
+   * @param tools Tool schemas offered to the model.
+   * @param timeout Request timeout in seconds; overrides a single provider's timeout.
+   */
+  public ModelGenerateRequest(Optional<Map<String, JsonNode>> model, Optional<List<Map<String, JsonNode>>> messages, Optional<List<Map<String, JsonNode>>> tools, Optional<Double> timeout) {
+    this.model = model;
+    this.messages = messages;
+    this.tools = tools;
+    this.timeout = timeout;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().model(model.orElse(null)).messages(messages.orElse(null)).tools(tools.orElse(null)).timeout(timeout.orElse(null));
-  }
-
-  /** Builds a ModelGenerateRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> model;
-    private List<Map<String, JsonNode>> messages;
-    private List<Map<String, JsonNode>> tools;
-    private Double timeout;
-
-    private Builder() {}
-
-    /** Model configuration exactly as agent.run reads it (provider, model, base_url, api_key, timeout, retry_attempts, cost rates, providers cascade, ...). */
-    public Builder model(Map<String, JsonNode> value) {
-      this.model = value;
-      return this;
-    }
-
-    /** Chat messages to send. */
-    public Builder messages(List<Map<String, JsonNode>> value) {
-      this.messages = value;
-      return this;
-    }
-
-    /** Tool schemas offered to the model. */
-    public Builder tools(List<Map<String, JsonNode>> value) {
-      this.tools = value;
-      return this;
-    }
-
-    /** Request timeout in seconds; overrides a single provider's timeout. */
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelGenerateRequest build() {
-      return new ModelGenerateRequest(Optional.ofNullable(model), Optional.ofNullable(messages), Optional.ofNullable(tools), Optional.ofNullable(timeout));
-    }
+  /**
+   * A ModelGenerateRequest with no member set: every member is absent.
+   */
+  public ModelGenerateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ModelGenerateRequest value) {

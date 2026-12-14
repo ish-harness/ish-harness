@@ -6,50 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsRegisterRequest(Optional<String> handle, Optional<String> name, Optional<String> description, Optional<String> content) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsRegisterRequest with every member given, in declared order.
+   * @param handle Handle returned by the matching create operation.
+   */
+  public SkillsRegisterRequest(Optional<String> handle, Optional<String> name, Optional<String> description, Optional<String> content) {
+    this.handle = handle;
+    this.name = name;
+    this.description = description;
+    this.content = content;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null)).description(description.orElse(null)).content(content.orElse(null));
-  }
-
-  /** Builds a SkillsRegisterRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-    private String description;
-    private String content;
-
-    private Builder() {}
-
-    /** Handle returned by the matching create operation. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsRegisterRequest build() {
-      return new SkillsRegisterRequest(Optional.ofNullable(handle), Optional.ofNullable(name), Optional.ofNullable(description), Optional.ofNullable(content));
-    }
+  /**
+   * A SkillsRegisterRequest with no member set: every member is absent.
+   */
+  public SkillsRegisterRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsRegisterRequest value) {

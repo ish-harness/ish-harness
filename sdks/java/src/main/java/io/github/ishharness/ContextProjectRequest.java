@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextProjectRequest(Optional<String> handle, Optional<String> key, Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextProjectRequest with every member given, in declared order.
+   */
+  public ContextProjectRequest(Optional<String> handle, Optional<String> key, Optional<String> path) {
+    this.handle = handle;
+    this.key = key;
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).path(path.orElse(null));
-  }
-
-  /** Builds a ContextProjectRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private String path;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextProjectRequest build() {
-      return new ContextProjectRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(path));
-    }
+  /**
+   * A ContextProjectRequest with no member set: every member is absent.
+   */
+  public ContextProjectRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextProjectRequest value) {

@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PermissionsCheckFileToolRequest(Optional<String> handle, Optional<String> toolName, Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PermissionsCheckFileToolRequest with every member given, in declared order.
+   */
+  public PermissionsCheckFileToolRequest(Optional<String> handle, Optional<String> toolName, Optional<String> path) {
+    this.handle = handle;
+    this.toolName = toolName;
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).toolName(toolName.orElse(null)).path(path.orElse(null));
-  }
-
-  /** Builds a PermissionsCheckFileToolRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String toolName;
-    private String path;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionsCheckFileToolRequest build() {
-      return new PermissionsCheckFileToolRequest(Optional.ofNullable(handle), Optional.ofNullable(toolName), Optional.ofNullable(path));
-    }
+  /**
+   * A PermissionsCheckFileToolRequest with no member set: every member is absent.
+   */
+  public PermissionsCheckFileToolRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PermissionsCheckFileToolRequest value) {

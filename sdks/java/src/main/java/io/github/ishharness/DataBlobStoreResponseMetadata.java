@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataBlobStoreResponseMetadata(String sha256, Long sizeBytes, String mimeType, Optional<String> filename) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobStoreResponseMetadata with every member given, in declared order.
+   */
+  public DataBlobStoreResponseMetadata(String sha256, Long sizeBytes, String mimeType, Optional<String> filename) {
+    this.sha256 = sha256;
+    this.sizeBytes = sizeBytes;
+    this.mimeType = mimeType;
+    this.filename = filename;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sha256(sha256).sizeBytes(sizeBytes).mimeType(mimeType).filename(filename.orElse(null));
-  }
-
-  /** Builds a DataBlobStoreResponseMetadata: every member unset until given. */
-  public static final class Builder {
-    private String sha256;
-    private Long sizeBytes;
-    private String mimeType;
-    private String filename;
-
-    private Builder() {}
-
-    public Builder sha256(String value) {
-      this.sha256 = value;
-      return this;
-    }
-
-    public Builder sizeBytes(Long value) {
-      this.sizeBytes = value;
-      return this;
-    }
-
-    public Builder mimeType(String value) {
-      this.mimeType = value;
-      return this;
-    }
-
-    public Builder filename(String value) {
-      this.filename = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobStoreResponseMetadata build() {
-      return new DataBlobStoreResponseMetadata(sha256, sizeBytes, mimeType, Optional.ofNullable(filename));
-    }
+  /**
+   * A DataBlobStoreResponseMetadata with only its required members; every optional member is absent.
+   */
+  public DataBlobStoreResponseMetadata(String sha256, Long sizeBytes, String mimeType) {
+    this(sha256, sizeBytes, mimeType, Optional.empty());
   }
 
   static JsonNode encode(DataBlobStoreResponseMetadata value) {

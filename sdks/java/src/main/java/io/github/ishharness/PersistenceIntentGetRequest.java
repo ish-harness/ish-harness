@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceIntentGetRequest(Optional<String> handle, Optional<String> intentId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceIntentGetRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   */
+  public PersistenceIntentGetRequest(Optional<String> handle, Optional<String> intentId) {
+    this.handle = handle;
+    this.intentId = intentId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).intentId(intentId.orElse(null));
-  }
-
-  /** Builds a PersistenceIntentGetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String intentId;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder intentId(String value) {
-      this.intentId = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentGetRequest build() {
-      return new PersistenceIntentGetRequest(Optional.ofNullable(handle), Optional.ofNullable(intentId));
-    }
+  /**
+   * A PersistenceIntentGetRequest with no member set: every member is absent.
+   */
+  public PersistenceIntentGetRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceIntentGetRequest value) {

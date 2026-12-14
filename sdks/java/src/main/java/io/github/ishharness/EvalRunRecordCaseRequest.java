@@ -8,82 +8,29 @@ import java.util.*;
 public record EvalRunRecordCaseRequest(Optional<Boolean> startTimer, Optional<String> timerHandle, Optional<Map<String, JsonNode>> case_, Optional<Map<String, JsonNode>> agentResult, Optional<Double> durationMs, Optional<Map<String, JsonNode>> result, Optional<String> runHandle, Optional<String> assignmentId, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("start_timer", "timer_handle", "case", "agent_result", "duration_ms", "result", "run_handle", "assignment_id");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunRecordCaseRequest with every member given, in declared order.
+   * @param startTimer When true, start a Rust monotonic timer and return an opaque timer_handle for a later record_case call.
+   * @param timerHandle Consumes a timer created by this operation and uses its measured elapsed time as the case duration.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalRunRecordCaseRequest(Optional<Boolean> startTimer, Optional<String> timerHandle, Optional<Map<String, JsonNode>> case_, Optional<Map<String, JsonNode>> agentResult, Optional<Double> durationMs, Optional<Map<String, JsonNode>> result, Optional<String> runHandle, Optional<String> assignmentId, Map<String, JsonNode> extra) {
+    this.startTimer = startTimer;
+    this.timerHandle = timerHandle;
+    this.case_ = case_;
+    this.agentResult = agentResult;
+    this.durationMs = durationMs;
+    this.result = result;
+    this.runHandle = runHandle;
+    this.assignmentId = assignmentId;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().startTimer(startTimer.orElse(null)).timerHandle(timerHandle.orElse(null)).case_(case_.orElse(null)).agentResult(agentResult.orElse(null)).durationMs(durationMs.orElse(null)).result(result.orElse(null)).runHandle(runHandle.orElse(null)).assignmentId(assignmentId.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalRunRecordCaseRequest: every member unset until given. */
-  public static final class Builder {
-    private Boolean startTimer;
-    private String timerHandle;
-    private Map<String, JsonNode> case_;
-    private Map<String, JsonNode> agentResult;
-    private Double durationMs;
-    private Map<String, JsonNode> result;
-    private String runHandle;
-    private String assignmentId;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** When true, start a Rust monotonic timer and return an opaque timer_handle for a later record_case call. */
-    public Builder startTimer(Boolean value) {
-      this.startTimer = value;
-      return this;
-    }
-
-    /** Consumes a timer created by this operation and uses its measured elapsed time as the case duration. */
-    public Builder timerHandle(String value) {
-      this.timerHandle = value;
-      return this;
-    }
-
-    public Builder case_(Map<String, JsonNode> value) {
-      this.case_ = value;
-      return this;
-    }
-
-    public Builder agentResult(Map<String, JsonNode> value) {
-      this.agentResult = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    public Builder runHandle(String value) {
-      this.runHandle = value;
-      return this;
-    }
-
-    public Builder assignmentId(String value) {
-      this.assignmentId = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunRecordCaseRequest build() {
-      return new EvalRunRecordCaseRequest(Optional.ofNullable(startTimer), Optional.ofNullable(timerHandle), Optional.ofNullable(case_), Optional.ofNullable(agentResult), Optional.ofNullable(durationMs), Optional.ofNullable(result), Optional.ofNullable(runHandle), Optional.ofNullable(assignmentId), extra);
-    }
+  /**
+   * A EvalRunRecordCaseRequest with no member set: every member is absent.
+   */
+  public EvalRunRecordCaseRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalRunRecordCaseRequest value) {

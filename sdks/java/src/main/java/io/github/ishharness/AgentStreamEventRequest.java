@@ -7,31 +7,18 @@ import java.util.*;
 
 /** The current event of a stream: the one the last agent.stream.advance took. Fails when there is none. */
 public record AgentStreamEventRequest(Optional<String> stream) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentStreamEventRequest with every member given, in declared order.
+   */
+  public AgentStreamEventRequest(Optional<String> stream) {
+    this.stream = stream;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stream(stream.orElse(null));
-  }
-
-  /** Builds a AgentStreamEventRequest: every member unset until given. */
-  public static final class Builder {
-    private String stream;
-
-    private Builder() {}
-
-    public Builder stream(String value) {
-      this.stream = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamEventRequest build() {
-      return new AgentStreamEventRequest(Optional.ofNullable(stream));
-    }
+  /**
+   * A AgentStreamEventRequest with no member set: every member is absent.
+   */
+  public AgentStreamEventRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(AgentStreamEventRequest value) {

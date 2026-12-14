@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersCreateRequest(Optional<Map<String, JsonNode>> source, Optional<Map<String, JsonNode>> inherited) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerRegistersCreateRequest with every member given, in declared order.
+   * @param source The root source register to start from; absent or null is empty.
+   * @param inherited The root inherited-source register to start from; absent or null is empty.
+   */
+  public RunnerRegistersCreateRequest(Optional<Map<String, JsonNode>> source, Optional<Map<String, JsonNode>> inherited) {
+    this.source = source;
+    this.inherited = inherited;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().source(source.orElse(null)).inherited(inherited.orElse(null));
-  }
-
-  /** Builds a RunnerRegistersCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> source;
-    private Map<String, JsonNode> inherited;
-
-    private Builder() {}
-
-    /** The root source register to start from; absent or null is empty. */
-    public Builder source(Map<String, JsonNode> value) {
-      this.source = value;
-      return this;
-    }
-
-    /** The root inherited-source register to start from; absent or null is empty. */
-    public Builder inherited(Map<String, JsonNode> value) {
-      this.inherited = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersCreateRequest build() {
-      return new RunnerRegistersCreateRequest(Optional.ofNullable(source), Optional.ofNullable(inherited));
-    }
+  /**
+   * A RunnerRegistersCreateRequest with no member set: every member is absent.
+   */
+  public RunnerRegistersCreateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerRegistersCreateRequest value) {

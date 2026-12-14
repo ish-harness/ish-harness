@@ -6,50 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsInboxRequest(Optional<String> handle, Optional<String> agent, Optional<Double> sinceTimestamp, Optional<Boolean> unreadOnly) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsInboxRequest with every member given, in declared order.
+   * @param unreadOnly ignored when since_timestamp is given
+   */
+  public EventsInboxRequest(Optional<String> handle, Optional<String> agent, Optional<Double> sinceTimestamp, Optional<Boolean> unreadOnly) {
+    this.handle = handle;
+    this.agent = agent;
+    this.sinceTimestamp = sinceTimestamp;
+    this.unreadOnly = unreadOnly;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).agent(agent.orElse(null)).sinceTimestamp(sinceTimestamp.orElse(null)).unreadOnly(unreadOnly.orElse(null));
-  }
-
-  /** Builds a EventsInboxRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String agent;
-    private Double sinceTimestamp;
-    private Boolean unreadOnly;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder agent(String value) {
-      this.agent = value;
-      return this;
-    }
-
-    public Builder sinceTimestamp(Double value) {
-      this.sinceTimestamp = value;
-      return this;
-    }
-
-    /** ignored when since_timestamp is given */
-    public Builder unreadOnly(Boolean value) {
-      this.unreadOnly = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsInboxRequest build() {
-      return new EventsInboxRequest(Optional.ofNullable(handle), Optional.ofNullable(agent), Optional.ofNullable(sinceTimestamp), Optional.ofNullable(unreadOnly));
-    }
+  /**
+   * A EventsInboxRequest with no member set: every member is absent.
+   */
+  public EventsInboxRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsInboxRequest value) {

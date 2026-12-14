@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSideEffectResolveStatusResponse(PersistenceSideEffectResolveStatusResponseAction action, String intentId, Optional<String> resultJson) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSideEffectResolveStatusResponse with every member given, in declared order.
+   */
+  public PersistenceSideEffectResolveStatusResponse(PersistenceSideEffectResolveStatusResponseAction action, String intentId, Optional<String> resultJson) {
+    this.action = action;
+    this.intentId = intentId;
+    this.resultJson = resultJson;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().action(action).intentId(intentId).resultJson(resultJson.orElse(null));
-  }
-
-  /** Builds a PersistenceSideEffectResolveStatusResponse: every member unset until given. */
-  public static final class Builder {
-    private PersistenceSideEffectResolveStatusResponseAction action;
-    private String intentId;
-    private String resultJson;
-
-    private Builder() {}
-
-    public Builder action(PersistenceSideEffectResolveStatusResponseAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder intentId(String value) {
-      this.intentId = value;
-      return this;
-    }
-
-    public Builder resultJson(String value) {
-      this.resultJson = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSideEffectResolveStatusResponse build() {
-      return new PersistenceSideEffectResolveStatusResponse(action, intentId, Optional.ofNullable(resultJson));
-    }
+  /**
+   * A PersistenceSideEffectResolveStatusResponse with only its required members; every optional member is absent.
+   */
+  public PersistenceSideEffectResolveStatusResponse(PersistenceSideEffectResolveStatusResponseAction action, String intentId) {
+    this(action, intentId, Optional.empty());
   }
 
   static JsonNode encode(PersistenceSideEffectResolveStatusResponse value) {

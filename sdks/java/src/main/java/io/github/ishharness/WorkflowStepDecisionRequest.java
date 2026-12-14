@@ -6,59 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowStepDecisionRequest(Optional<String> status, Optional<JsonNode> input, Optional<JsonNode> storedInput, Optional<JsonNode> storedOutput, Optional<Boolean> requiresApproval) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowStepDecisionRequest with every member given, in declared order.
+   * @param status Stored step status (completed, approved, running, uncertain, interrupted, ...)
+   * @param input Current step input
+   * @param storedInput Stored step input
+   * @param storedOutput Stored step output
+   */
+  public WorkflowStepDecisionRequest(Optional<String> status, Optional<JsonNode> input, Optional<JsonNode> storedInput, Optional<JsonNode> storedOutput, Optional<Boolean> requiresApproval) {
+    this.status = status;
+    this.input = input;
+    this.storedInput = storedInput;
+    this.storedOutput = storedOutput;
+    this.requiresApproval = requiresApproval;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().status(status.orElse(null)).input(input.orElse(null)).storedInput(storedInput.orElse(null)).storedOutput(storedOutput.orElse(null)).requiresApproval(requiresApproval.orElse(null));
-  }
-
-  /** Builds a WorkflowStepDecisionRequest: every member unset until given. */
-  public static final class Builder {
-    private String status;
-    private JsonNode input;
-    private JsonNode storedInput;
-    private JsonNode storedOutput;
-    private Boolean requiresApproval;
-
-    private Builder() {}
-
-    /** Stored step status (completed, approved, running, uncertain, interrupted, ...) */
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    /** Current step input */
-    public Builder input(JsonNode value) {
-      this.input = value;
-      return this;
-    }
-
-    /** Stored step input */
-    public Builder storedInput(JsonNode value) {
-      this.storedInput = value;
-      return this;
-    }
-
-    /** Stored step output */
-    public Builder storedOutput(JsonNode value) {
-      this.storedOutput = value;
-      return this;
-    }
-
-    public Builder requiresApproval(Boolean value) {
-      this.requiresApproval = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowStepDecisionRequest build() {
-      return new WorkflowStepDecisionRequest(Optional.ofNullable(status), Optional.ofNullable(input), Optional.ofNullable(storedInput), Optional.ofNullable(storedOutput), Optional.ofNullable(requiresApproval));
-    }
+  /**
+   * A WorkflowStepDecisionRequest with no member set: every member is absent.
+   */
+  public WorkflowStepDecisionRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowStepDecisionRequest value) {

@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsFailClaimedRequest(Optional<String> handle, Optional<String> jobId, Optional<String> workerId, Optional<String> claimToken, Optional<String> error) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsFailClaimedRequest with every member given, in declared order.
+   */
+  public AsyncJobsFailClaimedRequest(Optional<String> handle, Optional<String> jobId, Optional<String> workerId, Optional<String> claimToken, Optional<String> error) {
+    this.handle = handle;
+    this.jobId = jobId;
+    this.workerId = workerId;
+    this.claimToken = claimToken;
+    this.error = error;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).jobId(jobId.orElse(null)).workerId(workerId.orElse(null)).claimToken(claimToken.orElse(null)).error(error.orElse(null));
-  }
-
-  /** Builds a AsyncJobsFailClaimedRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String jobId;
-    private String workerId;
-    private String claimToken;
-    private String error;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    public Builder workerId(String value) {
-      this.workerId = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsFailClaimedRequest build() {
-      return new AsyncJobsFailClaimedRequest(Optional.ofNullable(handle), Optional.ofNullable(jobId), Optional.ofNullable(workerId), Optional.ofNullable(claimToken), Optional.ofNullable(error));
-    }
+  /**
+   * A AsyncJobsFailClaimedRequest with no member set: every member is absent.
+   */
+  public AsyncJobsFailClaimedRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsFailClaimedRequest value) {

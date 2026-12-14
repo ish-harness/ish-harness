@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentRunRequestGuardrailsInputItem(Optional<List<String>> deniedCommands, Optional<List<String>> blockedKeywords) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRunRequestGuardrailsInputItem with every member given, in declared order.
+   */
+  public AgentRunRequestGuardrailsInputItem(Optional<List<String>> deniedCommands, Optional<List<String>> blockedKeywords) {
+    this.deniedCommands = deniedCommands;
+    this.blockedKeywords = blockedKeywords;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().deniedCommands(deniedCommands.orElse(null)).blockedKeywords(blockedKeywords.orElse(null));
-  }
-
-  /** Builds a AgentRunRequestGuardrailsInputItem: every member unset until given. */
-  public static final class Builder {
-    private List<String> deniedCommands;
-    private List<String> blockedKeywords;
-
-    private Builder() {}
-
-    public Builder deniedCommands(List<String> value) {
-      this.deniedCommands = value;
-      return this;
-    }
-
-    public Builder blockedKeywords(List<String> value) {
-      this.blockedKeywords = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRunRequestGuardrailsInputItem build() {
-      return new AgentRunRequestGuardrailsInputItem(Optional.ofNullable(deniedCommands), Optional.ofNullable(blockedKeywords));
-    }
+  /**
+   * A AgentRunRequestGuardrailsInputItem with no member set: every member is absent.
+   */
+  public AgentRunRequestGuardrailsInputItem() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentRunRequestGuardrailsInputItem value) {

@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientResultRequest(Optional<JsonNode> response, Optional<JsonNode> expectedId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientResultRequest with every member given, in declared order.
+   * @param response JSON-RPC 2.0 response object
+   */
+  public McpClientResultRequest(Optional<JsonNode> response, Optional<JsonNode> expectedId) {
+    this.response = response;
+    this.expectedId = expectedId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().response(response.orElse(null)).expectedId(expectedId.orElse(null));
-  }
-
-  /** Builds a McpClientResultRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode response;
-    private JsonNode expectedId;
-
-    private Builder() {}
-
-    /** JSON-RPC 2.0 response object */
-    public Builder response(JsonNode value) {
-      this.response = value;
-      return this;
-    }
-
-    public Builder expectedId(JsonNode value) {
-      this.expectedId = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientResultRequest build() {
-      return new McpClientResultRequest(Optional.ofNullable(response), Optional.ofNullable(expectedId));
-    }
+  /**
+   * A McpClientResultRequest with no member set: every member is absent.
+   */
+  public McpClientResultRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpClientResultRequest value) {

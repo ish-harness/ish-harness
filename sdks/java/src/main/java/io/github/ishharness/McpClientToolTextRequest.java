@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientToolTextRequest(Optional<JsonNode> result) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientToolTextRequest with every member given, in declared order.
+   */
+  public McpClientToolTextRequest(Optional<JsonNode> result) {
+    this.result = result;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().result(result.orElse(null));
-  }
-
-  /** Builds a McpClientToolTextRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode result;
-
-    private Builder() {}
-
-    public Builder result(JsonNode value) {
-      this.result = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientToolTextRequest build() {
-      return new McpClientToolTextRequest(Optional.ofNullable(result));
-    }
+  /**
+   * A McpClientToolTextRequest with no member set: every member is absent.
+   */
+  public McpClientToolTextRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(McpClientToolTextRequest value) {

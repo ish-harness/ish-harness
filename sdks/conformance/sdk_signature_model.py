@@ -16,8 +16,7 @@ ALLOWED below, kept small and explicit:
   java-default Java has no default parameters: a method declared with a trailing-parameter prefix overload
                (`f()` and `f(request)`) is one method whose trailing parameters are optional.
   construction a type is built by `__init__` / `constructor` / `NewX` / constructors / Rust `X::new`; a value type by the language's
-               literal syntax, and in Java by its `Builder` (`builder()`, `toBuilder()` and the nested `Builder` are
-               construction machinery, not API of their own).
+               literal syntax.
   protocol     the language's own object protocol is not a feature: Python dunders other than the mapped ones, Java
                `equals`/`hashCode`/`toString`, Go `Error/Unwrap/Is/As/MarshalJSON/UnmarshalJSON`, C# operators and
                `Equals/GetHashCode/ToString/Deconstruct/PrintMembers`. Iteration, async iteration and release are mapped to
@@ -49,7 +48,7 @@ ALLOWED = {
     "numbers": "TypeScript number stands for int and float",
     "go-errors": "Go (T, error) is T; a bare error result is void",
     "java-default": "Java trailing-parameter prefix overloads are one method with optional trailing parameters",
-    "construction": "__init__/constructor/NewX/constructors/Rust X::new and the Java Builder are construction, not API",
+    "construction": "__init__/constructor/NewX/constructors/Rust X::new are construction, not API",
     "protocol": "language object protocol members (PROTOCOL_MAP, INTRINSIC) are not features",
 }
 
@@ -75,7 +74,6 @@ INTRINSIC = {
     "java": re.compile(r"^(equals|hashCode|toString)$"),
     "rust": re.compile(r"^$"),
 }
-BUILDER_MEMBERS = {"builder", "tobuilder"}
 # Scope protocols (`with`/`using`/try-with-resources/`Symbol.dispose`) are language syntax around close(), which is the compared member:
 # Go and Rust have no such hook, so entering and exiting a scope is not a feature.
 SCOPE_PROTOCOL = {"enter", "aenter", "exit", "aexit"}
@@ -381,10 +379,6 @@ class Model:
         canon = self.canon
         for d in self.decls:
             if d.kind == "type":
-                if sdk == "java" and d.name == "Builder":
-                    continue
-                if sdk in ("csharp", "java") and d.owner and d.name and d.path != d.name and "." in d.path and d.name == "Builder":
-                    continue
                 t = self.type_for(d.name)
                 t.kind, t.decl = d.type_kind, d
                 t.bases = [canon.type_key(b) for b in d.bases]
@@ -399,8 +393,6 @@ class Model:
                     self.type_for(d.owner).bases.append(canon.type_key(d.name))
                 continue
             owner = self.module if not d.owner else self.type_for(d.owner)
-            if sdk == "java" and d.owner == "Builder":
-                continue
             if d.kind == "ctor" and sdk == "go" and d.owner:
                 owner = self.type_for(d.owner)
             if d.kind == "enum-member":
@@ -449,7 +441,7 @@ class Model:
                 m.sigs.append(signature(canon, d))
                 m.raw.append(d.raw)
                 continue
-            if (INTRINSIC[sdk].match(name) and d.kind != "field") or (sdk == "java" and key(name) in BUILDER_MEMBERS):
+            if INTRINSIC[sdk].match(name) and d.kind != "field":
                 continue
             if d.kind == "ctor":
                 mk = ("ctor", False, "new")

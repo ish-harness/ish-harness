@@ -9,44 +9,21 @@ import java.util.*;
 public record SkillsBindToolResponseTool(String requiresSkill, String skillCatalogHandle, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("requires_skill", "skill_catalog_handle");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsBindToolResponseTool with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SkillsBindToolResponseTool(String requiresSkill, String skillCatalogHandle, Map<String, JsonNode> extra) {
+    this.requiresSkill = requiresSkill;
+    this.skillCatalogHandle = skillCatalogHandle;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().requiresSkill(requiresSkill).skillCatalogHandle(skillCatalogHandle).extra(extra);
-  }
-
-  /** Builds a SkillsBindToolResponseTool: every member unset until given. */
-  public static final class Builder {
-    private String requiresSkill;
-    private String skillCatalogHandle;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder requiresSkill(String value) {
-      this.requiresSkill = value;
-      return this;
-    }
-
-    public Builder skillCatalogHandle(String value) {
-      this.skillCatalogHandle = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsBindToolResponseTool build() {
-      return new SkillsBindToolResponseTool(requiresSkill, skillCatalogHandle, extra);
-    }
+  /**
+   * A SkillsBindToolResponseTool with only its required members; every optional member is absent.
+   */
+  public SkillsBindToolResponseTool(String requiresSkill, String skillCatalogHandle) {
+    this(requiresSkill, skillCatalogHandle, Map.of());
   }
 
   static JsonNode encode(SkillsBindToolResponseTool value) {

@@ -7,97 +7,29 @@ import java.util.*;
 
 /** The context of one lifecycle event: the entity, its payloads and timing (Rust's LifecycleContext). */
 public record LifecycleContext(Optional<String> traceId, Optional<EntityType> entityType, Optional<String> entityName, Optional<String> spanId, Optional<String> parentSpanId, Optional<JsonNode> inputPayload, Optional<JsonNode> outputPayload, Optional<String> error, Optional<Long> startedAtUnixMs, Optional<Long> endedAtUnixMs, Optional<Double> durationMs, Optional<JsonNode> metadata) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A LifecycleContext with every member given, in declared order.
+   */
+  public LifecycleContext(Optional<String> traceId, Optional<EntityType> entityType, Optional<String> entityName, Optional<String> spanId, Optional<String> parentSpanId, Optional<JsonNode> inputPayload, Optional<JsonNode> outputPayload, Optional<String> error, Optional<Long> startedAtUnixMs, Optional<Long> endedAtUnixMs, Optional<Double> durationMs, Optional<JsonNode> metadata) {
+    this.traceId = traceId;
+    this.entityType = entityType;
+    this.entityName = entityName;
+    this.spanId = spanId;
+    this.parentSpanId = parentSpanId;
+    this.inputPayload = inputPayload;
+    this.outputPayload = outputPayload;
+    this.error = error;
+    this.startedAtUnixMs = startedAtUnixMs;
+    this.endedAtUnixMs = endedAtUnixMs;
+    this.durationMs = durationMs;
+    this.metadata = metadata;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceId(traceId.orElse(null)).entityType(entityType.orElse(null)).entityName(entityName.orElse(null)).spanId(spanId.orElse(null)).parentSpanId(parentSpanId.orElse(null)).inputPayload(inputPayload.orElse(null)).outputPayload(outputPayload.orElse(null)).error(error.orElse(null)).startedAtUnixMs(startedAtUnixMs.orElse(null)).endedAtUnixMs(endedAtUnixMs.orElse(null)).durationMs(durationMs.orElse(null)).metadata(metadata.orElse(null));
-  }
-
-  /** Builds a LifecycleContext: every member unset until given. */
-  public static final class Builder {
-    private String traceId;
-    private EntityType entityType;
-    private String entityName;
-    private String spanId;
-    private String parentSpanId;
-    private JsonNode inputPayload;
-    private JsonNode outputPayload;
-    private String error;
-    private Long startedAtUnixMs;
-    private Long endedAtUnixMs;
-    private Double durationMs;
-    private JsonNode metadata;
-
-    private Builder() {}
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder entityType(EntityType value) {
-      this.entityType = value;
-      return this;
-    }
-
-    public Builder entityName(String value) {
-      this.entityName = value;
-      return this;
-    }
-
-    public Builder spanId(String value) {
-      this.spanId = value;
-      return this;
-    }
-
-    public Builder parentSpanId(String value) {
-      this.parentSpanId = value;
-      return this;
-    }
-
-    public Builder inputPayload(JsonNode value) {
-      this.inputPayload = value;
-      return this;
-    }
-
-    public Builder outputPayload(JsonNode value) {
-      this.outputPayload = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    public Builder startedAtUnixMs(Long value) {
-      this.startedAtUnixMs = value;
-      return this;
-    }
-
-    public Builder endedAtUnixMs(Long value) {
-      this.endedAtUnixMs = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    public Builder metadata(JsonNode value) {
-      this.metadata = value;
-      return this;
-    }
-
-    /** The value. */
-    public LifecycleContext build() {
-      return new LifecycleContext(Optional.ofNullable(traceId), Optional.ofNullable(entityType), Optional.ofNullable(entityName), Optional.ofNullable(spanId), Optional.ofNullable(parentSpanId), Optional.ofNullable(inputPayload), Optional.ofNullable(outputPayload), Optional.ofNullable(error), Optional.ofNullable(startedAtUnixMs), Optional.ofNullable(endedAtUnixMs), Optional.ofNullable(durationMs), Optional.ofNullable(metadata));
-    }
+  /**
+   * A LifecycleContext with no member set: every member is absent.
+   */
+  public LifecycleContext() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(LifecycleContext value) {

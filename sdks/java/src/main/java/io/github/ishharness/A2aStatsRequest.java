@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aStatsRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aStatsRequest with every member given, in declared order.
+   */
+  public A2aStatsRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a A2aStatsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aStatsRequest build() {
-      return new A2aStatsRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A A2aStatsRequest with no member set: every member is absent.
+   */
+  public A2aStatsRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(A2aStatsRequest value) {

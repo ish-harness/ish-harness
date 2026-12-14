@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextHasResponse(Boolean exists) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().exists(exists);
-  }
-
-  /** Builds a ContextHasResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean exists;
-
-    private Builder() {}
-
-    public Builder exists(Boolean value) {
-      this.exists = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextHasResponse build() {
-      return new ContextHasResponse(exists);
-    }
+  /**
+   * A ContextHasResponse with every member given, in declared order.
+   */
+  public ContextHasResponse(Boolean exists) {
+    this.exists = exists;
   }
 
   static JsonNode encode(ContextHasResponse value) {

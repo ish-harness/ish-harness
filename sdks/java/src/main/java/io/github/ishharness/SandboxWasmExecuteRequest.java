@@ -6,61 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxWasmExecuteRequest(Optional<Map<String, JsonNode>> profile, Optional<String> moduleB64, Optional<List<String>> args, Optional<Map<String, String>> env, Optional<String> stdinB64, Optional<Long> fuelLimit) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxWasmExecuteRequest with every member given, in declared order.
+   */
+  public SandboxWasmExecuteRequest(Optional<Map<String, JsonNode>> profile, Optional<String> moduleB64, Optional<List<String>> args, Optional<Map<String, String>> env, Optional<String> stdinB64, Optional<Long> fuelLimit) {
+    this.profile = profile;
+    this.moduleB64 = moduleB64;
+    this.args = args;
+    this.env = env;
+    this.stdinB64 = stdinB64;
+    this.fuelLimit = fuelLimit;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().profile(profile.orElse(null)).moduleB64(moduleB64.orElse(null)).args(args.orElse(null)).env(env.orElse(null)).stdinB64(stdinB64.orElse(null)).fuelLimit(fuelLimit.orElse(null));
-  }
-
-  /** Builds a SandboxWasmExecuteRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> profile;
-    private String moduleB64;
-    private List<String> args;
-    private Map<String, String> env;
-    private String stdinB64;
-    private Long fuelLimit;
-
-    private Builder() {}
-
-    public Builder profile(Map<String, JsonNode> value) {
-      this.profile = value;
-      return this;
-    }
-
-    public Builder moduleB64(String value) {
-      this.moduleB64 = value;
-      return this;
-    }
-
-    public Builder args(List<String> value) {
-      this.args = value;
-      return this;
-    }
-
-    public Builder env(Map<String, String> value) {
-      this.env = value;
-      return this;
-    }
-
-    public Builder stdinB64(String value) {
-      this.stdinB64 = value;
-      return this;
-    }
-
-    public Builder fuelLimit(Long value) {
-      this.fuelLimit = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxWasmExecuteRequest build() {
-      return new SandboxWasmExecuteRequest(Optional.ofNullable(profile), Optional.ofNullable(moduleB64), Optional.ofNullable(args), Optional.ofNullable(env), Optional.ofNullable(stdinB64), Optional.ofNullable(fuelLimit));
-    }
+  /**
+   * A SandboxWasmExecuteRequest with no member set: every member is absent.
+   */
+  public SandboxWasmExecuteRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxWasmExecuteRequest value) {

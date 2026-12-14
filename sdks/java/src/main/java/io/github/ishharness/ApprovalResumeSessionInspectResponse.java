@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeSessionInspectResponse(Map<String, JsonNode> snapshot, Long revision, Map<String, List<String>> drift, Optional<String> warning, Boolean blocked) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSessionInspectResponse with every member given, in declared order.
+   */
+  public ApprovalResumeSessionInspectResponse(Map<String, JsonNode> snapshot, Long revision, Map<String, List<String>> drift, Optional<String> warning, Boolean blocked) {
+    this.snapshot = snapshot;
+    this.revision = revision;
+    this.drift = drift;
+    this.warning = warning;
+    this.blocked = blocked;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().snapshot(snapshot).revision(revision).drift(drift).warning(warning.orElse(null)).blocked(blocked);
-  }
-
-  /** Builds a ApprovalResumeSessionInspectResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> snapshot;
-    private Long revision;
-    private Map<String, List<String>> drift;
-    private String warning;
-    private Boolean blocked;
-
-    private Builder() {}
-
-    public Builder snapshot(Map<String, JsonNode> value) {
-      this.snapshot = value;
-      return this;
-    }
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    public Builder drift(Map<String, List<String>> value) {
-      this.drift = value;
-      return this;
-    }
-
-    public Builder warning(String value) {
-      this.warning = value;
-      return this;
-    }
-
-    public Builder blocked(Boolean value) {
-      this.blocked = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSessionInspectResponse build() {
-      return new ApprovalResumeSessionInspectResponse(snapshot, revision, drift, Optional.ofNullable(warning), blocked);
-    }
+  /**
+   * A ApprovalResumeSessionInspectResponse with only its required members; every optional member is absent.
+   */
+  public ApprovalResumeSessionInspectResponse(Map<String, JsonNode> snapshot, Long revision, Map<String, List<String>> drift, Boolean blocked) {
+    this(snapshot, revision, drift, Optional.empty(), blocked);
   }
 
   static JsonNode encode(ApprovalResumeSessionInspectResponse value) {

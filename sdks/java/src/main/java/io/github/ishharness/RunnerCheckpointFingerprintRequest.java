@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerCheckpointFingerprintRequest(Optional<Map<String, JsonNode>> modelConfig, Optional<String> executionFingerprint) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerCheckpointFingerprintRequest with every member given, in declared order.
+   * @param modelConfig Model configuration to hash; secret fields are removed first.
+   * @param executionFingerprint Explicit fingerprint; wins over model_config.
+   */
+  public RunnerCheckpointFingerprintRequest(Optional<Map<String, JsonNode>> modelConfig, Optional<String> executionFingerprint) {
+    this.modelConfig = modelConfig;
+    this.executionFingerprint = executionFingerprint;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().modelConfig(modelConfig.orElse(null)).executionFingerprint(executionFingerprint.orElse(null));
-  }
-
-  /** Builds a RunnerCheckpointFingerprintRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> modelConfig;
-    private String executionFingerprint;
-
-    private Builder() {}
-
-    /** Model configuration to hash; secret fields are removed first. */
-    public Builder modelConfig(Map<String, JsonNode> value) {
-      this.modelConfig = value;
-      return this;
-    }
-
-    /** Explicit fingerprint; wins over model_config. */
-    public Builder executionFingerprint(String value) {
-      this.executionFingerprint = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerCheckpointFingerprintRequest build() {
-      return new RunnerCheckpointFingerprintRequest(Optional.ofNullable(modelConfig), Optional.ofNullable(executionFingerprint));
-    }
+  /**
+   * A RunnerCheckpointFingerprintRequest with no member set: every member is absent.
+   */
+  public RunnerCheckpointFingerprintRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerCheckpointFingerprintRequest value) {

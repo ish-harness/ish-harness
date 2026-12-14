@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsFailuresResponse(List<Map<String, JsonNode>> failures) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().failures(failures);
-  }
-
-  /** Builds a EventsFailuresResponse: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> failures;
-
-    private Builder() {}
-
-    public Builder failures(List<Map<String, JsonNode>> value) {
-      this.failures = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsFailuresResponse build() {
-      return new EventsFailuresResponse(failures);
-    }
+  /**
+   * A EventsFailuresResponse with every member given, in declared order.
+   */
+  public EventsFailuresResponse(List<Map<String, JsonNode>> failures) {
+    this.failures = failures;
   }
 
   static JsonNode encode(EventsFailuresResponse value) {

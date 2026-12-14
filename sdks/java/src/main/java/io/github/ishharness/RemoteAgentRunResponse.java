@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RemoteAgentRunResponse(Map<String, JsonNode> result) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().result(result);
-  }
-
-  /** Builds a RemoteAgentRunResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> result;
-
-    private Builder() {}
-
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    /** The value. */
-    public RemoteAgentRunResponse build() {
-      return new RemoteAgentRunResponse(result);
-    }
+  /**
+   * A RemoteAgentRunResponse with every member given, in declared order.
+   */
+  public RemoteAgentRunResponse(Map<String, JsonNode> result) {
+    this.result = result;
   }
 
   static JsonNode encode(RemoteAgentRunResponse value) {

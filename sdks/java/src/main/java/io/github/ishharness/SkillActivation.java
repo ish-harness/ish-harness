@@ -6,55 +6,15 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillActivation(String name, String description, String content, List<String> activeSkills, List<String> evicted) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).description(description).content(content).activeSkills(activeSkills).evicted(evicted);
-  }
-
-  /** Builds a SkillActivation: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private String content;
-    private List<String> activeSkills;
-    private List<String> evicted;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder activeSkills(List<String> value) {
-      this.activeSkills = value;
-      return this;
-    }
-
-    public Builder evicted(List<String> value) {
-      this.evicted = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillActivation build() {
-      return new SkillActivation(name, description, content, activeSkills, evicted);
-    }
+  /**
+   * A SkillActivation with every member given, in declared order.
+   */
+  public SkillActivation(String name, String description, String content, List<String> activeSkills, List<String> evicted) {
+    this.name = name;
+    this.description = description;
+    this.content = content;
+    this.activeSkills = activeSkills;
+    this.evicted = evicted;
   }
 
   static JsonNode encode(SkillActivation value) {

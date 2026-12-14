@@ -62,8 +62,8 @@ public final class McpClient implements AutoCloseable {
 
   /** The server's tools (tools/list, every page). */
   public McpTransportListToolsResponse listTools(McpTransportListToolsRequest request) {
-    McpTransportListToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportListToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportListToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportListToolsRequest());
+    McpTransportListToolsRequest prepared = new McpTransportListToolsRequest(Optional.ofNullable(handle.id()));
     McpTransportListToolsResponse response = client.call("mcp.transport.list_tools", Json.enc(prepared, McpTransportListToolsRequest::encode), McpTransportListToolsResponse::decode);
     return response;
   }
@@ -75,8 +75,8 @@ public final class McpClient implements AutoCloseable {
 
   /** Call one tool (tools/call); returns its text result (an error result's text included). */
   public McpTransportCallToolResponse callTool(McpTransportCallToolRequest request) {
-    McpTransportCallToolRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportCallToolRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportCallToolRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportCallToolRequest());
+    McpTransportCallToolRequest prepared = new McpTransportCallToolRequest(Optional.ofNullable(handle.id()), given.name(), given.arguments());
     McpTransportCallToolResponse response = client.call("mcp.transport.call_tool", Json.enc(prepared, McpTransportCallToolRequest::encode), McpTransportCallToolResponse::decode);
     return response;
   }
@@ -88,8 +88,8 @@ public final class McpClient implements AutoCloseable {
 
   /** The server's resources (resources/list, every page). */
   public McpTransportListResourcesResponse listResources(McpTransportListResourcesRequest request) {
-    McpTransportListResourcesRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportListResourcesRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportListResourcesRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportListResourcesRequest());
+    McpTransportListResourcesRequest prepared = new McpTransportListResourcesRequest(Optional.ofNullable(handle.id()));
     McpTransportListResourcesResponse response = client.call("mcp.transport.list_resources", Json.enc(prepared, McpTransportListResourcesRequest::encode), McpTransportListResourcesResponse::decode);
     return response;
   }
@@ -101,8 +101,8 @@ public final class McpClient implements AutoCloseable {
 
   /** Read one resource (resources/read). */
   public McpTransportReadResourceResponse readResource(McpTransportReadResourceRequest request) {
-    McpTransportReadResourceRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportReadResourceRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportReadResourceRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportReadResourceRequest());
+    McpTransportReadResourceRequest prepared = new McpTransportReadResourceRequest(Optional.ofNullable(handle.id()), given.uri());
     McpTransportReadResourceResponse response = client.call("mcp.transport.read_resource", Json.enc(prepared, McpTransportReadResourceRequest::encode), McpTransportReadResourceResponse::decode);
     return response;
   }
@@ -114,8 +114,8 @@ public final class McpClient implements AutoCloseable {
 
   /** The server's prompts (prompts/list, every page). */
   public McpTransportListPromptsResponse listPrompts(McpTransportListPromptsRequest request) {
-    McpTransportListPromptsRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportListPromptsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportListPromptsRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportListPromptsRequest());
+    McpTransportListPromptsRequest prepared = new McpTransportListPromptsRequest(Optional.ofNullable(handle.id()));
     McpTransportListPromptsResponse response = client.call("mcp.transport.list_prompts", Json.enc(prepared, McpTransportListPromptsRequest::encode), McpTransportListPromptsResponse::decode);
     return response;
   }
@@ -127,8 +127,8 @@ public final class McpClient implements AutoCloseable {
 
   /** Get one prompt (prompts/get). */
   public McpTransportGetPromptResponse getPrompt(McpTransportGetPromptRequest request) {
-    McpTransportGetPromptRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportGetPromptRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportGetPromptRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportGetPromptRequest());
+    McpTransportGetPromptRequest prepared = new McpTransportGetPromptRequest(Optional.ofNullable(handle.id()), given.name(), given.arguments());
     McpTransportGetPromptResponse response = client.call("mcp.transport.get_prompt", Json.enc(prepared, McpTransportGetPromptRequest::encode), McpTransportGetPromptResponse::decode);
     return response;
   }
@@ -140,8 +140,8 @@ public final class McpClient implements AutoCloseable {
 
   /** Send any MCP request method; returns its result. */
   public McpTransportRequestResponse request(McpTransportRequestRequest request) {
-    McpTransportRequestRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportRequestRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportRequestRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportRequestRequest());
+    McpTransportRequestRequest prepared = new McpTransportRequestRequest(Optional.ofNullable(handle.id()), given.method(), given.params());
     McpTransportRequestResponse response = client.call("mcp.transport.request", Json.enc(prepared, McpTransportRequestRequest::encode), McpTransportRequestResponse::decode);
     return response;
   }
@@ -152,8 +152,8 @@ public final class McpClient implements AutoCloseable {
   }
 
   public void notify(McpTransportNotifyRequest request) {
-    McpTransportNotifyRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportNotifyRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportNotifyRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportNotifyRequest());
+    McpTransportNotifyRequest prepared = new McpTransportNotifyRequest(Optional.ofNullable(handle.id()), given.method(), given.params());
     client.call("mcp.transport.notify", Json.enc(prepared, McpTransportNotifyRequest::encode), McpTransportNotifyResponse::decode);
   }
 
@@ -167,8 +167,8 @@ public final class McpClient implements AutoCloseable {
 
   /** List the server's tools (tools/list, every page) and return one agent tool descriptor per tool. Pass the descriptors as agent.run tools: Rust executes each through mcp.transport.call (call_tool) on this transport, so the transport must stay open for the run. The 0.1.2 Python load_mcp_tools in every SDK. */
   public McpTransportAgentToolsResponse agentTools(McpTransportAgentToolsRequest request) {
-    McpTransportAgentToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpTransportAgentToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpTransportAgentToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new McpTransportAgentToolsRequest());
+    McpTransportAgentToolsRequest prepared = new McpTransportAgentToolsRequest(Optional.ofNullable(handle.id()));
     McpTransportAgentToolsResponse response = client.call("mcp.transport.agent_tools", Json.enc(prepared, McpTransportAgentToolsRequest::encode), McpTransportAgentToolsResponse::decode);
     return response;
   }

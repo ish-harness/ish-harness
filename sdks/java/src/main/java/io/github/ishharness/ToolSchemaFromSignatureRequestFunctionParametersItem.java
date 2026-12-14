@@ -8,70 +8,27 @@ import java.util.*;
 public record ToolSchemaFromSignatureRequestFunctionParametersItem(Optional<String> name, Optional<ToolSchemaFromSignatureRequestFunctionParametersItemKind> kind, Optional<JsonNode> annotation, Optional<Boolean> hasDefault, Optional<JsonNode> default_, Optional<String> defaultRepr, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("name", "kind", "annotation", "has_default", "default", "default_repr");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolSchemaFromSignatureRequestFunctionParametersItem with every member given, in declared order.
+   * @param kind Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused.
+   * @param defaultRepr The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ToolSchemaFromSignatureRequestFunctionParametersItem(Optional<String> name, Optional<ToolSchemaFromSignatureRequestFunctionParametersItemKind> kind, Optional<JsonNode> annotation, Optional<Boolean> hasDefault, Optional<JsonNode> default_, Optional<String> defaultRepr, Map<String, JsonNode> extra) {
+    this.name = name;
+    this.kind = kind;
+    this.annotation = annotation;
+    this.hasDefault = hasDefault;
+    this.default_ = default_;
+    this.defaultRepr = defaultRepr;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).kind(kind.orElse(null)).annotation(annotation.orElse(null)).hasDefault(hasDefault.orElse(null)).default_(default_.orElse(null)).defaultRepr(defaultRepr.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ToolSchemaFromSignatureRequestFunctionParametersItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private ToolSchemaFromSignatureRequestFunctionParametersItemKind kind;
-    private JsonNode annotation;
-    private Boolean hasDefault;
-    private JsonNode default_;
-    private String defaultRepr;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** Language-neutral: positional (by position or name; the default), named (by name only) or variadic (collects the rest, skipped). Any other kind is refused. */
-    public Builder kind(ToolSchemaFromSignatureRequestFunctionParametersItemKind value) {
-      this.kind = value;
-      return this;
-    }
-
-    public Builder annotation(JsonNode value) {
-      this.annotation = value;
-      return this;
-    }
-
-    public Builder hasDefault(Boolean value) {
-      this.hasDefault = value;
-      return this;
-    }
-
-    public Builder default_(JsonNode value) {
-      this.default_ = value;
-      return this;
-    }
-
-    /** The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given. */
-    public Builder defaultRepr(String value) {
-      this.defaultRepr = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolSchemaFromSignatureRequestFunctionParametersItem build() {
-      return new ToolSchemaFromSignatureRequestFunctionParametersItem(Optional.ofNullable(name), Optional.ofNullable(kind), Optional.ofNullable(annotation), Optional.ofNullable(hasDefault), Optional.ofNullable(default_), Optional.ofNullable(defaultRepr), extra);
-    }
+  /**
+   * A ToolSchemaFromSignatureRequestFunctionParametersItem with no member set: every member is absent.
+   */
+  public ToolSchemaFromSignatureRequestFunctionParametersItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ToolSchemaFromSignatureRequestFunctionParametersItem value) {

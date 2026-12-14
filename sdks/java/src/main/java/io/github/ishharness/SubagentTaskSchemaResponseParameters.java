@@ -8,56 +8,23 @@ import java.util.*;
 public record SubagentTaskSchemaResponseParameters(Optional<String> type, Optional<Map<String, JsonNode>> properties, Optional<List<String>> required, Optional<Boolean> additionalProperties, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("type", "properties", "required", "additionalProperties");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskSchemaResponseParameters with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SubagentTaskSchemaResponseParameters(Optional<String> type, Optional<Map<String, JsonNode>> properties, Optional<List<String>> required, Optional<Boolean> additionalProperties, Map<String, JsonNode> extra) {
+    this.type = type;
+    this.properties = properties;
+    this.required = required;
+    this.additionalProperties = additionalProperties;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().type(type.orElse(null)).properties(properties.orElse(null)).required(required.orElse(null)).additionalProperties(additionalProperties.orElse(null)).extra(extra);
-  }
-
-  /** Builds a SubagentTaskSchemaResponseParameters: every member unset until given. */
-  public static final class Builder {
-    private String type;
-    private Map<String, JsonNode> properties;
-    private List<String> required;
-    private Boolean additionalProperties;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder type(String value) {
-      this.type = value;
-      return this;
-    }
-
-    public Builder properties(Map<String, JsonNode> value) {
-      this.properties = value;
-      return this;
-    }
-
-    public Builder required(List<String> value) {
-      this.required = value;
-      return this;
-    }
-
-    public Builder additionalProperties(Boolean value) {
-      this.additionalProperties = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskSchemaResponseParameters build() {
-      return new SubagentTaskSchemaResponseParameters(Optional.ofNullable(type), Optional.ofNullable(properties), Optional.ofNullable(required), Optional.ofNullable(additionalProperties), extra);
-    }
+  /**
+   * A SubagentTaskSchemaResponseParameters with no member set: every member is absent.
+   */
+  public SubagentTaskSchemaResponseParameters() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(SubagentTaskSchemaResponseParameters value) {

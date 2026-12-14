@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxToolsRequest(Optional<String> tool, Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxToolsRequest with every member given, in declared order.
+   * @param handle Sandbox handle to bind each tool to (written into the tool's base_payload).
+   */
+  public SandboxToolsRequest(Optional<String> tool, Optional<String> handle) {
+    this.tool = tool;
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tool(tool.orElse(null)).handle(handle.orElse(null));
-  }
-
-  /** Builds a SandboxToolsRequest: every member unset until given. */
-  public static final class Builder {
-    private String tool;
-    private String handle;
-
-    private Builder() {}
-
-    public Builder tool(String value) {
-      this.tool = value;
-      return this;
-    }
-
-    /** Sandbox handle to bind each tool to (written into the tool's base_payload). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxToolsRequest build() {
-      return new SandboxToolsRequest(Optional.ofNullable(tool), Optional.ofNullable(handle));
-    }
+  /**
+   * A SandboxToolsRequest with no member set: every member is absent.
+   */
+  public SandboxToolsRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxToolsRequest value) {

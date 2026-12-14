@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerJsonBodyRequest(Optional<JsonNode> data) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerJsonBodyRequest with every member given, in declared order.
+   */
+  public ServerJsonBodyRequest(Optional<JsonNode> data) {
+    this.data = data;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().data(data.orElse(null));
-  }
-
-  /** Builds a ServerJsonBodyRequest: every member unset until given. */
-  public static final class Builder {
-    private JsonNode data;
-
-    private Builder() {}
-
-    public Builder data(JsonNode value) {
-      this.data = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerJsonBodyRequest build() {
-      return new ServerJsonBodyRequest(Optional.ofNullable(data));
-    }
+  /**
+   * A ServerJsonBodyRequest with no member set: every member is absent.
+   */
+  public ServerJsonBodyRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ServerJsonBodyRequest value) {

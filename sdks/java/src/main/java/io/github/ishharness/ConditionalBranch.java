@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ConditionalBranch(Optional<Condition> when, Optional<String> to) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ConditionalBranch with every member given, in declared order.
+   */
+  public ConditionalBranch(Optional<Condition> when, Optional<String> to) {
+    this.when = when;
+    this.to = to;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().when(when.orElse(null)).to(to.orElse(null));
-  }
-
-  /** Builds a ConditionalBranch: every member unset until given. */
-  public static final class Builder {
-    private Condition when;
-    private String to;
-
-    private Builder() {}
-
-    public Builder when(Condition value) {
-      this.when = value;
-      return this;
-    }
-
-    public Builder to(String value) {
-      this.to = value;
-      return this;
-    }
-
-    /** The value. */
-    public ConditionalBranch build() {
-      return new ConditionalBranch(Optional.ofNullable(when), Optional.ofNullable(to));
-    }
+  /**
+   * A ConditionalBranch with no member set: every member is absent.
+   */
+  public ConditionalBranch() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ConditionalBranch value) {

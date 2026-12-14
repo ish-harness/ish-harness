@@ -7,55 +7,15 @@ import java.util.*;
 
 /** The policy as JSON, defaults applied (an unset target pattern is '*'); data_policy.create accepts it unchanged. */
 public record DataPolicyDescribeResponse(List<DataPolicyDescribeResponseRulesItem> rules, String defaultMode, Boolean maskSecrets, Boolean maskPii, List<List<String>> customPatterns) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().rules(rules).defaultMode(defaultMode).maskSecrets(maskSecrets).maskPii(maskPii).customPatterns(customPatterns);
-  }
-
-  /** Builds a DataPolicyDescribeResponse: every member unset until given. */
-  public static final class Builder {
-    private List<DataPolicyDescribeResponseRulesItem> rules;
-    private String defaultMode;
-    private Boolean maskSecrets;
-    private Boolean maskPii;
-    private List<List<String>> customPatterns;
-
-    private Builder() {}
-
-    public Builder rules(List<DataPolicyDescribeResponseRulesItem> value) {
-      this.rules = value;
-      return this;
-    }
-
-    public Builder defaultMode(String value) {
-      this.defaultMode = value;
-      return this;
-    }
-
-    public Builder maskSecrets(Boolean value) {
-      this.maskSecrets = value;
-      return this;
-    }
-
-    public Builder maskPii(Boolean value) {
-      this.maskPii = value;
-      return this;
-    }
-
-    public Builder customPatterns(List<List<String>> value) {
-      this.customPatterns = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyDescribeResponse build() {
-      return new DataPolicyDescribeResponse(rules, defaultMode, maskSecrets, maskPii, customPatterns);
-    }
+  /**
+   * A DataPolicyDescribeResponse with every member given, in declared order.
+   */
+  public DataPolicyDescribeResponse(List<DataPolicyDescribeResponseRulesItem> rules, String defaultMode, Boolean maskSecrets, Boolean maskPii, List<List<String>> customPatterns) {
+    this.rules = rules;
+    this.defaultMode = defaultMode;
+    this.maskSecrets = maskSecrets;
+    this.maskPii = maskPii;
+    this.customPatterns = customPatterns;
   }
 
   static JsonNode encode(DataPolicyDescribeResponse value) {

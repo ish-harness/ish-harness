@@ -54,8 +54,8 @@ public final class ObjectTable implements AutoCloseable {
   }
 
   public DataObjectStoreResponse store(DataObjectStoreRequest request) {
-    DataObjectStoreRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectStoreRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataObjectStoreRequest given = Optional.ofNullable(request).orElseGet(() -> new DataObjectStoreRequest());
+    DataObjectStoreRequest prepared = new DataObjectStoreRequest(Optional.ofNullable(handle.id()), given.bytes(), given.text());
     DataObjectStoreResponse response = client.call("data.object.store", Json.enc(prepared, DataObjectStoreRequest::encode), DataObjectStoreResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class ObjectTable implements AutoCloseable {
   }
 
   public DataObjectGetResponse get(DataObjectGetRequest request) {
-    DataObjectGetRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectGetRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataObjectGetRequest given = Optional.ofNullable(request).orElseGet(() -> new DataObjectGetRequest());
+    DataObjectGetRequest prepared = new DataObjectGetRequest(Optional.ofNullable(handle.id()), given.reference(), given.extra());
     DataObjectGetResponse response = client.call("data.object.get", Json.enc(prepared, DataObjectGetRequest::encode), DataObjectGetResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class ObjectTable implements AutoCloseable {
   }
 
   public DataObjectGetStrResponse getString(DataObjectGetStrRequest request) {
-    DataObjectGetStrRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectGetStrRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataObjectGetStrRequest given = Optional.ofNullable(request).orElseGet(() -> new DataObjectGetStrRequest());
+    DataObjectGetStrRequest prepared = new DataObjectGetStrRequest(Optional.ofNullable(handle.id()), given.reference(), given.extra());
     DataObjectGetStrResponse response = client.call("data.object.get_str", Json.enc(prepared, DataObjectGetStrRequest::encode), DataObjectGetStrResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class ObjectTable implements AutoCloseable {
   }
 
   public DataObjectContainsResponse contains(DataObjectContainsRequest request) {
-    DataObjectContainsRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectContainsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataObjectContainsRequest given = Optional.ofNullable(request).orElseGet(() -> new DataObjectContainsRequest());
+    DataObjectContainsRequest prepared = new DataObjectContainsRequest(Optional.ofNullable(handle.id()), given.reference(), given.extra());
     DataObjectContainsResponse response = client.call("data.object.contains", Json.enc(prepared, DataObjectContainsRequest::encode), DataObjectContainsResponse::decode);
     return response;
   }
@@ -102,8 +102,8 @@ public final class ObjectTable implements AutoCloseable {
   }
 
   public DataObjectDeleteResponse delete(DataObjectDeleteRequest request) {
-    DataObjectDeleteRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectDeleteRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataObjectDeleteRequest given = Optional.ofNullable(request).orElseGet(() -> new DataObjectDeleteRequest());
+    DataObjectDeleteRequest prepared = new DataObjectDeleteRequest(Optional.ofNullable(handle.id()), given.reference());
     DataObjectDeleteResponse response = client.call("data.object.delete", Json.enc(prepared, DataObjectDeleteRequest::encode), DataObjectDeleteResponse::decode);
     return response;
   }
@@ -114,8 +114,8 @@ public final class ObjectTable implements AutoCloseable {
   }
 
   public void clear(DataObjectClearRequest request) {
-    DataObjectClearRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectClearRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataObjectClearRequest given = Optional.ofNullable(request).orElseGet(() -> new DataObjectClearRequest());
+    DataObjectClearRequest prepared = new DataObjectClearRequest(Optional.ofNullable(handle.id()), given.extra());
     client.call("data.object.clear", Json.enc(prepared, DataObjectClearRequest::encode), DataObjectClearResponse::decode);
   }
 
@@ -128,8 +128,8 @@ public final class ObjectTable implements AutoCloseable {
   }
 
   public DataObjectLenResponse len(DataObjectLenRequest request) {
-    DataObjectLenRequest prepared = Optional.ofNullable(request).orElseGet(() -> DataObjectLenRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    DataObjectLenRequest given = Optional.ofNullable(request).orElseGet(() -> new DataObjectLenRequest());
+    DataObjectLenRequest prepared = new DataObjectLenRequest(Optional.ofNullable(handle.id()), given.extra());
     DataObjectLenResponse response = client.call("data.object.len", Json.enc(prepared, DataObjectLenRequest::encode), DataObjectLenResponse::decode);
     return response;
   }

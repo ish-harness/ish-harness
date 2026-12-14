@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeInspectRequest(Optional<String> handle, Optional<String> snapshotId, Optional<Boolean> verifyEnvironment, Optional<JsonNode> onDrift, Optional<String> baseDir) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeInspectRequest with every member given, in declared order.
+   */
+  public ApprovalResumeInspectRequest(Optional<String> handle, Optional<String> snapshotId, Optional<Boolean> verifyEnvironment, Optional<JsonNode> onDrift, Optional<String> baseDir) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.verifyEnvironment = verifyEnvironment;
+    this.onDrift = onDrift;
+    this.baseDir = baseDir;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).verifyEnvironment(verifyEnvironment.orElse(null)).onDrift(onDrift.orElse(null)).baseDir(baseDir.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeInspectRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private Boolean verifyEnvironment;
-    private JsonNode onDrift;
-    private String baseDir;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder verifyEnvironment(Boolean value) {
-      this.verifyEnvironment = value;
-      return this;
-    }
-
-    public Builder onDrift(JsonNode value) {
-      this.onDrift = value;
-      return this;
-    }
-
-    public Builder baseDir(String value) {
-      this.baseDir = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeInspectRequest build() {
-      return new ApprovalResumeInspectRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(verifyEnvironment), Optional.ofNullable(onDrift), Optional.ofNullable(baseDir));
-    }
+  /**
+   * A ApprovalResumeInspectRequest with no member set: every member is absent.
+   */
+  public ApprovalResumeInspectRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeInspectRequest value) {

@@ -8,86 +8,28 @@ import java.util.*;
 public record OtelBuildSpanResponse(String traceId, String spanId, String parentSpanId, String name, Long kind, String startTimeUnixNano, String endTimeUnixNano, List<OtelBuildSpanResponseAttributesItem> attributes, OtelBuildSpanResponseStatus status, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("traceId", "spanId", "parentSpanId", "name", "kind", "startTimeUnixNano", "endTimeUnixNano", "attributes", "status");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelBuildSpanResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public OtelBuildSpanResponse(String traceId, String spanId, String parentSpanId, String name, Long kind, String startTimeUnixNano, String endTimeUnixNano, List<OtelBuildSpanResponseAttributesItem> attributes, OtelBuildSpanResponseStatus status, Map<String, JsonNode> extra) {
+    this.traceId = traceId;
+    this.spanId = spanId;
+    this.parentSpanId = parentSpanId;
+    this.name = name;
+    this.kind = kind;
+    this.startTimeUnixNano = startTimeUnixNano;
+    this.endTimeUnixNano = endTimeUnixNano;
+    this.attributes = attributes;
+    this.status = status;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceId(traceId).spanId(spanId).parentSpanId(parentSpanId).name(name).kind(kind).startTimeUnixNano(startTimeUnixNano).endTimeUnixNano(endTimeUnixNano).attributes(attributes).status(status).extra(extra);
-  }
-
-  /** Builds a OtelBuildSpanResponse: every member unset until given. */
-  public static final class Builder {
-    private String traceId;
-    private String spanId;
-    private String parentSpanId;
-    private String name;
-    private Long kind;
-    private String startTimeUnixNano;
-    private String endTimeUnixNano;
-    private List<OtelBuildSpanResponseAttributesItem> attributes;
-    private OtelBuildSpanResponseStatus status;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder spanId(String value) {
-      this.spanId = value;
-      return this;
-    }
-
-    public Builder parentSpanId(String value) {
-      this.parentSpanId = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder kind(Long value) {
-      this.kind = value;
-      return this;
-    }
-
-    public Builder startTimeUnixNano(String value) {
-      this.startTimeUnixNano = value;
-      return this;
-    }
-
-    public Builder endTimeUnixNano(String value) {
-      this.endTimeUnixNano = value;
-      return this;
-    }
-
-    public Builder attributes(List<OtelBuildSpanResponseAttributesItem> value) {
-      this.attributes = value;
-      return this;
-    }
-
-    public Builder status(OtelBuildSpanResponseStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelBuildSpanResponse build() {
-      return new OtelBuildSpanResponse(traceId, spanId, parentSpanId, name, kind, startTimeUnixNano, endTimeUnixNano, attributes, status, extra);
-    }
+  /**
+   * A OtelBuildSpanResponse with only its required members; every optional member is absent.
+   */
+  public OtelBuildSpanResponse(String traceId, String spanId, String parentSpanId, String name, Long kind, String startTimeUnixNano, String endTimeUnixNano, List<OtelBuildSpanResponseAttributesItem> attributes, OtelBuildSpanResponseStatus status) {
+    this(traceId, spanId, parentSpanId, name, kind, startTimeUnixNano, endTimeUnixNano, attributes, status, Map.of());
   }
 
   static JsonNode encode(OtelBuildSpanResponse value) {

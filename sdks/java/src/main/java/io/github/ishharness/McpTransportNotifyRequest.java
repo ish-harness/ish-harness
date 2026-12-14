@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpTransportNotifyRequest(Optional<String> handle, Optional<String> method, Optional<Map<String, JsonNode>> params) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportNotifyRequest with every member given, in declared order.
+   */
+  public McpTransportNotifyRequest(Optional<String> handle, Optional<String> method, Optional<Map<String, JsonNode>> params) {
+    this.handle = handle;
+    this.method = method;
+    this.params = params;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).method(method.orElse(null)).params(params.orElse(null));
-  }
-
-  /** Builds a McpTransportNotifyRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String method;
-    private Map<String, JsonNode> params;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder method(String value) {
-      this.method = value;
-      return this;
-    }
-
-    public Builder params(Map<String, JsonNode> value) {
-      this.params = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportNotifyRequest build() {
-      return new McpTransportNotifyRequest(Optional.ofNullable(handle), Optional.ofNullable(method), Optional.ofNullable(params));
-    }
+  /**
+   * A McpTransportNotifyRequest with no member set: every member is absent.
+   */
+  public McpTransportNotifyRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpTransportNotifyRequest value) {

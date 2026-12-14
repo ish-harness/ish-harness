@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalRunReleaseRequest(Optional<String> handle, Optional<String> runId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunReleaseRequest with every member given, in declared order.
+   */
+  public EvalRunReleaseRequest(Optional<String> handle, Optional<String> runId) {
+    this.handle = handle;
+    this.runId = runId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).runId(runId.orElse(null));
-  }
-
-  /** Builds a EvalRunReleaseRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String runId;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunReleaseRequest build() {
-      return new EvalRunReleaseRequest(Optional.ofNullable(handle), Optional.ofNullable(runId));
-    }
+  /**
+   * A EvalRunReleaseRequest with no member set: every member is absent.
+   */
+  public EvalRunReleaseRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalRunReleaseRequest value) {

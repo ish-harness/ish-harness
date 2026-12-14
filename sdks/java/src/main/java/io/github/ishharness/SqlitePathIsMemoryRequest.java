@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SqlitePathIsMemoryRequest(Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SqlitePathIsMemoryRequest with every member given, in declared order.
+   */
+  public SqlitePathIsMemoryRequest(Optional<String> path) {
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().path(path.orElse(null));
-  }
-
-  /** Builds a SqlitePathIsMemoryRequest: every member unset until given. */
-  public static final class Builder {
-    private String path;
-
-    private Builder() {}
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public SqlitePathIsMemoryRequest build() {
-      return new SqlitePathIsMemoryRequest(Optional.ofNullable(path));
-    }
+  /**
+   * A SqlitePathIsMemoryRequest with no member set: every member is absent.
+   */
+  public SqlitePathIsMemoryRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(SqlitePathIsMemoryRequest value) {

@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalAggregateByTagRequest(Optional<Map<String, JsonNode>> artifact) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalAggregateByTagRequest with every member given, in declared order.
+   */
+  public EvalAggregateByTagRequest(Optional<Map<String, JsonNode>> artifact) {
+    this.artifact = artifact;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().artifact(artifact.orElse(null));
-  }
-
-  /** Builds a EvalAggregateByTagRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> artifact;
-
-    private Builder() {}
-
-    public Builder artifact(Map<String, JsonNode> value) {
-      this.artifact = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalAggregateByTagRequest build() {
-      return new EvalAggregateByTagRequest(Optional.ofNullable(artifact));
-    }
+  /**
+   * A EvalAggregateByTagRequest with no member set: every member is absent.
+   */
+  public EvalAggregateByTagRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EvalAggregateByTagRequest value) {

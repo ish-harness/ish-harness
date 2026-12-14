@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentStreamCloseResponse(Boolean closed) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().closed(closed);
-  }
-
-  /** Builds a AgentStreamCloseResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean closed;
-
-    private Builder() {}
-
-    public Builder closed(Boolean value) {
-      this.closed = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamCloseResponse build() {
-      return new AgentStreamCloseResponse(closed);
-    }
+  /**
+   * A AgentStreamCloseResponse with every member given, in declared order.
+   */
+  public AgentStreamCloseResponse(Boolean closed) {
+    this.closed = closed;
   }
 
   static JsonNode encode(AgentStreamCloseResponse value) {

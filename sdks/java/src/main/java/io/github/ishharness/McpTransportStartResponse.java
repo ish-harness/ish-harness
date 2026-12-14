@@ -6,44 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpTransportStartResponse(String handle, Long maxCatalogPages, McpTransportStartResponseTransport transport) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).maxCatalogPages(maxCatalogPages).transport(transport);
-  }
-
-  /** Builds a McpTransportStartResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long maxCatalogPages;
-    private McpTransportStartResponseTransport transport;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Effective catalog page limit (the request's max_catalog_pages, or Rust's default 64). */
-    public Builder maxCatalogPages(Long value) {
-      this.maxCatalogPages = value;
-      return this;
-    }
-
-    public Builder transport(McpTransportStartResponseTransport value) {
-      this.transport = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportStartResponse build() {
-      return new McpTransportStartResponse(handle, maxCatalogPages, transport);
-    }
+  /**
+   * A McpTransportStartResponse with every member given, in declared order.
+   * @param maxCatalogPages Effective catalog page limit (the request's max_catalog_pages, or Rust's default 64).
+   */
+  public McpTransportStartResponse(String handle, Long maxCatalogPages, McpTransportStartResponseTransport transport) {
+    this.handle = handle;
+    this.maxCatalogPages = maxCatalogPages;
+    this.transport = transport;
   }
 
   static JsonNode encode(McpTransportStartResponse value) {

@@ -6,39 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerRegisterResponse(String handler, Boolean added) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handler(handler).added(added);
-  }
-
-  /** Builds a McpServerRegisterResponse: every member unset until given. */
-  public static final class Builder {
-    private String handler;
-    private Boolean added;
-
-    private Builder() {}
-
-    /** The host handler name (&lt;kind&gt;:&lt;key&gt;) that serves the entry in mcp.server.handle and mcp.server.serve_stdio. */
-    public Builder handler(String value) {
-      this.handler = value;
-      return this;
-    }
-
-    /** False when the key was already registered: the descriptor is not added and the host keeps the first handler. */
-    public Builder added(Boolean value) {
-      this.added = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerRegisterResponse build() {
-      return new McpServerRegisterResponse(handler, added);
-    }
+  /**
+   * A McpServerRegisterResponse with every member given, in declared order.
+   * @param handler The host handler name (&lt;kind&gt;:&lt;key&gt;) that serves the entry in mcp.server.handle and mcp.server.serve_stdio.
+   * @param added False when the key was already registered: the descriptor is not added and the host keeps the first handler.
+   */
+  public McpServerRegisterResponse(String handler, Boolean added) {
+    this.handler = handler;
+    this.added = added;
   }
 
   static JsonNode encode(McpServerRegisterResponse value) {

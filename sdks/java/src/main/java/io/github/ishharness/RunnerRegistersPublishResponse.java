@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersPublishResponse(Long count) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().count(count);
-  }
-
-  /** Builds a RunnerRegistersPublishResponse: every member unset until given. */
-  public static final class Builder {
-    private Long count;
-
-    private Builder() {}
-
-    /** Entries the worker's source register now holds. */
-    public Builder count(Long value) {
-      this.count = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersPublishResponse build() {
-      return new RunnerRegistersPublishResponse(count);
-    }
+  /**
+   * A RunnerRegistersPublishResponse with every member given, in declared order.
+   * @param count Entries the worker's source register now holds.
+   */
+  public RunnerRegistersPublishResponse(Long count) {
+    this.count = count;
   }
 
   static JsonNode encode(RunnerRegistersPublishResponse value) {

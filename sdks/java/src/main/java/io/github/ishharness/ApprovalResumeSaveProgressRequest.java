@@ -6,61 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeSaveProgressRequest(Optional<String> handle, Optional<String> snapshotId, Optional<Long> expectedRevision, Optional<String> claimToken, Optional<Boolean> approved, Optional<List<Map<String, JsonNode>>> history) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSaveProgressRequest with every member given, in declared order.
+   */
+  public ApprovalResumeSaveProgressRequest(Optional<String> handle, Optional<String> snapshotId, Optional<Long> expectedRevision, Optional<String> claimToken, Optional<Boolean> approved, Optional<List<Map<String, JsonNode>>> history) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.expectedRevision = expectedRevision;
+    this.claimToken = claimToken;
+    this.approved = approved;
+    this.history = history;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).expectedRevision(expectedRevision.orElse(null)).claimToken(claimToken.orElse(null)).approved(approved.orElse(null)).history(history.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeSaveProgressRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private Long expectedRevision;
-    private String claimToken;
-    private Boolean approved;
-    private List<Map<String, JsonNode>> history;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder expectedRevision(Long value) {
-      this.expectedRevision = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    public Builder approved(Boolean value) {
-      this.approved = value;
-      return this;
-    }
-
-    public Builder history(List<Map<String, JsonNode>> value) {
-      this.history = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSaveProgressRequest build() {
-      return new ApprovalResumeSaveProgressRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(expectedRevision), Optional.ofNullable(claimToken), Optional.ofNullable(approved), Optional.ofNullable(history));
-    }
+  /**
+   * A ApprovalResumeSaveProgressRequest with no member set: every member is absent.
+   */
+  public ApprovalResumeSaveProgressRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeSaveProgressRequest value) {

@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicyPayloadLengthRequest(Optional<String> payload) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPolicyPayloadLengthRequest with every member given, in declared order.
+   */
+  public DataPolicyPayloadLengthRequest(Optional<String> payload) {
+    this.payload = payload;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().payload(payload.orElse(null));
-  }
-
-  /** Builds a DataPolicyPayloadLengthRequest: every member unset until given. */
-  public static final class Builder {
-    private String payload;
-
-    private Builder() {}
-
-    public Builder payload(String value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyPayloadLengthRequest build() {
-      return new DataPolicyPayloadLengthRequest(Optional.ofNullable(payload));
-    }
+  /**
+   * A DataPolicyPayloadLengthRequest with no member set: every member is absent.
+   */
+  public DataPolicyPayloadLengthRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(DataPolicyPayloadLengthRequest value) {

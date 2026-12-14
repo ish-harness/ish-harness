@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsCallbackFailureRequest(Optional<String> handle, Optional<String> eventId, Optional<String> topic, Optional<String> handlerLabel) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsCallbackFailureRequest with every member given, in declared order.
+   */
+  public EventsCallbackFailureRequest(Optional<String> handle, Optional<String> eventId, Optional<String> topic, Optional<String> handlerLabel) {
+    this.handle = handle;
+    this.eventId = eventId;
+    this.topic = topic;
+    this.handlerLabel = handlerLabel;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).eventId(eventId.orElse(null)).topic(topic.orElse(null)).handlerLabel(handlerLabel.orElse(null));
-  }
-
-  /** Builds a EventsCallbackFailureRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String eventId;
-    private String topic;
-    private String handlerLabel;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder eventId(String value) {
-      this.eventId = value;
-      return this;
-    }
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder handlerLabel(String value) {
-      this.handlerLabel = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsCallbackFailureRequest build() {
-      return new EventsCallbackFailureRequest(Optional.ofNullable(handle), Optional.ofNullable(eventId), Optional.ofNullable(topic), Optional.ofNullable(handlerLabel));
-    }
+  /**
+   * A EventsCallbackFailureRequest with no member set: every member is absent.
+   */
+  public EventsCallbackFailureRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsCallbackFailureRequest value) {

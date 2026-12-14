@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityCheckDomainRequest(Optional<String> url, Optional<List<String>> allowedDomains, Optional<Boolean> defaultAllow) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityCheckDomainRequest with every member given, in declared order.
+   */
+  public SecurityCheckDomainRequest(Optional<String> url, Optional<List<String>> allowedDomains, Optional<Boolean> defaultAllow) {
+    this.url = url;
+    this.allowedDomains = allowedDomains;
+    this.defaultAllow = defaultAllow;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().url(url.orElse(null)).allowedDomains(allowedDomains.orElse(null)).defaultAllow(defaultAllow.orElse(null));
-  }
-
-  /** Builds a SecurityCheckDomainRequest: every member unset until given. */
-  public static final class Builder {
-    private String url;
-    private List<String> allowedDomains;
-    private Boolean defaultAllow;
-
-    private Builder() {}
-
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    public Builder allowedDomains(List<String> value) {
-      this.allowedDomains = value;
-      return this;
-    }
-
-    public Builder defaultAllow(Boolean value) {
-      this.defaultAllow = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityCheckDomainRequest build() {
-      return new SecurityCheckDomainRequest(Optional.ofNullable(url), Optional.ofNullable(allowedDomains), Optional.ofNullable(defaultAllow));
-    }
+  /**
+   * A SecurityCheckDomainRequest with no member set: every member is absent.
+   */
+  public SecurityCheckDomainRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecurityCheckDomainRequest value) {

@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsRecordFailureRequest(Optional<String> handle, Optional<Map<String, JsonNode>> failure) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsRecordFailureRequest with every member given, in declared order.
+   * @param failure For callback records containing event_id, topic, and handler, Rust fills a missing error_type with CallbackError and a missing timestamp with current Unix time in seconds.
+   */
+  public EventsRecordFailureRequest(Optional<String> handle, Optional<Map<String, JsonNode>> failure) {
+    this.handle = handle;
+    this.failure = failure;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).failure(failure.orElse(null));
-  }
-
-  /** Builds a EventsRecordFailureRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Map<String, JsonNode> failure;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** For callback records containing event_id, topic, and handler, Rust fills a missing error_type with CallbackError and a missing timestamp with current Unix time in seconds. */
-    public Builder failure(Map<String, JsonNode> value) {
-      this.failure = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsRecordFailureRequest build() {
-      return new EventsRecordFailureRequest(Optional.ofNullable(handle), Optional.ofNullable(failure));
-    }
+  /**
+   * A EventsRecordFailureRequest with no member set: every member is absent.
+   */
+  public EventsRecordFailureRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsRecordFailureRequest value) {

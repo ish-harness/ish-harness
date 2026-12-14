@@ -6,53 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsOpenFleetRequest(Optional<List<String>> subagents, Optional<String> dbPath, Optional<Long> maxConcurrency, Optional<String> sqliteSynchronous) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsOpenFleetRequest with every member given, in declared order.
+   * @param subagents The subagent names the host can run. Duplicates are ignored; a blank name is an error. launch_subagent for any other name is answered with the unknown-subagent text.
+   * @param dbPath File path for a durable SQLite job store; omitted for an in-memory store.
+   * @param maxConcurrency Most job handlers running at once; further jobs wait for a free slot. Omitted/null keeps the Rust default (unbounded).
+   * @param sqliteSynchronous SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a durable job store; omitted/null keeps the Rust default (FULL).
+   */
+  public AsyncJobsOpenFleetRequest(Optional<List<String>> subagents, Optional<String> dbPath, Optional<Long> maxConcurrency, Optional<String> sqliteSynchronous) {
+    this.subagents = subagents;
+    this.dbPath = dbPath;
+    this.maxConcurrency = maxConcurrency;
+    this.sqliteSynchronous = sqliteSynchronous;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().subagents(subagents.orElse(null)).dbPath(dbPath.orElse(null)).maxConcurrency(maxConcurrency.orElse(null)).sqliteSynchronous(sqliteSynchronous.orElse(null));
-  }
-
-  /** Builds a AsyncJobsOpenFleetRequest: every member unset until given. */
-  public static final class Builder {
-    private List<String> subagents;
-    private String dbPath;
-    private Long maxConcurrency;
-    private String sqliteSynchronous;
-
-    private Builder() {}
-
-    /** The subagent names the host can run. Duplicates are ignored; a blank name is an error. launch_subagent for any other name is answered with the unknown-subagent text. */
-    public Builder subagents(List<String> value) {
-      this.subagents = value;
-      return this;
-    }
-
-    /** File path for a durable SQLite job store; omitted for an in-memory store. */
-    public Builder dbPath(String value) {
-      this.dbPath = value;
-      return this;
-    }
-
-    /** Most job handlers running at once; further jobs wait for a free slot. Omitted/null keeps the Rust default (unbounded). */
-    public Builder maxConcurrency(Long value) {
-      this.maxConcurrency = value;
-      return this;
-    }
-
-    /** SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a durable job store; omitted/null keeps the Rust default (FULL). */
-    public Builder sqliteSynchronous(String value) {
-      this.sqliteSynchronous = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsOpenFleetRequest build() {
-      return new AsyncJobsOpenFleetRequest(Optional.ofNullable(subagents), Optional.ofNullable(dbPath), Optional.ofNullable(maxConcurrency), Optional.ofNullable(sqliteSynchronous));
-    }
+  /**
+   * A AsyncJobsOpenFleetRequest with no member set: every member is absent.
+   */
+  public AsyncJobsOpenFleetRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsOpenFleetRequest value) {

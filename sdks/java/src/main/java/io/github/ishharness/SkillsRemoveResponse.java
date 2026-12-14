@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsRemoveResponse(Boolean removed) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().removed(removed);
-  }
-
-  /** Builds a SkillsRemoveResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean removed;
-
-    private Builder() {}
-
-    /** False when no such skill. */
-    public Builder removed(Boolean value) {
-      this.removed = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsRemoveResponse build() {
-      return new SkillsRemoveResponse(removed);
-    }
+  /**
+   * A SkillsRemoveResponse with every member given, in declared order.
+   * @param removed False when no such skill.
+   */
+  public SkillsRemoveResponse(Boolean removed) {
+    this.removed = removed;
   }
 
   static JsonNode encode(SkillsRemoveResponse value) {

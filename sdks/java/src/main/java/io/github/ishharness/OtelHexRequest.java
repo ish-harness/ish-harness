@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelHexRequest(Optional<String> value, Optional<Long> length) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelHexRequest with every member given, in declared order.
+   */
+  public OtelHexRequest(Optional<String> value, Optional<Long> length) {
+    this.value = value;
+    this.length = length;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().value(value.orElse(null)).length(length.orElse(null));
-  }
-
-  /** Builds a OtelHexRequest: every member unset until given. */
-  public static final class Builder {
-    private String value;
-    private Long length;
-
-    private Builder() {}
-
-    public Builder value(String value) {
-      this.value = value;
-      return this;
-    }
-
-    public Builder length(Long value) {
-      this.length = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelHexRequest build() {
-      return new OtelHexRequest(Optional.ofNullable(value), Optional.ofNullable(length));
-    }
+  /**
+   * A OtelHexRequest with no member set: every member is absent.
+   */
+  public OtelHexRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(OtelHexRequest value) {

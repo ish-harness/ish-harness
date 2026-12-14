@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalParseJsonlRequest(Optional<String> text) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalParseJsonlRequest with every member given, in declared order.
+   */
+  public EvalParseJsonlRequest(Optional<String> text) {
+    this.text = text;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().text(text.orElse(null));
-  }
-
-  /** Builds a EvalParseJsonlRequest: every member unset until given. */
-  public static final class Builder {
-    private String text;
-
-    private Builder() {}
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalParseJsonlRequest build() {
-      return new EvalParseJsonlRequest(Optional.ofNullable(text));
-    }
+  /**
+   * A EvalParseJsonlRequest with no member set: every member is absent.
+   */
+  public EvalParseJsonlRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EvalParseJsonlRequest value) {

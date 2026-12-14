@@ -6,105 +6,32 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerNotifyWebhookRequest(Optional<String> url, Optional<String> host, Optional<Long> port, Optional<String> publicBaseUrl, Optional<String> snapshotId, Optional<String> reason, Optional<Map<String, JsonNode>> action, Optional<Double> timeoutSeconds, Optional<Long> maxRedirects, Optional<Boolean> allowPrivateHosts, Optional<Map<String, JsonNode>> data, Optional<String> eventType, Optional<Double> timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerNotifyWebhookRequest with every member given, in declared order.
+   * @param timeoutSeconds Optional timeout in seconds. Rust defaults to 5 seconds and clamps finite values to the inclusive range 0.1 to 30 seconds.
+   * @param allowPrivateHosts Internal FFI-only override for trusted local test targets.
+   */
+  public ServerNotifyWebhookRequest(Optional<String> url, Optional<String> host, Optional<Long> port, Optional<String> publicBaseUrl, Optional<String> snapshotId, Optional<String> reason, Optional<Map<String, JsonNode>> action, Optional<Double> timeoutSeconds, Optional<Long> maxRedirects, Optional<Boolean> allowPrivateHosts, Optional<Map<String, JsonNode>> data, Optional<String> eventType, Optional<Double> timestamp) {
+    this.url = url;
+    this.host = host;
+    this.port = port;
+    this.publicBaseUrl = publicBaseUrl;
+    this.snapshotId = snapshotId;
+    this.reason = reason;
+    this.action = action;
+    this.timeoutSeconds = timeoutSeconds;
+    this.maxRedirects = maxRedirects;
+    this.allowPrivateHosts = allowPrivateHosts;
+    this.data = data;
+    this.eventType = eventType;
+    this.timestamp = timestamp;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().url(url.orElse(null)).host(host.orElse(null)).port(port.orElse(null)).publicBaseUrl(publicBaseUrl.orElse(null)).snapshotId(snapshotId.orElse(null)).reason(reason.orElse(null)).action(action.orElse(null)).timeoutSeconds(timeoutSeconds.orElse(null)).maxRedirects(maxRedirects.orElse(null)).allowPrivateHosts(allowPrivateHosts.orElse(null)).data(data.orElse(null)).eventType(eventType.orElse(null)).timestamp(timestamp.orElse(null));
-  }
-
-  /** Builds a ServerNotifyWebhookRequest: every member unset until given. */
-  public static final class Builder {
-    private String url;
-    private String host;
-    private Long port;
-    private String publicBaseUrl;
-    private String snapshotId;
-    private String reason;
-    private Map<String, JsonNode> action;
-    private Double timeoutSeconds;
-    private Long maxRedirects;
-    private Boolean allowPrivateHosts;
-    private Map<String, JsonNode> data;
-    private String eventType;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    public Builder host(String value) {
-      this.host = value;
-      return this;
-    }
-
-    public Builder port(Long value) {
-      this.port = value;
-      return this;
-    }
-
-    public Builder publicBaseUrl(String value) {
-      this.publicBaseUrl = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    public Builder action(Map<String, JsonNode> value) {
-      this.action = value;
-      return this;
-    }
-
-    /** Optional timeout in seconds. Rust defaults to 5 seconds and clamps finite values to the inclusive range 0.1 to 30 seconds. */
-    public Builder timeoutSeconds(Double value) {
-      this.timeoutSeconds = value;
-      return this;
-    }
-
-    public Builder maxRedirects(Long value) {
-      this.maxRedirects = value;
-      return this;
-    }
-
-    /** Internal FFI-only override for trusted local test targets. */
-    public Builder allowPrivateHosts(Boolean value) {
-      this.allowPrivateHosts = value;
-      return this;
-    }
-
-    public Builder data(Map<String, JsonNode> value) {
-      this.data = value;
-      return this;
-    }
-
-    public Builder eventType(String value) {
-      this.eventType = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerNotifyWebhookRequest build() {
-      return new ServerNotifyWebhookRequest(Optional.ofNullable(url), Optional.ofNullable(host), Optional.ofNullable(port), Optional.ofNullable(publicBaseUrl), Optional.ofNullable(snapshotId), Optional.ofNullable(reason), Optional.ofNullable(action), Optional.ofNullable(timeoutSeconds), Optional.ofNullable(maxRedirects), Optional.ofNullable(allowPrivateHosts), Optional.ofNullable(data), Optional.ofNullable(eventType), Optional.ofNullable(timestamp));
-    }
+  /**
+   * A ServerNotifyWebhookRequest with no member set: every member is absent.
+   */
+  public ServerNotifyWebhookRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ServerNotifyWebhookRequest value) {

@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record TraceContextParseHeadersResponse(String traceId, Map<String, JsonNode> traceContext) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceId(traceId).traceContext(traceContext);
-  }
-
-  /** Builds a TraceContextParseHeadersResponse: every member unset until given. */
-  public static final class Builder {
-    private String traceId;
-    private Map<String, JsonNode> traceContext;
-
-    private Builder() {}
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder traceContext(Map<String, JsonNode> value) {
-      this.traceContext = value;
-      return this;
-    }
-
-    /** The value. */
-    public TraceContextParseHeadersResponse build() {
-      return new TraceContextParseHeadersResponse(traceId, traceContext);
-    }
+  /**
+   * A TraceContextParseHeadersResponse with every member given, in declared order.
+   */
+  public TraceContextParseHeadersResponse(String traceId, Map<String, JsonNode> traceContext) {
+    this.traceId = traceId;
+    this.traceContext = traceContext;
   }
 
   static JsonNode encode(TraceContextParseHeadersResponse value) {

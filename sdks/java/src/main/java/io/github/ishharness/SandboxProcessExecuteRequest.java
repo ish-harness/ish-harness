@@ -6,103 +6,35 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxProcessExecuteRequest(Optional<String> handle, Optional<String> command, Optional<Long> timeoutMs, Optional<Long> cpuTimeSeconds, Optional<Long> memoryBytes, Optional<Boolean> processSandbox, Optional<Boolean> disableCpuLimit, Optional<Boolean> disableMemoryLimit, Optional<Boolean> kernelIsolation, Optional<Boolean> network, Optional<Boolean> strictCpu, Optional<Boolean> strictMemory) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxProcessExecuteRequest with every member given, in declared order.
+   * @param handle Sandbox handle from sandbox.create
+   * @param disableCpuLimit Only used with process_sandbox
+   * @param disableMemoryLimit Only used with process_sandbox
+   * @param network Only used with kernel_isolation
+   * @param strictCpu true fails the command when cpu_time_seconds cannot be enforced; false applies it best-effort. Default: strict when cpu_time_seconds is given
+   * @param strictMemory true fails the command when memory_bytes cannot be enforced (macOS cannot); false applies it best-effort. Default: strict when memory_bytes is given
+   */
+  public SandboxProcessExecuteRequest(Optional<String> handle, Optional<String> command, Optional<Long> timeoutMs, Optional<Long> cpuTimeSeconds, Optional<Long> memoryBytes, Optional<Boolean> processSandbox, Optional<Boolean> disableCpuLimit, Optional<Boolean> disableMemoryLimit, Optional<Boolean> kernelIsolation, Optional<Boolean> network, Optional<Boolean> strictCpu, Optional<Boolean> strictMemory) {
+    this.handle = handle;
+    this.command = command;
+    this.timeoutMs = timeoutMs;
+    this.cpuTimeSeconds = cpuTimeSeconds;
+    this.memoryBytes = memoryBytes;
+    this.processSandbox = processSandbox;
+    this.disableCpuLimit = disableCpuLimit;
+    this.disableMemoryLimit = disableMemoryLimit;
+    this.kernelIsolation = kernelIsolation;
+    this.network = network;
+    this.strictCpu = strictCpu;
+    this.strictMemory = strictMemory;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).command(command.orElse(null)).timeoutMs(timeoutMs.orElse(null)).cpuTimeSeconds(cpuTimeSeconds.orElse(null)).memoryBytes(memoryBytes.orElse(null)).processSandbox(processSandbox.orElse(null)).disableCpuLimit(disableCpuLimit.orElse(null)).disableMemoryLimit(disableMemoryLimit.orElse(null)).kernelIsolation(kernelIsolation.orElse(null)).network(network.orElse(null)).strictCpu(strictCpu.orElse(null)).strictMemory(strictMemory.orElse(null));
-  }
-
-  /** Builds a SandboxProcessExecuteRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String command;
-    private Long timeoutMs;
-    private Long cpuTimeSeconds;
-    private Long memoryBytes;
-    private Boolean processSandbox;
-    private Boolean disableCpuLimit;
-    private Boolean disableMemoryLimit;
-    private Boolean kernelIsolation;
-    private Boolean network;
-    private Boolean strictCpu;
-    private Boolean strictMemory;
-
-    private Builder() {}
-
-    /** Sandbox handle from sandbox.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder command(String value) {
-      this.command = value;
-      return this;
-    }
-
-    public Builder timeoutMs(Long value) {
-      this.timeoutMs = value;
-      return this;
-    }
-
-    public Builder cpuTimeSeconds(Long value) {
-      this.cpuTimeSeconds = value;
-      return this;
-    }
-
-    public Builder memoryBytes(Long value) {
-      this.memoryBytes = value;
-      return this;
-    }
-
-    public Builder processSandbox(Boolean value) {
-      this.processSandbox = value;
-      return this;
-    }
-
-    /** Only used with process_sandbox */
-    public Builder disableCpuLimit(Boolean value) {
-      this.disableCpuLimit = value;
-      return this;
-    }
-
-    /** Only used with process_sandbox */
-    public Builder disableMemoryLimit(Boolean value) {
-      this.disableMemoryLimit = value;
-      return this;
-    }
-
-    public Builder kernelIsolation(Boolean value) {
-      this.kernelIsolation = value;
-      return this;
-    }
-
-    /** Only used with kernel_isolation */
-    public Builder network(Boolean value) {
-      this.network = value;
-      return this;
-    }
-
-    /** true fails the command when cpu_time_seconds cannot be enforced; false applies it best-effort. Default: strict when cpu_time_seconds is given */
-    public Builder strictCpu(Boolean value) {
-      this.strictCpu = value;
-      return this;
-    }
-
-    /** true fails the command when memory_bytes cannot be enforced (macOS cannot); false applies it best-effort. Default: strict when memory_bytes is given */
-    public Builder strictMemory(Boolean value) {
-      this.strictMemory = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxProcessExecuteRequest build() {
-      return new SandboxProcessExecuteRequest(Optional.ofNullable(handle), Optional.ofNullable(command), Optional.ofNullable(timeoutMs), Optional.ofNullable(cpuTimeSeconds), Optional.ofNullable(memoryBytes), Optional.ofNullable(processSandbox), Optional.ofNullable(disableCpuLimit), Optional.ofNullable(disableMemoryLimit), Optional.ofNullable(kernelIsolation), Optional.ofNullable(network), Optional.ofNullable(strictCpu), Optional.ofNullable(strictMemory));
-    }
+  /**
+   * A SandboxProcessExecuteRequest with no member set: every member is absent.
+   */
+  public SandboxProcessExecuteRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxProcessExecuteRequest value) {

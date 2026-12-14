@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentsMdAppendPitfallRequest(Optional<String> handle, Optional<String> pitfall, Optional<String> context) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentsMdAppendPitfallRequest with every member given, in declared order.
+   * @param handle Handle returned by the matching create operation.
+   */
+  public AgentsMdAppendPitfallRequest(Optional<String> handle, Optional<String> pitfall, Optional<String> context) {
+    this.handle = handle;
+    this.pitfall = pitfall;
+    this.context = context;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).pitfall(pitfall.orElse(null)).context(context.orElse(null));
-  }
-
-  /** Builds a AgentsMdAppendPitfallRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String pitfall;
-    private String context;
-
-    private Builder() {}
-
-    /** Handle returned by the matching create operation. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder pitfall(String value) {
-      this.pitfall = value;
-      return this;
-    }
-
-    public Builder context(String value) {
-      this.context = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentsMdAppendPitfallRequest build() {
-      return new AgentsMdAppendPitfallRequest(Optional.ofNullable(handle), Optional.ofNullable(pitfall), Optional.ofNullable(context));
-    }
+  /**
+   * A AgentsMdAppendPitfallRequest with no member set: every member is absent.
+   */
+  public AgentsMdAppendPitfallRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentsMdAppendPitfallRequest value) {

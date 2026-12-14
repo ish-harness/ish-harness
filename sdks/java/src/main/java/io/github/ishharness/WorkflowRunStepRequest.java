@@ -6,103 +6,35 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowRunStepRequest(Optional<String> handle, Optional<String> operation, Optional<JsonNode> input, Optional<Map<String, JsonNode>> basePayload, Optional<String> stepName, Optional<String> workflowId, Optional<Long> position, Optional<String> stepKey, Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor, Optional<Boolean> requiresApproval) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowRunStepRequest with every member given, in declared order.
+   * @param handle Persistence handle (workflow WAL)
+   * @param operation ABI op to run as the step; agent.run and workflow.run_step are rejected
+   * @param input Step input merged into the operation payload (object)
+   * @param basePayload Fixed payload entries overriding input
+   * @param stepKey Explicit replay key; derived from step_name/position/input when absent
+   * @param retries Clamped to 20
+   */
+  public WorkflowRunStepRequest(Optional<String> handle, Optional<String> operation, Optional<JsonNode> input, Optional<Map<String, JsonNode>> basePayload, Optional<String> stepName, Optional<String> workflowId, Optional<Long> position, Optional<String> stepKey, Optional<Long> retries, Optional<Double> backoffSeconds, Optional<Double> backoffFactor, Optional<Boolean> requiresApproval) {
+    this.handle = handle;
+    this.operation = operation;
+    this.input = input;
+    this.basePayload = basePayload;
+    this.stepName = stepName;
+    this.workflowId = workflowId;
+    this.position = position;
+    this.stepKey = stepKey;
+    this.retries = retries;
+    this.backoffSeconds = backoffSeconds;
+    this.backoffFactor = backoffFactor;
+    this.requiresApproval = requiresApproval;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).operation(operation.orElse(null)).input(input.orElse(null)).basePayload(basePayload.orElse(null)).stepName(stepName.orElse(null)).workflowId(workflowId.orElse(null)).position(position.orElse(null)).stepKey(stepKey.orElse(null)).retries(retries.orElse(null)).backoffSeconds(backoffSeconds.orElse(null)).backoffFactor(backoffFactor.orElse(null)).requiresApproval(requiresApproval.orElse(null));
-  }
-
-  /** Builds a WorkflowRunStepRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String operation;
-    private JsonNode input;
-    private Map<String, JsonNode> basePayload;
-    private String stepName;
-    private String workflowId;
-    private Long position;
-    private String stepKey;
-    private Long retries;
-    private Double backoffSeconds;
-    private Double backoffFactor;
-    private Boolean requiresApproval;
-
-    private Builder() {}
-
-    /** Persistence handle (workflow WAL) */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** ABI op to run as the step; agent.run and workflow.run_step are rejected */
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    /** Step input merged into the operation payload (object) */
-    public Builder input(JsonNode value) {
-      this.input = value;
-      return this;
-    }
-
-    /** Fixed payload entries overriding input */
-    public Builder basePayload(Map<String, JsonNode> value) {
-      this.basePayload = value;
-      return this;
-    }
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder position(Long value) {
-      this.position = value;
-      return this;
-    }
-
-    /** Explicit replay key; derived from step_name/position/input when absent */
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    /** Clamped to 20 */
-    public Builder retries(Long value) {
-      this.retries = value;
-      return this;
-    }
-
-    public Builder backoffSeconds(Double value) {
-      this.backoffSeconds = value;
-      return this;
-    }
-
-    public Builder backoffFactor(Double value) {
-      this.backoffFactor = value;
-      return this;
-    }
-
-    public Builder requiresApproval(Boolean value) {
-      this.requiresApproval = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowRunStepRequest build() {
-      return new WorkflowRunStepRequest(Optional.ofNullable(handle), Optional.ofNullable(operation), Optional.ofNullable(input), Optional.ofNullable(basePayload), Optional.ofNullable(stepName), Optional.ofNullable(workflowId), Optional.ofNullable(position), Optional.ofNullable(stepKey), Optional.ofNullable(retries), Optional.ofNullable(backoffSeconds), Optional.ofNullable(backoffFactor), Optional.ofNullable(requiresApproval));
-    }
+  /**
+   * A WorkflowRunStepRequest with no member set: every member is absent.
+   */
+  public WorkflowRunStepRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowRunStepRequest value) {

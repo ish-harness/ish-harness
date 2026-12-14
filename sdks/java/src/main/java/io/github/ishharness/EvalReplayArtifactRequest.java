@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalReplayArtifactRequest(Optional<Map<String, JsonNode>> artifact, Optional<Boolean> requireReplayable) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalReplayArtifactRequest with every member given, in declared order.
+   * @param requireReplayable Reject artifacts that are not marked replayable.
+   */
+  public EvalReplayArtifactRequest(Optional<Map<String, JsonNode>> artifact, Optional<Boolean> requireReplayable) {
+    this.artifact = artifact;
+    this.requireReplayable = requireReplayable;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().artifact(artifact.orElse(null)).requireReplayable(requireReplayable.orElse(null));
-  }
-
-  /** Builds a EvalReplayArtifactRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> artifact;
-    private Boolean requireReplayable;
-
-    private Builder() {}
-
-    public Builder artifact(Map<String, JsonNode> value) {
-      this.artifact = value;
-      return this;
-    }
-
-    /** Reject artifacts that are not marked replayable. */
-    public Builder requireReplayable(Boolean value) {
-      this.requireReplayable = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalReplayArtifactRequest build() {
-      return new EvalReplayArtifactRequest(Optional.ofNullable(artifact), Optional.ofNullable(requireReplayable));
-    }
+  /**
+   * A EvalReplayArtifactRequest with no member set: every member is absent.
+   */
+  public EvalReplayArtifactRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalReplayArtifactRequest value) {

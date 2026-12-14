@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PermissionsCheckFileToolResponse(Optional<Boolean> allowed) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PermissionsCheckFileToolResponse with every member given, in declared order.
+   * @param allowed Null means the tool name has no built-in file-operation mapping.
+   */
+  public PermissionsCheckFileToolResponse(Optional<Boolean> allowed) {
+    this.allowed = allowed;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().allowed(allowed.orElse(null));
-  }
-
-  /** Builds a PermissionsCheckFileToolResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean allowed;
-
-    private Builder() {}
-
-    /** Null means the tool name has no built-in file-operation mapping. */
-    public Builder allowed(Boolean value) {
-      this.allowed = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionsCheckFileToolResponse build() {
-      return new PermissionsCheckFileToolResponse(Optional.ofNullable(allowed));
-    }
+  /**
+   * A PermissionsCheckFileToolResponse with no member set: every member is absent.
+   */
+  public PermissionsCheckFileToolResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(PermissionsCheckFileToolResponse value) {

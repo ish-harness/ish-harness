@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSpanListAllResponseTracesItem(String traceId, List<PersistenceSpanListAllResponseTracesItemSpansItem> spans) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceId(traceId).spans(spans);
-  }
-
-  /** Builds a PersistenceSpanListAllResponseTracesItem: every member unset until given. */
-  public static final class Builder {
-    private String traceId;
-    private List<PersistenceSpanListAllResponseTracesItemSpansItem> spans;
-
-    private Builder() {}
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder spans(List<PersistenceSpanListAllResponseTracesItemSpansItem> value) {
-      this.spans = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSpanListAllResponseTracesItem build() {
-      return new PersistenceSpanListAllResponseTracesItem(traceId, spans);
-    }
+  /**
+   * A PersistenceSpanListAllResponseTracesItem with every member given, in declared order.
+   */
+  public PersistenceSpanListAllResponseTracesItem(String traceId, List<PersistenceSpanListAllResponseTracesItemSpansItem> spans) {
+    this.traceId = traceId;
+    this.spans = spans;
   }
 
   static JsonNode encode(PersistenceSpanListAllResponseTracesItem value) {

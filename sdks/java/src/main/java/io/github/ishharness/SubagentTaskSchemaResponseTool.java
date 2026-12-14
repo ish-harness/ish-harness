@@ -6,55 +6,15 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentTaskSchemaResponseTool(String name, String description, Map<String, JsonNode> parameters, Boolean returnDirect, Boolean requiresApproval) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).description(description).parameters(parameters).returnDirect(returnDirect).requiresApproval(requiresApproval);
-  }
-
-  /** Builds a SubagentTaskSchemaResponseTool: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private Map<String, JsonNode> parameters;
-    private Boolean returnDirect;
-    private Boolean requiresApproval;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder parameters(Map<String, JsonNode> value) {
-      this.parameters = value;
-      return this;
-    }
-
-    public Builder returnDirect(Boolean value) {
-      this.returnDirect = value;
-      return this;
-    }
-
-    public Builder requiresApproval(Boolean value) {
-      this.requiresApproval = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskSchemaResponseTool build() {
-      return new SubagentTaskSchemaResponseTool(name, description, parameters, returnDirect, requiresApproval);
-    }
+  /**
+   * A SubagentTaskSchemaResponseTool with every member given, in declared order.
+   */
+  public SubagentTaskSchemaResponseTool(String name, String description, Map<String, JsonNode> parameters, Boolean returnDirect, Boolean requiresApproval) {
+    this.name = name;
+    this.description = description;
+    this.parameters = parameters;
+    this.returnDirect = returnDirect;
+    this.requiresApproval = requiresApproval;
   }
 
   static JsonNode encode(SubagentTaskSchemaResponseTool value) {

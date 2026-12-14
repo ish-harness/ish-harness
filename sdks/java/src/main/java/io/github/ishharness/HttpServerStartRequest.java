@@ -7,32 +7,19 @@ import java.util.*;
 
 /** Bind the agent HTTP server's socket and start serving on Rust threads. Fails with code bind_failed when the address cannot be bound and invalid_state when the server already started or was stopped. */
 public record HttpServerStartRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HttpServerStartRequest with every member given, in declared order.
+   * @param handle Server handle from ish_ffi_http_server_open.
+   */
+  public HttpServerStartRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a HttpServerStartRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** Server handle from ish_ffi_http_server_open. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public HttpServerStartRequest build() {
-      return new HttpServerStartRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A HttpServerStartRequest with no member set: every member is absent.
+   */
+  public HttpServerStartRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(HttpServerStartRequest value) {

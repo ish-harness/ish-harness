@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextGrepRequest(Optional<String> handle, Optional<String> key, Optional<String> pattern, Optional<Long> contextLines, Optional<Long> maxMatches) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextGrepRequest with every member given, in declared order.
+   * @param pattern Rust regex; invalid regex or missing key is an error
+   */
+  public ContextGrepRequest(Optional<String> handle, Optional<String> key, Optional<String> pattern, Optional<Long> contextLines, Optional<Long> maxMatches) {
+    this.handle = handle;
+    this.key = key;
+    this.pattern = pattern;
+    this.contextLines = contextLines;
+    this.maxMatches = maxMatches;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).pattern(pattern.orElse(null)).contextLines(contextLines.orElse(null)).maxMatches(maxMatches.orElse(null));
-  }
-
-  /** Builds a ContextGrepRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private String pattern;
-    private Long contextLines;
-    private Long maxMatches;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** Rust regex; invalid regex or missing key is an error */
-    public Builder pattern(String value) {
-      this.pattern = value;
-      return this;
-    }
-
-    public Builder contextLines(Long value) {
-      this.contextLines = value;
-      return this;
-    }
-
-    public Builder maxMatches(Long value) {
-      this.maxMatches = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextGrepRequest build() {
-      return new ContextGrepRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(pattern), Optional.ofNullable(contextLines), Optional.ofNullable(maxMatches));
-    }
+  /**
+   * A ContextGrepRequest with no member set: every member is absent.
+   */
+  public ContextGrepRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextGrepRequest value) {

@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersGetRequest(Optional<String> handle, Optional<RunnerRegistersGetRequestRegister> register, Optional<Long> workerId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerRegistersGetRequest with every member given, in declared order.
+   * @param handle runner_registers handle of runner.registers.create.
+   * @param register Which register.
+   * @param workerId The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+   */
+  public RunnerRegistersGetRequest(Optional<String> handle, Optional<RunnerRegistersGetRequestRegister> register, Optional<Long> workerId) {
+    this.handle = handle;
+    this.register = register;
+    this.workerId = workerId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).register(register.orElse(null)).workerId(workerId.orElse(null));
-  }
-
-  /** Builds a RunnerRegistersGetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private RunnerRegistersGetRequestRegister register;
-    private Long workerId;
-
-    private Builder() {}
-
-    /** runner_registers handle of runner.registers.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Which register. */
-    public Builder register(RunnerRegistersGetRequestRegister value) {
-      this.register = value;
-      return this;
-    }
-
-    /** The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's. */
-    public Builder workerId(Long value) {
-      this.workerId = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersGetRequest build() {
-      return new RunnerRegistersGetRequest(Optional.ofNullable(handle), Optional.ofNullable(register), Optional.ofNullable(workerId));
-    }
+  /**
+   * A RunnerRegistersGetRequest with no member set: every member is absent.
+   */
+  public RunnerRegistersGetRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerRegistersGetRequest value) {

@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsCallbackUnregisterRequest(Optional<String> handle, Optional<String> registrationId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsCallbackUnregisterRequest with every member given, in declared order.
+   */
+  public EventsCallbackUnregisterRequest(Optional<String> handle, Optional<String> registrationId) {
+    this.handle = handle;
+    this.registrationId = registrationId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).registrationId(registrationId.orElse(null));
-  }
-
-  /** Builds a EventsCallbackUnregisterRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String registrationId;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder registrationId(String value) {
-      this.registrationId = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsCallbackUnregisterRequest build() {
-      return new EventsCallbackUnregisterRequest(Optional.ofNullable(handle), Optional.ofNullable(registrationId));
-    }
+  /**
+   * A EventsCallbackUnregisterRequest with no member set: every member is absent.
+   */
+  public EventsCallbackUnregisterRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsCallbackUnregisterRequest value) {

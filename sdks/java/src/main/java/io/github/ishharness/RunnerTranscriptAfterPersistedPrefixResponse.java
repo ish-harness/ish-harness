@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerTranscriptAfterPersistedPrefixResponse(List<Map<String, JsonNode>> messages) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().messages(messages);
-  }
-
-  /** Builds a RunnerTranscriptAfterPersistedPrefixResponse: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> messages;
-
-    private Builder() {}
-
-    public Builder messages(List<Map<String, JsonNode>> value) {
-      this.messages = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerTranscriptAfterPersistedPrefixResponse build() {
-      return new RunnerTranscriptAfterPersistedPrefixResponse(messages);
-    }
+  /**
+   * A RunnerTranscriptAfterPersistedPrefixResponse with every member given, in declared order.
+   */
+  public RunnerTranscriptAfterPersistedPrefixResponse(List<Map<String, JsonNode>> messages) {
+    this.messages = messages;
   }
 
   static JsonNode encode(RunnerTranscriptAfterPersistedPrefixResponse value) {

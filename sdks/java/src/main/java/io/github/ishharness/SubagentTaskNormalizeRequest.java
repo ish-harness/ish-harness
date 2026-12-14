@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentTaskNormalizeRequest(Optional<Boolean> standalone, Optional<Map<String, JsonNode>> arguments) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskNormalizeRequest with every member given, in declared order.
+   * @param standalone Require the named host tool's task argument and preserve its optional context string.
+   */
+  public SubagentTaskNormalizeRequest(Optional<Boolean> standalone, Optional<Map<String, JsonNode>> arguments) {
+    this.standalone = standalone;
+    this.arguments = arguments;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().standalone(standalone.orElse(null)).arguments(arguments.orElse(null));
-  }
-
-  /** Builds a SubagentTaskNormalizeRequest: every member unset until given. */
-  public static final class Builder {
-    private Boolean standalone;
-    private Map<String, JsonNode> arguments;
-
-    private Builder() {}
-
-    /** Require the named host tool's task argument and preserve its optional context string. */
-    public Builder standalone(Boolean value) {
-      this.standalone = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskNormalizeRequest build() {
-      return new SubagentTaskNormalizeRequest(Optional.ofNullable(standalone), Optional.ofNullable(arguments));
-    }
+  /**
+   * A SubagentTaskNormalizeRequest with no member set: every member is absent.
+   */
+  public SubagentTaskNormalizeRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SubagentTaskNormalizeRequest value) {

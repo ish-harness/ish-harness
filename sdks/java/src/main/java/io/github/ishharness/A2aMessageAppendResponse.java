@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aMessageAppendResponse(Boolean appended) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().appended(appended);
-  }
-
-  /** Builds a A2aMessageAppendResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean appended;
-
-    private Builder() {}
-
-    public Builder appended(Boolean value) {
-      this.appended = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aMessageAppendResponse build() {
-      return new A2aMessageAppendResponse(appended);
-    }
+  /**
+   * A A2aMessageAppendResponse with every member given, in declared order.
+   */
+  public A2aMessageAppendResponse(Boolean appended) {
+    this.appended = appended;
   }
 
   static JsonNode encode(A2aMessageAppendResponse value) {

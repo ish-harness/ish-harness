@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetRegisterSubagentRequest(Optional<String> handle, Optional<String> name) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncFleetRegisterSubagentRequest with every member given, in declared order.
+   * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param name Subagent name to add to the running fleet; validated like the names given at open. The host callback must serve it.
+   */
+  public AsyncFleetRegisterSubagentRequest(Optional<String> handle, Optional<String> name) {
+    this.handle = handle;
+    this.name = name;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null));
-  }
-
-  /** Builds a AsyncFleetRegisterSubagentRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-
-    private Builder() {}
-
-    /** Async delegation fleet handle from ish_ffi_async_jobs_open_fleet. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Subagent name to add to the running fleet; validated like the names given at open. The host callback must serve it. */
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetRegisterSubagentRequest build() {
-      return new AsyncFleetRegisterSubagentRequest(Optional.ofNullable(handle), Optional.ofNullable(name));
-    }
+  /**
+   * A AsyncFleetRegisterSubagentRequest with no member set: every member is absent.
+   */
+  public AsyncFleetRegisterSubagentRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncFleetRegisterSubagentRequest value) {

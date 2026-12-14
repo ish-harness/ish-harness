@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeHistoryRequestActionResultsItem(Optional<String> id, Optional<String> content) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeHistoryRequestActionResultsItem with every member given, in declared order.
+   */
+  public ApprovalResumeHistoryRequestActionResultsItem(Optional<String> id, Optional<String> content) {
+    this.id = id;
+    this.content = content;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).content(content.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeHistoryRequestActionResultsItem: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private String content;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeHistoryRequestActionResultsItem build() {
-      return new ApprovalResumeHistoryRequestActionResultsItem(Optional.ofNullable(id), Optional.ofNullable(content));
-    }
+  /**
+   * A ApprovalResumeHistoryRequestActionResultsItem with no member set: every member is absent.
+   */
+  public ApprovalResumeHistoryRequestActionResultsItem() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeHistoryRequestActionResultsItem value) {

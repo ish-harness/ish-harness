@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersFinishResponse(Boolean published) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().published(published);
-  }
-
-  /** Builds a RunnerRegistersFinishResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean published;
-
-    private Builder() {}
-
-    /** True when the oldest deferred output of the key was published to the worker's source register. */
-    public Builder published(Boolean value) {
-      this.published = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersFinishResponse build() {
-      return new RunnerRegistersFinishResponse(published);
-    }
+  /**
+   * A RunnerRegistersFinishResponse with every member given, in declared order.
+   * @param published True when the oldest deferred output of the key was published to the worker's source register.
+   */
+  public RunnerRegistersFinishResponse(Boolean published) {
+    this.published = published;
   }
 
   static JsonNode encode(RunnerRegistersFinishResponse value) {

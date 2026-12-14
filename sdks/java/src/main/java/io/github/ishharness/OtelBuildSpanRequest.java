@@ -6,94 +6,31 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OtelBuildSpanRequest(Optional<String> serviceName, Optional<String> mode, Optional<String> traceId, Optional<String> spanId, Optional<String> parentSpanId, Optional<String> entityType, Optional<String> entityName, Optional<Double> durationMs, Optional<String> error, Optional<Long> nowNs, Optional<Map<String, JsonNode>> attributes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelBuildSpanRequest with every member given, in declared order.
+   * @param mode Trace export-data mode (e.g. digest, full) controlling attribute projection.
+   * @param durationMs Defaults to 50 when absent.
+   * @param error When present status.code is 2, otherwise 1.
+   */
+  public OtelBuildSpanRequest(Optional<String> serviceName, Optional<String> mode, Optional<String> traceId, Optional<String> spanId, Optional<String> parentSpanId, Optional<String> entityType, Optional<String> entityName, Optional<Double> durationMs, Optional<String> error, Optional<Long> nowNs, Optional<Map<String, JsonNode>> attributes) {
+    this.serviceName = serviceName;
+    this.mode = mode;
+    this.traceId = traceId;
+    this.spanId = spanId;
+    this.parentSpanId = parentSpanId;
+    this.entityType = entityType;
+    this.entityName = entityName;
+    this.durationMs = durationMs;
+    this.error = error;
+    this.nowNs = nowNs;
+    this.attributes = attributes;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().serviceName(serviceName.orElse(null)).mode(mode.orElse(null)).traceId(traceId.orElse(null)).spanId(spanId.orElse(null)).parentSpanId(parentSpanId.orElse(null)).entityType(entityType.orElse(null)).entityName(entityName.orElse(null)).durationMs(durationMs.orElse(null)).error(error.orElse(null)).nowNs(nowNs.orElse(null)).attributes(attributes.orElse(null));
-  }
-
-  /** Builds a OtelBuildSpanRequest: every member unset until given. */
-  public static final class Builder {
-    private String serviceName;
-    private String mode;
-    private String traceId;
-    private String spanId;
-    private String parentSpanId;
-    private String entityType;
-    private String entityName;
-    private Double durationMs;
-    private String error;
-    private Long nowNs;
-    private Map<String, JsonNode> attributes;
-
-    private Builder() {}
-
-    public Builder serviceName(String value) {
-      this.serviceName = value;
-      return this;
-    }
-
-    /** Trace export-data mode (e.g. digest, full) controlling attribute projection. */
-    public Builder mode(String value) {
-      this.mode = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder spanId(String value) {
-      this.spanId = value;
-      return this;
-    }
-
-    public Builder parentSpanId(String value) {
-      this.parentSpanId = value;
-      return this;
-    }
-
-    public Builder entityType(String value) {
-      this.entityType = value;
-      return this;
-    }
-
-    public Builder entityName(String value) {
-      this.entityName = value;
-      return this;
-    }
-
-    /** Defaults to 50 when absent. */
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    /** When present status.code is 2, otherwise 1. */
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    public Builder nowNs(Long value) {
-      this.nowNs = value;
-      return this;
-    }
-
-    public Builder attributes(Map<String, JsonNode> value) {
-      this.attributes = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelBuildSpanRequest build() {
-      return new OtelBuildSpanRequest(Optional.ofNullable(serviceName), Optional.ofNullable(mode), Optional.ofNullable(traceId), Optional.ofNullable(spanId), Optional.ofNullable(parentSpanId), Optional.ofNullable(entityType), Optional.ofNullable(entityName), Optional.ofNullable(durationMs), Optional.ofNullable(error), Optional.ofNullable(nowNs), Optional.ofNullable(attributes));
-    }
+  /**
+   * A OtelBuildSpanRequest with no member set: every member is absent.
+   */
+  public OtelBuildSpanRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(OtelBuildSpanRequest value) {

@@ -7,79 +7,26 @@ import java.util.*;
 
 /** approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished. */
 public record ApprovalResumeSessionSettleRequest(Optional<String> handle, Optional<ApprovalResumeSessionSettleRequestOutcome> outcome, Optional<List<JsonNode>> history, Optional<Map<String, JsonNode>> action, Optional<String> previousSnapshotId, Optional<String> nextSnapshotId, Optional<String> traceId, Optional<Map<String, JsonNode>> sourceData, Optional<Map<String, JsonNode>> inheritedSourceData) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSessionSettleRequest with every member given, in declared order.
+   */
+  public ApprovalResumeSessionSettleRequest(Optional<String> handle, Optional<ApprovalResumeSessionSettleRequestOutcome> outcome, Optional<List<JsonNode>> history, Optional<Map<String, JsonNode>> action, Optional<String> previousSnapshotId, Optional<String> nextSnapshotId, Optional<String> traceId, Optional<Map<String, JsonNode>> sourceData, Optional<Map<String, JsonNode>> inheritedSourceData) {
+    this.handle = handle;
+    this.outcome = outcome;
+    this.history = history;
+    this.action = action;
+    this.previousSnapshotId = previousSnapshotId;
+    this.nextSnapshotId = nextSnapshotId;
+    this.traceId = traceId;
+    this.sourceData = sourceData;
+    this.inheritedSourceData = inheritedSourceData;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).outcome(outcome.orElse(null)).history(history.orElse(null)).action(action.orElse(null)).previousSnapshotId(previousSnapshotId.orElse(null)).nextSnapshotId(nextSnapshotId.orElse(null)).traceId(traceId.orElse(null)).sourceData(sourceData.orElse(null)).inheritedSourceData(inheritedSourceData.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeSessionSettleRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private ApprovalResumeSessionSettleRequestOutcome outcome;
-    private List<JsonNode> history;
-    private Map<String, JsonNode> action;
-    private String previousSnapshotId;
-    private String nextSnapshotId;
-    private String traceId;
-    private Map<String, JsonNode> sourceData;
-    private Map<String, JsonNode> inheritedSourceData;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder outcome(ApprovalResumeSessionSettleRequestOutcome value) {
-      this.outcome = value;
-      return this;
-    }
-
-    public Builder history(List<JsonNode> value) {
-      this.history = value;
-      return this;
-    }
-
-    public Builder action(Map<String, JsonNode> value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder previousSnapshotId(String value) {
-      this.previousSnapshotId = value;
-      return this;
-    }
-
-    public Builder nextSnapshotId(String value) {
-      this.nextSnapshotId = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    public Builder sourceData(Map<String, JsonNode> value) {
-      this.sourceData = value;
-      return this;
-    }
-
-    public Builder inheritedSourceData(Map<String, JsonNode> value) {
-      this.inheritedSourceData = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSessionSettleRequest build() {
-      return new ApprovalResumeSessionSettleRequest(Optional.ofNullable(handle), Optional.ofNullable(outcome), Optional.ofNullable(history), Optional.ofNullable(action), Optional.ofNullable(previousSnapshotId), Optional.ofNullable(nextSnapshotId), Optional.ofNullable(traceId), Optional.ofNullable(sourceData), Optional.ofNullable(inheritedSourceData));
-    }
+  /**
+   * A ApprovalResumeSessionSettleRequest with no member set: every member is absent.
+   */
+  public ApprovalResumeSessionSettleRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeSessionSettleRequest value) {

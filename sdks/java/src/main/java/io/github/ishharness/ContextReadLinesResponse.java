@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextReadLinesResponse(Optional<ContextReadLinesResponseSlice> slice) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextReadLinesResponse with every member given, in declared order.
+   * @param slice null when key is missing or start_line is out of range; entries under 300 lines are returned whole
+   */
+  public ContextReadLinesResponse(Optional<ContextReadLinesResponseSlice> slice) {
+    this.slice = slice;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().slice(slice.orElse(null));
-  }
-
-  /** Builds a ContextReadLinesResponse: every member unset until given. */
-  public static final class Builder {
-    private ContextReadLinesResponseSlice slice;
-
-    private Builder() {}
-
-    /** null when key is missing or start_line is out of range; entries under 300 lines are returned whole */
-    public Builder slice(ContextReadLinesResponseSlice value) {
-      this.slice = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextReadLinesResponse build() {
-      return new ContextReadLinesResponse(Optional.ofNullable(slice));
-    }
+  /**
+   * A ContextReadLinesResponse with no member set: every member is absent.
+   */
+  public ContextReadLinesResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ContextReadLinesResponse value) {

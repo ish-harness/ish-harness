@@ -6,65 +6,27 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceIntentUpdateRequest(Optional<String> handle, Optional<String> intentId, Optional<PersistenceIntentUpdateRequestStatus> status, Optional<String> resultJson, Optional<JsonNode> result, Optional<String> error) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceIntentUpdateRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   * @param status Unknown strings map to ManualReconciliationRequired
+   * @param resultJson Preferred over `result`
+   * @param result Any JSON value, stored JSON-encoded when result_json is absent
+   */
+  public PersistenceIntentUpdateRequest(Optional<String> handle, Optional<String> intentId, Optional<PersistenceIntentUpdateRequestStatus> status, Optional<String> resultJson, Optional<JsonNode> result, Optional<String> error) {
+    this.handle = handle;
+    this.intentId = intentId;
+    this.status = status;
+    this.resultJson = resultJson;
+    this.result = result;
+    this.error = error;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).intentId(intentId.orElse(null)).status(status.orElse(null)).resultJson(resultJson.orElse(null)).result(result.orElse(null)).error(error.orElse(null));
-  }
-
-  /** Builds a PersistenceIntentUpdateRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String intentId;
-    private PersistenceIntentUpdateRequestStatus status;
-    private String resultJson;
-    private JsonNode result;
-    private String error;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder intentId(String value) {
-      this.intentId = value;
-      return this;
-    }
-
-    /** Unknown strings map to ManualReconciliationRequired */
-    public Builder status(PersistenceIntentUpdateRequestStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    /** Preferred over `result` */
-    public Builder resultJson(String value) {
-      this.resultJson = value;
-      return this;
-    }
-
-    /** Any JSON value, stored JSON-encoded when result_json is absent */
-    public Builder result(JsonNode value) {
-      this.result = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentUpdateRequest build() {
-      return new PersistenceIntentUpdateRequest(Optional.ofNullable(handle), Optional.ofNullable(intentId), Optional.ofNullable(status), Optional.ofNullable(resultJson), Optional.ofNullable(result), Optional.ofNullable(error));
-    }
+  /**
+   * A PersistenceIntentUpdateRequest with no member set: every member is absent.
+   */
+  public PersistenceIntentUpdateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceIntentUpdateRequest value) {

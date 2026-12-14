@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsReconcileRequest(Optional<String> handle, Optional<String> jobId, Optional<AsyncJobsReconcileRequestOutcome> outcome, Optional<String> detail) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsReconcileRequest with every member given, in declared order.
+   */
+  public AsyncJobsReconcileRequest(Optional<String> handle, Optional<String> jobId, Optional<AsyncJobsReconcileRequestOutcome> outcome, Optional<String> detail) {
+    this.handle = handle;
+    this.jobId = jobId;
+    this.outcome = outcome;
+    this.detail = detail;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).jobId(jobId.orElse(null)).outcome(outcome.orElse(null)).detail(detail.orElse(null));
-  }
-
-  /** Builds a AsyncJobsReconcileRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String jobId;
-    private AsyncJobsReconcileRequestOutcome outcome;
-    private String detail;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    public Builder outcome(AsyncJobsReconcileRequestOutcome value) {
-      this.outcome = value;
-      return this;
-    }
-
-    public Builder detail(String value) {
-      this.detail = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsReconcileRequest build() {
-      return new AsyncJobsReconcileRequest(Optional.ofNullable(handle), Optional.ofNullable(jobId), Optional.ofNullable(outcome), Optional.ofNullable(detail));
-    }
+  /**
+   * A AsyncJobsReconcileRequest with no member set: every member is absent.
+   */
+  public AsyncJobsReconcileRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsReconcileRequest value) {

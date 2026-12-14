@@ -6,49 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record CryptoInfoResponse(String hashAlgorithm, String backend, List<String> cpuFeatures, Long payloadBytes) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().hashAlgorithm(hashAlgorithm).backend(backend).cpuFeatures(cpuFeatures).payloadBytes(payloadBytes);
-  }
-
-  /** Builds a CryptoInfoResponse: every member unset until given. */
-  public static final class Builder {
-    private String hashAlgorithm;
-    private String backend;
-    private List<String> cpuFeatures;
-    private Long payloadBytes;
-
-    private Builder() {}
-
-    public Builder hashAlgorithm(String value) {
-      this.hashAlgorithm = value;
-      return this;
-    }
-
-    public Builder backend(String value) {
-      this.backend = value;
-      return this;
-    }
-
-    public Builder cpuFeatures(List<String> value) {
-      this.cpuFeatures = value;
-      return this;
-    }
-
-    public Builder payloadBytes(Long value) {
-      this.payloadBytes = value;
-      return this;
-    }
-
-    /** The value. */
-    public CryptoInfoResponse build() {
-      return new CryptoInfoResponse(hashAlgorithm, backend, cpuFeatures, payloadBytes);
-    }
+  /**
+   * A CryptoInfoResponse with every member given, in declared order.
+   */
+  public CryptoInfoResponse(String hashAlgorithm, String backend, List<String> cpuFeatures, Long payloadBytes) {
+    this.hashAlgorithm = hashAlgorithm;
+    this.backend = backend;
+    this.cpuFeatures = cpuFeatures;
+    this.payloadBytes = payloadBytes;
   }
 
   static JsonNode encode(CryptoInfoResponse value) {

@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextCompactMessagesRequestMessagesItemToolCallsItem(Optional<String> id, Optional<String> name, Optional<JsonNode> arguments) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextCompactMessagesRequestMessagesItemToolCallsItem with every member given, in declared order.
+   */
+  public ContextCompactMessagesRequestMessagesItemToolCallsItem(Optional<String> id, Optional<String> name, Optional<JsonNode> arguments) {
+    this.id = id;
+    this.name = name;
+    this.arguments = arguments;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id.orElse(null)).name(name.orElse(null)).arguments(arguments.orElse(null));
-  }
-
-  /** Builds a ContextCompactMessagesRequestMessagesItemToolCallsItem: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private String name;
-    private JsonNode arguments;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder arguments(JsonNode value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextCompactMessagesRequestMessagesItemToolCallsItem build() {
-      return new ContextCompactMessagesRequestMessagesItemToolCallsItem(Optional.ofNullable(id), Optional.ofNullable(name), Optional.ofNullable(arguments));
-    }
+  /**
+   * A ContextCompactMessagesRequestMessagesItemToolCallsItem with no member set: every member is absent.
+   */
+  public ContextCompactMessagesRequestMessagesItemToolCallsItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextCompactMessagesRequestMessagesItemToolCallsItem value) {

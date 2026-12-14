@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentRunRequestGuardrails(Optional<List<AgentRunRequestGuardrailsInputItem>> input, Optional<List<AgentRunRequestGuardrailsToolInputItem>> toolInput, Optional<List<AgentRunRequestGuardrailsToolOutputItem>> toolOutput, Optional<List<AgentRunRequestGuardrailsOutputItem>> output) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRunRequestGuardrails with every member given, in declared order.
+   */
+  public AgentRunRequestGuardrails(Optional<List<AgentRunRequestGuardrailsInputItem>> input, Optional<List<AgentRunRequestGuardrailsToolInputItem>> toolInput, Optional<List<AgentRunRequestGuardrailsToolOutputItem>> toolOutput, Optional<List<AgentRunRequestGuardrailsOutputItem>> output) {
+    this.input = input;
+    this.toolInput = toolInput;
+    this.toolOutput = toolOutput;
+    this.output = output;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().input(input.orElse(null)).toolInput(toolInput.orElse(null)).toolOutput(toolOutput.orElse(null)).output(output.orElse(null));
-  }
-
-  /** Builds a AgentRunRequestGuardrails: every member unset until given. */
-  public static final class Builder {
-    private List<AgentRunRequestGuardrailsInputItem> input;
-    private List<AgentRunRequestGuardrailsToolInputItem> toolInput;
-    private List<AgentRunRequestGuardrailsToolOutputItem> toolOutput;
-    private List<AgentRunRequestGuardrailsOutputItem> output;
-
-    private Builder() {}
-
-    public Builder input(List<AgentRunRequestGuardrailsInputItem> value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder toolInput(List<AgentRunRequestGuardrailsToolInputItem> value) {
-      this.toolInput = value;
-      return this;
-    }
-
-    public Builder toolOutput(List<AgentRunRequestGuardrailsToolOutputItem> value) {
-      this.toolOutput = value;
-      return this;
-    }
-
-    public Builder output(List<AgentRunRequestGuardrailsOutputItem> value) {
-      this.output = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRunRequestGuardrails build() {
-      return new AgentRunRequestGuardrails(Optional.ofNullable(input), Optional.ofNullable(toolInput), Optional.ofNullable(toolOutput), Optional.ofNullable(output));
-    }
+  /**
+   * A AgentRunRequestGuardrails with no member set: every member is absent.
+   */
+  public AgentRunRequestGuardrails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentRunRequestGuardrails value) {

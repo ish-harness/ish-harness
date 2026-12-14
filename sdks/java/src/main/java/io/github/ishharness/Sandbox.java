@@ -66,8 +66,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public SandboxReadFileResponse readFile(SandboxReadFileRequest request) {
-    SandboxReadFileRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxReadFileRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxReadFileRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxReadFileRequest());
+    SandboxReadFileRequest prepared = new SandboxReadFileRequest(Optional.ofNullable(handle.id()), given.path(), given.offset(), given.limit());
     SandboxReadFileResponse response = client.call("sandbox.read_file", Json.enc(prepared, SandboxReadFileRequest::encode), SandboxReadFileResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public SandboxWriteFileResponse writeFile(SandboxWriteFileRequest request) {
-    SandboxWriteFileRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxWriteFileRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxWriteFileRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxWriteFileRequest());
+    SandboxWriteFileRequest prepared = new SandboxWriteFileRequest(Optional.ofNullable(handle.id()), given.path(), given.content());
     SandboxWriteFileResponse response = client.call("sandbox.write_file", Json.enc(prepared, SandboxWriteFileRequest::encode), SandboxWriteFileResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public SandboxEditFileResponse editFile(SandboxEditFileRequest request) {
-    SandboxEditFileRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxEditFileRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxEditFileRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxEditFileRequest());
+    SandboxEditFileRequest prepared = new SandboxEditFileRequest(Optional.ofNullable(handle.id()), given.path(), given.target(), given.replacement());
     SandboxEditFileResponse response = client.call("sandbox.edit_file", Json.enc(prepared, SandboxEditFileRequest::encode), SandboxEditFileResponse::decode);
     return response;
   }
@@ -102,8 +102,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public SandboxDeleteResponse delete(SandboxDeleteRequest request) {
-    SandboxDeleteRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxDeleteRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxDeleteRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxDeleteRequest());
+    SandboxDeleteRequest prepared = new SandboxDeleteRequest(Optional.ofNullable(handle.id()), given.path(), given.recursive());
     SandboxDeleteResponse response = client.call("sandbox.delete", Json.enc(prepared, SandboxDeleteRequest::encode), SandboxDeleteResponse::decode);
     return response;
   }
@@ -114,8 +114,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public SandboxLsResponse list(SandboxLsRequest request) {
-    SandboxLsRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxLsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxLsRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxLsRequest());
+    SandboxLsRequest prepared = new SandboxLsRequest(Optional.ofNullable(handle.id()), given.path());
     SandboxLsResponse response = client.call("sandbox.ls", Json.enc(prepared, SandboxLsRequest::encode), SandboxLsResponse::decode);
     return response;
   }
@@ -126,8 +126,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public SandboxGlobResponse glob(SandboxGlobRequest request) {
-    SandboxGlobRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxGlobRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxGlobRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxGlobRequest());
+    SandboxGlobRequest prepared = new SandboxGlobRequest(Optional.ofNullable(handle.id()), given.pattern(), given.path());
     SandboxGlobResponse response = client.call("sandbox.glob", Json.enc(prepared, SandboxGlobRequest::encode), SandboxGlobResponse::decode);
     return response;
   }
@@ -138,8 +138,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public SandboxGrepResponse grep(SandboxGrepRequest request) {
-    SandboxGrepRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxGrepRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxGrepRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxGrepRequest());
+    SandboxGrepRequest prepared = new SandboxGrepRequest(Optional.ofNullable(handle.id()), given.query(), given.path(), given.caseSensitive());
     SandboxGrepResponse response = client.call("sandbox.grep", Json.enc(prepared, SandboxGrepRequest::encode), SandboxGrepResponse::decode);
     return response;
   }
@@ -151,8 +151,8 @@ public final class Sandbox implements AutoCloseable {
 
   /** Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message. */
   public SandboxExecuteResponse execute(SandboxExecuteRequest request) {
-    SandboxExecuteRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxExecuteRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxExecuteRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxExecuteRequest());
+    SandboxExecuteRequest prepared = new SandboxExecuteRequest(Optional.ofNullable(handle.id()), given.command(), given.timeout(), given.network());
     SandboxExecuteResponse response = client.call("sandbox.execute", Json.enc(prepared, SandboxExecuteRequest::encode), SandboxExecuteResponse::decode);
     return response;
   }
@@ -193,8 +193,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public ProcessExecution executeProcess(SandboxProcessExecuteRequest request) {
-    SandboxProcessExecuteRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxProcessExecuteRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxProcessExecuteRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxProcessExecuteRequest());
+    SandboxProcessExecuteRequest prepared = new SandboxProcessExecuteRequest(Optional.ofNullable(handle.id()), given.command(), given.timeoutMs(), given.cpuTimeSeconds(), given.memoryBytes(), given.processSandbox(), given.disableCpuLimit(), given.disableMemoryLimit(), given.kernelIsolation(), given.network(), given.strictCpu(), given.strictMemory());
     ProcessExecution response = client.call("sandbox.process.execute", Json.enc(prepared, SandboxProcessExecuteRequest::encode), ProcessExecution::decode);
     return response;
   }
@@ -225,8 +225,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public SandboxToolsResponse agentTools(SandboxToolsRequest request) {
-    SandboxToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxToolsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxToolsRequest());
+    SandboxToolsRequest prepared = new SandboxToolsRequest(given.tool(), Optional.ofNullable(handle.id()));
     SandboxToolsResponse response = client.call("sandbox.tools", Json.enc(prepared, SandboxToolsRequest::encode), SandboxToolsResponse::decode);
     return response;
   }
@@ -237,8 +237,8 @@ public final class Sandbox implements AutoCloseable {
   }
 
   public SandboxResolveResponse resolve(SandboxResolveRequest request) {
-    SandboxResolveRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxResolveRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SandboxResolveRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxResolveRequest());
+    SandboxResolveRequest prepared = new SandboxResolveRequest(Optional.ofNullable(handle.id()), given.path());
     SandboxResolveResponse response = client.call("sandbox.resolve", Json.enc(prepared, SandboxResolveRequest::encode), SandboxResolveResponse::decode);
     return response;
   }

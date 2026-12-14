@@ -7,51 +7,23 @@ import java.util.*;
 
 /** Run a shell command in the sandbox root with the sandbox's execution options (sandbox.create: timeout, CPU and memory limits, kernel isolation) and return Rust's output text: stdout, '[stderr]: ...', '[exit_code: N]', or the timeout message. */
 public record SandboxExecuteRequest(Optional<String> handle, Optional<String> command, Optional<Double> timeout, Optional<Boolean> network) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxExecuteRequest with every member given, in declared order.
+   * @param timeout Seconds to wait for the command; omitted: the sandbox's default_timeout (sandbox.create).
+   * @param network Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create).
+   */
+  public SandboxExecuteRequest(Optional<String> handle, Optional<String> command, Optional<Double> timeout, Optional<Boolean> network) {
+    this.handle = handle;
+    this.command = command;
+    this.timeout = timeout;
+    this.network = network;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).command(command.orElse(null)).timeout(timeout.orElse(null)).network(network.orElse(null));
-  }
-
-  /** Builds a SandboxExecuteRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String command;
-    private Double timeout;
-    private Boolean network;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder command(String value) {
-      this.command = value;
-      return this;
-    }
-
-    /** Seconds to wait for the command; omitted: the sandbox's default_timeout (sandbox.create). */
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    /** Network access of a kernel-isolated sandbox's command; omitted: the sandbox's network (sandbox.create). */
-    public Builder network(Boolean value) {
-      this.network = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxExecuteRequest build() {
-      return new SandboxExecuteRequest(Optional.ofNullable(handle), Optional.ofNullable(command), Optional.ofNullable(timeout), Optional.ofNullable(network));
-    }
+  /**
+   * A SandboxExecuteRequest with no member set: every member is absent.
+   */
+  public SandboxExecuteRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxExecuteRequest value) {

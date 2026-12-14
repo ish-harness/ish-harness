@@ -8,32 +8,19 @@ import java.util.*;
 public record McpServerCompleteToolResponse(Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of();
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerCompleteToolResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public McpServerCompleteToolResponse(Map<String, JsonNode> extra) {
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().extra(extra);
-  }
-
-  /** Builds a McpServerCompleteToolResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerCompleteToolResponse build() {
-      return new McpServerCompleteToolResponse(extra);
-    }
+  /**
+   * A McpServerCompleteToolResponse with no member set: every member is absent.
+   */
+  public McpServerCompleteToolResponse() {
+    this(Map.of());
   }
 
   static JsonNode encode(McpServerCompleteToolResponse value) {

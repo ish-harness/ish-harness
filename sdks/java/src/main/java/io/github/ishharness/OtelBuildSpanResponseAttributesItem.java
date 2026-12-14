@@ -8,44 +8,21 @@ import java.util.*;
 public record OtelBuildSpanResponseAttributesItem(String key, OtelBuildSpanResponseAttributesItemValue value, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("key", "value");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelBuildSpanResponseAttributesItem with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public OtelBuildSpanResponseAttributesItem(String key, OtelBuildSpanResponseAttributesItemValue value, Map<String, JsonNode> extra) {
+    this.key = key;
+    this.value = value;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().key(key).value(value).extra(extra);
-  }
-
-  /** Builds a OtelBuildSpanResponseAttributesItem: every member unset until given. */
-  public static final class Builder {
-    private String key;
-    private OtelBuildSpanResponseAttributesItemValue value;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder value(OtelBuildSpanResponseAttributesItemValue value) {
-      this.value = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelBuildSpanResponseAttributesItem build() {
-      return new OtelBuildSpanResponseAttributesItem(key, value, extra);
-    }
+  /**
+   * A OtelBuildSpanResponseAttributesItem with only its required members; every optional member is absent.
+   */
+  public OtelBuildSpanResponseAttributesItem(String key, OtelBuildSpanResponseAttributesItemValue value) {
+    this(key, value, Map.of());
   }
 
   static JsonNode encode(OtelBuildSpanResponseAttributesItem value) {

@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AguiEventSseResponse(Optional<String> sse, Optional<Double> timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AguiEventSseResponse with every member given, in declared order.
+   */
+  public AguiEventSseResponse(Optional<String> sse, Optional<Double> timestamp) {
+    this.sse = sse;
+    this.timestamp = timestamp;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sse(sse.orElse(null)).timestamp(timestamp.orElse(null));
-  }
-
-  /** Builds a AguiEventSseResponse: every member unset until given. */
-  public static final class Builder {
-    private String sse;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder sse(String value) {
-      this.sse = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public AguiEventSseResponse build() {
-      return new AguiEventSseResponse(Optional.ofNullable(sse), Optional.ofNullable(timestamp));
-    }
+  /**
+   * A AguiEventSseResponse with no member set: every member is absent.
+   */
+  public AguiEventSseResponse() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AguiEventSseResponse value) {

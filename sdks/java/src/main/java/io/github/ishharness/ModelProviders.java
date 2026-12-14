@@ -44,8 +44,8 @@ public final class ModelProviders implements AutoCloseable {
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
   public ModelConfigResponse anthropic(ModelConfigRequest request) {
-    ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
-        .provider(new ModelConfigRequestProvider("anthropic")).build();
+    ModelConfigRequest given = Optional.ofNullable(request).orElseGet(() -> new ModelConfigRequest());
+    ModelConfigRequest prepared = new ModelConfigRequest(Optional.ofNullable(new ModelConfigRequestProvider("anthropic")), given.model(), given.baseUrl(), given.apiKey(), given.temperature(), given.retryAttempts(), given.maxOutputTokens(), given.timeout(), given.reasoningEffort(), given.store(), given.anthropicPromptCaching(), given.streamOptionsIncludeUsage(), given.promptCostPerMillionTokens(), given.completionCostPerMillionTokens(), given.cachedPromptCostPerMillionTokens(), given.cacheWriteCostPerMillionTokens(), given.extraHeaders(), given.extraBody(), given.connectTimeout(), given.retryBackoffBase(), given.retryBackoffMax(), given.sseMaxLineBytes());
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
     return response;
   }
@@ -57,8 +57,8 @@ public final class ModelProviders implements AutoCloseable {
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
   public ModelConfigResponse gemini(ModelConfigRequest request) {
-    ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
-        .provider(new ModelConfigRequestProvider("gemini")).build();
+    ModelConfigRequest given = Optional.ofNullable(request).orElseGet(() -> new ModelConfigRequest());
+    ModelConfigRequest prepared = new ModelConfigRequest(Optional.ofNullable(new ModelConfigRequestProvider("gemini")), given.model(), given.baseUrl(), given.apiKey(), given.temperature(), given.retryAttempts(), given.maxOutputTokens(), given.timeout(), given.reasoningEffort(), given.store(), given.anthropicPromptCaching(), given.streamOptionsIncludeUsage(), given.promptCostPerMillionTokens(), given.completionCostPerMillionTokens(), given.cachedPromptCostPerMillionTokens(), given.cacheWriteCostPerMillionTokens(), given.extraHeaders(), given.extraBody(), given.connectTimeout(), given.retryBackoffBase(), given.retryBackoffMax(), given.sseMaxLineBytes());
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
     return response;
   }
@@ -70,8 +70,8 @@ public final class ModelProviders implements AutoCloseable {
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
   public ModelConfigResponse openaiChat(ModelConfigRequest request) {
-    ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
-        .provider(new ModelConfigRequestProvider("openai_chat")).build();
+    ModelConfigRequest given = Optional.ofNullable(request).orElseGet(() -> new ModelConfigRequest());
+    ModelConfigRequest prepared = new ModelConfigRequest(Optional.ofNullable(new ModelConfigRequestProvider("openai_chat")), given.model(), given.baseUrl(), given.apiKey(), given.temperature(), given.retryAttempts(), given.maxOutputTokens(), given.timeout(), given.reasoningEffort(), given.store(), given.anthropicPromptCaching(), given.streamOptionsIncludeUsage(), given.promptCostPerMillionTokens(), given.completionCostPerMillionTokens(), given.cachedPromptCostPerMillionTokens(), given.cacheWriteCostPerMillionTokens(), given.extraHeaders(), given.extraBody(), given.connectTimeout(), given.retryBackoffBase(), given.retryBackoffMax(), given.sseMaxLineBytes());
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
     return response;
   }
@@ -83,8 +83,8 @@ public final class ModelProviders implements AutoCloseable {
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
   public ModelConfigResponse openaiResponses(ModelConfigRequest request) {
-    ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
-        .provider(new ModelConfigRequestProvider("openai_responses")).build();
+    ModelConfigRequest given = Optional.ofNullable(request).orElseGet(() -> new ModelConfigRequest());
+    ModelConfigRequest prepared = new ModelConfigRequest(Optional.ofNullable(new ModelConfigRequestProvider("openai_responses")), given.model(), given.baseUrl(), given.apiKey(), given.temperature(), given.retryAttempts(), given.maxOutputTokens(), given.timeout(), given.reasoningEffort(), given.store(), given.anthropicPromptCaching(), given.streamOptionsIncludeUsage(), given.promptCostPerMillionTokens(), given.completionCostPerMillionTokens(), given.cachedPromptCostPerMillionTokens(), given.cacheWriteCostPerMillionTokens(), given.extraHeaders(), given.extraBody(), given.connectTimeout(), given.retryBackoffBase(), given.retryBackoffMax(), given.sseMaxLineBytes());
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
     return response;
   }
@@ -96,8 +96,8 @@ public final class ModelProviders implements AutoCloseable {
 
   /** Build an agent.run model configuration. provider names it (openai_compatible is openai_chat at a required base_url); without provider Rust resolves it from model and base_url (model.provider.resolve). Only the members given are carried; Rust validates them as a provider. */
   public ModelConfigResponse openaiCompatible(ModelConfigRequest request) {
-    ModelConfigRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelConfigRequest.builder().build()).toBuilder()
-        .provider(new ModelConfigRequestProvider("openai_compatible")).build();
+    ModelConfigRequest given = Optional.ofNullable(request).orElseGet(() -> new ModelConfigRequest());
+    ModelConfigRequest prepared = new ModelConfigRequest(Optional.ofNullable(new ModelConfigRequestProvider("openai_compatible")), given.model(), given.baseUrl(), given.apiKey(), given.temperature(), given.retryAttempts(), given.maxOutputTokens(), given.timeout(), given.reasoningEffort(), given.store(), given.anthropicPromptCaching(), given.streamOptionsIncludeUsage(), given.promptCostPerMillionTokens(), given.completionCostPerMillionTokens(), given.cachedPromptCostPerMillionTokens(), given.cacheWriteCostPerMillionTokens(), given.extraHeaders(), given.extraBody(), given.connectTimeout(), given.retryBackoffBase(), given.retryBackoffMax(), given.sseMaxLineBytes());
     ModelConfigResponse response = client.call("model.config", Json.enc(prepared, ModelConfigRequest::encode), ModelConfigResponse::decode);
     return response;
   }

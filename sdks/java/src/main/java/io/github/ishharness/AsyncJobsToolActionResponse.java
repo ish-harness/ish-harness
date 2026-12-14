@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsToolActionResponse(AsyncJobsToolActionResponseAction action, String text, Optional<Boolean> cancelCallback, Optional<Map<String, JsonNode>> job) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsToolActionResponse with every member given, in declared order.
+   */
+  public AsyncJobsToolActionResponse(AsyncJobsToolActionResponseAction action, String text, Optional<Boolean> cancelCallback, Optional<Map<String, JsonNode>> job) {
+    this.action = action;
+    this.text = text;
+    this.cancelCallback = cancelCallback;
+    this.job = job;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().action(action).text(text).cancelCallback(cancelCallback.orElse(null)).job(job.orElse(null));
-  }
-
-  /** Builds a AsyncJobsToolActionResponse: every member unset until given. */
-  public static final class Builder {
-    private AsyncJobsToolActionResponseAction action;
-    private String text;
-    private Boolean cancelCallback;
-    private Map<String, JsonNode> job;
-
-    private Builder() {}
-
-    public Builder action(AsyncJobsToolActionResponseAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    public Builder cancelCallback(Boolean value) {
-      this.cancelCallback = value;
-      return this;
-    }
-
-    public Builder job(Map<String, JsonNode> value) {
-      this.job = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsToolActionResponse build() {
-      return new AsyncJobsToolActionResponse(action, text, Optional.ofNullable(cancelCallback), Optional.ofNullable(job));
-    }
+  /**
+   * A AsyncJobsToolActionResponse with only its required members; every optional member is absent.
+   */
+  public AsyncJobsToolActionResponse(AsyncJobsToolActionResponseAction action, String text) {
+    this(action, text, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsToolActionResponse value) {

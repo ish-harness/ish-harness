@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxTelemetryTagsRequest(Optional<String> messageClass, Optional<String> status) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsMailboxTelemetryTagsRequest with every member given, in declared order.
+   * @param messageClass Mailbox message class; unknown values use BestEffortTelemetry, matching BoundedMailbox.
+   * @param status Telemetry status; success, error, and gap are retained, while other values map to unknown.
+   */
+  public EventsMailboxTelemetryTagsRequest(Optional<String> messageClass, Optional<String> status) {
+    this.messageClass = messageClass;
+    this.status = status;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().messageClass(messageClass.orElse(null)).status(status.orElse(null));
-  }
-
-  /** Builds a EventsMailboxTelemetryTagsRequest: every member unset until given. */
-  public static final class Builder {
-    private String messageClass;
-    private String status;
-
-    private Builder() {}
-
-    /** Mailbox message class; unknown values use BestEffortTelemetry, matching BoundedMailbox. */
-    public Builder messageClass(String value) {
-      this.messageClass = value;
-      return this;
-    }
-
-    /** Telemetry status; success, error, and gap are retained, while other values map to unknown. */
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxTelemetryTagsRequest build() {
-      return new EventsMailboxTelemetryTagsRequest(Optional.ofNullable(messageClass), Optional.ofNullable(status));
-    }
+  /**
+   * A EventsMailboxTelemetryTagsRequest with no member set: every member is absent.
+   */
+  public EventsMailboxTelemetryTagsRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsMailboxTelemetryTagsRequest value) {

@@ -6,94 +6,43 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerValidateBindResponse(JsonNode allowed, Double requestTimeoutSeconds, Long maxBodyBytes, String host, Long port, Optional<String> publicBaseUrl, Optional<String> webhookUrl, Long handlerTimeoutMs, Long handlerDeadlineMs, Double keepaliveSeconds) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerValidateBindResponse with every member given, in declared order.
+   * @param requestTimeoutSeconds Canonical timeout in seconds selected by Rust.
+   * @param maxBodyBytes The effective request body limit in bytes (the requested value, or the default).
+   * @param host The address to bind (default 127.0.0.1).
+   * @param port The port to bind (default 8000).
+   * @param publicBaseUrl Null when absent or empty.
+   * @param webhookUrl Null when absent or empty.
+   * @param handlerTimeoutMs Resolved hard per-request handler timeout in milliseconds; 0 means none.
+   * @param handlerDeadlineMs The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a handler that fails on its own after it.
+   * @param keepaliveSeconds The resolved SSE keepalive interval of the events route.
+   */
+  public ServerValidateBindResponse(JsonNode allowed, Double requestTimeoutSeconds, Long maxBodyBytes, String host, Long port, Optional<String> publicBaseUrl, Optional<String> webhookUrl, Long handlerTimeoutMs, Long handlerDeadlineMs, Double keepaliveSeconds) {
+    this.allowed = allowed;
+    this.requestTimeoutSeconds = requestTimeoutSeconds;
+    this.maxBodyBytes = maxBodyBytes;
+    this.host = host;
+    this.port = port;
+    this.publicBaseUrl = publicBaseUrl;
+    this.webhookUrl = webhookUrl;
+    this.handlerTimeoutMs = handlerTimeoutMs;
+    this.handlerDeadlineMs = handlerDeadlineMs;
+    this.keepaliveSeconds = keepaliveSeconds;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().allowed(allowed).requestTimeoutSeconds(requestTimeoutSeconds).maxBodyBytes(maxBodyBytes).host(host).port(port).publicBaseUrl(publicBaseUrl.orElse(null)).webhookUrl(webhookUrl.orElse(null)).handlerTimeoutMs(handlerTimeoutMs).handlerDeadlineMs(handlerDeadlineMs).keepaliveSeconds(keepaliveSeconds);
-  }
-
-  /** Builds a ServerValidateBindResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode allowed;
-    private Double requestTimeoutSeconds;
-    private Long maxBodyBytes;
-    private String host;
-    private Long port;
-    private String publicBaseUrl;
-    private String webhookUrl;
-    private Long handlerTimeoutMs;
-    private Long handlerDeadlineMs;
-    private Double keepaliveSeconds;
-
-    private Builder() {}
-
-    public Builder allowed(JsonNode value) {
-      this.allowed = value;
-      return this;
-    }
-
-    /** Canonical timeout in seconds selected by Rust. */
-    public Builder requestTimeoutSeconds(Double value) {
-      this.requestTimeoutSeconds = value;
-      return this;
-    }
-
-    /** The effective request body limit in bytes (the requested value, or the default). */
-    public Builder maxBodyBytes(Long value) {
-      this.maxBodyBytes = value;
-      return this;
-    }
-
-    /** The address to bind (default 127.0.0.1). */
-    public Builder host(String value) {
-      this.host = value;
-      return this;
-    }
-
-    /** The port to bind (default 8000). */
-    public Builder port(Long value) {
-      this.port = value;
-      return this;
-    }
-
-    /** Null when absent or empty. */
-    public Builder publicBaseUrl(String value) {
-      this.publicBaseUrl = value;
-      return this;
-    }
-
-    /** Null when absent or empty. */
-    public Builder webhookUrl(String value) {
-      this.webhookUrl = value;
-      return this;
-    }
-
-    /** Resolved hard per-request handler timeout in milliseconds; 0 means none. */
-    public Builder handlerTimeoutMs(Long value) {
-      this.handlerTimeoutMs = value;
-      return this;
-    }
-
-    /** The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a handler that fails on its own after it. */
-    public Builder handlerDeadlineMs(Long value) {
-      this.handlerDeadlineMs = value;
-      return this;
-    }
-
-    /** The resolved SSE keepalive interval of the events route. */
-    public Builder keepaliveSeconds(Double value) {
-      this.keepaliveSeconds = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerValidateBindResponse build() {
-      return new ServerValidateBindResponse(allowed, requestTimeoutSeconds, maxBodyBytes, host, port, Optional.ofNullable(publicBaseUrl), Optional.ofNullable(webhookUrl), handlerTimeoutMs, handlerDeadlineMs, keepaliveSeconds);
-    }
+  /**
+   * A ServerValidateBindResponse with only its required members; every optional member is absent.
+   * @param requestTimeoutSeconds Canonical timeout in seconds selected by Rust.
+   * @param maxBodyBytes The effective request body limit in bytes (the requested value, or the default).
+   * @param host The address to bind (default 127.0.0.1).
+   * @param port The port to bind (default 8000).
+   * @param handlerTimeoutMs Resolved hard per-request handler timeout in milliseconds; 0 means none.
+   * @param handlerDeadlineMs The default handler deadline in milliseconds (the request timeout when handler_timeout_ms is omitted, else 0). Rust times it alone (hosts arm no timer): once it passes Rust abandons the run, approval_lookup or approval_resume handler call and answers 500 {"error":"context deadline exceeded"}, as it answers a handler that fails on its own after it.
+   * @param keepaliveSeconds The resolved SSE keepalive interval of the events route.
+   */
+  public ServerValidateBindResponse(JsonNode allowed, Double requestTimeoutSeconds, Long maxBodyBytes, String host, Long port, Long handlerTimeoutMs, Long handlerDeadlineMs, Double keepaliveSeconds) {
+    this(allowed, requestTimeoutSeconds, maxBodyBytes, host, port, Optional.empty(), Optional.empty(), handlerTimeoutMs, handlerDeadlineMs, keepaliveSeconds);
   }
 
   static JsonNode encode(ServerValidateBindResponse value) {

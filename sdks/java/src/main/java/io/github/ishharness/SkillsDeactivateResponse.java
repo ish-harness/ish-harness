@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsDeactivateResponse(List<String> activeSkills) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().activeSkills(activeSkills);
-  }
-
-  /** Builds a SkillsDeactivateResponse: every member unset until given. */
-  public static final class Builder {
-    private List<String> activeSkills;
-
-    private Builder() {}
-
-    public Builder activeSkills(List<String> value) {
-      this.activeSkills = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsDeactivateResponse build() {
-      return new SkillsDeactivateResponse(activeSkills);
-    }
+  /**
+   * A SkillsDeactivateResponse with every member given, in declared order.
+   */
+  public SkillsDeactivateResponse(List<String> activeSkills) {
+    this.activeSkills = activeSkills;
   }
 
   static JsonNode encode(SkillsDeactivateResponse value) {

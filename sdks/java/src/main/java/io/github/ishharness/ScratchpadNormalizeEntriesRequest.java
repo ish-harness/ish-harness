@@ -8,44 +8,21 @@ import java.util.*;
 public record ScratchpadNormalizeEntriesRequest(Optional<Map<String, JsonNode>> entries, Optional<String> nodeId, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("entries", "node_id");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ScratchpadNormalizeEntriesRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ScratchpadNormalizeEntriesRequest(Optional<Map<String, JsonNode>> entries, Optional<String> nodeId, Map<String, JsonNode> extra) {
+    this.entries = entries;
+    this.nodeId = nodeId;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().entries(entries.orElse(null)).nodeId(nodeId.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ScratchpadNormalizeEntriesRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> entries;
-    private String nodeId;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder entries(Map<String, JsonNode> value) {
-      this.entries = value;
-      return this;
-    }
-
-    public Builder nodeId(String value) {
-      this.nodeId = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ScratchpadNormalizeEntriesRequest build() {
-      return new ScratchpadNormalizeEntriesRequest(Optional.ofNullable(entries), Optional.ofNullable(nodeId), extra);
-    }
+  /**
+   * A ScratchpadNormalizeEntriesRequest with no member set: every member is absent.
+   */
+  public ScratchpadNormalizeEntriesRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ScratchpadNormalizeEntriesRequest value) {

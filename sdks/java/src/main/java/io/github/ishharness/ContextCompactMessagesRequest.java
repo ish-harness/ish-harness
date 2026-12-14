@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextCompactMessagesRequest(Optional<List<ContextCompactMessagesRequestMessagesItem>> messages, Optional<Long> maxMessages, Optional<Long> keepFirst, Optional<Long> keepLast) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextCompactMessagesRequest with every member given, in declared order.
+   */
+  public ContextCompactMessagesRequest(Optional<List<ContextCompactMessagesRequestMessagesItem>> messages, Optional<Long> maxMessages, Optional<Long> keepFirst, Optional<Long> keepLast) {
+    this.messages = messages;
+    this.maxMessages = maxMessages;
+    this.keepFirst = keepFirst;
+    this.keepLast = keepLast;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().messages(messages.orElse(null)).maxMessages(maxMessages.orElse(null)).keepFirst(keepFirst.orElse(null)).keepLast(keepLast.orElse(null));
-  }
-
-  /** Builds a ContextCompactMessagesRequest: every member unset until given. */
-  public static final class Builder {
-    private List<ContextCompactMessagesRequestMessagesItem> messages;
-    private Long maxMessages;
-    private Long keepFirst;
-    private Long keepLast;
-
-    private Builder() {}
-
-    public Builder messages(List<ContextCompactMessagesRequestMessagesItem> value) {
-      this.messages = value;
-      return this;
-    }
-
-    public Builder maxMessages(Long value) {
-      this.maxMessages = value;
-      return this;
-    }
-
-    public Builder keepFirst(Long value) {
-      this.keepFirst = value;
-      return this;
-    }
-
-    public Builder keepLast(Long value) {
-      this.keepLast = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextCompactMessagesRequest build() {
-      return new ContextCompactMessagesRequest(Optional.ofNullable(messages), Optional.ofNullable(maxMessages), Optional.ofNullable(keepFirst), Optional.ofNullable(keepLast));
-    }
+  /**
+   * A ContextCompactMessagesRequest with no member set: every member is absent.
+   */
+  public ContextCompactMessagesRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextCompactMessagesRequest value) {

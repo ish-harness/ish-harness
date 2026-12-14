@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalResumeSessionSaveProgressRequest(Optional<String> handle, Optional<List<Map<String, JsonNode>>> history) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalResumeSessionSaveProgressRequest with every member given, in declared order.
+   */
+  public ApprovalResumeSessionSaveProgressRequest(Optional<String> handle, Optional<List<Map<String, JsonNode>>> history) {
+    this.handle = handle;
+    this.history = history;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).history(history.orElse(null));
-  }
-
-  /** Builds a ApprovalResumeSessionSaveProgressRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private List<Map<String, JsonNode>> history;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder history(List<Map<String, JsonNode>> value) {
-      this.history = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalResumeSessionSaveProgressRequest build() {
-      return new ApprovalResumeSessionSaveProgressRequest(Optional.ofNullable(handle), Optional.ofNullable(history));
-    }
+  /**
+   * A ApprovalResumeSessionSaveProgressRequest with no member set: every member is absent.
+   */
+  public ApprovalResumeSessionSaveProgressRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ApprovalResumeSessionSaveProgressRequest value) {

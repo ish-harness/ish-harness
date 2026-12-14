@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolNamesValidateResponse(Boolean valid) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().valid(valid);
-  }
-
-  /** Builds a ToolNamesValidateResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean valid;
-
-    private Builder() {}
-
-    public Builder valid(Boolean value) {
-      this.valid = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolNamesValidateResponse build() {
-      return new ToolNamesValidateResponse(valid);
-    }
+  /**
+   * A ToolNamesValidateResponse with every member given, in declared order.
+   */
+  public ToolNamesValidateResponse(Boolean valid) {
+    this.valid = valid;
   }
 
   static JsonNode encode(ToolNamesValidateResponse value) {

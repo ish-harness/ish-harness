@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record TraceContextParseHeadersRequest(Optional<Map<String, JsonNode>> traceContext) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A TraceContextParseHeadersRequest with every member given, in declared order.
+   * @param traceContext Header-shaped context: traceparent and optional tracestate; other keys are rejected.
+   */
+  public TraceContextParseHeadersRequest(Optional<Map<String, JsonNode>> traceContext) {
+    this.traceContext = traceContext;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceContext(traceContext.orElse(null));
-  }
-
-  /** Builds a TraceContextParseHeadersRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> traceContext;
-
-    private Builder() {}
-
-    /** Header-shaped context: traceparent and optional tracestate; other keys are rejected. */
-    public Builder traceContext(Map<String, JsonNode> value) {
-      this.traceContext = value;
-      return this;
-    }
-
-    /** The value. */
-    public TraceContextParseHeadersRequest build() {
-      return new TraceContextParseHeadersRequest(Optional.ofNullable(traceContext));
-    }
+  /**
+   * A TraceContextParseHeadersRequest with no member set: every member is absent.
+   */
+  public TraceContextParseHeadersRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(TraceContextParseHeadersRequest value) {

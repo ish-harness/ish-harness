@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerConfigureWebhooksRequest(Optional<Long> maxInFlight) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerConfigureWebhooksRequest with every member given, in declared order.
+   * @param maxInFlight How many approval webhooks (server.notify_webhook, and the agent HTTP server's) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged.
+   */
+  public ServerConfigureWebhooksRequest(Optional<Long> maxInFlight) {
+    this.maxInFlight = maxInFlight;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxInFlight(maxInFlight.orElse(null));
-  }
-
-  /** Builds a ServerConfigureWebhooksRequest: every member unset until given. */
-  public static final class Builder {
-    private Long maxInFlight;
-
-    private Builder() {}
-
-    /** How many approval webhooks (server.notify_webhook, and the agent HTTP server's) may be in flight at once in this process; a webhook over the limit is refused (accepted false, reason saturated). Default 16. Omitted or null: unchanged. */
-    public Builder maxInFlight(Long value) {
-      this.maxInFlight = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerConfigureWebhooksRequest build() {
-      return new ServerConfigureWebhooksRequest(Optional.ofNullable(maxInFlight));
-    }
+  /**
+   * A ServerConfigureWebhooksRequest with no member set: every member is absent.
+   */
+  public ServerConfigureWebhooksRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ServerConfigureWebhooksRequest value) {

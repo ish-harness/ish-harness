@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record CallWithHandlersRequest(Optional<CallWithHandlersRequestOperation> operation, Optional<Map<String, JsonNode>> payload) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A CallWithHandlersRequest with every member given, in declared order.
+   * @param operation The operation to run. Its payload is the request schema of the same catalog operation (see `operations`).
+   * @param payload The operation's request, exactly as for ish_ffi_call.
+   */
+  public CallWithHandlersRequest(Optional<CallWithHandlersRequestOperation> operation, Optional<Map<String, JsonNode>> payload) {
+    this.operation = operation;
+    this.payload = payload;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().operation(operation.orElse(null)).payload(payload.orElse(null));
-  }
-
-  /** Builds a CallWithHandlersRequest: every member unset until given. */
-  public static final class Builder {
-    private CallWithHandlersRequestOperation operation;
-    private Map<String, JsonNode> payload;
-
-    private Builder() {}
-
-    /** The operation to run. Its payload is the request schema of the same catalog operation (see `operations`). */
-    public Builder operation(CallWithHandlersRequestOperation value) {
-      this.operation = value;
-      return this;
-    }
-
-    /** The operation's request, exactly as for ish_ffi_call. */
-    public Builder payload(Map<String, JsonNode> value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** The value. */
-    public CallWithHandlersRequest build() {
-      return new CallWithHandlersRequest(Optional.ofNullable(operation), Optional.ofNullable(payload));
-    }
+  /**
+   * A CallWithHandlersRequest with no member set: every member is absent.
+   */
+  public CallWithHandlersRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(CallWithHandlersRequest value) {

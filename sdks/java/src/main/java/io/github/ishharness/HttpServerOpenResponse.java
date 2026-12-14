@@ -6,91 +6,39 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HttpServerOpenResponse(String handle, String host, Long port, Long maxBodyBytes, Optional<String> publicBaseUrl, Optional<String> webhookUrl, Long handlerTimeoutMs, Long handlerDeadlineMs, Double requestTimeoutSeconds, Double keepaliveSeconds) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HttpServerOpenResponse with every member given, in declared order.
+   * @param handle The server handle of the http_server.* operations.
+   * @param host The interface http_server.start binds.
+   * @param port The port http_server.start binds (0: a free port).
+   * @param maxBodyBytes The effective request body limit.
+   * @param handlerTimeoutMs Resolved hard handler timeout; 0 means none.
+   * @param handlerDeadlineMs The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none).
+   */
+  public HttpServerOpenResponse(String handle, String host, Long port, Long maxBodyBytes, Optional<String> publicBaseUrl, Optional<String> webhookUrl, Long handlerTimeoutMs, Long handlerDeadlineMs, Double requestTimeoutSeconds, Double keepaliveSeconds) {
+    this.handle = handle;
+    this.host = host;
+    this.port = port;
+    this.maxBodyBytes = maxBodyBytes;
+    this.publicBaseUrl = publicBaseUrl;
+    this.webhookUrl = webhookUrl;
+    this.handlerTimeoutMs = handlerTimeoutMs;
+    this.handlerDeadlineMs = handlerDeadlineMs;
+    this.requestTimeoutSeconds = requestTimeoutSeconds;
+    this.keepaliveSeconds = keepaliveSeconds;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).host(host).port(port).maxBodyBytes(maxBodyBytes).publicBaseUrl(publicBaseUrl.orElse(null)).webhookUrl(webhookUrl.orElse(null)).handlerTimeoutMs(handlerTimeoutMs).handlerDeadlineMs(handlerDeadlineMs).requestTimeoutSeconds(requestTimeoutSeconds).keepaliveSeconds(keepaliveSeconds);
-  }
-
-  /** Builds a HttpServerOpenResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String host;
-    private Long port;
-    private Long maxBodyBytes;
-    private String publicBaseUrl;
-    private String webhookUrl;
-    private Long handlerTimeoutMs;
-    private Long handlerDeadlineMs;
-    private Double requestTimeoutSeconds;
-    private Double keepaliveSeconds;
-
-    private Builder() {}
-
-    /** The server handle of the http_server.* operations. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The interface http_server.start binds. */
-    public Builder host(String value) {
-      this.host = value;
-      return this;
-    }
-
-    /** The port http_server.start binds (0: a free port). */
-    public Builder port(Long value) {
-      this.port = value;
-      return this;
-    }
-
-    /** The effective request body limit. */
-    public Builder maxBodyBytes(Long value) {
-      this.maxBodyBytes = value;
-      return this;
-    }
-
-    public Builder publicBaseUrl(String value) {
-      this.publicBaseUrl = value;
-      return this;
-    }
-
-    public Builder webhookUrl(String value) {
-      this.webhookUrl = value;
-      return this;
-    }
-
-    /** Resolved hard handler timeout; 0 means none. */
-    public Builder handlerTimeoutMs(Long value) {
-      this.handlerTimeoutMs = value;
-      return this;
-    }
-
-    /** The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none). */
-    public Builder handlerDeadlineMs(Long value) {
-      this.handlerDeadlineMs = value;
-      return this;
-    }
-
-    public Builder requestTimeoutSeconds(Double value) {
-      this.requestTimeoutSeconds = value;
-      return this;
-    }
-
-    public Builder keepaliveSeconds(Double value) {
-      this.keepaliveSeconds = value;
-      return this;
-    }
-
-    /** The value. */
-    public HttpServerOpenResponse build() {
-      return new HttpServerOpenResponse(handle, host, port, maxBodyBytes, Optional.ofNullable(publicBaseUrl), Optional.ofNullable(webhookUrl), handlerTimeoutMs, handlerDeadlineMs, requestTimeoutSeconds, keepaliveSeconds);
-    }
+  /**
+   * A HttpServerOpenResponse with only its required members; every optional member is absent.
+   * @param handle The server handle of the http_server.* operations.
+   * @param host The interface http_server.start binds.
+   * @param port The port http_server.start binds (0: a free port).
+   * @param maxBodyBytes The effective request body limit.
+   * @param handlerTimeoutMs Resolved hard handler timeout; 0 means none.
+   * @param handlerDeadlineMs The default handler deadline of run, approval_lookup and approval_resume, timed by Rust (0: none).
+   */
+  public HttpServerOpenResponse(String handle, String host, Long port, Long maxBodyBytes, Long handlerTimeoutMs, Long handlerDeadlineMs, Double requestTimeoutSeconds, Double keepaliveSeconds) {
+    this(handle, host, port, maxBodyBytes, Optional.empty(), Optional.empty(), handlerTimeoutMs, handlerDeadlineMs, requestTimeoutSeconds, keepaliveSeconds);
   }
 
   static JsonNode encode(HttpServerOpenResponse value) {

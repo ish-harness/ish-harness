@@ -7,27 +7,19 @@ import java.util.*;
 
 /** The details members of a PermissionDenied error: each is present when Rust sent it and it has its type. */
 public record PermissionDeniedDetails(Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PermissionDeniedDetails with every member given, in declared order.
+   * @param message The `message` detail.
+   */
+  public PermissionDeniedDetails(Optional<String> message) {
+    this.message = message;
   }
 
-  /** Builds PermissionDeniedDetails: every member unset until given. */
-  public static final class Builder {
-    private String message;
-
-    private Builder() {}
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionDeniedDetails build() {
-      return new PermissionDeniedDetails(Optional.ofNullable(message));
-    }
+  /**
+   * A PermissionDeniedDetails with no member set: every member is absent.
+   */
+  public PermissionDeniedDetails() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(PermissionDeniedDetails value) {

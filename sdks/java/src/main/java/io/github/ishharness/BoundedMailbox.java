@@ -54,8 +54,8 @@ public final class BoundedMailbox implements AutoCloseable {
   }
 
   public EventsMailboxSendResponse send(EventsMailboxSendRequest request) {
-    EventsMailboxSendRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsMailboxSendRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsMailboxSendRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsMailboxSendRequest());
+    EventsMailboxSendRequest prepared = new EventsMailboxSendRequest(Optional.ofNullable(handle.id()), given.topic(), given.payload(), given.messageClass());
     EventsMailboxSendResponse response = client.call("events.mailbox.send", Json.enc(prepared, EventsMailboxSendRequest::encode), EventsMailboxSendResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class BoundedMailbox implements AutoCloseable {
   }
 
   public EventsMailboxPopResponse pop(EventsMailboxPopRequest request) {
-    EventsMailboxPopRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsMailboxPopRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsMailboxPopRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsMailboxPopRequest());
+    EventsMailboxPopRequest prepared = new EventsMailboxPopRequest(Optional.ofNullable(handle.id()));
     EventsMailboxPopResponse response = client.call("events.mailbox.pop", Json.enc(prepared, EventsMailboxPopRequest::encode), EventsMailboxPopResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class BoundedMailbox implements AutoCloseable {
   }
 
   public EventsMailboxStatsResponse stats(EventsMailboxStatsRequest request) {
-    EventsMailboxStatsRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsMailboxStatsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsMailboxStatsRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsMailboxStatsRequest());
+    EventsMailboxStatsRequest prepared = new EventsMailboxStatsRequest(Optional.ofNullable(handle.id()));
     EventsMailboxStatsResponse response = client.call("events.mailbox.stats", Json.enc(prepared, EventsMailboxStatsRequest::encode), EventsMailboxStatsResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class BoundedMailbox implements AutoCloseable {
   }
 
   public EventsMailboxDeliveryGapsResponse drainDeliveryGaps(EventsMailboxDeliveryGapsRequest request) {
-    EventsMailboxDeliveryGapsRequest prepared = Optional.ofNullable(request).orElseGet(() -> EventsMailboxDeliveryGapsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    EventsMailboxDeliveryGapsRequest given = Optional.ofNullable(request).orElseGet(() -> new EventsMailboxDeliveryGapsRequest());
+    EventsMailboxDeliveryGapsRequest prepared = new EventsMailboxDeliveryGapsRequest(Optional.ofNullable(handle.id()));
     EventsMailboxDeliveryGapsResponse response = client.call("events.mailbox.delivery_gaps", Json.enc(prepared, EventsMailboxDeliveryGapsRequest::encode), EventsMailboxDeliveryGapsResponse::decode);
     return response;
   }

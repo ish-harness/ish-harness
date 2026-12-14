@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetLaunchResponse(AsyncFleetLaunchResponseJob job, String text) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().job(job).text(text);
-  }
-
-  /** Builds a AsyncFleetLaunchResponse: every member unset until given. */
-  public static final class Builder {
-    private AsyncFleetLaunchResponseJob job;
-    private String text;
-
-    private Builder() {}
-
-    public Builder job(AsyncFleetLaunchResponseJob value) {
-      this.job = value;
-      return this;
-    }
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetLaunchResponse build() {
-      return new AsyncFleetLaunchResponse(job, text);
-    }
+  /**
+   * A AsyncFleetLaunchResponse with every member given, in declared order.
+   */
+  public AsyncFleetLaunchResponse(AsyncFleetLaunchResponseJob job, String text) {
+    this.job = job;
+    this.text = text;
   }
 
   static JsonNode encode(AsyncFleetLaunchResponse value) {

@@ -6,45 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicySanitizeNestedRequest(Optional<String> handle, Optional<JsonNode> value, Optional<List<List<JsonNode>>> opaquePaths) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPolicySanitizeNestedRequest with every member given, in declared order.
+   * @param value Any JSON value; every string is sanitized with the policy (absent = null)
+   * @param opaquePaths Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.
+   */
+  public DataPolicySanitizeNestedRequest(Optional<String> handle, Optional<JsonNode> value, Optional<List<List<JsonNode>>> opaquePaths) {
+    this.handle = handle;
+    this.value = value;
+    this.opaquePaths = opaquePaths;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).value(value.orElse(null)).opaquePaths(opaquePaths.orElse(null));
-  }
-
-  /** Builds a DataPolicySanitizeNestedRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private JsonNode value;
-    private List<List<JsonNode>> opaquePaths;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Any JSON value; every string is sanitized with the policy (absent = null) */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    /** Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged. */
-    public Builder opaquePaths(List<List<JsonNode>> value) {
-      this.opaquePaths = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicySanitizeNestedRequest build() {
-      return new DataPolicySanitizeNestedRequest(Optional.ofNullable(handle), Optional.ofNullable(value), Optional.ofNullable(opaquePaths));
-    }
+  /**
+   * A DataPolicySanitizeNestedRequest with no member set: every member is absent.
+   */
+  public DataPolicySanitizeNestedRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataPolicySanitizeNestedRequest value) {

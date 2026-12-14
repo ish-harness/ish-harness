@@ -6,53 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record HttpServerStartResponse(Boolean listening, Optional<String> host, Optional<Long> port, Optional<String> url) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HttpServerStartResponse with every member given, in declared order.
+   * @param listening True once http_server.start bound the socket.
+   * @param host The bound IP address.
+   * @param port The bound port (the actual one when 0 was asked for).
+   * @param url http://host:port of the bound socket.
+   */
+  public HttpServerStartResponse(Boolean listening, Optional<String> host, Optional<Long> port, Optional<String> url) {
+    this.listening = listening;
+    this.host = host;
+    this.port = port;
+    this.url = url;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().listening(listening).host(host.orElse(null)).port(port.orElse(null)).url(url.orElse(null));
-  }
-
-  /** Builds a HttpServerStartResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean listening;
-    private String host;
-    private Long port;
-    private String url;
-
-    private Builder() {}
-
-    /** True once http_server.start bound the socket. */
-    public Builder listening(Boolean value) {
-      this.listening = value;
-      return this;
-    }
-
-    /** The bound IP address. */
-    public Builder host(String value) {
-      this.host = value;
-      return this;
-    }
-
-    /** The bound port (the actual one when 0 was asked for). */
-    public Builder port(Long value) {
-      this.port = value;
-      return this;
-    }
-
-    /** http://host:port of the bound socket. */
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    /** The value. */
-    public HttpServerStartResponse build() {
-      return new HttpServerStartResponse(listening, Optional.ofNullable(host), Optional.ofNullable(port), Optional.ofNullable(url));
-    }
+  /**
+   * A HttpServerStartResponse with only its required members; every optional member is absent.
+   * @param listening True once http_server.start bound the socket.
+   */
+  public HttpServerStartResponse(Boolean listening) {
+    this(listening, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HttpServerStartResponse value) {

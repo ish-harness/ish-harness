@@ -7,41 +7,23 @@ import java.util.*;
 
 /** The details members of a ModelUsage error: each is present when Rust sent it and it has its type. */
 public record ModelUsageDetails(Optional<String> kind, Optional<String> reason, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelUsageDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param reason The `reason` detail.
+   * @param message The `message` detail.
+   */
+  public ModelUsageDetails(Optional<String> kind, Optional<String> reason, Optional<String> message) {
+    this.kind = kind;
+    this.reason = reason;
+    this.message = message;
   }
 
-  /** Builds ModelUsageDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String reason;
-    private String message;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `reason` detail. */
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelUsageDetails build() {
-      return new ModelUsageDetails(Optional.ofNullable(kind), Optional.ofNullable(reason), Optional.ofNullable(message));
-    }
+  /**
+   * A ModelUsageDetails with no member set: every member is absent.
+   */
+  public ModelUsageDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ModelUsageDetails value) {

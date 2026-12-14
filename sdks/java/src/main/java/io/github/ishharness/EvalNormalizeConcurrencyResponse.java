@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalNormalizeConcurrencyResponse(Long concurrency) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().concurrency(concurrency);
-  }
-
-  /** Builds a EvalNormalizeConcurrencyResponse: every member unset until given. */
-  public static final class Builder {
-    private Long concurrency;
-
-    private Builder() {}
-
-    public Builder concurrency(Long value) {
-      this.concurrency = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalNormalizeConcurrencyResponse build() {
-      return new EvalNormalizeConcurrencyResponse(concurrency);
-    }
+  /**
+   * A EvalNormalizeConcurrencyResponse with every member given, in declared order.
+   */
+  public EvalNormalizeConcurrencyResponse(Long concurrency) {
+    this.concurrency = concurrency;
   }
 
   static JsonNode encode(EvalNormalizeConcurrencyResponse value) {

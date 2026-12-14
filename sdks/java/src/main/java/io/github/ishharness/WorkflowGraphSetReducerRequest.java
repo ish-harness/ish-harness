@@ -6,45 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphSetReducerRequest(Optional<String> handle, Optional<String> field, Optional<WorkflowGraphSetReducerRequestReducer> reducer) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowGraphSetReducerRequest with every member given, in declared order.
+   * @param handle workflow_graph handle of workflow.graph.create.
+   * @param field The state field.
+   */
+  public WorkflowGraphSetReducerRequest(Optional<String> handle, Optional<String> field, Optional<WorkflowGraphSetReducerRequestReducer> reducer) {
+    this.handle = handle;
+    this.field = field;
+    this.reducer = reducer;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).field(field.orElse(null)).reducer(reducer.orElse(null));
-  }
-
-  /** Builds a WorkflowGraphSetReducerRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String field;
-    private WorkflowGraphSetReducerRequestReducer reducer;
-
-    private Builder() {}
-
-    /** workflow_graph handle of workflow.graph.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The state field. */
-    public Builder field(String value) {
-      this.field = value;
-      return this;
-    }
-
-    public Builder reducer(WorkflowGraphSetReducerRequestReducer value) {
-      this.reducer = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphSetReducerRequest build() {
-      return new WorkflowGraphSetReducerRequest(Optional.ofNullable(handle), Optional.ofNullable(field), Optional.ofNullable(reducer));
-    }
+  /**
+   * A WorkflowGraphSetReducerRequest with no member set: every member is absent.
+   */
+  public WorkflowGraphSetReducerRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowGraphSetReducerRequest value) {

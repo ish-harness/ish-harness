@@ -8,56 +8,23 @@ import java.util.*;
 public record SandboxProcessOptionsRequest(Optional<Double> defaultTimeout, Optional<Long> maxCpuSeconds, Optional<Long> maxMemoryBytes, Optional<Double> timeoutSeconds, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("default_timeout", "max_cpu_seconds", "max_memory_bytes", "timeout_seconds");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxProcessOptionsRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SandboxProcessOptionsRequest(Optional<Double> defaultTimeout, Optional<Long> maxCpuSeconds, Optional<Long> maxMemoryBytes, Optional<Double> timeoutSeconds, Map<String, JsonNode> extra) {
+    this.defaultTimeout = defaultTimeout;
+    this.maxCpuSeconds = maxCpuSeconds;
+    this.maxMemoryBytes = maxMemoryBytes;
+    this.timeoutSeconds = timeoutSeconds;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().defaultTimeout(defaultTimeout.orElse(null)).maxCpuSeconds(maxCpuSeconds.orElse(null)).maxMemoryBytes(maxMemoryBytes.orElse(null)).timeoutSeconds(timeoutSeconds.orElse(null)).extra(extra);
-  }
-
-  /** Builds a SandboxProcessOptionsRequest: every member unset until given. */
-  public static final class Builder {
-    private Double defaultTimeout;
-    private Long maxCpuSeconds;
-    private Long maxMemoryBytes;
-    private Double timeoutSeconds;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder defaultTimeout(Double value) {
-      this.defaultTimeout = value;
-      return this;
-    }
-
-    public Builder maxCpuSeconds(Long value) {
-      this.maxCpuSeconds = value;
-      return this;
-    }
-
-    public Builder maxMemoryBytes(Long value) {
-      this.maxMemoryBytes = value;
-      return this;
-    }
-
-    public Builder timeoutSeconds(Double value) {
-      this.timeoutSeconds = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxProcessOptionsRequest build() {
-      return new SandboxProcessOptionsRequest(Optional.ofNullable(defaultTimeout), Optional.ofNullable(maxCpuSeconds), Optional.ofNullable(maxMemoryBytes), Optional.ofNullable(timeoutSeconds), extra);
-    }
+  /**
+   * A SandboxProcessOptionsRequest with no member set: every member is absent.
+   */
+  public SandboxProcessOptionsRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(SandboxProcessOptionsRequest value) {

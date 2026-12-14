@@ -8,50 +8,22 @@ import java.util.*;
 public record SubagentTaskFormatReportRequest(Optional<String> agent, Optional<String> key, Optional<String> report, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("agent", "key", "report");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskFormatReportRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SubagentTaskFormatReportRequest(Optional<String> agent, Optional<String> key, Optional<String> report, Map<String, JsonNode> extra) {
+    this.agent = agent;
+    this.key = key;
+    this.report = report;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().agent(agent.orElse(null)).key(key.orElse(null)).report(report.orElse(null)).extra(extra);
-  }
-
-  /** Builds a SubagentTaskFormatReportRequest: every member unset until given. */
-  public static final class Builder {
-    private String agent;
-    private String key;
-    private String report;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder agent(String value) {
-      this.agent = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder report(String value) {
-      this.report = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskFormatReportRequest build() {
-      return new SubagentTaskFormatReportRequest(Optional.ofNullable(agent), Optional.ofNullable(key), Optional.ofNullable(report), extra);
-    }
+  /**
+   * A SubagentTaskFormatReportRequest with no member set: every member is absent.
+   */
+  public SubagentTaskFormatReportRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(SubagentTaskFormatReportRequest value) {

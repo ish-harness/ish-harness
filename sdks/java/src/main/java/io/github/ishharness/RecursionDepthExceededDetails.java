@@ -7,41 +7,23 @@ import java.util.*;
 
 /** The details members of a RecursionDepthExceeded error: each is present when Rust sent it and it has its type. */
 public record RecursionDepthExceededDetails(Optional<Long> depth, Optional<Long> maxDepth, Optional<List<JsonNode>> chain) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RecursionDepthExceededDetails with every member given, in declared order.
+   * @param depth The `depth` detail.
+   * @param maxDepth The `max_depth` detail.
+   * @param chain The `chain` detail.
+   */
+  public RecursionDepthExceededDetails(Optional<Long> depth, Optional<Long> maxDepth, Optional<List<JsonNode>> chain) {
+    this.depth = depth;
+    this.maxDepth = maxDepth;
+    this.chain = chain;
   }
 
-  /** Builds RecursionDepthExceededDetails: every member unset until given. */
-  public static final class Builder {
-    private Long depth;
-    private Long maxDepth;
-    private List<JsonNode> chain;
-
-    private Builder() {}
-
-    /** The `depth` detail. */
-    public Builder depth(Long value) {
-      this.depth = value;
-      return this;
-    }
-
-    /** The `max_depth` detail. */
-    public Builder maxDepth(Long value) {
-      this.maxDepth = value;
-      return this;
-    }
-
-    /** The `chain` detail. */
-    public Builder chain(List<JsonNode> value) {
-      this.chain = value;
-      return this;
-    }
-
-    /** The value. */
-    public RecursionDepthExceededDetails build() {
-      return new RecursionDepthExceededDetails(Optional.ofNullable(depth), Optional.ofNullable(maxDepth), Optional.ofNullable(chain));
-    }
+  /**
+   * A RecursionDepthExceededDetails with no member set: every member is absent.
+   */
+  public RecursionDepthExceededDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RecursionDepthExceededDetails value) {

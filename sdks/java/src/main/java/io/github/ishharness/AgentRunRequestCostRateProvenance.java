@@ -8,50 +8,22 @@ import java.util.*;
 public record AgentRunRequestCostRateProvenance(Optional<String> source, Optional<String> revision, Optional<Double> expiresAtUnix, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("source", "revision", "expires_at_unix");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentRunRequestCostRateProvenance with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AgentRunRequestCostRateProvenance(Optional<String> source, Optional<String> revision, Optional<Double> expiresAtUnix, Map<String, JsonNode> extra) {
+    this.source = source;
+    this.revision = revision;
+    this.expiresAtUnix = expiresAtUnix;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().source(source.orElse(null)).revision(revision.orElse(null)).expiresAtUnix(expiresAtUnix.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AgentRunRequestCostRateProvenance: every member unset until given. */
-  public static final class Builder {
-    private String source;
-    private String revision;
-    private Double expiresAtUnix;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder source(String value) {
-      this.source = value;
-      return this;
-    }
-
-    public Builder revision(String value) {
-      this.revision = value;
-      return this;
-    }
-
-    public Builder expiresAtUnix(Double value) {
-      this.expiresAtUnix = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRunRequestCostRateProvenance build() {
-      return new AgentRunRequestCostRateProvenance(Optional.ofNullable(source), Optional.ofNullable(revision), Optional.ofNullable(expiresAtUnix), extra);
-    }
+  /**
+   * A AgentRunRequestCostRateProvenance with no member set: every member is absent.
+   */
+  public AgentRunRequestCostRateProvenance() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AgentRunRequestCostRateProvenance value) {

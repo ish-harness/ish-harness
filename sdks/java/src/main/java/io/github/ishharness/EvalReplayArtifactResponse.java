@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalReplayArtifactResponse(Map<String, JsonNode> artifact, List<Map<String, JsonNode>> cases, Boolean replayable) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().artifact(artifact).cases(cases).replayable(replayable);
-  }
-
-  /** Builds a EvalReplayArtifactResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> artifact;
-    private List<Map<String, JsonNode>> cases;
-    private Boolean replayable;
-
-    private Builder() {}
-
-    public Builder artifact(Map<String, JsonNode> value) {
-      this.artifact = value;
-      return this;
-    }
-
-    public Builder cases(List<Map<String, JsonNode>> value) {
-      this.cases = value;
-      return this;
-    }
-
-    public Builder replayable(Boolean value) {
-      this.replayable = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalReplayArtifactResponse build() {
-      return new EvalReplayArtifactResponse(artifact, cases, replayable);
-    }
+  /**
+   * A EvalReplayArtifactResponse with every member given, in declared order.
+   */
+  public EvalReplayArtifactResponse(Map<String, JsonNode> artifact, List<Map<String, JsonNode>> cases, Boolean replayable) {
+    this.artifact = artifact;
+    this.cases = cases;
+    this.replayable = replayable;
   }
 
   static JsonNode encode(EvalReplayArtifactResponse value) {

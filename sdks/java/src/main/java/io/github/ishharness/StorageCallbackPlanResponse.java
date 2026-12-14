@@ -6,52 +6,17 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record StorageCallbackPlanResponse(StorageCallbackPlanResponseOp op, StorageCallbackPlanResponseMethod method, List<JsonNode> args, StorageCallbackPlanResponseResult result) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op).method(method).args(args).result(result);
-  }
-
-  /** Builds a StorageCallbackPlanResponse: every member unset until given. */
-  public static final class Builder {
-    private StorageCallbackPlanResponseOp op;
-    private StorageCallbackPlanResponseMethod method;
-    private List<JsonNode> args;
-    private StorageCallbackPlanResponseResult result;
-
-    private Builder() {}
-
-    public Builder op(StorageCallbackPlanResponseOp value) {
-      this.op = value;
-      return this;
-    }
-
-    /** The connector method to call. */
-    public Builder method(StorageCallbackPlanResponseMethod value) {
-      this.method = value;
-      return this;
-    }
-
-    /** Its positional arguments. */
-    public Builder args(List<JsonNode> value) {
-      this.args = value;
-      return this;
-    }
-
-    /** What the method returns; the host answers the callback with the JSON result untouched (a null records answer is an empty list). */
-    public Builder result(StorageCallbackPlanResponseResult value) {
-      this.result = value;
-      return this;
-    }
-
-    /** The value. */
-    public StorageCallbackPlanResponse build() {
-      return new StorageCallbackPlanResponse(op, method, args, result);
-    }
+  /**
+   * A StorageCallbackPlanResponse with every member given, in declared order.
+   * @param method The connector method to call.
+   * @param args Its positional arguments.
+   * @param result What the method returns; the host answers the callback with the JSON result untouched (a null records answer is an empty list).
+   */
+  public StorageCallbackPlanResponse(StorageCallbackPlanResponseOp op, StorageCallbackPlanResponseMethod method, List<JsonNode> args, StorageCallbackPlanResponseResult result) {
+    this.op = op;
+    this.method = method;
+    this.args = args;
+    this.result = result;
   }
 
   static JsonNode encode(StorageCallbackPlanResponse value) {

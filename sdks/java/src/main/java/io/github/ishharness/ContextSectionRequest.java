@@ -6,56 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextSectionRequest(Optional<String> handle, Optional<String> key, Optional<String> heading, Optional<Long> maxDepth, Optional<Long> index) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextSectionRequest with every member given, in declared order.
+   * @param heading empty/absent returns the outline
+   */
+  public ContextSectionRequest(Optional<String> handle, Optional<String> key, Optional<String> heading, Optional<Long> maxDepth, Optional<Long> index) {
+    this.handle = handle;
+    this.key = key;
+    this.heading = heading;
+    this.maxDepth = maxDepth;
+    this.index = index;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).heading(heading.orElse(null)).maxDepth(maxDepth.orElse(null)).index(index.orElse(null));
-  }
-
-  /** Builds a ContextSectionRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private String heading;
-    private Long maxDepth;
-    private Long index;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** empty/absent returns the outline */
-    public Builder heading(String value) {
-      this.heading = value;
-      return this;
-    }
-
-    public Builder maxDepth(Long value) {
-      this.maxDepth = value;
-      return this;
-    }
-
-    public Builder index(Long value) {
-      this.index = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextSectionRequest build() {
-      return new ContextSectionRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(heading), Optional.ofNullable(maxDepth), Optional.ofNullable(index));
-    }
+  /**
+   * A ContextSectionRequest with no member set: every member is absent.
+   */
+  public ContextSectionRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextSectionRequest value) {

@@ -6,73 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceWorkflowStepsResponseExecutionClaimsItem(String workflowId, String stepName, String stepKey, String status, JsonNode input, JsonNode output, Optional<String> error, Double updatedAt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceWorkflowStepsResponseExecutionClaimsItem with every member given, in declared order.
+   */
+  public PersistenceWorkflowStepsResponseExecutionClaimsItem(String workflowId, String stepName, String stepKey, String status, JsonNode input, JsonNode output, Optional<String> error, Double updatedAt) {
+    this.workflowId = workflowId;
+    this.stepName = stepName;
+    this.stepKey = stepKey;
+    this.status = status;
+    this.input = input;
+    this.output = output;
+    this.error = error;
+    this.updatedAt = updatedAt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().workflowId(workflowId).stepName(stepName).stepKey(stepKey).status(status).input(input).output(output).error(error.orElse(null)).updatedAt(updatedAt);
-  }
-
-  /** Builds a PersistenceWorkflowStepsResponseExecutionClaimsItem: every member unset until given. */
-  public static final class Builder {
-    private String workflowId;
-    private String stepName;
-    private String stepKey;
-    private String status;
-    private JsonNode input;
-    private JsonNode output;
-    private String error;
-    private Double updatedAt;
-
-    private Builder() {}
-
-    public Builder workflowId(String value) {
-      this.workflowId = value;
-      return this;
-    }
-
-    public Builder stepName(String value) {
-      this.stepName = value;
-      return this;
-    }
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder input(JsonNode value) {
-      this.input = value;
-      return this;
-    }
-
-    public Builder output(JsonNode value) {
-      this.output = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    public Builder updatedAt(Double value) {
-      this.updatedAt = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceWorkflowStepsResponseExecutionClaimsItem build() {
-      return new PersistenceWorkflowStepsResponseExecutionClaimsItem(workflowId, stepName, stepKey, status, input, output, Optional.ofNullable(error), updatedAt);
-    }
+  /**
+   * A PersistenceWorkflowStepsResponseExecutionClaimsItem with only its required members; every optional member is absent.
+   */
+  public PersistenceWorkflowStepsResponseExecutionClaimsItem(String workflowId, String stepName, String stepKey, String status, JsonNode input, JsonNode output, Double updatedAt) {
+    this(workflowId, stepName, stepKey, status, input, output, Optional.empty(), updatedAt);
   }
 
   static JsonNode encode(PersistenceWorkflowStepsResponseExecutionClaimsItem value) {

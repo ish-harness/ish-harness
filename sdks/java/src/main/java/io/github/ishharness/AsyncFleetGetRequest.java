@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetGetRequest(Optional<String> handle, Optional<String> jobId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncFleetGetRequest with every member given, in declared order.
+   * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   */
+  public AsyncFleetGetRequest(Optional<String> handle, Optional<String> jobId) {
+    this.handle = handle;
+    this.jobId = jobId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).jobId(jobId.orElse(null));
-  }
-
-  /** Builds a AsyncFleetGetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String jobId;
-
-    private Builder() {}
-
-    /** Async delegation fleet handle from ish_ffi_async_jobs_open_fleet. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetGetRequest build() {
-      return new AsyncFleetGetRequest(Optional.ofNullable(handle), Optional.ofNullable(jobId));
-    }
+  /**
+   * A AsyncFleetGetRequest with no member set: every member is absent.
+   */
+  public AsyncFleetGetRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncFleetGetRequest value) {

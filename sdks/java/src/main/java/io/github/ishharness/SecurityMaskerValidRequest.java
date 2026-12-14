@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityMaskerValidRequest(Optional<String> handle, Optional<String> token) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityMaskerValidRequest with every member given, in declared order.
+   */
+  public SecurityMaskerValidRequest(Optional<String> handle, Optional<String> token) {
+    this.handle = handle;
+    this.token = token;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).token(token.orElse(null));
-  }
-
-  /** Builds a SecurityMaskerValidRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String token;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder token(String value) {
-      this.token = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerValidRequest build() {
-      return new SecurityMaskerValidRequest(Optional.ofNullable(handle), Optional.ofNullable(token));
-    }
+  /**
+   * A SecurityMaskerValidRequest with no member set: every member is absent.
+   */
+  public SecurityMaskerValidRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecurityMaskerValidRequest value) {

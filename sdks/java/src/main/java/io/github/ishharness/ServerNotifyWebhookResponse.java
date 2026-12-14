@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerNotifyWebhookResponse(Boolean accepted, Optional<String> reason, Optional<String> resumeUrl) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerNotifyWebhookResponse with every member given, in declared order.
+   */
+  public ServerNotifyWebhookResponse(Boolean accepted, Optional<String> reason, Optional<String> resumeUrl) {
+    this.accepted = accepted;
+    this.reason = reason;
+    this.resumeUrl = resumeUrl;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().accepted(accepted).reason(reason.orElse(null)).resumeUrl(resumeUrl.orElse(null));
-  }
-
-  /** Builds a ServerNotifyWebhookResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean accepted;
-    private String reason;
-    private String resumeUrl;
-
-    private Builder() {}
-
-    public Builder accepted(Boolean value) {
-      this.accepted = value;
-      return this;
-    }
-
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    public Builder resumeUrl(String value) {
-      this.resumeUrl = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerNotifyWebhookResponse build() {
-      return new ServerNotifyWebhookResponse(accepted, Optional.ofNullable(reason), Optional.ofNullable(resumeUrl));
-    }
+  /**
+   * A ServerNotifyWebhookResponse with only its required members; every optional member is absent.
+   */
+  public ServerNotifyWebhookResponse(Boolean accepted) {
+    this(accepted, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ServerNotifyWebhookResponse value) {

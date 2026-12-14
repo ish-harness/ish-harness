@@ -8,68 +8,25 @@ import java.util.*;
 public record ModelDecideResponse(String model, String provider, List<ModelDecideResponseAnswersItem> answers, Long inputTokens, Long outputTokens, Double durationMs, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("model", "provider", "answers", "input_tokens", "output_tokens", "duration_ms");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelDecideResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ModelDecideResponse(String model, String provider, List<ModelDecideResponseAnswersItem> answers, Long inputTokens, Long outputTokens, Double durationMs, Map<String, JsonNode> extra) {
+    this.model = model;
+    this.provider = provider;
+    this.answers = answers;
+    this.inputTokens = inputTokens;
+    this.outputTokens = outputTokens;
+    this.durationMs = durationMs;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().model(model).provider(provider).answers(answers).inputTokens(inputTokens).outputTokens(outputTokens).durationMs(durationMs).extra(extra);
-  }
-
-  /** Builds a ModelDecideResponse: every member unset until given. */
-  public static final class Builder {
-    private String model;
-    private String provider;
-    private List<ModelDecideResponseAnswersItem> answers;
-    private Long inputTokens;
-    private Long outputTokens;
-    private Double durationMs;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder provider(String value) {
-      this.provider = value;
-      return this;
-    }
-
-    public Builder answers(List<ModelDecideResponseAnswersItem> value) {
-      this.answers = value;
-      return this;
-    }
-
-    public Builder inputTokens(Long value) {
-      this.inputTokens = value;
-      return this;
-    }
-
-    public Builder outputTokens(Long value) {
-      this.outputTokens = value;
-      return this;
-    }
-
-    public Builder durationMs(Double value) {
-      this.durationMs = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelDecideResponse build() {
-      return new ModelDecideResponse(model, provider, answers, inputTokens, outputTokens, durationMs, extra);
-    }
+  /**
+   * A ModelDecideResponse with only its required members; every optional member is absent.
+   */
+  public ModelDecideResponse(String model, String provider, List<ModelDecideResponseAnswersItem> answers, Long inputTokens, Long outputTokens, Double durationMs) {
+    this(model, provider, answers, inputTokens, outputTokens, durationMs, Map.of());
   }
 
   static JsonNode encode(ModelDecideResponse value) {

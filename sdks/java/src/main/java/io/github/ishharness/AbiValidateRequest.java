@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AbiValidateRequest(Optional<String> operation, Optional<JsonNode> payload) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AbiValidateRequest with every member given, in declared order.
+   */
+  public AbiValidateRequest(Optional<String> operation, Optional<JsonNode> payload) {
+    this.operation = operation;
+    this.payload = payload;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().operation(operation.orElse(null)).payload(payload.orElse(null));
-  }
-
-  /** Builds a AbiValidateRequest: every member unset until given. */
-  public static final class Builder {
-    private String operation;
-    private JsonNode payload;
-
-    private Builder() {}
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder payload(JsonNode value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** The value. */
-    public AbiValidateRequest build() {
-      return new AbiValidateRequest(Optional.ofNullable(operation), Optional.ofNullable(payload));
-    }
+  /**
+   * A AbiValidateRequest with no member set: every member is absent.
+   */
+  public AbiValidateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AbiValidateRequest value) {

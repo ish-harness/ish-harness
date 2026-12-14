@@ -6,45 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextCheckStoragePathRequest(Optional<String> handle, Optional<String> storageDir, Optional<String> filename) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextCheckStoragePathRequest with every member given, in declared order.
+   * @param handle Context handle; supplies storage_dir when the request omits it.
+   * @param storageDir Overrides the handle's storage directory.
+   */
+  public ContextCheckStoragePathRequest(Optional<String> handle, Optional<String> storageDir, Optional<String> filename) {
+    this.handle = handle;
+    this.storageDir = storageDir;
+    this.filename = filename;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).storageDir(storageDir.orElse(null)).filename(filename.orElse(null));
-  }
-
-  /** Builds a ContextCheckStoragePathRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String storageDir;
-    private String filename;
-
-    private Builder() {}
-
-    /** Context handle; supplies storage_dir when the request omits it. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Overrides the handle's storage directory. */
-    public Builder storageDir(String value) {
-      this.storageDir = value;
-      return this;
-    }
-
-    public Builder filename(String value) {
-      this.filename = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextCheckStoragePathRequest build() {
-      return new ContextCheckStoragePathRequest(Optional.ofNullable(handle), Optional.ofNullable(storageDir), Optional.ofNullable(filename));
-    }
+  /**
+   * A ContextCheckStoragePathRequest with no member set: every member is absent.
+   */
+  public ContextCheckStoragePathRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextCheckStoragePathRequest value) {

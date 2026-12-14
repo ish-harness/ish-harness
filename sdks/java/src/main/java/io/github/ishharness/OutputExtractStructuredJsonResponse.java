@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record OutputExtractStructuredJsonResponse(String json) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().json(json);
-  }
-
-  /** Builds a OutputExtractStructuredJsonResponse: every member unset until given. */
-  public static final class Builder {
-    private String json;
-
-    private Builder() {}
-
-    public Builder json(String value) {
-      this.json = value;
-      return this;
-    }
-
-    /** The value. */
-    public OutputExtractStructuredJsonResponse build() {
-      return new OutputExtractStructuredJsonResponse(json);
-    }
+  /**
+   * A OutputExtractStructuredJsonResponse with every member given, in declared order.
+   */
+  public OutputExtractStructuredJsonResponse(String json) {
+    this.json = json;
   }
 
   static JsonNode encode(OutputExtractStructuredJsonResponse value) {

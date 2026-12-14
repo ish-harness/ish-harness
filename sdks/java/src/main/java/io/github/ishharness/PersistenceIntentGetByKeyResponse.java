@@ -8,38 +8,20 @@ import java.util.*;
 public record PersistenceIntentGetByKeyResponse(Optional<PersistenceIntentGetByKeyResponseIntent> intent, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("intent");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceIntentGetByKeyResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public PersistenceIntentGetByKeyResponse(Optional<PersistenceIntentGetByKeyResponseIntent> intent, Map<String, JsonNode> extra) {
+    this.intent = intent;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().intent(intent.orElse(null)).extra(extra);
-  }
-
-  /** Builds a PersistenceIntentGetByKeyResponse: every member unset until given. */
-  public static final class Builder {
-    private PersistenceIntentGetByKeyResponseIntent intent;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder intent(PersistenceIntentGetByKeyResponseIntent value) {
-      this.intent = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentGetByKeyResponse build() {
-      return new PersistenceIntentGetByKeyResponse(Optional.ofNullable(intent), extra);
-    }
+  /**
+   * A PersistenceIntentGetByKeyResponse with no member set: every member is absent.
+   */
+  public PersistenceIntentGetByKeyResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(PersistenceIntentGetByKeyResponse value) {

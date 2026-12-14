@@ -6,62 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSessionGetMessagesResponseMessagesItem(String role, Optional<String> content, JsonNode toolCalls, Optional<String> toolCallId, Optional<String> name, Optional<String> toolCallsText) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSessionGetMessagesResponseMessagesItem with every member given, in declared order.
+   * @param toolCallsText The stored tool_calls text verbatim
+   */
+  public PersistenceSessionGetMessagesResponseMessagesItem(String role, Optional<String> content, JsonNode toolCalls, Optional<String> toolCallId, Optional<String> name, Optional<String> toolCallsText) {
+    this.role = role;
+    this.content = content;
+    this.toolCalls = toolCalls;
+    this.toolCallId = toolCallId;
+    this.name = name;
+    this.toolCallsText = toolCallsText;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().role(role).content(content.orElse(null)).toolCalls(toolCalls).toolCallId(toolCallId.orElse(null)).name(name.orElse(null)).toolCallsText(toolCallsText.orElse(null));
-  }
-
-  /** Builds a PersistenceSessionGetMessagesResponseMessagesItem: every member unset until given. */
-  public static final class Builder {
-    private String role;
-    private String content;
-    private JsonNode toolCalls;
-    private String toolCallId;
-    private String name;
-    private String toolCallsText;
-
-    private Builder() {}
-
-    public Builder role(String value) {
-      this.role = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder toolCalls(JsonNode value) {
-      this.toolCalls = value;
-      return this;
-    }
-
-    public Builder toolCallId(String value) {
-      this.toolCallId = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** The stored tool_calls text verbatim */
-    public Builder toolCallsText(String value) {
-      this.toolCallsText = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSessionGetMessagesResponseMessagesItem build() {
-      return new PersistenceSessionGetMessagesResponseMessagesItem(role, Optional.ofNullable(content), toolCalls, Optional.ofNullable(toolCallId), Optional.ofNullable(name), Optional.ofNullable(toolCallsText));
-    }
+  /**
+   * A PersistenceSessionGetMessagesResponseMessagesItem with only its required members; every optional member is absent.
+   */
+  public PersistenceSessionGetMessagesResponseMessagesItem(String role, JsonNode toolCalls) {
+    this(role, Optional.empty(), toolCalls, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSessionGetMessagesResponseMessagesItem value) {

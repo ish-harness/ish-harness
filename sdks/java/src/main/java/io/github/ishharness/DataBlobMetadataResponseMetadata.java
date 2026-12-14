@@ -7,56 +7,23 @@ import java.util.*;
 
 /** null when the reference is unknown. */
 public record DataBlobMetadataResponseMetadata(String sha256, Long sizeBytes, String mimeType, Optional<String> filename, Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobMetadataResponseMetadata with every member given, in declared order.
+   * @param path On-disk path of the blob; present when resolvable.
+   */
+  public DataBlobMetadataResponseMetadata(String sha256, Long sizeBytes, String mimeType, Optional<String> filename, Optional<String> path) {
+    this.sha256 = sha256;
+    this.sizeBytes = sizeBytes;
+    this.mimeType = mimeType;
+    this.filename = filename;
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sha256(sha256).sizeBytes(sizeBytes).mimeType(mimeType).filename(filename.orElse(null)).path(path.orElse(null));
-  }
-
-  /** Builds a DataBlobMetadataResponseMetadata: every member unset until given. */
-  public static final class Builder {
-    private String sha256;
-    private Long sizeBytes;
-    private String mimeType;
-    private String filename;
-    private String path;
-
-    private Builder() {}
-
-    public Builder sha256(String value) {
-      this.sha256 = value;
-      return this;
-    }
-
-    public Builder sizeBytes(Long value) {
-      this.sizeBytes = value;
-      return this;
-    }
-
-    public Builder mimeType(String value) {
-      this.mimeType = value;
-      return this;
-    }
-
-    public Builder filename(String value) {
-      this.filename = value;
-      return this;
-    }
-
-    /** On-disk path of the blob; present when resolvable. */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobMetadataResponseMetadata build() {
-      return new DataBlobMetadataResponseMetadata(sha256, sizeBytes, mimeType, Optional.ofNullable(filename), Optional.ofNullable(path));
-    }
+  /**
+   * A DataBlobMetadataResponseMetadata with only its required members; every optional member is absent.
+   */
+  public DataBlobMetadataResponseMetadata(String sha256, Long sizeBytes, String mimeType) {
+    this(sha256, sizeBytes, mimeType, Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataBlobMetadataResponseMetadata value) {

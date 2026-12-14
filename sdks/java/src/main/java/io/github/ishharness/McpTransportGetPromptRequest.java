@@ -7,44 +7,21 @@ import java.util.*;
 
 /** Get one prompt (prompts/get). */
 public record McpTransportGetPromptRequest(Optional<String> handle, Optional<String> name, Optional<Map<String, String>> arguments) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportGetPromptRequest with every member given, in declared order.
+   * @param handle An MCP transport handle from mcp.transport.start (or start_stdio / start_http).
+   */
+  public McpTransportGetPromptRequest(Optional<String> handle, Optional<String> name, Optional<Map<String, String>> arguments) {
+    this.handle = handle;
+    this.name = name;
+    this.arguments = arguments;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null)).arguments(arguments.orElse(null));
-  }
-
-  /** Builds a McpTransportGetPromptRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-    private Map<String, String> arguments;
-
-    private Builder() {}
-
-    /** An MCP transport handle from mcp.transport.start (or start_stdio / start_http). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, String> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportGetPromptRequest build() {
-      return new McpTransportGetPromptRequest(Optional.ofNullable(handle), Optional.ofNullable(name), Optional.ofNullable(arguments));
-    }
+  /**
+   * A McpTransportGetPromptRequest with no member set: every member is absent.
+   */
+  public McpTransportGetPromptRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpTransportGetPromptRequest value) {

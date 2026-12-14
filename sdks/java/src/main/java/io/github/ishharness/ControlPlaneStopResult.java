@@ -6,39 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ControlPlaneStopResult(Boolean stopped, Boolean drained) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().stopped(stopped).drained(drained);
-  }
-
-  /** Builds a ControlPlaneStopResult: every member unset until given. */
-  public static final class Builder {
-    private Boolean stopped;
-    private Boolean drained;
-
-    private Builder() {}
-
-    /** False when the handle was unknown or already stopped. */
-    public Builder stopped(Boolean value) {
-      this.stopped = value;
-      return this;
-    }
-
-    /** True when every open connection finished within timeout_ms. */
-    public Builder drained(Boolean value) {
-      this.drained = value;
-      return this;
-    }
-
-    /** The value. */
-    public ControlPlaneStopResult build() {
-      return new ControlPlaneStopResult(stopped, drained);
-    }
+  /**
+   * A ControlPlaneStopResult with every member given, in declared order.
+   * @param stopped False when the handle was unknown or already stopped.
+   * @param drained True when every open connection finished within timeout_ms.
+   */
+  public ControlPlaneStopResult(Boolean stopped, Boolean drained) {
+    this.stopped = stopped;
+    this.drained = drained;
   }
 
   static JsonNode encode(ControlPlaneStopResult value) {

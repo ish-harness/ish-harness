@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerCreateResponse(String handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle);
-  }
-
-  /** Builds a McpServerCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** The MCP server handle: Rust keeps its catalog (mcp.server.register) and identity (close with handle.close). */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerCreateResponse build() {
-      return new McpServerCreateResponse(handle);
-    }
+  /**
+   * A McpServerCreateResponse with every member given, in declared order.
+   * @param handle The MCP server handle: Rust keeps its catalog (mcp.server.register) and identity (close with handle.close).
+   */
+  public McpServerCreateResponse(String handle) {
+    this.handle = handle;
   }
 
   static JsonNode encode(McpServerCreateResponse value) {

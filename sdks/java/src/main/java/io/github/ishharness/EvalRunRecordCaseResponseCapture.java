@@ -8,44 +8,21 @@ import java.util.*;
 public record EvalRunRecordCaseResponseCapture(String id, Map<String, JsonNode> observed, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("id", "observed");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunRecordCaseResponseCapture with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalRunRecordCaseResponseCapture(String id, Map<String, JsonNode> observed, Map<String, JsonNode> extra) {
+    this.id = id;
+    this.observed = observed;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().id(id).observed(observed).extra(extra);
-  }
-
-  /** Builds a EvalRunRecordCaseResponseCapture: every member unset until given. */
-  public static final class Builder {
-    private String id;
-    private Map<String, JsonNode> observed;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder id(String value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder observed(Map<String, JsonNode> value) {
-      this.observed = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunRecordCaseResponseCapture build() {
-      return new EvalRunRecordCaseResponseCapture(id, observed, extra);
-    }
+  /**
+   * A EvalRunRecordCaseResponseCapture with only its required members; every optional member is absent.
+   */
+  public EvalRunRecordCaseResponseCapture(String id, Map<String, JsonNode> observed) {
+    this(id, observed, Map.of());
   }
 
   static JsonNode encode(EvalRunRecordCaseResponseCapture value) {

@@ -6,25 +6,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MetricsCreateRequest() {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder();
-  }
-
-  /** Builds a MetricsCreateRequest: every member unset until given. */
-  public static final class Builder {
-
-    private Builder() {}
-
-    /** The value. */
-    public MetricsCreateRequest build() {
-      return new MetricsCreateRequest();
-    }
+  /**
+   * A MetricsCreateRequest with every member given, in declared order.
+   */
+  public MetricsCreateRequest() {
   }
 
   static JsonNode encode(MetricsCreateRequest value) {

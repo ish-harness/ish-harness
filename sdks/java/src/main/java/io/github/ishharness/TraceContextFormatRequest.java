@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record TraceContextFormatRequest(Optional<String> traceId, Optional<String> parentId, Optional<String> traceFlags) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A TraceContextFormatRequest with every member given, in declared order.
+   * @param traceId 32 hex chars.
+   * @param parentId 16 hex chars.
+   * @param traceFlags 2 hex chars.
+   */
+  public TraceContextFormatRequest(Optional<String> traceId, Optional<String> parentId, Optional<String> traceFlags) {
+    this.traceId = traceId;
+    this.parentId = parentId;
+    this.traceFlags = traceFlags;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().traceId(traceId.orElse(null)).parentId(parentId.orElse(null)).traceFlags(traceFlags.orElse(null));
-  }
-
-  /** Builds a TraceContextFormatRequest: every member unset until given. */
-  public static final class Builder {
-    private String traceId;
-    private String parentId;
-    private String traceFlags;
-
-    private Builder() {}
-
-    /** 32 hex chars. */
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    /** 16 hex chars. */
-    public Builder parentId(String value) {
-      this.parentId = value;
-      return this;
-    }
-
-    /** 2 hex chars. */
-    public Builder traceFlags(String value) {
-      this.traceFlags = value;
-      return this;
-    }
-
-    /** The value. */
-    public TraceContextFormatRequest build() {
-      return new TraceContextFormatRequest(Optional.ofNullable(traceId), Optional.ofNullable(parentId), Optional.ofNullable(traceFlags));
-    }
+  /**
+   * A TraceContextFormatRequest with no member set: every member is absent.
+   */
+  public TraceContextFormatRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(TraceContextFormatRequest value) {

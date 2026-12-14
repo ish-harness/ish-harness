@@ -8,56 +8,23 @@ import java.util.*;
 public record StatisticsPercentilesResponse(Long count, Double p50, Double p95, Double p99, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("count", "p50", "p95", "p99");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StatisticsPercentilesResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public StatisticsPercentilesResponse(Long count, Double p50, Double p95, Double p99, Map<String, JsonNode> extra) {
+    this.count = count;
+    this.p50 = p50;
+    this.p95 = p95;
+    this.p99 = p99;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().count(count).p50(p50).p95(p95).p99(p99).extra(extra);
-  }
-
-  /** Builds a StatisticsPercentilesResponse: every member unset until given. */
-  public static final class Builder {
-    private Long count;
-    private Double p50;
-    private Double p95;
-    private Double p99;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder count(Long value) {
-      this.count = value;
-      return this;
-    }
-
-    public Builder p50(Double value) {
-      this.p50 = value;
-      return this;
-    }
-
-    public Builder p95(Double value) {
-      this.p95 = value;
-      return this;
-    }
-
-    public Builder p99(Double value) {
-      this.p99 = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public StatisticsPercentilesResponse build() {
-      return new StatisticsPercentilesResponse(count, p50, p95, p99, extra);
-    }
+  /**
+   * A StatisticsPercentilesResponse with only its required members; every optional member is absent.
+   */
+  public StatisticsPercentilesResponse(Long count, Double p50, Double p95, Double p99) {
+    this(count, p50, p95, p99, Map.of());
   }
 
   static JsonNode encode(StatisticsPercentilesResponse value) {

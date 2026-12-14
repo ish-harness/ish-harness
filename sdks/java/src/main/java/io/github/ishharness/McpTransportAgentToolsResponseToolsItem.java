@@ -6,76 +6,30 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpTransportAgentToolsResponseToolsItem(String name, String description, Map<String, JsonNode> parameters, String operation, Map<String, JsonNode> basePayload, String argumentsField, String resultTextField, Optional<Map<String, JsonNode>> outputSchema) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportAgentToolsResponseToolsItem with every member given, in declared order.
+   * @param description The tool's description, or 'MCP tool &lt;name&gt;' when it has none.
+   * @param parameters The tool's inputSchema.
+   * @param outputSchema The tool's outputSchema, when it declares one.
+   */
+  public McpTransportAgentToolsResponseToolsItem(String name, String description, Map<String, JsonNode> parameters, String operation, Map<String, JsonNode> basePayload, String argumentsField, String resultTextField, Optional<Map<String, JsonNode>> outputSchema) {
+    this.name = name;
+    this.description = description;
+    this.parameters = parameters;
+    this.operation = operation;
+    this.basePayload = basePayload;
+    this.argumentsField = argumentsField;
+    this.resultTextField = resultTextField;
+    this.outputSchema = outputSchema;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).description(description).parameters(parameters).operation(operation).basePayload(basePayload).argumentsField(argumentsField).resultTextField(resultTextField).outputSchema(outputSchema.orElse(null));
-  }
-
-  /** Builds a McpTransportAgentToolsResponseToolsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private Map<String, JsonNode> parameters;
-    private String operation;
-    private Map<String, JsonNode> basePayload;
-    private String argumentsField;
-    private String resultTextField;
-    private Map<String, JsonNode> outputSchema;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** The tool's description, or 'MCP tool &lt;name&gt;' when it has none. */
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    /** The tool's inputSchema. */
-    public Builder parameters(Map<String, JsonNode> value) {
-      this.parameters = value;
-      return this;
-    }
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder basePayload(Map<String, JsonNode> value) {
-      this.basePayload = value;
-      return this;
-    }
-
-    public Builder argumentsField(String value) {
-      this.argumentsField = value;
-      return this;
-    }
-
-    public Builder resultTextField(String value) {
-      this.resultTextField = value;
-      return this;
-    }
-
-    /** The tool's outputSchema, when it declares one. */
-    public Builder outputSchema(Map<String, JsonNode> value) {
-      this.outputSchema = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportAgentToolsResponseToolsItem build() {
-      return new McpTransportAgentToolsResponseToolsItem(name, description, parameters, operation, basePayload, argumentsField, resultTextField, Optional.ofNullable(outputSchema));
-    }
+  /**
+   * A McpTransportAgentToolsResponseToolsItem with only its required members; every optional member is absent.
+   * @param description The tool's description, or 'MCP tool &lt;name&gt;' when it has none.
+   * @param parameters The tool's inputSchema.
+   */
+  public McpTransportAgentToolsResponseToolsItem(String name, String description, Map<String, JsonNode> parameters, String operation, Map<String, JsonNode> basePayload, String argumentsField, String resultTextField) {
+    this(name, description, parameters, operation, basePayload, argumentsField, resultTextField, Optional.empty());
   }
 
   static JsonNode encode(McpTransportAgentToolsResponseToolsItem value) {

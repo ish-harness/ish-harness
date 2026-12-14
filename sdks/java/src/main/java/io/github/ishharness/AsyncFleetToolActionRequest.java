@@ -8,53 +8,25 @@ import java.util.*;
 public record AsyncFleetToolActionRequest(Optional<String> handle, Optional<String> toolName, Optional<Map<String, JsonNode>> arguments, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "tool_name", "arguments");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncFleetToolActionRequest with every member given, in declared order.
+   * @param handle Async delegation fleet handle from ish_ffi_async_jobs_open_fleet.
+   * @param toolName launch_subagent, check_subagent, update_subagent, cancel_subagent, list_subagents or reconcile_subagent.
+   * @param arguments The tool arguments. When omitted, every other top-level member is the arguments: the form agent.run uses for the descriptors of async_fleet.tool_definitions.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AsyncFleetToolActionRequest(Optional<String> handle, Optional<String> toolName, Optional<Map<String, JsonNode>> arguments, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.toolName = toolName;
+    this.arguments = arguments;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).toolName(toolName.orElse(null)).arguments(arguments.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AsyncFleetToolActionRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String toolName;
-    private Map<String, JsonNode> arguments;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** Async delegation fleet handle from ish_ffi_async_jobs_open_fleet. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** launch_subagent, check_subagent, update_subagent, cancel_subagent, list_subagents or reconcile_subagent. */
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    /** The tool arguments. When omitted, every other top-level member is the arguments: the form agent.run uses for the descriptors of async_fleet.tool_definitions. */
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetToolActionRequest build() {
-      return new AsyncFleetToolActionRequest(Optional.ofNullable(handle), Optional.ofNullable(toolName), Optional.ofNullable(arguments), extra);
-    }
+  /**
+   * A AsyncFleetToolActionRequest with no member set: every member is absent.
+   */
+  public AsyncFleetToolActionRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AsyncFleetToolActionRequest value) {

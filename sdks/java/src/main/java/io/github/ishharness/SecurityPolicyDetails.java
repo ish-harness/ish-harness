@@ -7,55 +7,27 @@ import java.util.*;
 
 /** The details members of a SecurityPolicy error: each is present when Rust sent it and it has its type. */
 public record SecurityPolicyDetails(Optional<String> kind, Optional<String> targetTool, Optional<String> argumentPath, Optional<String> marker, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityPolicyDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param targetTool The `target_tool` detail.
+   * @param argumentPath The `argument_path` detail.
+   * @param marker The `marker` detail.
+   * @param message The `message` detail.
+   */
+  public SecurityPolicyDetails(Optional<String> kind, Optional<String> targetTool, Optional<String> argumentPath, Optional<String> marker, Optional<String> message) {
+    this.kind = kind;
+    this.targetTool = targetTool;
+    this.argumentPath = argumentPath;
+    this.marker = marker;
+    this.message = message;
   }
 
-  /** Builds SecurityPolicyDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String targetTool;
-    private String argumentPath;
-    private String marker;
-    private String message;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `target_tool` detail. */
-    public Builder targetTool(String value) {
-      this.targetTool = value;
-      return this;
-    }
-
-    /** The `argument_path` detail. */
-    public Builder argumentPath(String value) {
-      this.argumentPath = value;
-      return this;
-    }
-
-    /** The `marker` detail. */
-    public Builder marker(String value) {
-      this.marker = value;
-      return this;
-    }
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityPolicyDetails build() {
-      return new SecurityPolicyDetails(Optional.ofNullable(kind), Optional.ofNullable(targetTool), Optional.ofNullable(argumentPath), Optional.ofNullable(marker), Optional.ofNullable(message));
-    }
+  /**
+   * A SecurityPolicyDetails with no member set: every member is absent.
+   */
+  public SecurityPolicyDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecurityPolicyDetails value) {

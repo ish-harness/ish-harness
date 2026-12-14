@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentsMdCreateRequest(Optional<String> path, Optional<String> filePath) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentsMdCreateRequest with every member given, in declared order.
+   * @param path AGENTS.md file path.
+   * @param filePath Alternative alias for path.
+   */
+  public AgentsMdCreateRequest(Optional<String> path, Optional<String> filePath) {
+    this.path = path;
+    this.filePath = filePath;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().path(path.orElse(null)).filePath(filePath.orElse(null));
-  }
-
-  /** Builds a AgentsMdCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private String path;
-    private String filePath;
-
-    private Builder() {}
-
-    /** AGENTS.md file path. */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** Alternative alias for path. */
-    public Builder filePath(String value) {
-      this.filePath = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentsMdCreateRequest build() {
-      return new AgentsMdCreateRequest(Optional.ofNullable(path), Optional.ofNullable(filePath));
-    }
+  /**
+   * A AgentsMdCreateRequest with no member set: every member is absent.
+   */
+  public AgentsMdCreateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AgentsMdCreateRequest value) {

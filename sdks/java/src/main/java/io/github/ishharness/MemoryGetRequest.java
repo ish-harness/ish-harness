@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryGetRequest(Optional<String> handle, Optional<String> key, Optional<String> scope) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MemoryGetRequest with every member given, in declared order.
+   */
+  public MemoryGetRequest(Optional<String> handle, Optional<String> key, Optional<String> scope) {
+    this.handle = handle;
+    this.key = key;
+    this.scope = scope;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).scope(scope.orElse(null));
-  }
-
-  /** Builds a MemoryGetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private String scope;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder scope(String value) {
-      this.scope = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryGetRequest build() {
-      return new MemoryGetRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(scope));
-    }
+  /**
+   * A MemoryGetRequest with no member set: every member is absent.
+   */
+  public MemoryGetRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(MemoryGetRequest value) {

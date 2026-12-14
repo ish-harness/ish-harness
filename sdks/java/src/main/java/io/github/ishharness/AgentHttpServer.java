@@ -46,8 +46,8 @@ public final class AgentHttpServer implements AutoCloseable {
 
   /** The bound address of the agent HTTP server; listening is false before http_server.start. */
   public HttpServerAddressResponse address(HttpServerAddressRequest request) {
-    HttpServerAddressRequest prepared = Optional.ofNullable(request).orElseGet(() -> HttpServerAddressRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    HttpServerAddressRequest given = Optional.ofNullable(request).orElseGet(() -> new HttpServerAddressRequest());
+    HttpServerAddressRequest prepared = new HttpServerAddressRequest(Optional.ofNullable(handle.id()));
     HttpServerAddressResponse response = client.call("http_server.address", Json.enc(prepared, HttpServerAddressRequest::encode), HttpServerAddressResponse::decode);
     return response;
   }
@@ -59,8 +59,8 @@ public final class AgentHttpServer implements AutoCloseable {
 
   /** Bind the agent HTTP server's socket and start serving on Rust threads. Fails with code bind_failed when the address cannot be bound and invalid_state when the server already started or was stopped. */
   public HttpServerStartResponse start(HttpServerStartRequest request) {
-    HttpServerStartRequest prepared = Optional.ofNullable(request).orElseGet(() -> HttpServerStartRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    HttpServerStartRequest given = Optional.ofNullable(request).orElseGet(() -> new HttpServerStartRequest());
+    HttpServerStartRequest prepared = new HttpServerStartRequest(Optional.ofNullable(handle.id()));
     HttpServerStartResponse response = client.call("http_server.start", Json.enc(prepared, HttpServerStartRequest::encode), HttpServerStartResponse::decode);
     return response;
   }
@@ -72,8 +72,8 @@ public final class AgentHttpServer implements AutoCloseable {
 
   /** Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections and release the handle. Stopping a stopped server again returns the same answer. */
   public HttpServerStopResponse stop(HttpServerStopRequest request) {
-    HttpServerStopRequest prepared = Optional.ofNullable(request).orElseGet(() -> HttpServerStopRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    HttpServerStopRequest given = Optional.ofNullable(request).orElseGet(() -> new HttpServerStopRequest());
+    HttpServerStopRequest prepared = new HttpServerStopRequest(Optional.ofNullable(handle.id()), given.timeoutMs());
     HttpServerStopResponse response = client.call("http_server.stop", Json.enc(prepared, HttpServerStopRequest::encode), HttpServerStopResponse::decode);
     return response;
   }

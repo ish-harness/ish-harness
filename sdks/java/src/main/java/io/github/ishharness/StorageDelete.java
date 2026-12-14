@@ -9,43 +9,20 @@ import java.util.*;
 public record StorageDelete(Optional<String> op, Optional<String> collection, Optional<String> key) implements StorageRequest {
   private static final Set<String> KNOWN = Set.of("op", "collection", "key");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StorageDelete with every member given, in declared order.
+   */
+  public StorageDelete(Optional<String> op, Optional<String> collection, Optional<String> key) {
+    this.op = op;
+    this.collection = collection;
+    this.key = key;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op.orElse(null)).collection(collection.orElse(null)).key(key.orElse(null));
-  }
-
-  /** Builds a StorageDelete: every member unset until given. */
-  public static final class Builder {
-    private String op;
-    private String collection;
-    private String key;
-
-    private Builder() {}
-
-    public Builder op(String value) {
-      this.op = value;
-      return this;
-    }
-
-    public Builder collection(String value) {
-      this.collection = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** The value. */
-    public StorageDelete build() {
-      return new StorageDelete(Optional.ofNullable(op), Optional.ofNullable(collection), Optional.ofNullable(key));
-    }
+  /**
+   * A StorageDelete with no member set: every member is absent.
+   */
+  public StorageDelete() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(StorageDelete value) {

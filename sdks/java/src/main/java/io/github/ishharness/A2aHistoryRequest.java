@@ -6,44 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aHistoryRequest(Optional<String> handle, Optional<String> correlationId, Optional<Long> limit) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aHistoryRequest with every member given, in declared order.
+   * @param limit Newest N matching messages; null/absent = all retained
+   */
+  public A2aHistoryRequest(Optional<String> handle, Optional<String> correlationId, Optional<Long> limit) {
+    this.handle = handle;
+    this.correlationId = correlationId;
+    this.limit = limit;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).correlationId(correlationId.orElse(null)).limit(limit.orElse(null));
-  }
-
-  /** Builds a A2aHistoryRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String correlationId;
-    private Long limit;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder correlationId(String value) {
-      this.correlationId = value;
-      return this;
-    }
-
-    /** Newest N matching messages; null/absent = all retained */
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aHistoryRequest build() {
-      return new A2aHistoryRequest(Optional.ofNullable(handle), Optional.ofNullable(correlationId), Optional.ofNullable(limit));
-    }
+  /**
+   * A A2aHistoryRequest with no member set: every member is absent.
+   */
+  public A2aHistoryRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(A2aHistoryRequest value) {

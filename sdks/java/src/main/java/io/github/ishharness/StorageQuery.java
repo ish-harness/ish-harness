@@ -9,62 +9,24 @@ import java.util.*;
 public record StorageQuery(Optional<String> op, Optional<String> collection, Optional<Map<String, JsonNode>> filters, Optional<String> orderBy, Optional<Boolean> descending, Optional<Long> limit) implements StorageRequest {
   private static final Set<String> KNOWN = Set.of("op", "collection", "filters", "order_by", "descending", "limit");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StorageQuery with every member given, in declared order.
+   * @param filters Field (dotted path) to expected value; all must match.
+   */
+  public StorageQuery(Optional<String> op, Optional<String> collection, Optional<Map<String, JsonNode>> filters, Optional<String> orderBy, Optional<Boolean> descending, Optional<Long> limit) {
+    this.op = op;
+    this.collection = collection;
+    this.filters = filters;
+    this.orderBy = orderBy;
+    this.descending = descending;
+    this.limit = limit;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op.orElse(null)).collection(collection.orElse(null)).filters(filters.orElse(null)).orderBy(orderBy.orElse(null)).descending(descending.orElse(null)).limit(limit.orElse(null));
-  }
-
-  /** Builds a StorageQuery: every member unset until given. */
-  public static final class Builder {
-    private String op;
-    private String collection;
-    private Map<String, JsonNode> filters;
-    private String orderBy;
-    private Boolean descending;
-    private Long limit;
-
-    private Builder() {}
-
-    public Builder op(String value) {
-      this.op = value;
-      return this;
-    }
-
-    public Builder collection(String value) {
-      this.collection = value;
-      return this;
-    }
-
-    /** Field (dotted path) to expected value; all must match. */
-    public Builder filters(Map<String, JsonNode> value) {
-      this.filters = value;
-      return this;
-    }
-
-    public Builder orderBy(String value) {
-      this.orderBy = value;
-      return this;
-    }
-
-    public Builder descending(Boolean value) {
-      this.descending = value;
-      return this;
-    }
-
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** The value. */
-    public StorageQuery build() {
-      return new StorageQuery(Optional.ofNullable(op), Optional.ofNullable(collection), Optional.ofNullable(filters), Optional.ofNullable(orderBy), Optional.ofNullable(descending), Optional.ofNullable(limit));
-    }
+  /**
+   * A StorageQuery with no member set: every member is absent.
+   */
+  public StorageQuery() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(StorageQuery value) {

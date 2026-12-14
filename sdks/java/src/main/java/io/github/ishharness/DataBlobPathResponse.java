@@ -8,38 +8,20 @@ import java.util.*;
 public record DataBlobPathResponse(Optional<String> path, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("path");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataBlobPathResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public DataBlobPathResponse(Optional<String> path, Map<String, JsonNode> extra) {
+    this.path = path;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().path(path.orElse(null)).extra(extra);
-  }
-
-  /** Builds a DataBlobPathResponse: every member unset until given. */
-  public static final class Builder {
-    private String path;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobPathResponse build() {
-      return new DataBlobPathResponse(Optional.ofNullable(path), extra);
-    }
+  /**
+   * A DataBlobPathResponse with no member set: every member is absent.
+   */
+  public DataBlobPathResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(DataBlobPathResponse value) {

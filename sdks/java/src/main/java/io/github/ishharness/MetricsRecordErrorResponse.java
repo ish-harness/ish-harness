@@ -8,38 +8,20 @@ import java.util.*;
 public record MetricsRecordErrorResponse(Boolean recorded, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("recorded");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A MetricsRecordErrorResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public MetricsRecordErrorResponse(Boolean recorded, Map<String, JsonNode> extra) {
+    this.recorded = recorded;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().recorded(recorded).extra(extra);
-  }
-
-  /** Builds a MetricsRecordErrorResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean recorded;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder recorded(Boolean value) {
-      this.recorded = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public MetricsRecordErrorResponse build() {
-      return new MetricsRecordErrorResponse(recorded, extra);
-    }
+  /**
+   * A MetricsRecordErrorResponse with only its required members; every optional member is absent.
+   */
+  public MetricsRecordErrorResponse(Boolean recorded) {
+    this(recorded, Map.of());
   }
 
   static JsonNode encode(MetricsRecordErrorResponse value) {

@@ -6,39 +6,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetRegisterSubagentResponse(Boolean registered, List<String> subagents) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().registered(registered).subagents(subagents);
-  }
-
-  /** Builds a AsyncFleetRegisterSubagentResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean registered;
-    private List<String> subagents;
-
-    private Builder() {}
-
-    /** False when the fleet already served the name. */
-    public Builder registered(Boolean value) {
-      this.registered = value;
-      return this;
-    }
-
-    /** Every subagent name the fleet now serves, in registration order. */
-    public Builder subagents(List<String> value) {
-      this.subagents = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetRegisterSubagentResponse build() {
-      return new AsyncFleetRegisterSubagentResponse(registered, subagents);
-    }
+  /**
+   * A AsyncFleetRegisterSubagentResponse with every member given, in declared order.
+   * @param registered False when the fleet already served the name.
+   * @param subagents Every subagent name the fleet now serves, in registration order.
+   */
+  public AsyncFleetRegisterSubagentResponse(Boolean registered, List<String> subagents) {
+    this.registered = registered;
+    this.subagents = subagents;
   }
 
   static JsonNode encode(AsyncFleetRegisterSubagentResponse value) {

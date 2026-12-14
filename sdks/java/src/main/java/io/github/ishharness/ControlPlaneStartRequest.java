@@ -7,116 +7,43 @@ import java.util.*;
 
 /** Start the ish-server control plane (HTTP/SSE API, SQLite control state, audit chain) on Rust-owned threads in this process. Fails with code invalid_argument for a bad option or missing admin key, and with code feature_disabled when ish-core was built without the server feature. */
 public record ControlPlaneStartRequest(Optional<String> host, Optional<Long> port, Optional<String> workspace, Optional<String> databasePath, Optional<String> uiDir, Optional<String> adminApiKey, Optional<String> corsOrigin, Optional<Boolean> rateLimitEnabled, Optional<Long> defaultRateLimit, Optional<Long> decisionsRateLimit, Optional<Long> maxBodyBytes, Optional<String> blobDir, Optional<Map<String, String>> providerApiKeys) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ControlPlaneStartRequest with every member given, in declared order.
+   * @param host Interface to bind.
+   * @param port Port to bind; 0 picks a free port.
+   * @param workspace Workspace directory the chat tools and skill discovery read; default the current directory. Must exist.
+   * @param databasePath SQLite control-state database, created when missing; relative paths resolve against workspace.
+   * @param uiDir Optional static UI directory served at /; relative paths resolve against workspace.
+   * @param adminApiKey Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key.
+   * @param corsOrigin Origin allowed by CORS (Access-Control-Allow-Origin when a request's Origin matches); default the ISH_CORS_ORIGIN environment variable, else no CORS header.
+   * @param rateLimitEnabled Enforce the per-tenant request limit for every tenant (tenants with a stored quota are always limited); default the ISH_ENABLE_RATE_LIMIT environment variable (1 or true), else off.
+   * @param defaultRateLimit Requests per tenant per minute when rate limiting applies and the tenant has no stored quota; default the ISH_DEFAULT_RATE_LIMIT environment variable, else 10000.
+   * @param decisionsRateLimit /api/decisions requests per tenant per minute; default the ISH_DECISIONS_RATE_LIMIT environment variable, else 60.
+   * @param maxBodyBytes Request body limit of the control plane API in bytes; a larger body is answered 413. Default 1048576 (1 MiB).
+   * @param blobDir Extra blob store directory searched first by /api/blobs; relative paths resolve against workspace. Default the ISH_BLOB_DIR environment variable, else none.
+   * @param providerApiKeys Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY.
+   */
+  public ControlPlaneStartRequest(Optional<String> host, Optional<Long> port, Optional<String> workspace, Optional<String> databasePath, Optional<String> uiDir, Optional<String> adminApiKey, Optional<String> corsOrigin, Optional<Boolean> rateLimitEnabled, Optional<Long> defaultRateLimit, Optional<Long> decisionsRateLimit, Optional<Long> maxBodyBytes, Optional<String> blobDir, Optional<Map<String, String>> providerApiKeys) {
+    this.host = host;
+    this.port = port;
+    this.workspace = workspace;
+    this.databasePath = databasePath;
+    this.uiDir = uiDir;
+    this.adminApiKey = adminApiKey;
+    this.corsOrigin = corsOrigin;
+    this.rateLimitEnabled = rateLimitEnabled;
+    this.defaultRateLimit = defaultRateLimit;
+    this.decisionsRateLimit = decisionsRateLimit;
+    this.maxBodyBytes = maxBodyBytes;
+    this.blobDir = blobDir;
+    this.providerApiKeys = providerApiKeys;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().host(host.orElse(null)).port(port.orElse(null)).workspace(workspace.orElse(null)).databasePath(databasePath.orElse(null)).uiDir(uiDir.orElse(null)).adminApiKey(adminApiKey.orElse(null)).corsOrigin(corsOrigin.orElse(null)).rateLimitEnabled(rateLimitEnabled.orElse(null)).defaultRateLimit(defaultRateLimit.orElse(null)).decisionsRateLimit(decisionsRateLimit.orElse(null)).maxBodyBytes(maxBodyBytes.orElse(null)).blobDir(blobDir.orElse(null)).providerApiKeys(providerApiKeys.orElse(null));
-  }
-
-  /** Builds a ControlPlaneStartRequest: every member unset until given. */
-  public static final class Builder {
-    private String host;
-    private Long port;
-    private String workspace;
-    private String databasePath;
-    private String uiDir;
-    private String adminApiKey;
-    private String corsOrigin;
-    private Boolean rateLimitEnabled;
-    private Long defaultRateLimit;
-    private Long decisionsRateLimit;
-    private Long maxBodyBytes;
-    private String blobDir;
-    private Map<String, String> providerApiKeys;
-
-    private Builder() {}
-
-    /** Interface to bind. */
-    public Builder host(String value) {
-      this.host = value;
-      return this;
-    }
-
-    /** Port to bind; 0 picks a free port. */
-    public Builder port(Long value) {
-      this.port = value;
-      return this;
-    }
-
-    /** Workspace directory the chat tools and skill discovery read; default the current directory. Must exist. */
-    public Builder workspace(String value) {
-      this.workspace = value;
-      return this;
-    }
-
-    /** SQLite control-state database, created when missing; relative paths resolve against workspace. */
-    public Builder databasePath(String value) {
-      this.databasePath = value;
-      return this;
-    }
-
-    /** Optional static UI directory served at /; relative paths resolve against workspace. */
-    public Builder uiDir(String value) {
-      this.uiDir = value;
-      return this;
-    }
-
-    /** Admin API key for the HTTP API (at least 32 non-whitespace characters); default the ISH_ADMIN_API_KEY environment variable. With neither, Rust generates a random 64-character key and returns it as admin_api_key. */
-    public Builder adminApiKey(String value) {
-      this.adminApiKey = value;
-      return this;
-    }
-
-    /** Origin allowed by CORS (Access-Control-Allow-Origin when a request's Origin matches); default the ISH_CORS_ORIGIN environment variable, else no CORS header. */
-    public Builder corsOrigin(String value) {
-      this.corsOrigin = value;
-      return this;
-    }
-
-    /** Enforce the per-tenant request limit for every tenant (tenants with a stored quota are always limited); default the ISH_ENABLE_RATE_LIMIT environment variable (1 or true), else off. */
-    public Builder rateLimitEnabled(Boolean value) {
-      this.rateLimitEnabled = value;
-      return this;
-    }
-
-    /** Requests per tenant per minute when rate limiting applies and the tenant has no stored quota; default the ISH_DEFAULT_RATE_LIMIT environment variable, else 10000. */
-    public Builder defaultRateLimit(Long value) {
-      this.defaultRateLimit = value;
-      return this;
-    }
-
-    /** /api/decisions requests per tenant per minute; default the ISH_DECISIONS_RATE_LIMIT environment variable, else 60. */
-    public Builder decisionsRateLimit(Long value) {
-      this.decisionsRateLimit = value;
-      return this;
-    }
-
-    /** Request body limit of the control plane API in bytes; a larger body is answered 413. Default 1048576 (1 MiB). */
-    public Builder maxBodyBytes(Long value) {
-      this.maxBodyBytes = value;
-      return this;
-    }
-
-    /** Extra blob store directory searched first by /api/blobs; relative paths resolve against workspace. Default the ISH_BLOB_DIR environment variable, else none. */
-    public Builder blobDir(String value) {
-      this.blobDir = value;
-      return this;
-    }
-
-    /** Server-side model provider keys by provider (openai, anthropic or claude, gemini or google, typesafe or jev), used by system administrators that send no key. Each provider not given falls back to its environment variable: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY then GOOGLE_API_KEY, TYPESAFE_API_KEY then JEV_API_KEY. */
-    public Builder providerApiKeys(Map<String, String> value) {
-      this.providerApiKeys = value;
-      return this;
-    }
-
-    /** The value. */
-    public ControlPlaneStartRequest build() {
-      return new ControlPlaneStartRequest(Optional.ofNullable(host), Optional.ofNullable(port), Optional.ofNullable(workspace), Optional.ofNullable(databasePath), Optional.ofNullable(uiDir), Optional.ofNullable(adminApiKey), Optional.ofNullable(corsOrigin), Optional.ofNullable(rateLimitEnabled), Optional.ofNullable(defaultRateLimit), Optional.ofNullable(decisionsRateLimit), Optional.ofNullable(maxBodyBytes), Optional.ofNullable(blobDir), Optional.ofNullable(providerApiKeys));
-    }
+  /**
+   * A ControlPlaneStartRequest with no member set: every member is absent.
+   */
+  public ControlPlaneStartRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ControlPlaneStartRequest value) {

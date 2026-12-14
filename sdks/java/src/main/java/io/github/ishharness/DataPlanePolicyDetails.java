@@ -7,41 +7,23 @@ import java.util.*;
 
 /** The details members of a DataPlanePolicy error: each is present when Rust sent it and it has its type. */
 public record DataPlanePolicyDetails(Optional<String> kind, Optional<String> resolution, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPlanePolicyDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param resolution The `resolution` detail.
+   * @param message The `message` detail.
+   */
+  public DataPlanePolicyDetails(Optional<String> kind, Optional<String> resolution, Optional<String> message) {
+    this.kind = kind;
+    this.resolution = resolution;
+    this.message = message;
   }
 
-  /** Builds DataPlanePolicyDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String resolution;
-    private String message;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `resolution` detail. */
-    public Builder resolution(String value) {
-      this.resolution = value;
-      return this;
-    }
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPlanePolicyDetails build() {
-      return new DataPlanePolicyDetails(Optional.ofNullable(kind), Optional.ofNullable(resolution), Optional.ofNullable(message));
-    }
+  /**
+   * A DataPlanePolicyDetails with no member set: every member is absent.
+   */
+  public DataPlanePolicyDetails() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataPlanePolicyDetails value) {

@@ -6,38 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowGraphBuildResponse(Map<String, JsonNode> graph, List<String> handlers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().graph(graph).handlers(handlers);
-  }
-
-  /** Builds a WorkflowGraphBuildResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> graph;
-    private List<String> handlers;
-
-    private Builder() {}
-
-    public Builder graph(Map<String, JsonNode> value) {
-      this.graph = value;
-      return this;
-    }
-
-    /** The distinct node handler names in node order (the registered_handlers of a run). */
-    public Builder handlers(List<String> value) {
-      this.handlers = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowGraphBuildResponse build() {
-      return new WorkflowGraphBuildResponse(graph, handlers);
-    }
+  /**
+   * A WorkflowGraphBuildResponse with every member given, in declared order.
+   * @param handlers The distinct node handler names in node order (the registered_handlers of a run).
+   */
+  public WorkflowGraphBuildResponse(Map<String, JsonNode> graph, List<String> handlers) {
+    this.graph = graph;
+    this.handlers = handlers;
   }
 
   static JsonNode encode(WorkflowGraphBuildResponse value) {

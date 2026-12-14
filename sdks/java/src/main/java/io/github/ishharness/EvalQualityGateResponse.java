@@ -6,79 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalQualityGateResponse(Long gateVersion, Boolean passed, Long total, Long passedCases, Long failedCases, Double passRatePct, List<String> failedCaseIds, List<Map<String, JsonNode>> checks, List<Map<String, JsonNode>> cases) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().gateVersion(gateVersion).passed(passed).total(total).passedCases(passedCases).failedCases(failedCases).passRatePct(passRatePct).failedCaseIds(failedCaseIds).checks(checks).cases(cases);
-  }
-
-  /** Builds a EvalQualityGateResponse: every member unset until given. */
-  public static final class Builder {
-    private Long gateVersion;
-    private Boolean passed;
-    private Long total;
-    private Long passedCases;
-    private Long failedCases;
-    private Double passRatePct;
-    private List<String> failedCaseIds;
-    private List<Map<String, JsonNode>> checks;
-    private List<Map<String, JsonNode>> cases;
-
-    private Builder() {}
-
-    public Builder gateVersion(Long value) {
-      this.gateVersion = value;
-      return this;
-    }
-
-    public Builder passed(Boolean value) {
-      this.passed = value;
-      return this;
-    }
-
-    public Builder total(Long value) {
-      this.total = value;
-      return this;
-    }
-
-    public Builder passedCases(Long value) {
-      this.passedCases = value;
-      return this;
-    }
-
-    public Builder failedCases(Long value) {
-      this.failedCases = value;
-      return this;
-    }
-
-    public Builder passRatePct(Double value) {
-      this.passRatePct = value;
-      return this;
-    }
-
-    public Builder failedCaseIds(List<String> value) {
-      this.failedCaseIds = value;
-      return this;
-    }
-
-    public Builder checks(List<Map<String, JsonNode>> value) {
-      this.checks = value;
-      return this;
-    }
-
-    public Builder cases(List<Map<String, JsonNode>> value) {
-      this.cases = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalQualityGateResponse build() {
-      return new EvalQualityGateResponse(gateVersion, passed, total, passedCases, failedCases, passRatePct, failedCaseIds, checks, cases);
-    }
+  /**
+   * A EvalQualityGateResponse with every member given, in declared order.
+   */
+  public EvalQualityGateResponse(Long gateVersion, Boolean passed, Long total, Long passedCases, Long failedCases, Double passRatePct, List<String> failedCaseIds, List<Map<String, JsonNode>> checks, List<Map<String, JsonNode>> cases) {
+    this.gateVersion = gateVersion;
+    this.passed = passed;
+    this.total = total;
+    this.passedCases = passedCases;
+    this.failedCases = failedCases;
+    this.passRatePct = passRatePct;
+    this.failedCaseIds = failedCaseIds;
+    this.checks = checks;
+    this.cases = cases;
   }
 
   static JsonNode encode(EvalQualityGateResponse value) {

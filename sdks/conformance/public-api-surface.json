@@ -1,8 +1,8 @@
 {
-  "api_item_count": 64586,
+  "api_item_count": 55777,
   "authority": "The public API lock of each SDK (sdks/generator/api/<sdk>.txt), written from the SDK's own compiled or imported public API; every SDK is generated from sdks/generator/describe/api.json.",
   "public_member_count": 37767,
-  "public_type_count": 8697,
+  "public_type_count": 8696,
   "schema_version": 2,
   "sdk_locks": {
     "csharp": {
@@ -20,11 +20,11 @@
       "types": 1449
     },
     "java": {
-      "declarations": 17246,
+      "declarations": 8437,
       "lock": "sdks/generator/api/java.txt",
       "members": 6396,
-      "sha256": "c0b05e9bffbee75510b879ce9286586f41f8fc5be5e40e0092ea011fcb80dbaa",
-      "types": 1452
+      "sha256": "151868d58edec27227eb1f41c212474982aa6a0fba348285ed0b695b25daf0bf",
+      "types": 1451
     },
     "python": {
       "declarations": 12688,

@@ -8,50 +8,22 @@ import java.util.*;
 public record PermissionsCheckToolCallRequest(Optional<String> handle, Optional<Map<String, JsonNode>> inputPayload, Optional<String> toolName, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "input_payload", "tool_name");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PermissionsCheckToolCallRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public PermissionsCheckToolCallRequest(Optional<String> handle, Optional<Map<String, JsonNode>> inputPayload, Optional<String> toolName, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.inputPayload = inputPayload;
+    this.toolName = toolName;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).inputPayload(inputPayload.orElse(null)).toolName(toolName.orElse(null)).extra(extra);
-  }
-
-  /** Builds a PermissionsCheckToolCallRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Map<String, JsonNode> inputPayload;
-    private String toolName;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder inputPayload(Map<String, JsonNode> value) {
-      this.inputPayload = value;
-      return this;
-    }
-
-    public Builder toolName(String value) {
-      this.toolName = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionsCheckToolCallRequest build() {
-      return new PermissionsCheckToolCallRequest(Optional.ofNullable(handle), Optional.ofNullable(inputPayload), Optional.ofNullable(toolName), extra);
-    }
+  /**
+   * A PermissionsCheckToolCallRequest with no member set: every member is absent.
+   */
+  public PermissionsCheckToolCallRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(PermissionsCheckToolCallRequest value) {

@@ -6,63 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextAgentToolsRequest(Optional<String> handle, Optional<String> agentName, Optional<String> defaultKey, Optional<Boolean> blackboardOnly, Optional<String> storageDir, Optional<Boolean> specsOnlyWithArtifacts) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextAgentToolsRequest with every member given, in declared order.
+   * @param storageDir Defaults to the directory the handle was created with.
+   * @param specsOnlyWithArtifacts When set, only the context tools' own specs (no operation bindings), with the artifact tools when true
+   */
+  public ContextAgentToolsRequest(Optional<String> handle, Optional<String> agentName, Optional<String> defaultKey, Optional<Boolean> blackboardOnly, Optional<String> storageDir, Optional<Boolean> specsOnlyWithArtifacts) {
+    this.handle = handle;
+    this.agentName = agentName;
+    this.defaultKey = defaultKey;
+    this.blackboardOnly = blackboardOnly;
+    this.storageDir = storageDir;
+    this.specsOnlyWithArtifacts = specsOnlyWithArtifacts;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).agentName(agentName.orElse(null)).defaultKey(defaultKey.orElse(null)).blackboardOnly(blackboardOnly.orElse(null)).storageDir(storageDir.orElse(null)).specsOnlyWithArtifacts(specsOnlyWithArtifacts.orElse(null));
-  }
-
-  /** Builds a ContextAgentToolsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String agentName;
-    private String defaultKey;
-    private Boolean blackboardOnly;
-    private String storageDir;
-    private Boolean specsOnlyWithArtifacts;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    public Builder defaultKey(String value) {
-      this.defaultKey = value;
-      return this;
-    }
-
-    public Builder blackboardOnly(Boolean value) {
-      this.blackboardOnly = value;
-      return this;
-    }
-
-    /** Defaults to the directory the handle was created with. */
-    public Builder storageDir(String value) {
-      this.storageDir = value;
-      return this;
-    }
-
-    /** When set, only the context tools' own specs (no operation bindings), with the artifact tools when true */
-    public Builder specsOnlyWithArtifacts(Boolean value) {
-      this.specsOnlyWithArtifacts = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextAgentToolsRequest build() {
-      return new ContextAgentToolsRequest(Optional.ofNullable(handle), Optional.ofNullable(agentName), Optional.ofNullable(defaultKey), Optional.ofNullable(blackboardOnly), Optional.ofNullable(storageDir), Optional.ofNullable(specsOnlyWithArtifacts));
-    }
+  /**
+   * A ContextAgentToolsRequest with no member set: every member is absent.
+   */
+  public ContextAgentToolsRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextAgentToolsRequest value) {

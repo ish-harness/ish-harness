@@ -6,52 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentOptionsValidateResponse(Boolean valid, String agentName, Long maxDepth, Optional<List<String>> warnings) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentOptionsValidateResponse with every member given, in declared order.
+   * @param agentName The agent name the options resolve to: a non-empty options.agent_name, else Rust's default (agent).
+   * @param maxDepth The delegation depth bound the options resolve to: options.max_depth, else Rust's default (3).
+   * @param warnings Accepted options that do not take effect as named (an unknown on_budget_exceeded: as in 0.1.2 an exceeded budget then neither raises nor ends the run)
+   */
+  public AgentOptionsValidateResponse(Boolean valid, String agentName, Long maxDepth, Optional<List<String>> warnings) {
+    this.valid = valid;
+    this.agentName = agentName;
+    this.maxDepth = maxDepth;
+    this.warnings = warnings;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().valid(valid).agentName(agentName).maxDepth(maxDepth).warnings(warnings.orElse(null));
-  }
-
-  /** Builds a AgentOptionsValidateResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean valid;
-    private String agentName;
-    private Long maxDepth;
-    private List<String> warnings;
-
-    private Builder() {}
-
-    public Builder valid(Boolean value) {
-      this.valid = value;
-      return this;
-    }
-
-    /** The agent name the options resolve to: a non-empty options.agent_name, else Rust's default (agent). */
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    /** The delegation depth bound the options resolve to: options.max_depth, else Rust's default (3). */
-    public Builder maxDepth(Long value) {
-      this.maxDepth = value;
-      return this;
-    }
-
-    /** Accepted options that do not take effect as named (an unknown on_budget_exceeded: as in 0.1.2 an exceeded budget then neither raises nor ends the run) */
-    public Builder warnings(List<String> value) {
-      this.warnings = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentOptionsValidateResponse build() {
-      return new AgentOptionsValidateResponse(valid, agentName, maxDepth, Optional.ofNullable(warnings));
-    }
+  /**
+   * A AgentOptionsValidateResponse with only its required members; every optional member is absent.
+   * @param agentName The agent name the options resolve to: a non-empty options.agent_name, else Rust's default (agent).
+   * @param maxDepth The delegation depth bound the options resolve to: options.max_depth, else Rust's default (3).
+   */
+  public AgentOptionsValidateResponse(Boolean valid, String agentName, Long maxDepth) {
+    this(valid, agentName, maxDepth, Optional.empty());
   }
 
   static JsonNode encode(AgentOptionsValidateResponse value) {

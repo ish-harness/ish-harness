@@ -8,45 +8,23 @@ import java.util.*;
 public record ScratchpadMergeResponse(Long merged, Map<String, Boolean> applied, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("merged", "applied");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ScratchpadMergeResponse with every member given, in declared order.
+   * @param applied Per key: true when the entry replaced the stored one (newer timestamp, or equal timestamp and greater node id).
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ScratchpadMergeResponse(Long merged, Map<String, Boolean> applied, Map<String, JsonNode> extra) {
+    this.merged = merged;
+    this.applied = applied;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().merged(merged).applied(applied).extra(extra);
-  }
-
-  /** Builds a ScratchpadMergeResponse: every member unset until given. */
-  public static final class Builder {
-    private Long merged;
-    private Map<String, Boolean> applied;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder merged(Long value) {
-      this.merged = value;
-      return this;
-    }
-
-    /** Per key: true when the entry replaced the stored one (newer timestamp, or equal timestamp and greater node id). */
-    public Builder applied(Map<String, Boolean> value) {
-      this.applied = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ScratchpadMergeResponse build() {
-      return new ScratchpadMergeResponse(merged, applied, extra);
-    }
+  /**
+   * A ScratchpadMergeResponse with only its required members; every optional member is absent.
+   * @param applied Per key: true when the entry replaced the stored one (newer timestamp, or equal timestamp and greater node id).
+   */
+  public ScratchpadMergeResponse(Long merged, Map<String, Boolean> applied) {
+    this(merged, applied, Map.of());
   }
 
   static JsonNode encode(ScratchpadMergeResponse value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataObjectStoreResponse(String reference) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().reference(reference);
-  }
-
-  /** Builds a DataObjectStoreResponse: every member unset until given. */
-  public static final class Builder {
-    private String reference;
-
-    private Builder() {}
-
-    public Builder reference(String value) {
-      this.reference = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataObjectStoreResponse build() {
-      return new DataObjectStoreResponse(reference);
-    }
+  /**
+   * A DataObjectStoreResponse with every member given, in declared order.
+   */
+  public DataObjectStoreResponse(String reference) {
+    this.reference = reference;
   }
 
   static JsonNode encode(DataObjectStoreResponse value) {

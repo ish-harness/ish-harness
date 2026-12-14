@@ -6,25 +6,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AguiStreamCreateRequest() {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder();
-  }
-
-  /** Builds a AguiStreamCreateRequest: every member unset until given. */
-  public static final class Builder {
-
-    private Builder() {}
-
-    /** The value. */
-    public AguiStreamCreateRequest build() {
-      return new AguiStreamCreateRequest();
-    }
+  /**
+   * A AguiStreamCreateRequest with every member given, in declared order.
+   */
+  public AguiStreamCreateRequest() {
   }
 
   static JsonNode encode(AguiStreamCreateRequest value) {

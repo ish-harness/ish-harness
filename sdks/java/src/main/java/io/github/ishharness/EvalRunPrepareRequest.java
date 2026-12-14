@@ -8,80 +8,27 @@ import java.util.*;
 public record EvalRunPrepareRequest(Optional<List<Map<String, JsonNode>>> cases, Optional<Long> concurrency, Optional<String> handle, Optional<String> runId, Optional<Double> claimedAt, Optional<Boolean> captureArtifact, Optional<Boolean> captureInputs, Optional<Boolean> scheduler, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("cases", "concurrency", "handle", "run_id", "claimed_at", "capture_artifact", "capture_inputs", "scheduler");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalRunPrepareRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EvalRunPrepareRequest(Optional<List<Map<String, JsonNode>>> cases, Optional<Long> concurrency, Optional<String> handle, Optional<String> runId, Optional<Double> claimedAt, Optional<Boolean> captureArtifact, Optional<Boolean> captureInputs, Optional<Boolean> scheduler, Map<String, JsonNode> extra) {
+    this.cases = cases;
+    this.concurrency = concurrency;
+    this.handle = handle;
+    this.runId = runId;
+    this.claimedAt = claimedAt;
+    this.captureArtifact = captureArtifact;
+    this.captureInputs = captureInputs;
+    this.scheduler = scheduler;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().cases(cases.orElse(null)).concurrency(concurrency.orElse(null)).handle(handle.orElse(null)).runId(runId.orElse(null)).claimedAt(claimedAt.orElse(null)).captureArtifact(captureArtifact.orElse(null)).captureInputs(captureInputs.orElse(null)).scheduler(scheduler.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EvalRunPrepareRequest: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> cases;
-    private Long concurrency;
-    private String handle;
-    private String runId;
-    private Double claimedAt;
-    private Boolean captureArtifact;
-    private Boolean captureInputs;
-    private Boolean scheduler;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder cases(List<Map<String, JsonNode>> value) {
-      this.cases = value;
-      return this;
-    }
-
-    public Builder concurrency(Long value) {
-      this.concurrency = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder runId(String value) {
-      this.runId = value;
-      return this;
-    }
-
-    public Builder claimedAt(Double value) {
-      this.claimedAt = value;
-      return this;
-    }
-
-    public Builder captureArtifact(Boolean value) {
-      this.captureArtifact = value;
-      return this;
-    }
-
-    public Builder captureInputs(Boolean value) {
-      this.captureInputs = value;
-      return this;
-    }
-
-    public Builder scheduler(Boolean value) {
-      this.scheduler = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalRunPrepareRequest build() {
-      return new EvalRunPrepareRequest(Optional.ofNullable(cases), Optional.ofNullable(concurrency), Optional.ofNullable(handle), Optional.ofNullable(runId), Optional.ofNullable(claimedAt), Optional.ofNullable(captureArtifact), Optional.ofNullable(captureInputs), Optional.ofNullable(scheduler), extra);
-    }
+  /**
+   * A EvalRunPrepareRequest with no member set: every member is absent.
+   */
+  public EvalRunPrepareRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EvalRunPrepareRequest value) {

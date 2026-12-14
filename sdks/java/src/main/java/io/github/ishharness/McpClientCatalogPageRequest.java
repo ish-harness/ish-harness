@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpClientCatalogPageRequest(Optional<Map<String, JsonNode>> result, Optional<McpClientCatalogPageRequestKind> kind) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpClientCatalogPageRequest with every member given, in declared order.
+   */
+  public McpClientCatalogPageRequest(Optional<Map<String, JsonNode>> result, Optional<McpClientCatalogPageRequestKind> kind) {
+    this.result = result;
+    this.kind = kind;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().result(result.orElse(null)).kind(kind.orElse(null));
-  }
-
-  /** Builds a McpClientCatalogPageRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> result;
-    private McpClientCatalogPageRequestKind kind;
-
-    private Builder() {}
-
-    public Builder result(Map<String, JsonNode> value) {
-      this.result = value;
-      return this;
-    }
-
-    public Builder kind(McpClientCatalogPageRequestKind value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpClientCatalogPageRequest build() {
-      return new McpClientCatalogPageRequest(Optional.ofNullable(result), Optional.ofNullable(kind));
-    }
+  /**
+   * A McpClientCatalogPageRequest with no member set: every member is absent.
+   */
+  public McpClientCatalogPageRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpClientCatalogPageRequest value) {

@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowApproveRequest(Optional<String> handle, Optional<String> snapshotId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowApproveRequest with every member given, in declared order.
+   * @param handle Persistence handle (workflow WAL)
+   */
+  public WorkflowApproveRequest(Optional<String> handle, Optional<String> snapshotId) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null));
-  }
-
-  /** Builds a WorkflowApproveRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-
-    private Builder() {}
-
-    /** Persistence handle (workflow WAL) */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowApproveRequest build() {
-      return new WorkflowApproveRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId));
-    }
+  /**
+   * A WorkflowApproveRequest with no member set: every member is absent.
+   */
+  public WorkflowApproveRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowApproveRequest value) {

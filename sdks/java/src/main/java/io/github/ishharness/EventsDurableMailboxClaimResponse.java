@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsDurableMailboxClaimResponse(Optional<EventsDurableMailboxClaimResponseClaim> claim) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsDurableMailboxClaimResponse with every member given, in declared order.
+   */
+  public EventsDurableMailboxClaimResponse(Optional<EventsDurableMailboxClaimResponseClaim> claim) {
+    this.claim = claim;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().claim(claim.orElse(null));
-  }
-
-  /** Builds a EventsDurableMailboxClaimResponse: every member unset until given. */
-  public static final class Builder {
-    private EventsDurableMailboxClaimResponseClaim claim;
-
-    private Builder() {}
-
-    public Builder claim(EventsDurableMailboxClaimResponseClaim value) {
-      this.claim = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxClaimResponse build() {
-      return new EventsDurableMailboxClaimResponse(Optional.ofNullable(claim));
-    }
+  /**
+   * A EventsDurableMailboxClaimResponse with no member set: every member is absent.
+   */
+  public EventsDurableMailboxClaimResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EventsDurableMailboxClaimResponse value) {

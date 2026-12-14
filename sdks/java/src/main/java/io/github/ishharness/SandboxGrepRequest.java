@@ -6,50 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxGrepRequest(Optional<String> handle, Optional<String> query, Optional<String> path, Optional<Boolean> caseSensitive) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxGrepRequest with every member given, in declared order.
+   * @param handle Sandbox handle from sandbox.create
+   */
+  public SandboxGrepRequest(Optional<String> handle, Optional<String> query, Optional<String> path, Optional<Boolean> caseSensitive) {
+    this.handle = handle;
+    this.query = query;
+    this.path = path;
+    this.caseSensitive = caseSensitive;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).query(query.orElse(null)).path(path.orElse(null)).caseSensitive(caseSensitive.orElse(null));
-  }
-
-  /** Builds a SandboxGrepRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String query;
-    private String path;
-    private Boolean caseSensitive;
-
-    private Builder() {}
-
-    /** Sandbox handle from sandbox.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder query(String value) {
-      this.query = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    public Builder caseSensitive(Boolean value) {
-      this.caseSensitive = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxGrepRequest build() {
-      return new SandboxGrepRequest(Optional.ofNullable(handle), Optional.ofNullable(query), Optional.ofNullable(path), Optional.ofNullable(caseSensitive));
-    }
+  /**
+   * A SandboxGrepRequest with no member set: every member is absent.
+   */
+  public SandboxGrepRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxGrepRequest value) {

@@ -8,38 +8,20 @@ import java.util.*;
 public record EventsDurableMailboxPopResponse(Optional<Map<String, JsonNode>> message, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("message");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsDurableMailboxPopResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EventsDurableMailboxPopResponse(Optional<Map<String, JsonNode>> message, Map<String, JsonNode> extra) {
+    this.message = message;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().message(message.orElse(null)).extra(extra);
-  }
-
-  /** Builds a EventsDurableMailboxPopResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> message;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder message(Map<String, JsonNode> value) {
-      this.message = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxPopResponse build() {
-      return new EventsDurableMailboxPopResponse(Optional.ofNullable(message), extra);
-    }
+  /**
+   * A EventsDurableMailboxPopResponse with no member set: every member is absent.
+   */
+  public EventsDurableMailboxPopResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(EventsDurableMailboxPopResponse value) {

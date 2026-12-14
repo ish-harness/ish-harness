@@ -6,57 +6,26 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AcpHandleRpcResponse(Boolean needsAgentPrompt, JsonNode response, JsonNode id, Optional<String> sessionId, String prompt) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AcpHandleRpcResponse with every member given, in declared order.
+   * @param response JSON-RPC response object, or the request id when needs_agent_prompt
+   * @param id Request id when needs_agent_prompt, else null
+   */
+  public AcpHandleRpcResponse(Boolean needsAgentPrompt, JsonNode response, JsonNode id, Optional<String> sessionId, String prompt) {
+    this.needsAgentPrompt = needsAgentPrompt;
+    this.response = response;
+    this.id = id;
+    this.sessionId = sessionId;
+    this.prompt = prompt;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().needsAgentPrompt(needsAgentPrompt).response(response).id(id).sessionId(sessionId.orElse(null)).prompt(prompt);
-  }
-
-  /** Builds a AcpHandleRpcResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean needsAgentPrompt;
-    private JsonNode response;
-    private JsonNode id;
-    private String sessionId;
-    private String prompt;
-
-    private Builder() {}
-
-    public Builder needsAgentPrompt(Boolean value) {
-      this.needsAgentPrompt = value;
-      return this;
-    }
-
-    /** JSON-RPC response object, or the request id when needs_agent_prompt */
-    public Builder response(JsonNode value) {
-      this.response = value;
-      return this;
-    }
-
-    /** Request id when needs_agent_prompt, else null */
-    public Builder id(JsonNode value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder sessionId(String value) {
-      this.sessionId = value;
-      return this;
-    }
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    /** The value. */
-    public AcpHandleRpcResponse build() {
-      return new AcpHandleRpcResponse(needsAgentPrompt, response, id, Optional.ofNullable(sessionId), prompt);
-    }
+  /**
+   * A AcpHandleRpcResponse with only its required members; every optional member is absent.
+   * @param response JSON-RPC response object, or the request id when needs_agent_prompt
+   * @param id Request id when needs_agent_prompt, else null
+   */
+  public AcpHandleRpcResponse(Boolean needsAgentPrompt, JsonNode response, JsonNode id, String prompt) {
+    this(needsAgentPrompt, response, id, Optional.empty(), prompt);
   }
 
   static JsonNode encode(AcpHandleRpcResponse value) {

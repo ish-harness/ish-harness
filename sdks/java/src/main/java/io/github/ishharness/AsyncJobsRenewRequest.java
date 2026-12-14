@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsRenewRequest(Optional<String> handle, Optional<String> jobId, Optional<String> workerId, Optional<String> claimToken, Optional<Double> leaseSeconds) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsRenewRequest with every member given, in declared order.
+   */
+  public AsyncJobsRenewRequest(Optional<String> handle, Optional<String> jobId, Optional<String> workerId, Optional<String> claimToken, Optional<Double> leaseSeconds) {
+    this.handle = handle;
+    this.jobId = jobId;
+    this.workerId = workerId;
+    this.claimToken = claimToken;
+    this.leaseSeconds = leaseSeconds;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).jobId(jobId.orElse(null)).workerId(workerId.orElse(null)).claimToken(claimToken.orElse(null)).leaseSeconds(leaseSeconds.orElse(null));
-  }
-
-  /** Builds a AsyncJobsRenewRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String jobId;
-    private String workerId;
-    private String claimToken;
-    private Double leaseSeconds;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    public Builder workerId(String value) {
-      this.workerId = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    public Builder leaseSeconds(Double value) {
-      this.leaseSeconds = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsRenewRequest build() {
-      return new AsyncJobsRenewRequest(Optional.ofNullable(handle), Optional.ofNullable(jobId), Optional.ofNullable(workerId), Optional.ofNullable(claimToken), Optional.ofNullable(leaseSeconds));
-    }
+  /**
+   * A AsyncJobsRenewRequest with no member set: every member is absent.
+   */
+  public AsyncJobsRenewRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsRenewRequest value) {

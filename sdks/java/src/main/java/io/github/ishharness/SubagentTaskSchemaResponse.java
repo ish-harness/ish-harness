@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentTaskSchemaResponse(SubagentTaskSchemaResponseParameters parameters, Optional<String> description, Optional<String> unknownMessage, Optional<SubagentTaskSchemaResponseTool> tool) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SubagentTaskSchemaResponse with every member given, in declared order.
+   */
+  public SubagentTaskSchemaResponse(SubagentTaskSchemaResponseParameters parameters, Optional<String> description, Optional<String> unknownMessage, Optional<SubagentTaskSchemaResponseTool> tool) {
+    this.parameters = parameters;
+    this.description = description;
+    this.unknownMessage = unknownMessage;
+    this.tool = tool;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().parameters(parameters).description(description.orElse(null)).unknownMessage(unknownMessage.orElse(null)).tool(tool.orElse(null));
-  }
-
-  /** Builds a SubagentTaskSchemaResponse: every member unset until given. */
-  public static final class Builder {
-    private SubagentTaskSchemaResponseParameters parameters;
-    private String description;
-    private String unknownMessage;
-    private SubagentTaskSchemaResponseTool tool;
-
-    private Builder() {}
-
-    public Builder parameters(SubagentTaskSchemaResponseParameters value) {
-      this.parameters = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder unknownMessage(String value) {
-      this.unknownMessage = value;
-      return this;
-    }
-
-    public Builder tool(SubagentTaskSchemaResponseTool value) {
-      this.tool = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskSchemaResponse build() {
-      return new SubagentTaskSchemaResponse(parameters, Optional.ofNullable(description), Optional.ofNullable(unknownMessage), Optional.ofNullable(tool));
-    }
+  /**
+   * A SubagentTaskSchemaResponse with only its required members; every optional member is absent.
+   */
+  public SubagentTaskSchemaResponse(SubagentTaskSchemaResponseParameters parameters) {
+    this(parameters, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SubagentTaskSchemaResponse value) {

@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalAggregateByTagResponseGroupsItem(String tag, List<String> caseIds, Map<String, JsonNode> aggregate) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tag(tag).caseIds(caseIds).aggregate(aggregate);
-  }
-
-  /** Builds a EvalAggregateByTagResponseGroupsItem: every member unset until given. */
-  public static final class Builder {
-    private String tag;
-    private List<String> caseIds;
-    private Map<String, JsonNode> aggregate;
-
-    private Builder() {}
-
-    public Builder tag(String value) {
-      this.tag = value;
-      return this;
-    }
-
-    public Builder caseIds(List<String> value) {
-      this.caseIds = value;
-      return this;
-    }
-
-    public Builder aggregate(Map<String, JsonNode> value) {
-      this.aggregate = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalAggregateByTagResponseGroupsItem build() {
-      return new EvalAggregateByTagResponseGroupsItem(tag, caseIds, aggregate);
-    }
+  /**
+   * A EvalAggregateByTagResponseGroupsItem with every member given, in declared order.
+   */
+  public EvalAggregateByTagResponseGroupsItem(String tag, List<String> caseIds, Map<String, JsonNode> aggregate) {
+    this.tag = tag;
+    this.caseIds = caseIds;
+    this.aggregate = aggregate;
   }
 
   static JsonNode encode(EvalAggregateByTagResponseGroupsItem value) {

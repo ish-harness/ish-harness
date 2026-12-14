@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record Bm25AddRequest(Optional<String> handle, Optional<String> text, Optional<JsonNode> metadata) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A Bm25AddRequest with every member given, in declared order.
+   */
+  public Bm25AddRequest(Optional<String> handle, Optional<String> text, Optional<JsonNode> metadata) {
+    this.handle = handle;
+    this.text = text;
+    this.metadata = metadata;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).text(text.orElse(null)).metadata(metadata.orElse(null));
-  }
-
-  /** Builds a Bm25AddRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String text;
-    private JsonNode metadata;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder text(String value) {
-      this.text = value;
-      return this;
-    }
-
-    public Builder metadata(JsonNode value) {
-      this.metadata = value;
-      return this;
-    }
-
-    /** The value. */
-    public Bm25AddRequest build() {
-      return new Bm25AddRequest(Optional.ofNullable(handle), Optional.ofNullable(text), Optional.ofNullable(metadata));
-    }
+  /**
+   * A Bm25AddRequest with no member set: every member is absent.
+   */
+  public Bm25AddRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(Bm25AddRequest value) {

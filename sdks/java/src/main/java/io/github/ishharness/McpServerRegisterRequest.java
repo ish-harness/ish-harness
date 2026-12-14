@@ -6,53 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpServerRegisterRequest(Optional<String> handle, Optional<String> kind, Optional<JsonNode> descriptor, Optional<Boolean> hasHandler) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerRegisterRequest with every member given, in declared order.
+   * @param handle mcp_server handle of mcp.server.create.
+   * @param kind tool, resource, template or prompt; Rust refuses any other value.
+   * @param descriptor The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins.
+   * @param hasHandler Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one.
+   */
+  public McpServerRegisterRequest(Optional<String> handle, Optional<String> kind, Optional<JsonNode> descriptor, Optional<Boolean> hasHandler) {
+    this.handle = handle;
+    this.kind = kind;
+    this.descriptor = descriptor;
+    this.hasHandler = hasHandler;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).kind(kind.orElse(null)).descriptor(descriptor.orElse(null)).hasHandler(hasHandler.orElse(null));
-  }
-
-  /** Builds a McpServerRegisterRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String kind;
-    private JsonNode descriptor;
-    private Boolean hasHandler;
-
-    private Builder() {}
-
-    /** mcp_server handle of mcp.server.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** tool, resource, template or prompt; Rust refuses any other value. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins. */
-    public Builder descriptor(JsonNode value) {
-      this.descriptor = value;
-      return this;
-    }
-
-    /** Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one. */
-    public Builder hasHandler(Boolean value) {
-      this.hasHandler = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerRegisterRequest build() {
-      return new McpServerRegisterRequest(Optional.ofNullable(handle), Optional.ofNullable(kind), Optional.ofNullable(descriptor), Optional.ofNullable(hasHandler));
-    }
+  /**
+   * A McpServerRegisterRequest with no member set: every member is absent.
+   */
+  public McpServerRegisterRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpServerRegisterRequest value) {

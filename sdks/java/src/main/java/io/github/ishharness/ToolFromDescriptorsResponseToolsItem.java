@@ -8,38 +8,20 @@ import java.util.*;
 public record ToolFromDescriptorsResponseToolsItem(String name, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("name");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolFromDescriptorsResponseToolsItem with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ToolFromDescriptorsResponseToolsItem(String name, Map<String, JsonNode> extra) {
+    this.name = name;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).extra(extra);
-  }
-
-  /** Builds a ToolFromDescriptorsResponseToolsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolFromDescriptorsResponseToolsItem build() {
-      return new ToolFromDescriptorsResponseToolsItem(name, extra);
-    }
+  /**
+   * A ToolFromDescriptorsResponseToolsItem with only its required members; every optional member is absent.
+   */
+  public ToolFromDescriptorsResponseToolsItem(String name) {
+    this(name, Map.of());
   }
 
   static JsonNode encode(ToolFromDescriptorsResponseToolsItem value) {

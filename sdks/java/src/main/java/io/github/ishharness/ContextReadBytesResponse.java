@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextReadBytesResponse(Optional<ContextReadBytesResponseSlice> slice) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextReadBytesResponse with every member given, in declared order.
+   * @param slice null when key is missing or offset is out of range
+   */
+  public ContextReadBytesResponse(Optional<ContextReadBytesResponseSlice> slice) {
+    this.slice = slice;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().slice(slice.orElse(null));
-  }
-
-  /** Builds a ContextReadBytesResponse: every member unset until given. */
-  public static final class Builder {
-    private ContextReadBytesResponseSlice slice;
-
-    private Builder() {}
-
-    /** null when key is missing or offset is out of range */
-    public Builder slice(ContextReadBytesResponseSlice value) {
-      this.slice = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextReadBytesResponse build() {
-      return new ContextReadBytesResponse(Optional.ofNullable(slice));
-    }
+  /**
+   * A ContextReadBytesResponse with no member set: every member is absent.
+   */
+  public ContextReadBytesResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ContextReadBytesResponse value) {

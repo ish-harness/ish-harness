@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecuritySanitizeRequest(Optional<String> payload, Optional<Boolean> maskSecrets, Optional<Boolean> maskPii) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecuritySanitizeRequest with every member given, in declared order.
+   */
+  public SecuritySanitizeRequest(Optional<String> payload, Optional<Boolean> maskSecrets, Optional<Boolean> maskPii) {
+    this.payload = payload;
+    this.maskSecrets = maskSecrets;
+    this.maskPii = maskPii;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().payload(payload.orElse(null)).maskSecrets(maskSecrets.orElse(null)).maskPii(maskPii.orElse(null));
-  }
-
-  /** Builds a SecuritySanitizeRequest: every member unset until given. */
-  public static final class Builder {
-    private String payload;
-    private Boolean maskSecrets;
-    private Boolean maskPii;
-
-    private Builder() {}
-
-    public Builder payload(String value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder maskSecrets(Boolean value) {
-      this.maskSecrets = value;
-      return this;
-    }
-
-    public Builder maskPii(Boolean value) {
-      this.maskPii = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecuritySanitizeRequest build() {
-      return new SecuritySanitizeRequest(Optional.ofNullable(payload), Optional.ofNullable(maskSecrets), Optional.ofNullable(maskPii));
-    }
+  /**
+   * A SecuritySanitizeRequest with no member set: every member is absent.
+   */
+  public SecuritySanitizeRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecuritySanitizeRequest value) {

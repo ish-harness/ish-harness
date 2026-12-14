@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelConfigResponse(ModelConfig config) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().config(config);
-  }
-
-  /** Builds a ModelConfigResponse: every member unset until given. */
-  public static final class Builder {
-    private ModelConfig config;
-
-    private Builder() {}
-
-    public Builder config(ModelConfig value) {
-      this.config = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelConfigResponse build() {
-      return new ModelConfigResponse(config);
-    }
+  /**
+   * A ModelConfigResponse with every member given, in declared order.
+   */
+  public ModelConfigResponse(ModelConfig config) {
+    this.config = config;
   }
 
   static JsonNode encode(ModelConfigResponse value) {

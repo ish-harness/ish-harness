@@ -6,61 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxPopResponseMessage(Long seq, EventsMailboxPopResponseMessageClass class_, Optional<String> topic, Optional<String> payload, Long sizeBytes, Optional<Double> timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsMailboxPopResponseMessage with every member given, in declared order.
+   */
+  public EventsMailboxPopResponseMessage(Long seq, EventsMailboxPopResponseMessageClass class_, Optional<String> topic, Optional<String> payload, Long sizeBytes, Optional<Double> timestamp) {
+    this.seq = seq;
+    this.class_ = class_;
+    this.topic = topic;
+    this.payload = payload;
+    this.sizeBytes = sizeBytes;
+    this.timestamp = timestamp;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().seq(seq).class_(class_).topic(topic.orElse(null)).payload(payload.orElse(null)).sizeBytes(sizeBytes).timestamp(timestamp.orElse(null));
-  }
-
-  /** Builds a EventsMailboxPopResponseMessage: every member unset until given. */
-  public static final class Builder {
-    private Long seq;
-    private EventsMailboxPopResponseMessageClass class_;
-    private String topic;
-    private String payload;
-    private Long sizeBytes;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder seq(Long value) {
-      this.seq = value;
-      return this;
-    }
-
-    public Builder class_(EventsMailboxPopResponseMessageClass value) {
-      this.class_ = value;
-      return this;
-    }
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder payload(String value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder sizeBytes(Long value) {
-      this.sizeBytes = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxPopResponseMessage build() {
-      return new EventsMailboxPopResponseMessage(seq, class_, Optional.ofNullable(topic), Optional.ofNullable(payload), sizeBytes, Optional.ofNullable(timestamp));
-    }
+  /**
+   * A EventsMailboxPopResponseMessage with only its required members; every optional member is absent.
+   */
+  public EventsMailboxPopResponseMessage(Long seq, EventsMailboxPopResponseMessageClass class_, Long sizeBytes) {
+    this(seq, class_, Optional.empty(), Optional.empty(), sizeBytes, Optional.empty());
   }
 
   static JsonNode encode(EventsMailboxPopResponseMessage value) {

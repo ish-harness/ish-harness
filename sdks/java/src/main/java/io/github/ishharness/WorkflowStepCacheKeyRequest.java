@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record WorkflowStepCacheKeyRequest(Optional<String> name, Optional<String> stepKey, Optional<String> inputJson) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A WorkflowStepCacheKeyRequest with every member given, in declared order.
+   */
+  public WorkflowStepCacheKeyRequest(Optional<String> name, Optional<String> stepKey, Optional<String> inputJson) {
+    this.name = name;
+    this.stepKey = stepKey;
+    this.inputJson = inputJson;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name.orElse(null)).stepKey(stepKey.orElse(null)).inputJson(inputJson.orElse(null));
-  }
-
-  /** Builds a WorkflowStepCacheKeyRequest: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String stepKey;
-    private String inputJson;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder stepKey(String value) {
-      this.stepKey = value;
-      return this;
-    }
-
-    public Builder inputJson(String value) {
-      this.inputJson = value;
-      return this;
-    }
-
-    /** The value. */
-    public WorkflowStepCacheKeyRequest build() {
-      return new WorkflowStepCacheKeyRequest(Optional.ofNullable(name), Optional.ofNullable(stepKey), Optional.ofNullable(inputJson));
-    }
+  /**
+   * A WorkflowStepCacheKeyRequest with no member set: every member is absent.
+   */
+  public WorkflowStepCacheKeyRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(WorkflowStepCacheKeyRequest value) {

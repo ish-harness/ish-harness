@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelSupportsTemperatureResponse(Boolean supported) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().supported(supported);
-  }
-
-  /** Builds a ModelSupportsTemperatureResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean supported;
-
-    private Builder() {}
-
-    public Builder supported(Boolean value) {
-      this.supported = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelSupportsTemperatureResponse build() {
-      return new ModelSupportsTemperatureResponse(supported);
-    }
+  /**
+   * A ModelSupportsTemperatureResponse with every member given, in declared order.
+   */
+  public ModelSupportsTemperatureResponse(Boolean supported) {
+    this.supported = supported;
   }
 
   static JsonNode encode(ModelSupportsTemperatureResponse value) {

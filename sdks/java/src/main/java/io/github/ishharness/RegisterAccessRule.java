@@ -6,50 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RegisterAccessRule(Optional<String> agentPattern, Optional<String> sourceToolPattern, Optional<String> targetToolPattern, Optional<String> mode) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RegisterAccessRule with every member given, in declared order.
+   * @param targetToolPattern Optional; absent means any target
+   */
+  public RegisterAccessRule(Optional<String> agentPattern, Optional<String> sourceToolPattern, Optional<String> targetToolPattern, Optional<String> mode) {
+    this.agentPattern = agentPattern;
+    this.sourceToolPattern = sourceToolPattern;
+    this.targetToolPattern = targetToolPattern;
+    this.mode = mode;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().agentPattern(agentPattern.orElse(null)).sourceToolPattern(sourceToolPattern.orElse(null)).targetToolPattern(targetToolPattern.orElse(null)).mode(mode.orElse(null));
-  }
-
-  /** Builds a RegisterAccessRule: every member unset until given. */
-  public static final class Builder {
-    private String agentPattern;
-    private String sourceToolPattern;
-    private String targetToolPattern;
-    private String mode;
-
-    private Builder() {}
-
-    public Builder agentPattern(String value) {
-      this.agentPattern = value;
-      return this;
-    }
-
-    public Builder sourceToolPattern(String value) {
-      this.sourceToolPattern = value;
-      return this;
-    }
-
-    /** Optional; absent means any target */
-    public Builder targetToolPattern(String value) {
-      this.targetToolPattern = value;
-      return this;
-    }
-
-    public Builder mode(String value) {
-      this.mode = value;
-      return this;
-    }
-
-    /** The value. */
-    public RegisterAccessRule build() {
-      return new RegisterAccessRule(Optional.ofNullable(agentPattern), Optional.ofNullable(sourceToolPattern), Optional.ofNullable(targetToolPattern), Optional.ofNullable(mode));
-    }
+  /**
+   * A RegisterAccessRule with no member set: every member is absent.
+   */
+  public RegisterAccessRule() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RegisterAccessRule value) {

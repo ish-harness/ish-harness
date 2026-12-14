@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetGetResponse(Optional<AsyncJob> job) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncFleetGetResponse with every member given, in declared order.
+   */
+  public AsyncFleetGetResponse(Optional<AsyncJob> job) {
+    this.job = job;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().job(job.orElse(null));
-  }
-
-  /** Builds a AsyncFleetGetResponse: every member unset until given. */
-  public static final class Builder {
-    private AsyncJob job;
-
-    private Builder() {}
-
-    public Builder job(AsyncJob value) {
-      this.job = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetGetResponse build() {
-      return new AsyncFleetGetResponse(Optional.ofNullable(job));
-    }
+  /**
+   * A AsyncFleetGetResponse with no member set: every member is absent.
+   */
+  public AsyncFleetGetResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(AsyncFleetGetResponse value) {

@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceFlushResponse(Long flushed) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().flushed(flushed);
-  }
-
-  /** Builds a PersistenceFlushResponse: every member unset until given. */
-  public static final class Builder {
-    private Long flushed;
-
-    private Builder() {}
-
-    /** Number of entries flushed */
-    public Builder flushed(Long value) {
-      this.flushed = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceFlushResponse build() {
-      return new PersistenceFlushResponse(flushed);
-    }
+  /**
+   * A PersistenceFlushResponse with every member given, in declared order.
+   * @param flushed Number of entries flushed
+   */
+  public PersistenceFlushResponse(Long flushed) {
+    this.flushed = flushed;
   }
 
   static JsonNode encode(PersistenceFlushResponse value) {

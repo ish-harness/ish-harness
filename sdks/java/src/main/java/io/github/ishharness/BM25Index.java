@@ -54,8 +54,8 @@ public final class BM25Index implements AutoCloseable {
   }
 
   public Bm25AddResponse addDocument(Bm25AddRequest request) {
-    Bm25AddRequest prepared = Optional.ofNullable(request).orElseGet(() -> Bm25AddRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    Bm25AddRequest given = Optional.ofNullable(request).orElseGet(() -> new Bm25AddRequest());
+    Bm25AddRequest prepared = new Bm25AddRequest(Optional.ofNullable(handle.id()), given.text(), given.metadata());
     Bm25AddResponse response = client.call("bm25.add", Json.enc(prepared, Bm25AddRequest::encode), Bm25AddResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class BM25Index implements AutoCloseable {
   }
 
   public Bm25NumDocsResponse numDocs(Bm25NumDocsRequest request) {
-    Bm25NumDocsRequest prepared = Optional.ofNullable(request).orElseGet(() -> Bm25NumDocsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    Bm25NumDocsRequest given = Optional.ofNullable(request).orElseGet(() -> new Bm25NumDocsRequest());
+    Bm25NumDocsRequest prepared = new Bm25NumDocsRequest(Optional.ofNullable(handle.id()));
     Bm25NumDocsResponse response = client.call("bm25.num_docs", Json.enc(prepared, Bm25NumDocsRequest::encode), Bm25NumDocsResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class BM25Index implements AutoCloseable {
   }
 
   public Bm25SearchResponse search(Bm25SearchRequest request) {
-    Bm25SearchRequest prepared = Optional.ofNullable(request).orElseGet(() -> Bm25SearchRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    Bm25SearchRequest given = Optional.ofNullable(request).orElseGet(() -> new Bm25SearchRequest());
+    Bm25SearchRequest prepared = new Bm25SearchRequest(Optional.ofNullable(handle.id()), given.query(), given.topK());
     Bm25SearchResponse response = client.call("bm25.search", Json.enc(prepared, Bm25SearchRequest::encode), Bm25SearchResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class BM25Index implements AutoCloseable {
   }
 
   public Bm25TokenizeResponse tokenize(Bm25TokenizeRequest request) {
-    Bm25TokenizeRequest prepared = Optional.ofNullable(request).orElseGet(() -> Bm25TokenizeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    Bm25TokenizeRequest given = Optional.ofNullable(request).orElseGet(() -> new Bm25TokenizeRequest());
+    Bm25TokenizeRequest prepared = new Bm25TokenizeRequest(given.text(), Optional.ofNullable(handle.id()));
     Bm25TokenizeResponse response = client.call("bm25.tokenize", Json.enc(prepared, Bm25TokenizeRequest::encode), Bm25TokenizeResponse::decode);
     return response;
   }

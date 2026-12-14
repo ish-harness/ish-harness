@@ -9,37 +9,19 @@ import java.util.*;
 public record ConditionUnary(Optional<ConditionUnaryOp> op, Optional<String> path) implements Condition {
   private static final Set<String> KNOWN = Set.of("op", "path");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ConditionUnary with every member given, in declared order.
+   */
+  public ConditionUnary(Optional<ConditionUnaryOp> op, Optional<String> path) {
+    this.op = op;
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op.orElse(null)).path(path.orElse(null));
-  }
-
-  /** Builds a ConditionUnary: every member unset until given. */
-  public static final class Builder {
-    private ConditionUnaryOp op;
-    private String path;
-
-    private Builder() {}
-
-    public Builder op(ConditionUnaryOp value) {
-      this.op = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public ConditionUnary build() {
-      return new ConditionUnary(Optional.ofNullable(op), Optional.ofNullable(path));
-    }
+  /**
+   * A ConditionUnary with no member set: every member is absent.
+   */
+  public ConditionUnary() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ConditionUnary value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceTraceStartResponse(Boolean started) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().started(started);
-  }
-
-  /** Builds a PersistenceTraceStartResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean started;
-
-    private Builder() {}
-
-    public Builder started(Boolean value) {
-      this.started = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceTraceStartResponse build() {
-      return new PersistenceTraceStartResponse(started);
-    }
+  /**
+   * A PersistenceTraceStartResponse with every member given, in declared order.
+   */
+  public PersistenceTraceStartResponse(Boolean started) {
+    this.started = started;
   }
 
   static JsonNode encode(PersistenceTraceStartResponse value) {

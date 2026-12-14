@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record Bm25TokenizeResponse(List<String> tokens) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tokens(tokens);
-  }
-
-  /** Builds a Bm25TokenizeResponse: every member unset until given. */
-  public static final class Builder {
-    private List<String> tokens;
-
-    private Builder() {}
-
-    public Builder tokens(List<String> value) {
-      this.tokens = value;
-      return this;
-    }
-
-    /** The value. */
-    public Bm25TokenizeResponse build() {
-      return new Bm25TokenizeResponse(tokens);
-    }
+  /**
+   * A Bm25TokenizeResponse with every member given, in declared order.
+   */
+  public Bm25TokenizeResponse(List<String> tokens) {
+    this.tokens = tokens;
   }
 
   static JsonNode encode(Bm25TokenizeResponse value) {

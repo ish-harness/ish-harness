@@ -54,8 +54,8 @@ public final class McpServer implements AutoCloseable {
   }
 
   public void configure(McpServerConfigureRequest request) {
-    McpServerConfigureRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpServerConfigureRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpServerConfigureRequest given = Optional.ofNullable(request).orElseGet(() -> new McpServerConfigureRequest());
+    McpServerConfigureRequest prepared = new McpServerConfigureRequest(Optional.ofNullable(handle.id()), given.serverName(), given.serverVersion(), given.instructions(), given.catalogPageSize());
     client.call("mcp.server.configure", Json.enc(prepared, McpServerConfigureRequest::encode), McpServerConfigureResponse::decode);
   }
 
@@ -68,8 +68,8 @@ public final class McpServer implements AutoCloseable {
   }
 
   public McpServerRegisterResponse register(McpServerRegisterRequest request) {
-    McpServerRegisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpServerRegisterRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpServerRegisterRequest given = Optional.ofNullable(request).orElseGet(() -> new McpServerRegisterRequest());
+    McpServerRegisterRequest prepared = new McpServerRegisterRequest(Optional.ofNullable(handle.id()), given.kind(), given.descriptor(), given.hasHandler());
     McpServerRegisterResponse response = client.call("mcp.server.register", Json.enc(prepared, McpServerRegisterRequest::encode), McpServerRegisterResponse::decode);
     return response;
   }
@@ -80,8 +80,8 @@ public final class McpServer implements AutoCloseable {
   }
 
   private McpServerHandleResponse handleImpl(McpServerHandleRequest request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {
-    McpServerHandleRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpServerHandleRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpServerHandleRequest given = Optional.ofNullable(request).orElseGet(() -> new McpServerHandleRequest());
+    McpServerHandleRequest prepared = new McpServerHandleRequest(Optional.ofNullable(handle.id()), given.request(), given.registeredHandlers());
     McpServerHandleResponse response = McpServerHandleResponse.decode(client.runHandlers("mcp.server.handle", Json.enc(prepared, McpServerHandleRequest::encode), handlers, cancel, allowAsync));
     return response;
   }
@@ -97,8 +97,8 @@ public final class McpServer implements AutoCloseable {
   }
 
   private McpServerServeStdioResponse serveStdioImpl(McpServerServeStdioRequest request, Map<String, ToolHandler> handlers, Cancellation cancel, boolean allowAsync) {
-    McpServerServeStdioRequest prepared = Optional.ofNullable(request).orElseGet(() -> McpServerServeStdioRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    McpServerServeStdioRequest given = Optional.ofNullable(request).orElseGet(() -> new McpServerServeStdioRequest());
+    McpServerServeStdioRequest prepared = new McpServerServeStdioRequest(Optional.ofNullable(handle.id()), given.registeredHandlers(), given.maxLineBytes());
     McpServerServeStdioResponse response = McpServerServeStdioResponse.decode(client.runHandlers("mcp.server.serve_stdio", Json.enc(prepared, McpServerServeStdioRequest::encode), handlers, cancel, allowAsync));
     return response;
   }

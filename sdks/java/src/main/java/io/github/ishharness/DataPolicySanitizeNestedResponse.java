@@ -6,32 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataPolicySanitizeNestedResponse(JsonNode sanitized) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sanitized(sanitized);
-  }
-
-  /** Builds a DataPolicySanitizeNestedResponse: every member unset until given. */
-  public static final class Builder {
-    private JsonNode sanitized;
-
-    private Builder() {}
-
-    /** The input value with every string sanitized; same JSON shape as the input */
-    public Builder sanitized(JsonNode value) {
-      this.sanitized = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicySanitizeNestedResponse build() {
-      return new DataPolicySanitizeNestedResponse(sanitized);
-    }
+  /**
+   * A DataPolicySanitizeNestedResponse with every member given, in declared order.
+   * @param sanitized The input value with every string sanitized; same JSON shape as the input
+   */
+  public DataPolicySanitizeNestedResponse(JsonNode sanitized) {
+    this.sanitized = sanitized;
   }
 
   static JsonNode encode(DataPolicySanitizeNestedResponse value) {

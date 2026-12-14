@@ -6,52 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsCreateResponse(Optional<Long> diagnosticCapacity, Optional<Long> subscriptionBuffer, String handle, EventsCreateResponseGrammar grammar) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsCreateResponse with every member given, in declared order.
+   * @param diagnosticCapacity Effective delivery-failure buffer size.
+   * @param subscriptionBuffer Effective per-subscription buffer.
+   * @param grammar Topic grammar the bus uses.
+   */
+  public EventsCreateResponse(Optional<Long> diagnosticCapacity, Optional<Long> subscriptionBuffer, String handle, EventsCreateResponseGrammar grammar) {
+    this.diagnosticCapacity = diagnosticCapacity;
+    this.subscriptionBuffer = subscriptionBuffer;
+    this.handle = handle;
+    this.grammar = grammar;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().diagnosticCapacity(diagnosticCapacity.orElse(null)).subscriptionBuffer(subscriptionBuffer.orElse(null)).handle(handle).grammar(grammar);
-  }
-
-  /** Builds a EventsCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private Long diagnosticCapacity;
-    private Long subscriptionBuffer;
-    private String handle;
-    private EventsCreateResponseGrammar grammar;
-
-    private Builder() {}
-
-    /** Effective delivery-failure buffer size. */
-    public Builder diagnosticCapacity(Long value) {
-      this.diagnosticCapacity = value;
-      return this;
-    }
-
-    /** Effective per-subscription buffer. */
-    public Builder subscriptionBuffer(Long value) {
-      this.subscriptionBuffer = value;
-      return this;
-    }
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Topic grammar the bus uses. */
-    public Builder grammar(EventsCreateResponseGrammar value) {
-      this.grammar = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsCreateResponse build() {
-      return new EventsCreateResponse(Optional.ofNullable(diagnosticCapacity), Optional.ofNullable(subscriptionBuffer), handle, grammar);
-    }
+  /**
+   * A EventsCreateResponse with only its required members; every optional member is absent.
+   * @param grammar Topic grammar the bus uses.
+   */
+  public EventsCreateResponse(String handle, EventsCreateResponseGrammar grammar) {
+    this(Optional.empty(), Optional.empty(), handle, grammar);
   }
 
   static JsonNode encode(EventsCreateResponse value) {

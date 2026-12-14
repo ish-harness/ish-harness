@@ -6,61 +6,16 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsDurableMailboxClaimResponseClaimMessage(Long seq, String class_, String topic, String payload, Long sizeBytes, Double timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().seq(seq).class_(class_).topic(topic).payload(payload).sizeBytes(sizeBytes).timestamp(timestamp);
-  }
-
-  /** Builds a EventsDurableMailboxClaimResponseClaimMessage: every member unset until given. */
-  public static final class Builder {
-    private Long seq;
-    private String class_;
-    private String topic;
-    private String payload;
-    private Long sizeBytes;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder seq(Long value) {
-      this.seq = value;
-      return this;
-    }
-
-    public Builder class_(String value) {
-      this.class_ = value;
-      return this;
-    }
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder payload(String value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder sizeBytes(Long value) {
-      this.sizeBytes = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxClaimResponseClaimMessage build() {
-      return new EventsDurableMailboxClaimResponseClaimMessage(seq, class_, topic, payload, sizeBytes, timestamp);
-    }
+  /**
+   * A EventsDurableMailboxClaimResponseClaimMessage with every member given, in declared order.
+   */
+  public EventsDurableMailboxClaimResponseClaimMessage(Long seq, String class_, String topic, String payload, Long sizeBytes, Double timestamp) {
+    this.seq = seq;
+    this.class_ = class_;
+    this.topic = topic;
+    this.payload = payload;
+    this.sizeBytes = sizeBytes;
+    this.timestamp = timestamp;
   }
 
   static JsonNode encode(EventsDurableMailboxClaimResponseClaimMessage value) {

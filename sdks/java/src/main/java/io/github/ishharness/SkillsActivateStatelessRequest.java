@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsActivateStatelessRequest(Optional<String> handle, Optional<String> name, Optional<List<String>> activeSkills, Optional<Long> maxActive) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsActivateStatelessRequest with every member given, in declared order.
+   */
+  public SkillsActivateStatelessRequest(Optional<String> handle, Optional<String> name, Optional<List<String>> activeSkills, Optional<Long> maxActive) {
+    this.handle = handle;
+    this.name = name;
+    this.activeSkills = activeSkills;
+    this.maxActive = maxActive;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).name(name.orElse(null)).activeSkills(activeSkills.orElse(null)).maxActive(maxActive.orElse(null));
-  }
-
-  /** Builds a SkillsActivateStatelessRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String name;
-    private List<String> activeSkills;
-    private Long maxActive;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder activeSkills(List<String> value) {
-      this.activeSkills = value;
-      return this;
-    }
-
-    public Builder maxActive(Long value) {
-      this.maxActive = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsActivateStatelessRequest build() {
-      return new SkillsActivateStatelessRequest(Optional.ofNullable(handle), Optional.ofNullable(name), Optional.ofNullable(activeSkills), Optional.ofNullable(maxActive));
-    }
+  /**
+   * A SkillsActivateStatelessRequest with no member set: every member is absent.
+   */
+  public SkillsActivateStatelessRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsActivateStatelessRequest value) {

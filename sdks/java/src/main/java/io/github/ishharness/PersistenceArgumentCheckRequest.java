@@ -7,39 +7,21 @@ import java.util.*;
 
 /** The host reports the kind of a persistence argument it was given; Rust decides whether that argument accepts it and words the error (code invalid_argument), the same in every SDK. resolve: null, a path string or a Rust store; store: a Rust store is required; persistence_handle: null, a handle string or a Rust store; host_persistence: anything but a Rust store. */
 public record PersistenceArgumentCheckRequest(Optional<PersistenceArgumentCheckRequestArgument> argument, Optional<PersistenceArgumentCheckRequestKind> kind) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceArgumentCheckRequest with every member given, in declared order.
+   * @param argument Which persistence argument the host is checking.
+   * @param kind The host fact: what the value is. none is null/None/undefined/nil, string a string, rust_store a Rust persistence store or handle object, host_object a host persistence implementation, other anything else.
+   */
+  public PersistenceArgumentCheckRequest(Optional<PersistenceArgumentCheckRequestArgument> argument, Optional<PersistenceArgumentCheckRequestKind> kind) {
+    this.argument = argument;
+    this.kind = kind;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().argument(argument.orElse(null)).kind(kind.orElse(null));
-  }
-
-  /** Builds a PersistenceArgumentCheckRequest: every member unset until given. */
-  public static final class Builder {
-    private PersistenceArgumentCheckRequestArgument argument;
-    private PersistenceArgumentCheckRequestKind kind;
-
-    private Builder() {}
-
-    /** Which persistence argument the host is checking. */
-    public Builder argument(PersistenceArgumentCheckRequestArgument value) {
-      this.argument = value;
-      return this;
-    }
-
-    /** The host fact: what the value is. none is null/None/undefined/nil, string a string, rust_store a Rust persistence store or handle object, host_object a host persistence implementation, other anything else. */
-    public Builder kind(PersistenceArgumentCheckRequestKind value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceArgumentCheckRequest build() {
-      return new PersistenceArgumentCheckRequest(Optional.ofNullable(argument), Optional.ofNullable(kind));
-    }
+  /**
+   * A PersistenceArgumentCheckRequest with no member set: every member is absent.
+   */
+  public PersistenceArgumentCheckRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceArgumentCheckRequest value) {

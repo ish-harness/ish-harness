@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxSendResponse(Long sequence) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sequence(sequence);
-  }
-
-  /** Builds a EventsMailboxSendResponse: every member unset until given. */
-  public static final class Builder {
-    private Long sequence;
-
-    private Builder() {}
-
-    public Builder sequence(Long value) {
-      this.sequence = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxSendResponse build() {
-      return new EventsMailboxSendResponse(sequence);
-    }
+  /**
+   * A EventsMailboxSendResponse with every member given, in declared order.
+   */
+  public EventsMailboxSendResponse(Long sequence) {
+    this.sequence = sequence;
   }
 
   static JsonNode encode(EventsMailboxSendResponse value) {

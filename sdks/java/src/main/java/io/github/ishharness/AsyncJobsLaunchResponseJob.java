@@ -8,80 +8,27 @@ import java.util.*;
 public record AsyncJobsLaunchResponseJob(String jobId, String subagentName, String prompt, Double startedAt, String status, Optional<String> result, Optional<String> error, Optional<Double> completedAt, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("job_id", "subagent_name", "prompt", "started_at", "status", "result", "error", "completed_at");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsLaunchResponseJob with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AsyncJobsLaunchResponseJob(String jobId, String subagentName, String prompt, Double startedAt, String status, Optional<String> result, Optional<String> error, Optional<Double> completedAt, Map<String, JsonNode> extra) {
+    this.jobId = jobId;
+    this.subagentName = subagentName;
+    this.prompt = prompt;
+    this.startedAt = startedAt;
+    this.status = status;
+    this.result = result;
+    this.error = error;
+    this.completedAt = completedAt;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().jobId(jobId).subagentName(subagentName).prompt(prompt).startedAt(startedAt).status(status).result(result.orElse(null)).error(error.orElse(null)).completedAt(completedAt.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AsyncJobsLaunchResponseJob: every member unset until given. */
-  public static final class Builder {
-    private String jobId;
-    private String subagentName;
-    private String prompt;
-    private Double startedAt;
-    private String status;
-    private String result;
-    private String error;
-    private Double completedAt;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    public Builder subagentName(String value) {
-      this.subagentName = value;
-      return this;
-    }
-
-    public Builder prompt(String value) {
-      this.prompt = value;
-      return this;
-    }
-
-    public Builder startedAt(Double value) {
-      this.startedAt = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder result(String value) {
-      this.result = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    public Builder completedAt(Double value) {
-      this.completedAt = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsLaunchResponseJob build() {
-      return new AsyncJobsLaunchResponseJob(jobId, subagentName, prompt, startedAt, status, Optional.ofNullable(result), Optional.ofNullable(error), Optional.ofNullable(completedAt), extra);
-    }
+  /**
+   * A AsyncJobsLaunchResponseJob with only its required members; every optional member is absent.
+   */
+  public AsyncJobsLaunchResponseJob(String jobId, String subagentName, String prompt, Double startedAt, String status) {
+    this(jobId, subagentName, prompt, startedAt, status, Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AsyncJobsLaunchResponseJob value) {

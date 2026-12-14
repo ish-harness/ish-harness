@@ -9,45 +9,22 @@ import java.util.*;
 public record AgentStreamCloseRequestFailure(Optional<String> type, Optional<String> message, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("type", "message");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AgentStreamCloseRequestFailure with every member given, in declared order.
+   * @param type The host's error class name; informational, never read or shown.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AgentStreamCloseRequestFailure(Optional<String> type, Optional<String> message, Map<String, JsonNode> extra) {
+    this.type = type;
+    this.message = message;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().type(type.orElse(null)).message(message.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AgentStreamCloseRequestFailure: every member unset until given. */
-  public static final class Builder {
-    private String type;
-    private String message;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** The host's error class name; informational, never read or shown. */
-    public Builder type(String value) {
-      this.type = value;
-      return this;
-    }
-
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentStreamCloseRequestFailure build() {
-      return new AgentStreamCloseRequestFailure(Optional.ofNullable(type), Optional.ofNullable(message), extra);
-    }
+  /**
+   * A AgentStreamCloseRequestFailure with no member set: every member is absent.
+   */
+  public AgentStreamCloseRequestFailure() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AgentStreamCloseRequestFailure value) {

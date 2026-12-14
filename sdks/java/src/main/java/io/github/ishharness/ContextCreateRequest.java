@@ -6,74 +6,31 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextCreateRequest(Optional<Long> documentMaxOutputChars, Optional<Long> documentMaxReadLines, Optional<Long> documentFullReadChars, Optional<String> persistenceHandle, Optional<String> namespace, Optional<String> storageDir, Optional<Boolean> blackboardOnly) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextCreateRequest with every member given, in declared order.
+   * @param documentMaxOutputChars Longest document tool output in characters; omitted/null keeps the Rust default (9000).
+   * @param documentMaxReadLines Most lines one document read returns; omitted/null keeps the Rust default (80).
+   * @param documentFullReadChars Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000).
+   * @param persistenceHandle Optional persistence handle for durable state.
+   * @param namespace Required with persistence_handle; isolates durable state.
+   * @param storageDir Storage directory bound to the handle. context.prompt, context.agent_tools, context.file.read, context.file.write and context.check_storage_path use it when their own storage_dir is absent.
+   * @param blackboardOnly A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool (not write_context, read_context, list_context, grep_context or read_context_slice).
+   */
+  public ContextCreateRequest(Optional<Long> documentMaxOutputChars, Optional<Long> documentMaxReadLines, Optional<Long> documentFullReadChars, Optional<String> persistenceHandle, Optional<String> namespace, Optional<String> storageDir, Optional<Boolean> blackboardOnly) {
+    this.documentMaxOutputChars = documentMaxOutputChars;
+    this.documentMaxReadLines = documentMaxReadLines;
+    this.documentFullReadChars = documentFullReadChars;
+    this.persistenceHandle = persistenceHandle;
+    this.namespace = namespace;
+    this.storageDir = storageDir;
+    this.blackboardOnly = blackboardOnly;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().documentMaxOutputChars(documentMaxOutputChars.orElse(null)).documentMaxReadLines(documentMaxReadLines.orElse(null)).documentFullReadChars(documentFullReadChars.orElse(null)).persistenceHandle(persistenceHandle.orElse(null)).namespace(namespace.orElse(null)).storageDir(storageDir.orElse(null)).blackboardOnly(blackboardOnly.orElse(null));
-  }
-
-  /** Builds a ContextCreateRequest: every member unset until given. */
-  public static final class Builder {
-    private Long documentMaxOutputChars;
-    private Long documentMaxReadLines;
-    private Long documentFullReadChars;
-    private String persistenceHandle;
-    private String namespace;
-    private String storageDir;
-    private Boolean blackboardOnly;
-
-    private Builder() {}
-
-    /** Longest document tool output in characters; omitted/null keeps the Rust default (9000). */
-    public Builder documentMaxOutputChars(Long value) {
-      this.documentMaxOutputChars = value;
-      return this;
-    }
-
-    /** Most lines one document read returns; omitted/null keeps the Rust default (80). */
-    public Builder documentMaxReadLines(Long value) {
-      this.documentMaxReadLines = value;
-      return this;
-    }
-
-    /** Largest source a read without a range returns whole; omitted/null keeps the Rust default (12000). */
-    public Builder documentFullReadChars(Long value) {
-      this.documentFullReadChars = value;
-      return this;
-    }
-
-    /** Optional persistence handle for durable state. */
-    public Builder persistenceHandle(String value) {
-      this.persistenceHandle = value;
-      return this;
-    }
-
-    /** Required with persistence_handle; isolates durable state. */
-    public Builder namespace(String value) {
-      this.namespace = value;
-      return this;
-    }
-
-    /** Storage directory bound to the handle. context.prompt, context.agent_tools, context.file.read, context.file.write and context.check_storage_path use it when their own storage_dir is absent. */
-    public Builder storageDir(String value) {
-      this.storageDir = value;
-      return this;
-    }
-
-    /** A progressive context: context.agent_tools, and an agent given this handle, mount only its blackboard tool (not write_context, read_context, list_context, grep_context or read_context_slice). */
-    public Builder blackboardOnly(Boolean value) {
-      this.blackboardOnly = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextCreateRequest build() {
-      return new ContextCreateRequest(Optional.ofNullable(documentMaxOutputChars), Optional.ofNullable(documentMaxReadLines), Optional.ofNullable(documentFullReadChars), Optional.ofNullable(persistenceHandle), Optional.ofNullable(namespace), Optional.ofNullable(storageDir), Optional.ofNullable(blackboardOnly));
-    }
+  /**
+   * A ContextCreateRequest with no member set: every member is absent.
+   */
+  public ContextCreateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextCreateRequest value) {

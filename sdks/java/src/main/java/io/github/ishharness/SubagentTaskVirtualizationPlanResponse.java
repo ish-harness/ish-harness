@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SubagentTaskVirtualizationPlanResponse(Boolean virtualize, Long chars) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().virtualize(virtualize).chars(chars);
-  }
-
-  /** Builds a SubagentTaskVirtualizationPlanResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean virtualize;
-    private Long chars;
-
-    private Builder() {}
-
-    public Builder virtualize(Boolean value) {
-      this.virtualize = value;
-      return this;
-    }
-
-    public Builder chars(Long value) {
-      this.chars = value;
-      return this;
-    }
-
-    /** The value. */
-    public SubagentTaskVirtualizationPlanResponse build() {
-      return new SubagentTaskVirtualizationPlanResponse(virtualize, chars);
-    }
+  /**
+   * A SubagentTaskVirtualizationPlanResponse with every member given, in declared order.
+   */
+  public SubagentTaskVirtualizationPlanResponse(Boolean virtualize, Long chars) {
+    this.virtualize = virtualize;
+    this.chars = chars;
   }
 
   static JsonNode encode(SubagentTaskVirtualizationPlanResponse value) {

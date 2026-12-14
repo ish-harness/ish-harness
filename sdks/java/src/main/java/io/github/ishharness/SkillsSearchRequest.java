@@ -6,51 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsSearchRequest(Optional<String> handle, Optional<String> query, Optional<Long> limit, Optional<Boolean> records) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsSearchRequest with every member given, in declared order.
+   * @param handle Handle returned by the matching create operation.
+   * @param records Also return `records`: the listed skills as {name, description, content, directory} records.
+   */
+  public SkillsSearchRequest(Optional<String> handle, Optional<String> query, Optional<Long> limit, Optional<Boolean> records) {
+    this.handle = handle;
+    this.query = query;
+    this.limit = limit;
+    this.records = records;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).query(query.orElse(null)).limit(limit.orElse(null)).records(records.orElse(null));
-  }
-
-  /** Builds a SkillsSearchRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String query;
-    private Long limit;
-    private Boolean records;
-
-    private Builder() {}
-
-    /** Handle returned by the matching create operation. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder query(String value) {
-      this.query = value;
-      return this;
-    }
-
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** Also return `records`: the listed skills as {name, description, content, directory} records. */
-    public Builder records(Boolean value) {
-      this.records = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsSearchRequest build() {
-      return new SkillsSearchRequest(Optional.ofNullable(handle), Optional.ofNullable(query), Optional.ofNullable(limit), Optional.ofNullable(records));
-    }
+  /**
+   * A SkillsSearchRequest with no member set: every member is absent.
+   */
+  public SkillsSearchRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsSearchRequest value) {

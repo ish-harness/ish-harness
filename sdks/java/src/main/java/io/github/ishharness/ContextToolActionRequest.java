@@ -8,50 +8,22 @@ import java.util.*;
 public record ContextToolActionRequest(Optional<String> handle, Optional<ContextToolActionRequestTool> tool, Optional<String> agentName, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "tool", "agent_name");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextToolActionRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ContextToolActionRequest(Optional<String> handle, Optional<ContextToolActionRequestTool> tool, Optional<String> agentName, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.tool = tool;
+    this.agentName = agentName;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).tool(tool.orElse(null)).agentName(agentName.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ContextToolActionRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private ContextToolActionRequestTool tool;
-    private String agentName;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder tool(ContextToolActionRequestTool value) {
-      this.tool = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextToolActionRequest build() {
-      return new ContextToolActionRequest(Optional.ofNullable(handle), Optional.ofNullable(tool), Optional.ofNullable(agentName), extra);
-    }
+  /**
+   * A ContextToolActionRequest with no member set: every member is absent.
+   */
+  public ContextToolActionRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ContextToolActionRequest value) {

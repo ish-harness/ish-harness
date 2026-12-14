@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityFindForgedSecretResponse(Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityFindForgedSecretResponse with every member given, in declared order.
+   * @param path Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none
+   */
+  public SecurityFindForgedSecretResponse(Optional<String> path) {
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().path(path.orElse(null));
-  }
-
-  /** Builds a SecurityFindForgedSecretResponse: every member unset until given. */
-  public static final class Builder {
-    private String path;
-
-    private Builder() {}
-
-    /** Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityFindForgedSecretResponse build() {
-      return new SecurityFindForgedSecretResponse(Optional.ofNullable(path));
-    }
+  /**
+   * A SecurityFindForgedSecretResponse with no member set: every member is absent.
+   */
+  public SecurityFindForgedSecretResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(SecurityFindForgedSecretResponse value) {

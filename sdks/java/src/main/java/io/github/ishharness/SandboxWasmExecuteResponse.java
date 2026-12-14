@@ -6,55 +6,22 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxWasmExecuteResponse(Optional<Long> exitCode, Boolean timedOut, Boolean outputTruncated, String stdoutB64, String stderrB64) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxWasmExecuteResponse with every member given, in declared order.
+   */
+  public SandboxWasmExecuteResponse(Optional<Long> exitCode, Boolean timedOut, Boolean outputTruncated, String stdoutB64, String stderrB64) {
+    this.exitCode = exitCode;
+    this.timedOut = timedOut;
+    this.outputTruncated = outputTruncated;
+    this.stdoutB64 = stdoutB64;
+    this.stderrB64 = stderrB64;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().exitCode(exitCode.orElse(null)).timedOut(timedOut).outputTruncated(outputTruncated).stdoutB64(stdoutB64).stderrB64(stderrB64);
-  }
-
-  /** Builds a SandboxWasmExecuteResponse: every member unset until given. */
-  public static final class Builder {
-    private Long exitCode;
-    private Boolean timedOut;
-    private Boolean outputTruncated;
-    private String stdoutB64;
-    private String stderrB64;
-
-    private Builder() {}
-
-    public Builder exitCode(Long value) {
-      this.exitCode = value;
-      return this;
-    }
-
-    public Builder timedOut(Boolean value) {
-      this.timedOut = value;
-      return this;
-    }
-
-    public Builder outputTruncated(Boolean value) {
-      this.outputTruncated = value;
-      return this;
-    }
-
-    public Builder stdoutB64(String value) {
-      this.stdoutB64 = value;
-      return this;
-    }
-
-    public Builder stderrB64(String value) {
-      this.stderrB64 = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxWasmExecuteResponse build() {
-      return new SandboxWasmExecuteResponse(Optional.ofNullable(exitCode), timedOut, outputTruncated, stdoutB64, stderrB64);
-    }
+  /**
+   * A SandboxWasmExecuteResponse with only its required members; every optional member is absent.
+   */
+  public SandboxWasmExecuteResponse(Boolean timedOut, Boolean outputTruncated, String stdoutB64, String stderrB64) {
+    this(Optional.empty(), timedOut, outputTruncated, stdoutB64, stderrB64);
   }
 
   static JsonNode encode(SandboxWasmExecuteResponse value) {

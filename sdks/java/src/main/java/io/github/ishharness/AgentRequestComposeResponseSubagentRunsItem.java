@@ -6,43 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AgentRequestComposeResponseSubagentRunsItem(String name, AgentRequestComposeResponseSubagentRunsItemRun run, Boolean acceptsContext) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).run(run).acceptsContext(acceptsContext);
-  }
-
-  /** Builds a AgentRequestComposeResponseSubagentRunsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private AgentRequestComposeResponseSubagentRunsItemRun run;
-    private Boolean acceptsContext;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder run(AgentRequestComposeResponseSubagentRunsItemRun value) {
-      this.run = value;
-      return this;
-    }
-
-    public Builder acceptsContext(Boolean value) {
-      this.acceptsContext = value;
-      return this;
-    }
-
-    /** The value. */
-    public AgentRequestComposeResponseSubagentRunsItem build() {
-      return new AgentRequestComposeResponseSubagentRunsItem(name, run, acceptsContext);
-    }
+  /**
+   * A AgentRequestComposeResponseSubagentRunsItem with every member given, in declared order.
+   */
+  public AgentRequestComposeResponseSubagentRunsItem(String name, AgentRequestComposeResponseSubagentRunsItemRun run, Boolean acceptsContext) {
+    this.name = name;
+    this.run = run;
+    this.acceptsContext = acceptsContext;
   }
 
   static JsonNode encode(AgentRequestComposeResponseSubagentRunsItem value) {

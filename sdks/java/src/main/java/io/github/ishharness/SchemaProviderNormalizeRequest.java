@@ -8,45 +8,22 @@ import java.util.*;
 public record SchemaProviderNormalizeRequest(Optional<Map<String, JsonNode>> schema, Optional<Boolean> minify, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("schema", "minify");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SchemaProviderNormalizeRequest with every member given, in declared order.
+   * @param minify Apply schema.minify before removing provider annotations.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public SchemaProviderNormalizeRequest(Optional<Map<String, JsonNode>> schema, Optional<Boolean> minify, Map<String, JsonNode> extra) {
+    this.schema = schema;
+    this.minify = minify;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().schema(schema.orElse(null)).minify(minify.orElse(null)).extra(extra);
-  }
-
-  /** Builds a SchemaProviderNormalizeRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> schema;
-    private Boolean minify;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder schema(Map<String, JsonNode> value) {
-      this.schema = value;
-      return this;
-    }
-
-    /** Apply schema.minify before removing provider annotations. */
-    public Builder minify(Boolean value) {
-      this.minify = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public SchemaProviderNormalizeRequest build() {
-      return new SchemaProviderNormalizeRequest(Optional.ofNullable(schema), Optional.ofNullable(minify), extra);
-    }
+  /**
+   * A SchemaProviderNormalizeRequest with no member set: every member is absent.
+   */
+  public SchemaProviderNormalizeRequest() {
+    this(Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(SchemaProviderNormalizeRequest value) {

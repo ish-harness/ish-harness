@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerValidateRequestResponse(Boolean allowed, Long status, Optional<String> error) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerValidateRequestResponse with every member given, in declared order.
+   */
+  public ServerValidateRequestResponse(Boolean allowed, Long status, Optional<String> error) {
+    this.allowed = allowed;
+    this.status = status;
+    this.error = error;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().allowed(allowed).status(status).error(error.orElse(null));
-  }
-
-  /** Builds a ServerValidateRequestResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean allowed;
-    private Long status;
-    private String error;
-
-    private Builder() {}
-
-    public Builder allowed(Boolean value) {
-      this.allowed = value;
-      return this;
-    }
-
-    public Builder status(Long value) {
-      this.status = value;
-      return this;
-    }
-
-    public Builder error(String value) {
-      this.error = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerValidateRequestResponse build() {
-      return new ServerValidateRequestResponse(allowed, status, Optional.ofNullable(error));
-    }
+  /**
+   * A ServerValidateRequestResponse with only its required members; every optional member is absent.
+   */
+  public ServerValidateRequestResponse(Boolean allowed, Long status) {
+    this(allowed, status, Optional.empty());
   }
 
   static JsonNode encode(ServerValidateRequestResponse value) {

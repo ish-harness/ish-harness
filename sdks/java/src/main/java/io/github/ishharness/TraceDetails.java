@@ -7,34 +7,21 @@ import java.util.*;
 
 /** The details members of a Trace error: each is present when Rust sent it and it has its type. */
 public record TraceDetails(Optional<String> kind, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A TraceDetails with every member given, in declared order.
+   * @param kind The `kind` detail.
+   * @param message The `message` detail.
+   */
+  public TraceDetails(Optional<String> kind, Optional<String> message) {
+    this.kind = kind;
+    this.message = message;
   }
 
-  /** Builds TraceDetails: every member unset until given. */
-  public static final class Builder {
-    private String kind;
-    private String message;
-
-    private Builder() {}
-
-    /** The `kind` detail. */
-    public Builder kind(String value) {
-      this.kind = value;
-      return this;
-    }
-
-    /** The `message` detail. */
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public TraceDetails build() {
-      return new TraceDetails(Optional.ofNullable(kind), Optional.ofNullable(message));
-    }
+  /**
+   * A TraceDetails with no member set: every member is absent.
+   */
+  public TraceDetails() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(TraceDetails value) {

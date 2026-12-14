@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ModelArgumentCheckResponse(String field) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().field(field);
-  }
-
-  /** Builds a ModelArgumentCheckResponse: every member unset until given. */
-  public static final class Builder {
-    private String field;
-
-    private Builder() {}
-
-    public Builder field(String value) {
-      this.field = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelArgumentCheckResponse build() {
-      return new ModelArgumentCheckResponse(field);
-    }
+  /**
+   * A ModelArgumentCheckResponse with every member given, in declared order.
+   */
+  public ModelArgumentCheckResponse(String field) {
+    this.field = field;
   }
 
   static JsonNode encode(ModelArgumentCheckResponse value) {

@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsPollResponse(List<String> messages, Long lagged) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().messages(messages).lagged(lagged);
-  }
-
-  /** Builds a EventsPollResponse: every member unset until given. */
-  public static final class Builder {
-    private List<String> messages;
-    private Long lagged;
-
-    private Builder() {}
-
-    public Builder messages(List<String> value) {
-      this.messages = value;
-      return this;
-    }
-
-    public Builder lagged(Long value) {
-      this.lagged = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsPollResponse build() {
-      return new EventsPollResponse(messages, lagged);
-    }
+  /**
+   * A EventsPollResponse with every member given, in declared order.
+   */
+  public EventsPollResponse(List<String> messages, Long lagged) {
+    this.messages = messages;
+    this.lagged = lagged;
   }
 
   static JsonNode encode(EventsPollResponse value) {

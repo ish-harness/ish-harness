@@ -54,8 +54,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public SecurityMaskerInfoResponse info(SecurityMaskerInfoRequest request) {
-    SecurityMaskerInfoRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerInfoRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerInfoRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerInfoRequest());
+    SecurityMaskerInfoRequest prepared = new SecurityMaskerInfoRequest(Optional.ofNullable(handle.id()));
     SecurityMaskerInfoResponse response = client.call("security.masker.info", Json.enc(prepared, SecurityMaskerInfoRequest::encode), SecurityMaskerInfoResponse::decode);
     return response;
   }
@@ -66,8 +66,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public SecurityMaskerHasResponse hasToken(SecurityMaskerHasRequest request) {
-    SecurityMaskerHasRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerHasRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerHasRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerHasRequest());
+    SecurityMaskerHasRequest prepared = new SecurityMaskerHasRequest(Optional.ofNullable(handle.id()), given.token());
     SecurityMaskerHasResponse response = client.call("security.masker.has", Json.enc(prepared, SecurityMaskerHasRequest::encode), SecurityMaskerHasResponse::decode);
     return response;
   }
@@ -78,8 +78,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public SecurityMaskerValidResponse isValidToken(SecurityMaskerValidRequest request) {
-    SecurityMaskerValidRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerValidRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerValidRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerValidRequest());
+    SecurityMaskerValidRequest prepared = new SecurityMaskerValidRequest(Optional.ofNullable(handle.id()), given.token());
     SecurityMaskerValidResponse response = client.call("security.masker.valid", Json.enc(prepared, SecurityMaskerValidRequest::encode), SecurityMaskerValidResponse::decode);
     return response;
   }
@@ -90,8 +90,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public SecurityMaskerRevokeResponse revokeToken(SecurityMaskerRevokeRequest request) {
-    SecurityMaskerRevokeRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerRevokeRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerRevokeRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerRevokeRequest());
+    SecurityMaskerRevokeRequest prepared = new SecurityMaskerRevokeRequest(Optional.ofNullable(handle.id()), given.token());
     SecurityMaskerRevokeResponse response = client.call("security.masker.revoke", Json.enc(prepared, SecurityMaskerRevokeRequest::encode), SecurityMaskerRevokeResponse::decode);
     return response;
   }
@@ -102,8 +102,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public SecurityMaskerRegisterResponse register(SecurityMaskerRegisterRequest request) {
-    SecurityMaskerRegisterRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerRegisterRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerRegisterRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerRegisterRequest());
+    SecurityMaskerRegisterRequest prepared = new SecurityMaskerRegisterRequest(Optional.ofNullable(handle.id()), given.secret(), given.provenance());
     SecurityMaskerRegisterResponse response = client.call("security.masker.register", Json.enc(prepared, SecurityMaskerRegisterRequest::encode), SecurityMaskerRegisterResponse::decode);
     return response;
   }
@@ -114,8 +114,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public SecurityMaskerRegisterCapabilityResponse registerCapability(SecurityMaskerRegisterCapabilityRequest request) {
-    SecurityMaskerRegisterCapabilityRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerRegisterCapabilityRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerRegisterCapabilityRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerRegisterCapabilityRequest());
+    SecurityMaskerRegisterCapabilityRequest prepared = new SecurityMaskerRegisterCapabilityRequest(Optional.ofNullable(handle.id()), given.secret(), given.provenance(), given.callingPrincipal(), given.allowedTargets(), given.allowedArgumentPaths(), given.ttlSecs());
     SecurityMaskerRegisterCapabilityResponse response = client.call("security.masker.register_capability", Json.enc(prepared, SecurityMaskerRegisterCapabilityRequest::encode), SecurityMaskerRegisterCapabilityResponse::decode);
     return response;
   }
@@ -126,8 +126,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public SecurityMaskerMaskResponse mask(SecurityMaskerMaskRequest request) {
-    SecurityMaskerMaskRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerMaskRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerMaskRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerMaskRequest());
+    SecurityMaskerMaskRequest prepared = new SecurityMaskerMaskRequest(Optional.ofNullable(handle.id()), given.text(), given.provenance());
     SecurityMaskerMaskResponse response = client.call("security.masker.mask", Json.enc(prepared, SecurityMaskerMaskRequest::encode), SecurityMaskerMaskResponse::decode);
     return response;
   }
@@ -138,8 +138,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public SecurityMaskerUnmaskResponse unmaskText(SecurityMaskerUnmaskRequest request) {
-    SecurityMaskerUnmaskRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerUnmaskRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerUnmaskRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerUnmaskRequest());
+    SecurityMaskerUnmaskRequest prepared = new SecurityMaskerUnmaskRequest(Optional.ofNullable(handle.id()), given.text(), given.principal(), given.targetTool(), given.policyHandle());
     SecurityMaskerUnmaskResponse response = client.call("security.masker.unmask", Json.enc(prepared, SecurityMaskerUnmaskRequest::encode), SecurityMaskerUnmaskResponse::decode);
     return response;
   }
@@ -150,8 +150,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public JsonNode unmaskNested(SecurityMaskerUnmaskNestedRequest request) {
-    SecurityMaskerUnmaskNestedRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerUnmaskNestedRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerUnmaskNestedRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerUnmaskNestedRequest());
+    SecurityMaskerUnmaskNestedRequest prepared = new SecurityMaskerUnmaskNestedRequest(Optional.ofNullable(handle.id()), given.value(), given.principal(), given.targetTool(), given.argumentPath(), given.failClosed(), given.policyHandle(), given.skipPlainPolicySanitization(), given.secretInputPaths(), given.toolSchema(), given.opaquePaths());
     JsonNode response = client.call("security.masker.unmask_nested", Json.enc(prepared, SecurityMaskerUnmaskNestedRequest::encode), Json::same);
     return response;
   }
@@ -163,8 +163,8 @@ public final class SecretMasker implements AutoCloseable {
 
   /** security.masker.unmask_nested for a host whose policy has its own sanitizer */
   public SecurityMaskerUnmaskNestedHostResponse unmaskNestedHost(SecurityMaskerUnmaskNestedHostRequest request) {
-    SecurityMaskerUnmaskNestedHostRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerUnmaskNestedHostRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerUnmaskNestedHostRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerUnmaskNestedHostRequest());
+    SecurityMaskerUnmaskNestedHostRequest prepared = new SecurityMaskerUnmaskNestedHostRequest(Optional.ofNullable(handle.id()), given.value(), given.principal(), given.targetTool(), given.argumentPath(), given.failClosed(), given.policyHandle(), given.skipPlainPolicySanitization(), given.secretInputPaths(), given.toolSchema(), given.opaquePaths(), given.hostSanitize());
     SecurityMaskerUnmaskNestedHostResponse response = client.call("security.masker.unmask_nested_host", Json.enc(prepared, SecurityMaskerUnmaskNestedHostRequest::encode), SecurityMaskerUnmaskNestedHostResponse::decode);
     return response;
   }
@@ -175,8 +175,8 @@ public final class SecretMasker implements AutoCloseable {
   }
 
   public SecurityMaskerResolveResponse resolveSecretReference(SecurityMaskerResolveRequest request) {
-    SecurityMaskerResolveRequest prepared = Optional.ofNullable(request).orElseGet(() -> SecurityMaskerResolveRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    SecurityMaskerResolveRequest given = Optional.ofNullable(request).orElseGet(() -> new SecurityMaskerResolveRequest());
+    SecurityMaskerResolveRequest prepared = new SecurityMaskerResolveRequest(Optional.ofNullable(handle.id()), given.token(), given.principal(), given.targetTool(), given.argumentPath(), given.policyHandle());
     SecurityMaskerResolveResponse response = client.call("security.masker.resolve", Json.enc(prepared, SecurityMaskerResolveRequest::encode), SecurityMaskerResolveResponse::decode);
     return response;
   }

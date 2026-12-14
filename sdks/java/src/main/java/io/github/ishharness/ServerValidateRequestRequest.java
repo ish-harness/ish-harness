@@ -8,68 +8,25 @@ import java.util.*;
 public record ServerValidateRequestRequest(Optional<String> authToken, Optional<String> authorization, Optional<Long> contentLength, Optional<String> transferEncoding, Optional<Boolean> hasContentLength, Optional<Long> maxBodyBytes, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("auth_token", "authorization", "content_length", "transfer_encoding", "has_content_length", "max_body_bytes");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ServerValidateRequestRequest with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ServerValidateRequestRequest(Optional<String> authToken, Optional<String> authorization, Optional<Long> contentLength, Optional<String> transferEncoding, Optional<Boolean> hasContentLength, Optional<Long> maxBodyBytes, Map<String, JsonNode> extra) {
+    this.authToken = authToken;
+    this.authorization = authorization;
+    this.contentLength = contentLength;
+    this.transferEncoding = transferEncoding;
+    this.hasContentLength = hasContentLength;
+    this.maxBodyBytes = maxBodyBytes;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().authToken(authToken.orElse(null)).authorization(authorization.orElse(null)).contentLength(contentLength.orElse(null)).transferEncoding(transferEncoding.orElse(null)).hasContentLength(hasContentLength.orElse(null)).maxBodyBytes(maxBodyBytes.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ServerValidateRequestRequest: every member unset until given. */
-  public static final class Builder {
-    private String authToken;
-    private String authorization;
-    private Long contentLength;
-    private String transferEncoding;
-    private Boolean hasContentLength;
-    private Long maxBodyBytes;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder authToken(String value) {
-      this.authToken = value;
-      return this;
-    }
-
-    public Builder authorization(String value) {
-      this.authorization = value;
-      return this;
-    }
-
-    public Builder contentLength(Long value) {
-      this.contentLength = value;
-      return this;
-    }
-
-    public Builder transferEncoding(String value) {
-      this.transferEncoding = value;
-      return this;
-    }
-
-    public Builder hasContentLength(Boolean value) {
-      this.hasContentLength = value;
-      return this;
-    }
-
-    public Builder maxBodyBytes(Long value) {
-      this.maxBodyBytes = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerValidateRequestRequest build() {
-      return new ServerValidateRequestRequest(Optional.ofNullable(authToken), Optional.ofNullable(authorization), Optional.ofNullable(contentLength), Optional.ofNullable(transferEncoding), Optional.ofNullable(hasContentLength), Optional.ofNullable(maxBodyBytes), extra);
-    }
+  /**
+   * A ServerValidateRequestRequest with no member set: every member is absent.
+   */
+  public ServerValidateRequestRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ServerValidateRequestRequest value) {

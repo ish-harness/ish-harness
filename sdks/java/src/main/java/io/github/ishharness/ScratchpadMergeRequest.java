@@ -8,51 +8,23 @@ import java.util.*;
 public record ScratchpadMergeRequest(Optional<String> handle, Optional<String> nodeId, Optional<Map<String, JsonNode>> entries, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "node_id", "entries");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ScratchpadMergeRequest with every member given, in declared order.
+   * @param nodeId Node id of entries that carry none; defaults to the scratchpad's own node id.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ScratchpadMergeRequest(Optional<String> handle, Optional<String> nodeId, Optional<Map<String, JsonNode>> entries, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.nodeId = nodeId;
+    this.entries = entries;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).nodeId(nodeId.orElse(null)).entries(entries.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ScratchpadMergeRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String nodeId;
-    private Map<String, JsonNode> entries;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** Node id of entries that carry none; defaults to the scratchpad's own node id. */
-    public Builder nodeId(String value) {
-      this.nodeId = value;
-      return this;
-    }
-
-    public Builder entries(Map<String, JsonNode> value) {
-      this.entries = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ScratchpadMergeRequest build() {
-      return new ScratchpadMergeRequest(Optional.ofNullable(handle), Optional.ofNullable(nodeId), Optional.ofNullable(entries), extra);
-    }
+  /**
+   * A ScratchpadMergeRequest with no member set: every member is absent.
+   */
+  public ScratchpadMergeRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ScratchpadMergeRequest value) {

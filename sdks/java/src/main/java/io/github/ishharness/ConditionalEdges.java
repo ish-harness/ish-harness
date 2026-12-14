@@ -7,37 +7,19 @@ import java.util.*;
 
 /** First matching branch wins; default is taken when none match. */
 public record ConditionalEdges(Optional<List<ConditionalBranch>> branches, Optional<String> default_) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ConditionalEdges with every member given, in declared order.
+   */
+  public ConditionalEdges(Optional<List<ConditionalBranch>> branches, Optional<String> default_) {
+    this.branches = branches;
+    this.default_ = default_;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().branches(branches.orElse(null)).default_(default_.orElse(null));
-  }
-
-  /** Builds a ConditionalEdges: every member unset until given. */
-  public static final class Builder {
-    private List<ConditionalBranch> branches;
-    private String default_;
-
-    private Builder() {}
-
-    public Builder branches(List<ConditionalBranch> value) {
-      this.branches = value;
-      return this;
-    }
-
-    public Builder default_(String value) {
-      this.default_ = value;
-      return this;
-    }
-
-    /** The value. */
-    public ConditionalEdges build() {
-      return new ConditionalEdges(Optional.ofNullable(branches), Optional.ofNullable(default_));
-    }
+  /**
+   * A ConditionalEdges with no member set: every member is absent.
+   */
+  public ConditionalEdges() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ConditionalEdges value) {

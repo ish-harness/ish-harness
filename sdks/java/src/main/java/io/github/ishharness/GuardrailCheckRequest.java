@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record GuardrailCheckRequest(Optional<String> handle, Optional<String> payload) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A GuardrailCheckRequest with every member given, in declared order.
+   */
+  public GuardrailCheckRequest(Optional<String> handle, Optional<String> payload) {
+    this.handle = handle;
+    this.payload = payload;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).payload(payload.orElse(null));
-  }
-
-  /** Builds a GuardrailCheckRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String payload;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder payload(String value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** The value. */
-    public GuardrailCheckRequest build() {
-      return new GuardrailCheckRequest(Optional.ofNullable(handle), Optional.ofNullable(payload));
-    }
+  /**
+   * A GuardrailCheckRequest with no member set: every member is absent.
+   */
+  public GuardrailCheckRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(GuardrailCheckRequest value) {

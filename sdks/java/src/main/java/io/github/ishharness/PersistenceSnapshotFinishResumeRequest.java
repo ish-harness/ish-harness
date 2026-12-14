@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotFinishResumeRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> claimToken, Optional<PersistenceSnapshotFinishResumeRequestStatus> status) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSnapshotFinishResumeRequest with every member given, in declared order.
+   */
+  public PersistenceSnapshotFinishResumeRequest(Optional<String> handle, Optional<String> snapshotId, Optional<String> claimToken, Optional<PersistenceSnapshotFinishResumeRequestStatus> status) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
+    this.claimToken = claimToken;
+    this.status = status;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null)).claimToken(claimToken.orElse(null)).status(status.orElse(null));
-  }
-
-  /** Builds a PersistenceSnapshotFinishResumeRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-    private String claimToken;
-    private PersistenceSnapshotFinishResumeRequestStatus status;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    public Builder claimToken(String value) {
-      this.claimToken = value;
-      return this;
-    }
-
-    public Builder status(PersistenceSnapshotFinishResumeRequestStatus value) {
-      this.status = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotFinishResumeRequest build() {
-      return new PersistenceSnapshotFinishResumeRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId), Optional.ofNullable(claimToken), Optional.ofNullable(status));
-    }
+  /**
+   * A PersistenceSnapshotFinishResumeRequest with no member set: every member is absent.
+   */
+  public PersistenceSnapshotFinishResumeRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSnapshotFinishResumeRequest value) {

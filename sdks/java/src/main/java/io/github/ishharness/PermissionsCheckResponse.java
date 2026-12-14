@@ -6,67 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PermissionsCheckResponse(Boolean allowed, String operation, String targetPath, String source, Optional<Long> matchedRuleIndex, Optional<String> matchedPattern, String reason) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PermissionsCheckResponse with every member given, in declared order.
+   */
+  public PermissionsCheckResponse(Boolean allowed, String operation, String targetPath, String source, Optional<Long> matchedRuleIndex, Optional<String> matchedPattern, String reason) {
+    this.allowed = allowed;
+    this.operation = operation;
+    this.targetPath = targetPath;
+    this.source = source;
+    this.matchedRuleIndex = matchedRuleIndex;
+    this.matchedPattern = matchedPattern;
+    this.reason = reason;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().allowed(allowed).operation(operation).targetPath(targetPath).source(source).matchedRuleIndex(matchedRuleIndex.orElse(null)).matchedPattern(matchedPattern.orElse(null)).reason(reason);
-  }
-
-  /** Builds a PermissionsCheckResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean allowed;
-    private String operation;
-    private String targetPath;
-    private String source;
-    private Long matchedRuleIndex;
-    private String matchedPattern;
-    private String reason;
-
-    private Builder() {}
-
-    public Builder allowed(Boolean value) {
-      this.allowed = value;
-      return this;
-    }
-
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    public Builder targetPath(String value) {
-      this.targetPath = value;
-      return this;
-    }
-
-    public Builder source(String value) {
-      this.source = value;
-      return this;
-    }
-
-    public Builder matchedRuleIndex(Long value) {
-      this.matchedRuleIndex = value;
-      return this;
-    }
-
-    public Builder matchedPattern(String value) {
-      this.matchedPattern = value;
-      return this;
-    }
-
-    public Builder reason(String value) {
-      this.reason = value;
-      return this;
-    }
-
-    /** The value. */
-    public PermissionsCheckResponse build() {
-      return new PermissionsCheckResponse(allowed, operation, targetPath, source, Optional.ofNullable(matchedRuleIndex), Optional.ofNullable(matchedPattern), reason);
-    }
+  /**
+   * A PermissionsCheckResponse with only its required members; every optional member is absent.
+   */
+  public PermissionsCheckResponse(Boolean allowed, String operation, String targetPath, String source, String reason) {
+    this(allowed, operation, targetPath, source, Optional.empty(), Optional.empty(), reason);
   }
 
   static JsonNode encode(PermissionsCheckResponse value) {

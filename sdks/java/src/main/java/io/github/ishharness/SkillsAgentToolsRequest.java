@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsAgentToolsRequest(Optional<String> handle, Optional<Long> maxActive) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsAgentToolsRequest with every member given, in declared order.
+   */
+  public SkillsAgentToolsRequest(Optional<String> handle, Optional<Long> maxActive) {
+    this.handle = handle;
+    this.maxActive = maxActive;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).maxActive(maxActive.orElse(null));
-  }
-
-  /** Builds a SkillsAgentToolsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long maxActive;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder maxActive(Long value) {
-      this.maxActive = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsAgentToolsRequest build() {
-      return new SkillsAgentToolsRequest(Optional.ofNullable(handle), Optional.ofNullable(maxActive));
-    }
+  /**
+   * A SkillsAgentToolsRequest with no member set: every member is absent.
+   */
+  public SkillsAgentToolsRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsAgentToolsRequest value) {

@@ -6,70 +6,27 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsDurableMailboxOpenRequest(Optional<String> sqliteSynchronous, Optional<String> path, Optional<Long> maxQueueMessages, Optional<Long> maxQueueBytes, Optional<Long> maxMessageBytes, Optional<Long> maxTenantBacklogBytes, Optional<String> tenantId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsDurableMailboxOpenRequest with every member given, in declared order.
+   * @param sqliteSynchronous SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default.
+   * @param path Filesystem path to the persistent SQLite mailbox.
+   * @param tenantId Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission isolates this mailbox.
+   */
+  public EventsDurableMailboxOpenRequest(Optional<String> sqliteSynchronous, Optional<String> path, Optional<Long> maxQueueMessages, Optional<Long> maxQueueBytes, Optional<Long> maxMessageBytes, Optional<Long> maxTenantBacklogBytes, Optional<String> tenantId) {
+    this.sqliteSynchronous = sqliteSynchronous;
+    this.path = path;
+    this.maxQueueMessages = maxQueueMessages;
+    this.maxQueueBytes = maxQueueBytes;
+    this.maxMessageBytes = maxMessageBytes;
+    this.maxTenantBacklogBytes = maxTenantBacklogBytes;
+    this.tenantId = tenantId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().sqliteSynchronous(sqliteSynchronous.orElse(null)).path(path.orElse(null)).maxQueueMessages(maxQueueMessages.orElse(null)).maxQueueBytes(maxQueueBytes.orElse(null)).maxMessageBytes(maxMessageBytes.orElse(null)).maxTenantBacklogBytes(maxTenantBacklogBytes.orElse(null)).tenantId(tenantId.orElse(null));
-  }
-
-  /** Builds a EventsDurableMailboxOpenRequest: every member unset until given. */
-  public static final class Builder {
-    private String sqliteSynchronous;
-    private String path;
-    private Long maxQueueMessages;
-    private Long maxQueueBytes;
-    private Long maxMessageBytes;
-    private Long maxTenantBacklogBytes;
-    private String tenantId;
-
-    private Builder() {}
-
-    /** SQLite synchronous setting (OFF, NORMAL, FULL or EXTRA, any case) of a file-backed store; omitted/null keeps the Rust default. */
-    public Builder sqliteSynchronous(String value) {
-      this.sqliteSynchronous = value;
-      return this;
-    }
-
-    /** Filesystem path to the persistent SQLite mailbox. */
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    public Builder maxQueueMessages(Long value) {
-      this.maxQueueMessages = value;
-      return this;
-    }
-
-    public Builder maxQueueBytes(Long value) {
-      this.maxQueueBytes = value;
-      return this;
-    }
-
-    public Builder maxMessageBytes(Long value) {
-      this.maxMessageBytes = value;
-      return this;
-    }
-
-    public Builder maxTenantBacklogBytes(Long value) {
-      this.maxTenantBacklogBytes = value;
-      return this;
-    }
-
-    /** Optional quota aggregation key shared by mailboxes for this tenant in the current Rust process. Omission isolates this mailbox. */
-    public Builder tenantId(String value) {
-      this.tenantId = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxOpenRequest build() {
-      return new EventsDurableMailboxOpenRequest(Optional.ofNullable(sqliteSynchronous), Optional.ofNullable(path), Optional.ofNullable(maxQueueMessages), Optional.ofNullable(maxQueueBytes), Optional.ofNullable(maxMessageBytes), Optional.ofNullable(maxTenantBacklogBytes), Optional.ofNullable(tenantId));
-    }
+  /**
+   * A EventsDurableMailboxOpenRequest with no member set: every member is absent.
+   */
+  public EventsDurableMailboxOpenRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EventsDurableMailboxOpenRequest value) {

@@ -6,49 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextReadBytesRequest(Optional<String> handle, Optional<String> key, Optional<Long> offset, Optional<Long> limit) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ContextReadBytesRequest with every member given, in declared order.
+   */
+  public ContextReadBytesRequest(Optional<String> handle, Optional<String> key, Optional<Long> offset, Optional<Long> limit) {
+    this.handle = handle;
+    this.key = key;
+    this.offset = offset;
+    this.limit = limit;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).offset(offset.orElse(null)).limit(limit.orElse(null));
-  }
-
-  /** Builds a ContextReadBytesRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private Long offset;
-    private Long limit;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder offset(Long value) {
-      this.offset = value;
-      return this;
-    }
-
-    public Builder limit(Long value) {
-      this.limit = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextReadBytesRequest build() {
-      return new ContextReadBytesRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(offset), Optional.ofNullable(limit));
-    }
+  /**
+   * A ContextReadBytesRequest with no member set: every member is absent.
+   */
+  public ContextReadBytesRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ContextReadBytesRequest value) {

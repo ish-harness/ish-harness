@@ -8,44 +8,21 @@ import java.util.*;
 public record ScratchpadGetResponse(Boolean exists, JsonNode value, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("exists", "value");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ScratchpadGetResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ScratchpadGetResponse(Boolean exists, JsonNode value, Map<String, JsonNode> extra) {
+    this.exists = exists;
+    this.value = value;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().exists(exists).value(value).extra(extra);
-  }
-
-  /** Builds a ScratchpadGetResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean exists;
-    private JsonNode value;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder exists(Boolean value) {
-      this.exists = value;
-      return this;
-    }
-
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ScratchpadGetResponse build() {
-      return new ScratchpadGetResponse(exists, value, extra);
-    }
+  /**
+   * A ScratchpadGetResponse with only its required members; every optional member is absent.
+   */
+  public ScratchpadGetResponse(Boolean exists, JsonNode value) {
+    this(exists, value, Map.of());
   }
 
   static JsonNode encode(ScratchpadGetResponse value) {

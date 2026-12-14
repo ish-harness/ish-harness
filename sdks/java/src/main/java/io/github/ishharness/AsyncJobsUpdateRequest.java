@@ -6,43 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncJobsUpdateRequest(Optional<String> handle, Optional<String> jobId, Optional<String> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsUpdateRequest with every member given, in declared order.
+   */
+  public AsyncJobsUpdateRequest(Optional<String> handle, Optional<String> jobId, Optional<String> message) {
+    this.handle = handle;
+    this.jobId = jobId;
+    this.message = message;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).jobId(jobId.orElse(null)).message(message.orElse(null));
-  }
-
-  /** Builds a AsyncJobsUpdateRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String jobId;
-    private String message;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder jobId(String value) {
-      this.jobId = value;
-      return this;
-    }
-
-    public Builder message(String value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsUpdateRequest build() {
-      return new AsyncJobsUpdateRequest(Optional.ofNullable(handle), Optional.ofNullable(jobId), Optional.ofNullable(message));
-    }
+  /**
+   * A AsyncJobsUpdateRequest with no member set: every member is absent.
+   */
+  public AsyncJobsUpdateRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(AsyncJobsUpdateRequest value) {

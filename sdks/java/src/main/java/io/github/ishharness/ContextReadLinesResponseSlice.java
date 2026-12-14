@@ -7,67 +7,17 @@ import java.util.*;
 
 /** null when key is missing or start_line is out of range; entries under 300 lines are returned whole */
 public record ContextReadLinesResponseSlice(String key, Long totalLines, Long startLine, Long endLine, String content, Boolean hasMore, Long revision) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().key(key).totalLines(totalLines).startLine(startLine).endLine(endLine).content(content).hasMore(hasMore).revision(revision);
-  }
-
-  /** Builds a ContextReadLinesResponseSlice: every member unset until given. */
-  public static final class Builder {
-    private String key;
-    private Long totalLines;
-    private Long startLine;
-    private Long endLine;
-    private String content;
-    private Boolean hasMore;
-    private Long revision;
-
-    private Builder() {}
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder totalLines(Long value) {
-      this.totalLines = value;
-      return this;
-    }
-
-    public Builder startLine(Long value) {
-      this.startLine = value;
-      return this;
-    }
-
-    public Builder endLine(Long value) {
-      this.endLine = value;
-      return this;
-    }
-
-    public Builder content(String value) {
-      this.content = value;
-      return this;
-    }
-
-    public Builder hasMore(Boolean value) {
-      this.hasMore = value;
-      return this;
-    }
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextReadLinesResponseSlice build() {
-      return new ContextReadLinesResponseSlice(key, totalLines, startLine, endLine, content, hasMore, revision);
-    }
+  /**
+   * A ContextReadLinesResponseSlice with every member given, in declared order.
+   */
+  public ContextReadLinesResponseSlice(String key, Long totalLines, Long startLine, Long endLine, String content, Boolean hasMore, Long revision) {
+    this.key = key;
+    this.totalLines = totalLines;
+    this.startLine = startLine;
+    this.endLine = endLine;
+    this.content = content;
+    this.hasMore = hasMore;
+    this.revision = revision;
   }
 
   static JsonNode encode(ContextReadLinesResponseSlice value) {

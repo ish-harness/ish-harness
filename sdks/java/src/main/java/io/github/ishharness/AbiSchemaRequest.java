@@ -8,39 +8,21 @@ import java.util.*;
 public record AbiSchemaRequest(Optional<String> operation, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("operation");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AbiSchemaRequest with every member given, in declared order.
+   * @param operation Return only the named operation schema; omit to return the full catalog.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AbiSchemaRequest(Optional<String> operation, Map<String, JsonNode> extra) {
+    this.operation = operation;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().operation(operation.orElse(null)).extra(extra);
-  }
-
-  /** Builds a AbiSchemaRequest: every member unset until given. */
-  public static final class Builder {
-    private String operation;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** Return only the named operation schema; omit to return the full catalog. */
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AbiSchemaRequest build() {
-      return new AbiSchemaRequest(Optional.ofNullable(operation), extra);
-    }
+  /**
+   * A AbiSchemaRequest with no member set: every member is absent.
+   */
+  public AbiSchemaRequest() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(AbiSchemaRequest value) {

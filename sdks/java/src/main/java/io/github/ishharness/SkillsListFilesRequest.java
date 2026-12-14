@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SkillsListFilesRequest(Optional<String> skillDir, Optional<String> subdir) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SkillsListFilesRequest with every member given, in declared order.
+   */
+  public SkillsListFilesRequest(Optional<String> skillDir, Optional<String> subdir) {
+    this.skillDir = skillDir;
+    this.subdir = subdir;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().skillDir(skillDir.orElse(null)).subdir(subdir.orElse(null));
-  }
-
-  /** Builds a SkillsListFilesRequest: every member unset until given. */
-  public static final class Builder {
-    private String skillDir;
-    private String subdir;
-
-    private Builder() {}
-
-    public Builder skillDir(String value) {
-      this.skillDir = value;
-      return this;
-    }
-
-    public Builder subdir(String value) {
-      this.subdir = value;
-      return this;
-    }
-
-    /** The value. */
-    public SkillsListFilesRequest build() {
-      return new SkillsListFilesRequest(Optional.ofNullable(skillDir), Optional.ofNullable(subdir));
-    }
+  /**
+   * A SkillsListFilesRequest with no member set: every member is absent.
+   */
+  public SkillsListFilesRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SkillsListFilesRequest value) {

@@ -6,67 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalAggregateResponse(Optional<Long> total, Optional<Long> passed, Optional<Long> failed, Optional<Double> accuracyPct, Optional<Double> avgDurationMs, Optional<Long> totalTokens, Optional<Double> totalCostUsd) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalAggregateResponse with every member given, in declared order.
+   */
+  public EvalAggregateResponse(Optional<Long> total, Optional<Long> passed, Optional<Long> failed, Optional<Double> accuracyPct, Optional<Double> avgDurationMs, Optional<Long> totalTokens, Optional<Double> totalCostUsd) {
+    this.total = total;
+    this.passed = passed;
+    this.failed = failed;
+    this.accuracyPct = accuracyPct;
+    this.avgDurationMs = avgDurationMs;
+    this.totalTokens = totalTokens;
+    this.totalCostUsd = totalCostUsd;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().total(total.orElse(null)).passed(passed.orElse(null)).failed(failed.orElse(null)).accuracyPct(accuracyPct.orElse(null)).avgDurationMs(avgDurationMs.orElse(null)).totalTokens(totalTokens.orElse(null)).totalCostUsd(totalCostUsd.orElse(null));
-  }
-
-  /** Builds a EvalAggregateResponse: every member unset until given. */
-  public static final class Builder {
-    private Long total;
-    private Long passed;
-    private Long failed;
-    private Double accuracyPct;
-    private Double avgDurationMs;
-    private Long totalTokens;
-    private Double totalCostUsd;
-
-    private Builder() {}
-
-    public Builder total(Long value) {
-      this.total = value;
-      return this;
-    }
-
-    public Builder passed(Long value) {
-      this.passed = value;
-      return this;
-    }
-
-    public Builder failed(Long value) {
-      this.failed = value;
-      return this;
-    }
-
-    public Builder accuracyPct(Double value) {
-      this.accuracyPct = value;
-      return this;
-    }
-
-    public Builder avgDurationMs(Double value) {
-      this.avgDurationMs = value;
-      return this;
-    }
-
-    public Builder totalTokens(Long value) {
-      this.totalTokens = value;
-      return this;
-    }
-
-    public Builder totalCostUsd(Double value) {
-      this.totalCostUsd = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalAggregateResponse build() {
-      return new EvalAggregateResponse(Optional.ofNullable(total), Optional.ofNullable(passed), Optional.ofNullable(failed), Optional.ofNullable(accuracyPct), Optional.ofNullable(avgDurationMs), Optional.ofNullable(totalTokens), Optional.ofNullable(totalCostUsd));
-    }
+  /**
+   * A EvalAggregateResponse with no member set: every member is absent.
+   */
+  public EvalAggregateResponse() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(EvalAggregateResponse value) {

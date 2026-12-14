@@ -6,68 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpTransportStartStdioRequest(Optional<Long> maxCatalogPages, Optional<List<String>> command, Optional<String> cwd, Optional<Map<String, String>> env, Optional<Double> timeout, Optional<String> clientName, Optional<String> clientVersion) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportStartStdioRequest with every member given, in declared order.
+   * @param maxCatalogPages Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+   */
+  public McpTransportStartStdioRequest(Optional<Long> maxCatalogPages, Optional<List<String>> command, Optional<String> cwd, Optional<Map<String, String>> env, Optional<Double> timeout, Optional<String> clientName, Optional<String> clientVersion) {
+    this.maxCatalogPages = maxCatalogPages;
+    this.command = command;
+    this.cwd = cwd;
+    this.env = env;
+    this.timeout = timeout;
+    this.clientName = clientName;
+    this.clientVersion = clientVersion;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxCatalogPages(maxCatalogPages.orElse(null)).command(command.orElse(null)).cwd(cwd.orElse(null)).env(env.orElse(null)).timeout(timeout.orElse(null)).clientName(clientName.orElse(null)).clientVersion(clientVersion.orElse(null));
-  }
-
-  /** Builds a McpTransportStartStdioRequest: every member unset until given. */
-  public static final class Builder {
-    private Long maxCatalogPages;
-    private List<String> command;
-    private String cwd;
-    private Map<String, String> env;
-    private Double timeout;
-    private String clientName;
-    private String clientVersion;
-
-    private Builder() {}
-
-    /** Most catalog pages one list request follows; omitted/null keeps the Rust default (64). */
-    public Builder maxCatalogPages(Long value) {
-      this.maxCatalogPages = value;
-      return this;
-    }
-
-    public Builder command(List<String> value) {
-      this.command = value;
-      return this;
-    }
-
-    public Builder cwd(String value) {
-      this.cwd = value;
-      return this;
-    }
-
-    public Builder env(Map<String, String> value) {
-      this.env = value;
-      return this;
-    }
-
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    public Builder clientName(String value) {
-      this.clientName = value;
-      return this;
-    }
-
-    public Builder clientVersion(String value) {
-      this.clientVersion = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportStartStdioRequest build() {
-      return new McpTransportStartStdioRequest(Optional.ofNullable(maxCatalogPages), Optional.ofNullable(command), Optional.ofNullable(cwd), Optional.ofNullable(env), Optional.ofNullable(timeout), Optional.ofNullable(clientName), Optional.ofNullable(clientVersion));
-    }
+  /**
+   * A McpTransportStartStdioRequest with no member set: every member is absent.
+   */
+  public McpTransportStartStdioRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpTransportStartStdioRequest value) {

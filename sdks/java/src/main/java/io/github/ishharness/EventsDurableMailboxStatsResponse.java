@@ -8,57 +8,25 @@ import java.util.*;
 public record EventsDurableMailboxStatsResponse(Long len, Long currentBytes, Boolean isEmpty, EventsDurableMailboxStatsResponseQuota quota, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("len", "current_bytes", "is_empty", "quota");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsDurableMailboxStatsResponse with every member given, in declared order.
+   * @param quota The flow-control limits in effect, defaults included.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public EventsDurableMailboxStatsResponse(Long len, Long currentBytes, Boolean isEmpty, EventsDurableMailboxStatsResponseQuota quota, Map<String, JsonNode> extra) {
+    this.len = len;
+    this.currentBytes = currentBytes;
+    this.isEmpty = isEmpty;
+    this.quota = quota;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().len(len).currentBytes(currentBytes).isEmpty(isEmpty).quota(quota).extra(extra);
-  }
-
-  /** Builds a EventsDurableMailboxStatsResponse: every member unset until given. */
-  public static final class Builder {
-    private Long len;
-    private Long currentBytes;
-    private Boolean isEmpty;
-    private EventsDurableMailboxStatsResponseQuota quota;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder len(Long value) {
-      this.len = value;
-      return this;
-    }
-
-    public Builder currentBytes(Long value) {
-      this.currentBytes = value;
-      return this;
-    }
-
-    public Builder isEmpty(Boolean value) {
-      this.isEmpty = value;
-      return this;
-    }
-
-    /** The flow-control limits in effect, defaults included. */
-    public Builder quota(EventsDurableMailboxStatsResponseQuota value) {
-      this.quota = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsDurableMailboxStatsResponse build() {
-      return new EventsDurableMailboxStatsResponse(len, currentBytes, isEmpty, quota, extra);
-    }
+  /**
+   * A EventsDurableMailboxStatsResponse with only its required members; every optional member is absent.
+   * @param quota The flow-control limits in effect, defaults included.
+   */
+  public EventsDurableMailboxStatsResponse(Long len, Long currentBytes, Boolean isEmpty, EventsDurableMailboxStatsResponseQuota quota) {
+    this(len, currentBytes, isEmpty, quota, Map.of());
   }
 
   static JsonNode encode(EventsDurableMailboxStatsResponse value) {

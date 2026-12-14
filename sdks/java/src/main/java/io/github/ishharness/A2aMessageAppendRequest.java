@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record A2aMessageAppendRequest(Optional<String> handle, Optional<JsonNode> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aMessageAppendRequest with every member given, in declared order.
+   */
+  public A2aMessageAppendRequest(Optional<String> handle, Optional<JsonNode> message) {
+    this.handle = handle;
+    this.message = message;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).message(message.orElse(null));
-  }
-
-  /** Builds a A2aMessageAppendRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private JsonNode message;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder message(JsonNode value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aMessageAppendRequest build() {
-      return new A2aMessageAppendRequest(Optional.ofNullable(handle), Optional.ofNullable(message));
-    }
+  /**
+   * A A2aMessageAppendRequest with no member set: every member is absent.
+   */
+  public A2aMessageAppendRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(A2aMessageAppendRequest value) {

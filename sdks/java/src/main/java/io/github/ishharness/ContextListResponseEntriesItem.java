@@ -6,61 +6,16 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ContextListResponseEntriesItem(String key, JsonNode value, String author, String description, Double timestamp, Long revision) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().key(key).value(value).author(author).description(description).timestamp(timestamp).revision(revision);
-  }
-
-  /** Builds a ContextListResponseEntriesItem: every member unset until given. */
-  public static final class Builder {
-    private String key;
-    private JsonNode value;
-    private String author;
-    private String description;
-    private Double timestamp;
-    private Long revision;
-
-    private Builder() {}
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    public Builder author(String value) {
-      this.author = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    public Builder revision(Long value) {
-      this.revision = value;
-      return this;
-    }
-
-    /** The value. */
-    public ContextListResponseEntriesItem build() {
-      return new ContextListResponseEntriesItem(key, value, author, description, timestamp, revision);
-    }
+  /**
+   * A ContextListResponseEntriesItem with every member given, in declared order.
+   */
+  public ContextListResponseEntriesItem(String key, JsonNode value, String author, String description, Double timestamp, Long revision) {
+    this.key = key;
+    this.value = value;
+    this.author = author;
+    this.description = description;
+    this.timestamp = timestamp;
+    this.revision = revision;
   }
 
   static JsonNode encode(ContextListResponseEntriesItem value) {

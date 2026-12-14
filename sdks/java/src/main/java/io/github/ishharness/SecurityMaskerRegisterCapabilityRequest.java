@@ -6,67 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SecurityMaskerRegisterCapabilityRequest(Optional<String> handle, Optional<String> secret, Optional<String> provenance, Optional<String> callingPrincipal, Optional<List<String>> allowedTargets, Optional<List<String>> allowedArgumentPaths, Optional<Double> ttlSecs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SecurityMaskerRegisterCapabilityRequest with every member given, in declared order.
+   */
+  public SecurityMaskerRegisterCapabilityRequest(Optional<String> handle, Optional<String> secret, Optional<String> provenance, Optional<String> callingPrincipal, Optional<List<String>> allowedTargets, Optional<List<String>> allowedArgumentPaths, Optional<Double> ttlSecs) {
+    this.handle = handle;
+    this.secret = secret;
+    this.provenance = provenance;
+    this.callingPrincipal = callingPrincipal;
+    this.allowedTargets = allowedTargets;
+    this.allowedArgumentPaths = allowedArgumentPaths;
+    this.ttlSecs = ttlSecs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).secret(secret.orElse(null)).provenance(provenance.orElse(null)).callingPrincipal(callingPrincipal.orElse(null)).allowedTargets(allowedTargets.orElse(null)).allowedArgumentPaths(allowedArgumentPaths.orElse(null)).ttlSecs(ttlSecs.orElse(null));
-  }
-
-  /** Builds a SecurityMaskerRegisterCapabilityRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String secret;
-    private String provenance;
-    private String callingPrincipal;
-    private List<String> allowedTargets;
-    private List<String> allowedArgumentPaths;
-    private Double ttlSecs;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder secret(String value) {
-      this.secret = value;
-      return this;
-    }
-
-    public Builder provenance(String value) {
-      this.provenance = value;
-      return this;
-    }
-
-    public Builder callingPrincipal(String value) {
-      this.callingPrincipal = value;
-      return this;
-    }
-
-    public Builder allowedTargets(List<String> value) {
-      this.allowedTargets = value;
-      return this;
-    }
-
-    public Builder allowedArgumentPaths(List<String> value) {
-      this.allowedArgumentPaths = value;
-      return this;
-    }
-
-    public Builder ttlSecs(Double value) {
-      this.ttlSecs = value;
-      return this;
-    }
-
-    /** The value. */
-    public SecurityMaskerRegisterCapabilityRequest build() {
-      return new SecurityMaskerRegisterCapabilityRequest(Optional.ofNullable(handle), Optional.ofNullable(secret), Optional.ofNullable(provenance), Optional.ofNullable(callingPrincipal), Optional.ofNullable(allowedTargets), Optional.ofNullable(allowedArgumentPaths), Optional.ofNullable(ttlSecs));
-    }
+  /**
+   * A SecurityMaskerRegisterCapabilityRequest with no member set: every member is absent.
+   */
+  public SecurityMaskerRegisterCapabilityRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SecurityMaskerRegisterCapabilityRequest value) {

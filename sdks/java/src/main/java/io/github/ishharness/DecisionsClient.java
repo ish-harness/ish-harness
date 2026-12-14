@@ -17,7 +17,7 @@ public final class DecisionsClient implements AutoCloseable {
   private DecisionsClient(Client client, HandleCell handle, DecisionsClientOptions options) {
     this.client = client;
     this.handle = handle;
-    this.options = Optional.ofNullable(options).orElseGet(() -> DecisionsClientOptions.builder().build());
+    this.options = Optional.ofNullable(options).orElseGet(() -> new DecisionsClientOptions());
   }
 
   /** A DecisionsClient over the client: it has no handle of its own, so `close` releases nothing. */
@@ -45,8 +45,8 @@ public final class DecisionsClient implements AutoCloseable {
   }
 
   public ModelDecideResponse decide(ModelDecideRequest request) {
-    ModelDecideRequest prepared = Optional.ofNullable(request).orElseGet(() -> ModelDecideRequest.builder().build()).toBuilder()
-        .provider(request.provider().or(() -> options.provider()).orElse(null)).model(request.model().or(() -> options.model()).orElse(null)).baseUrl(request.baseUrl().or(() -> options.baseUrl()).orElse(null)).apiKey(request.apiKey().or(() -> options.apiKey()).orElse(null)).build();
+    ModelDecideRequest given = Optional.ofNullable(request).orElseGet(() -> new ModelDecideRequest());
+    ModelDecideRequest prepared = new ModelDecideRequest(given.connectTimeout(), given.retryBackoffBase(), given.retryBackoffMax(), request.provider().or(() -> options.provider()), request.model().or(() -> options.model()), request.baseUrl().or(() -> options.baseUrl()), request.apiKey().or(() -> options.apiKey()), given.input(), given.questions(), given.timeout(), given.retryAttempts(), given.maxTokens(), given.temperature(), given.anthropicVersion(), given.extraHeaders());
     ModelDecideResponse response = client.call("model.decide", Json.enc(prepared, ModelDecideRequest::encode), ModelDecideResponse::decode);
     return response;
   }

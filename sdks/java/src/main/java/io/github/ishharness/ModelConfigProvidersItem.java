@@ -8,114 +8,36 @@ import java.util.*;
 public record ModelConfigProvidersItem(Optional<Double> connectTimeout, Optional<Double> retryBackoffBase, Optional<Double> retryBackoffMax, Optional<Long> sseMaxLineBytes, Optional<ModelConfigProvidersItemProvider> provider, Optional<String> model, Optional<String> baseUrl, Optional<String> apiKey, Optional<Double> temperature, Optional<Double> timeout, Optional<Long> retryAttempts, Optional<Double> promptCostPerMillionTokens, Optional<Double> completionCostPerMillionTokens, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("connect_timeout", "retry_backoff_base", "retry_backoff_max", "sse_max_line_bytes", "provider", "model", "base_url", "api_key", "temperature", "timeout", "retry_attempts", "prompt_cost_per_million_tokens", "completion_cost_per_million_tokens");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ModelConfigProvidersItem with every member given, in declared order.
+   * @param connectTimeout TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15).
+   * @param retryBackoffBase First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5).
+   * @param retryBackoffMax Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60).
+   * @param sseMaxLineBytes Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB).
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public ModelConfigProvidersItem(Optional<Double> connectTimeout, Optional<Double> retryBackoffBase, Optional<Double> retryBackoffMax, Optional<Long> sseMaxLineBytes, Optional<ModelConfigProvidersItemProvider> provider, Optional<String> model, Optional<String> baseUrl, Optional<String> apiKey, Optional<Double> temperature, Optional<Double> timeout, Optional<Long> retryAttempts, Optional<Double> promptCostPerMillionTokens, Optional<Double> completionCostPerMillionTokens, Map<String, JsonNode> extra) {
+    this.connectTimeout = connectTimeout;
+    this.retryBackoffBase = retryBackoffBase;
+    this.retryBackoffMax = retryBackoffMax;
+    this.sseMaxLineBytes = sseMaxLineBytes;
+    this.provider = provider;
+    this.model = model;
+    this.baseUrl = baseUrl;
+    this.apiKey = apiKey;
+    this.temperature = temperature;
+    this.timeout = timeout;
+    this.retryAttempts = retryAttempts;
+    this.promptCostPerMillionTokens = promptCostPerMillionTokens;
+    this.completionCostPerMillionTokens = completionCostPerMillionTokens;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().connectTimeout(connectTimeout.orElse(null)).retryBackoffBase(retryBackoffBase.orElse(null)).retryBackoffMax(retryBackoffMax.orElse(null)).sseMaxLineBytes(sseMaxLineBytes.orElse(null)).provider(provider.orElse(null)).model(model.orElse(null)).baseUrl(baseUrl.orElse(null)).apiKey(apiKey.orElse(null)).temperature(temperature.orElse(null)).timeout(timeout.orElse(null)).retryAttempts(retryAttempts.orElse(null)).promptCostPerMillionTokens(promptCostPerMillionTokens.orElse(null)).completionCostPerMillionTokens(completionCostPerMillionTokens.orElse(null)).extra(extra);
-  }
-
-  /** Builds a ModelConfigProvidersItem: every member unset until given. */
-  public static final class Builder {
-    private Double connectTimeout;
-    private Double retryBackoffBase;
-    private Double retryBackoffMax;
-    private Long sseMaxLineBytes;
-    private ModelConfigProvidersItemProvider provider;
-    private String model;
-    private String baseUrl;
-    private String apiKey;
-    private Double temperature;
-    private Double timeout;
-    private Long retryAttempts;
-    private Double promptCostPerMillionTokens;
-    private Double completionCostPerMillionTokens;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    /** TCP connect timeout of provider requests in seconds; omitted/null keeps the Rust default (15). */
-    public Builder connectTimeout(Double value) {
-      this.connectTimeout = value;
-      return this;
-    }
-
-    /** First retry delay in seconds, doubled per attempt, when the provider sends no Retry-After; omitted/null keeps the Rust default (0.5). */
-    public Builder retryBackoffBase(Double value) {
-      this.retryBackoffBase = value;
-      return this;
-    }
-
-    /** Longest delay between request attempts in seconds; omitted/null keeps the Rust default (60). */
-    public Builder retryBackoffMax(Double value) {
-      this.retryBackoffMax = value;
-      return this;
-    }
-
-    /** Longest server-sent-events line of a streaming response in bytes; omitted/null keeps the Rust default (16 MiB). */
-    public Builder sseMaxLineBytes(Long value) {
-      this.sseMaxLineBytes = value;
-      return this;
-    }
-
-    public Builder provider(ModelConfigProvidersItemProvider value) {
-      this.provider = value;
-      return this;
-    }
-
-    public Builder model(String value) {
-      this.model = value;
-      return this;
-    }
-
-    public Builder baseUrl(String value) {
-      this.baseUrl = value;
-      return this;
-    }
-
-    public Builder apiKey(String value) {
-      this.apiKey = value;
-      return this;
-    }
-
-    public Builder temperature(Double value) {
-      this.temperature = value;
-      return this;
-    }
-
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    public Builder retryAttempts(Long value) {
-      this.retryAttempts = value;
-      return this;
-    }
-
-    public Builder promptCostPerMillionTokens(Double value) {
-      this.promptCostPerMillionTokens = value;
-      return this;
-    }
-
-    public Builder completionCostPerMillionTokens(Double value) {
-      this.completionCostPerMillionTokens = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public ModelConfigProvidersItem build() {
-      return new ModelConfigProvidersItem(Optional.ofNullable(connectTimeout), Optional.ofNullable(retryBackoffBase), Optional.ofNullable(retryBackoffMax), Optional.ofNullable(sseMaxLineBytes), Optional.ofNullable(provider), Optional.ofNullable(model), Optional.ofNullable(baseUrl), Optional.ofNullable(apiKey), Optional.ofNullable(temperature), Optional.ofNullable(timeout), Optional.ofNullable(retryAttempts), Optional.ofNullable(promptCostPerMillionTokens), Optional.ofNullable(completionCostPerMillionTokens), extra);
-    }
+  /**
+   * A ModelConfigProvidersItem with no member set: every member is absent.
+   */
+  public ModelConfigProvidersItem() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(ModelConfigProvidersItem value) {

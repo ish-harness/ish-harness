@@ -9,57 +9,24 @@ import java.util.*;
 public record StoragePutIf(Optional<String> op, Optional<String> collection, Optional<String> key, Optional<Map<String, JsonNode>> record, Optional<Long> expectedRevision) implements StorageRequest {
   private static final Set<String> KNOWN = Set.of("op", "collection", "key", "record", "expected_revision");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A StoragePutIf with every member given, in declared order.
+   * @param record Flat JSON record. Rust-owned records carry an integer revision used by put_if.
+   * @param expectedRevision null means the record must not exist; otherwise the stored record's revision must equal it.
+   */
+  public StoragePutIf(Optional<String> op, Optional<String> collection, Optional<String> key, Optional<Map<String, JsonNode>> record, Optional<Long> expectedRevision) {
+    this.op = op;
+    this.collection = collection;
+    this.key = key;
+    this.record = record;
+    this.expectedRevision = expectedRevision;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().op(op.orElse(null)).collection(collection.orElse(null)).key(key.orElse(null)).record(record.orElse(null)).expectedRevision(expectedRevision.orElse(null));
-  }
-
-  /** Builds a StoragePutIf: every member unset until given. */
-  public static final class Builder {
-    private String op;
-    private String collection;
-    private String key;
-    private Map<String, JsonNode> record;
-    private Long expectedRevision;
-
-    private Builder() {}
-
-    public Builder op(String value) {
-      this.op = value;
-      return this;
-    }
-
-    public Builder collection(String value) {
-      this.collection = value;
-      return this;
-    }
-
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** Flat JSON record. Rust-owned records carry an integer revision used by put_if. */
-    public Builder record(Map<String, JsonNode> value) {
-      this.record = value;
-      return this;
-    }
-
-    /** null means the record must not exist; otherwise the stored record's revision must equal it. */
-    public Builder expectedRevision(Long value) {
-      this.expectedRevision = value;
-      return this;
-    }
-
-    /** The value. */
-    public StoragePutIf build() {
-      return new StoragePutIf(Optional.ofNullable(op), Optional.ofNullable(collection), Optional.ofNullable(key), Optional.ofNullable(record), Optional.ofNullable(expectedRevision));
-    }
+  /**
+   * A StoragePutIf with no member set: every member is absent.
+   */
+  public StoragePutIf() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(StoragePutIf value) {

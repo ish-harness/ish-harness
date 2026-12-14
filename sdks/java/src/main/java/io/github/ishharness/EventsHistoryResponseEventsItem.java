@@ -6,56 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsHistoryResponseEventsItem(Optional<String> eventId, Optional<String> topic, Optional<String> source, String payload, Optional<Double> timestamp) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsHistoryResponseEventsItem with every member given, in declared order.
+   * @param payload JSON-encoded payload text
+   */
+  public EventsHistoryResponseEventsItem(Optional<String> eventId, Optional<String> topic, Optional<String> source, String payload, Optional<Double> timestamp) {
+    this.eventId = eventId;
+    this.topic = topic;
+    this.source = source;
+    this.payload = payload;
+    this.timestamp = timestamp;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().eventId(eventId.orElse(null)).topic(topic.orElse(null)).source(source.orElse(null)).payload(payload).timestamp(timestamp.orElse(null));
-  }
-
-  /** Builds a EventsHistoryResponseEventsItem: every member unset until given. */
-  public static final class Builder {
-    private String eventId;
-    private String topic;
-    private String source;
-    private String payload;
-    private Double timestamp;
-
-    private Builder() {}
-
-    public Builder eventId(String value) {
-      this.eventId = value;
-      return this;
-    }
-
-    public Builder topic(String value) {
-      this.topic = value;
-      return this;
-    }
-
-    public Builder source(String value) {
-      this.source = value;
-      return this;
-    }
-
-    /** JSON-encoded payload text */
-    public Builder payload(String value) {
-      this.payload = value;
-      return this;
-    }
-
-    public Builder timestamp(Double value) {
-      this.timestamp = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsHistoryResponseEventsItem build() {
-      return new EventsHistoryResponseEventsItem(Optional.ofNullable(eventId), Optional.ofNullable(topic), Optional.ofNullable(source), payload, Optional.ofNullable(timestamp));
-    }
+  /**
+   * A EventsHistoryResponseEventsItem with only its required members; every optional member is absent.
+   * @param payload JSON-encoded payload text
+   */
+  public EventsHistoryResponseEventsItem(String payload) {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), payload, Optional.empty());
   }
 
   static JsonNode encode(EventsHistoryResponseEventsItem value) {

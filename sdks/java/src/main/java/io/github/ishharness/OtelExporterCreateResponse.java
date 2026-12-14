@@ -8,95 +8,35 @@ import java.util.*;
 public record OtelExporterCreateResponse(String handle, String endpoint, Map<String, String> headers, String serviceName, String traceExportData, Double exportTimeout, Boolean exportToMemory, Boolean disabled, Boolean genai, Optional<String> preset, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("handle", "endpoint", "headers", "service_name", "trace_export_data", "export_timeout", "export_to_memory", "disabled", "genai", "preset");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A OtelExporterCreateResponse with every member given, in declared order.
+   * @param serviceName The service name the exporter reports (Rust default ish-agent).
+   * @param traceExportData The lower-cased export mode (Rust default digest).
+   * @param exportTimeout The export timeout in seconds Rust applies (Rust default 5).
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public OtelExporterCreateResponse(String handle, String endpoint, Map<String, String> headers, String serviceName, String traceExportData, Double exportTimeout, Boolean exportToMemory, Boolean disabled, Boolean genai, Optional<String> preset, Map<String, JsonNode> extra) {
+    this.handle = handle;
+    this.endpoint = endpoint;
+    this.headers = headers;
+    this.serviceName = serviceName;
+    this.traceExportData = traceExportData;
+    this.exportTimeout = exportTimeout;
+    this.exportToMemory = exportToMemory;
+    this.disabled = disabled;
+    this.genai = genai;
+    this.preset = preset;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).endpoint(endpoint).headers(headers).serviceName(serviceName).traceExportData(traceExportData).exportTimeout(exportTimeout).exportToMemory(exportToMemory).disabled(disabled).genai(genai).preset(preset.orElse(null)).extra(extra);
-  }
-
-  /** Builds a OtelExporterCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String endpoint;
-    private Map<String, String> headers;
-    private String serviceName;
-    private String traceExportData;
-    private Double exportTimeout;
-    private Boolean exportToMemory;
-    private Boolean disabled;
-    private Boolean genai;
-    private String preset;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder endpoint(String value) {
-      this.endpoint = value;
-      return this;
-    }
-
-    public Builder headers(Map<String, String> value) {
-      this.headers = value;
-      return this;
-    }
-
-    /** The service name the exporter reports (Rust default ish-agent). */
-    public Builder serviceName(String value) {
-      this.serviceName = value;
-      return this;
-    }
-
-    /** The lower-cased export mode (Rust default digest). */
-    public Builder traceExportData(String value) {
-      this.traceExportData = value;
-      return this;
-    }
-
-    /** The export timeout in seconds Rust applies (Rust default 5). */
-    public Builder exportTimeout(Double value) {
-      this.exportTimeout = value;
-      return this;
-    }
-
-    public Builder exportToMemory(Boolean value) {
-      this.exportToMemory = value;
-      return this;
-    }
-
-    public Builder disabled(Boolean value) {
-      this.disabled = value;
-      return this;
-    }
-
-    public Builder genai(Boolean value) {
-      this.genai = value;
-      return this;
-    }
-
-    public Builder preset(String value) {
-      this.preset = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public OtelExporterCreateResponse build() {
-      return new OtelExporterCreateResponse(handle, endpoint, headers, serviceName, traceExportData, exportTimeout, exportToMemory, disabled, genai, Optional.ofNullable(preset), extra);
-    }
+  /**
+   * A OtelExporterCreateResponse with only its required members; every optional member is absent.
+   * @param serviceName The service name the exporter reports (Rust default ish-agent).
+   * @param traceExportData The lower-cased export mode (Rust default digest).
+   * @param exportTimeout The export timeout in seconds Rust applies (Rust default 5).
+   */
+  public OtelExporterCreateResponse(String handle, String endpoint, Map<String, String> headers, String serviceName, String traceExportData, Double exportTimeout, Boolean exportToMemory, Boolean disabled, Boolean genai) {
+    this(handle, endpoint, headers, serviceName, traceExportData, exportTimeout, exportToMemory, disabled, genai, Optional.empty(), Map.of());
   }
 
   static JsonNode encode(OtelExporterCreateResponse value) {

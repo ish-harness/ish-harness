@@ -53,8 +53,8 @@ public final class CodeEvaluator implements AutoCloseable {
   }
 
   public SandboxToolsResponse agentTools(SandboxToolsRequest request) {
-    SandboxToolsRequest prepared = Optional.ofNullable(request).orElseGet(() -> SandboxToolsRequest.builder().build()).toBuilder()
-        .tool("eval_code").build();
+    SandboxToolsRequest given = Optional.ofNullable(request).orElseGet(() -> new SandboxToolsRequest());
+    SandboxToolsRequest prepared = new SandboxToolsRequest(Optional.ofNullable("eval_code"), given.handle());
     SandboxToolsResponse response = client.call("sandbox.tools", Json.enc(prepared, SandboxToolsRequest::encode), SandboxToolsResponse::decode);
     return response;
   }

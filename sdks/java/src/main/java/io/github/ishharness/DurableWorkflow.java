@@ -17,7 +17,7 @@ public final class DurableWorkflow implements AutoCloseable {
   private DurableWorkflow(Client client, HandleCell handle, DurableWorkflowOptions options) {
     this.client = client;
     this.handle = handle;
-    this.options = Optional.ofNullable(options).orElseGet(() -> DurableWorkflowOptions.builder().build());
+    this.options = Optional.ofNullable(options).orElseGet(() -> new DurableWorkflowOptions());
   }
 
   /** Creates the handle (`persistence.create`) and owns it. */
@@ -56,8 +56,8 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public WorkflowRunStepResponse runStep(WorkflowRunStepRequest request) {
-    WorkflowRunStepRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowRunStepRequest.builder().build()).toBuilder()
-        .handle(handle.id()).workflowId(request.workflowId().or(() -> options.workflowId()).orElse(null)).build();
+    WorkflowRunStepRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowRunStepRequest());
+    WorkflowRunStepRequest prepared = new WorkflowRunStepRequest(Optional.ofNullable(handle.id()), given.operation(), given.input(), given.basePayload(), given.stepName(), request.workflowId().or(() -> options.workflowId()), given.position(), given.stepKey(), given.retries(), given.backoffSeconds(), given.backoffFactor(), given.requiresApproval());
     WorkflowRunStepResponse response = client.call("workflow.run_step", Json.enc(prepared, WorkflowRunStepRequest::encode), WorkflowRunStepResponse::decode);
     return response;
   }
@@ -98,8 +98,8 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public void approve(WorkflowApproveRequest request) {
-    WorkflowApproveRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowApproveRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowApproveRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowApproveRequest());
+    WorkflowApproveRequest prepared = new WorkflowApproveRequest(Optional.ofNullable(handle.id()), given.snapshotId());
     client.call("workflow.approve", Json.enc(prepared, WorkflowApproveRequest::encode), WorkflowApproveResponse::decode);
   }
 
@@ -112,8 +112,8 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public void reject(WorkflowRejectRequest request) {
-    WorkflowRejectRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowRejectRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowRejectRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowRejectRequest());
+    WorkflowRejectRequest prepared = new WorkflowRejectRequest(Optional.ofNullable(handle.id()), given.snapshotId(), given.feedback());
     client.call("workflow.reject", Json.enc(prepared, WorkflowRejectRequest::encode), WorkflowRejectResponse::decode);
   }
 
@@ -126,8 +126,8 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public WorkflowReconcileClaimResponse reconcileClaim(WorkflowReconcileClaimRequest request) {
-    WorkflowReconcileClaimRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowReconcileClaimRequest.builder().build()).toBuilder()
-        .handle(handle.id()).workflowId(request.workflowId().or(() -> options.workflowId()).orElse(null)).build();
+    WorkflowReconcileClaimRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowReconcileClaimRequest());
+    WorkflowReconcileClaimRequest prepared = new WorkflowReconcileClaimRequest(Optional.ofNullable(handle.id()), request.workflowId().or(() -> options.workflowId()), given.stepName(), given.stepKey(), given.resolution(), given.output(), given.processStopped(), given.safeToRetry());
     WorkflowReconcileClaimResponse response = client.call("workflow.reconcile_claim", Json.enc(prepared, WorkflowReconcileClaimRequest::encode), WorkflowReconcileClaimResponse::decode);
     return response;
   }
@@ -138,8 +138,8 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   public PersistenceWorkflowStepsResponse steps(PersistenceWorkflowStepsRequest request) {
-    PersistenceWorkflowStepsRequest prepared = Optional.ofNullable(request).orElseGet(() -> PersistenceWorkflowStepsRequest.builder().build()).toBuilder()
-        .handle(handle.id()).workflowId(request.workflowId().or(() -> options.workflowId()).orElse(null)).build();
+    PersistenceWorkflowStepsRequest given = Optional.ofNullable(request).orElseGet(() -> new PersistenceWorkflowStepsRequest());
+    PersistenceWorkflowStepsRequest prepared = new PersistenceWorkflowStepsRequest(Optional.ofNullable(handle.id()), request.workflowId().or(() -> options.workflowId()));
     PersistenceWorkflowStepsResponse response = client.call("persistence.workflow.steps", Json.enc(prepared, PersistenceWorkflowStepsRequest::encode), PersistenceWorkflowStepsResponse::decode);
     return response;
   }
@@ -150,8 +150,8 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   private WorkflowCallbackStepRunResponse runHostStepImpl(WorkflowCallbackStepRunRequest request, ToolHandler handler, Cancellation cancel, boolean allowAsync) {
-    WorkflowCallbackStepRunRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowCallbackStepRunRequest.builder().build()).toBuilder()
-        .handle(handle.id()).workflowId(request.workflowId().or(() -> options.workflowId()).orElse(null)).build();
+    WorkflowCallbackStepRunRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowCallbackStepRunRequest());
+    WorkflowCallbackStepRunRequest prepared = new WorkflowCallbackStepRunRequest(Optional.ofNullable(handle.id()), request.workflowId().or(() -> options.workflowId()), given.stepName(), given.stepKey(), given.position(), given.input(), given.requiresApproval(), given.retries(), given.backoffSeconds(), given.backoffFactor());
     Map<String, Session.Route> routes = new HashMap<>();
     WorkflowCallbackStepRunResponse response = WorkflowCallbackStepRunResponse.decode(Calls.run(client, "ish_ffi_workflow_callback_step_run_completion", Json.enc(prepared, WorkflowCallbackStepRunRequest::encode), new Session(client, routes, handler.route(client), allowAsync, List.of()), cancel, 0));
     return response;
@@ -169,8 +169,8 @@ public final class DurableWorkflow implements AutoCloseable {
 
   /** Validates a graph definition or a graph builder handle (`workflow.graph.validate`). */
   public WorkflowGraphValidateResponse validateGraph(WorkflowGraphValidateRequest request) {
-    WorkflowGraphValidateRequest validated = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphValidateRequest.builder().build()).toBuilder()
-        .handle(handle.id()).build();
+    WorkflowGraphValidateRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphValidateRequest());
+    WorkflowGraphValidateRequest validated = new WorkflowGraphValidateRequest(given.graph(), given.registeredHandlers(), Optional.ofNullable(handle.id()));
     return client.call("workflow.graph.validate", Json.enc(validated, WorkflowGraphValidateRequest::encode), WorkflowGraphValidateResponse::decode);
   }
 
@@ -180,8 +180,8 @@ public final class DurableWorkflow implements AutoCloseable {
   }
 
   private WorkflowGraphRunResponse runGraphImpl(WorkflowGraphRunRequest request, Map<String, ToolHandler> handlers, ToolHandler fallback, Cancellation cancel, boolean allowAsync) {
-    WorkflowGraphRunRequest prepared = Optional.ofNullable(request).orElseGet(() -> WorkflowGraphRunRequest.builder().build()).toBuilder()
-        .handle(handle.id()).workflowId(request.workflowId().or(() -> options.workflowId()).orElse(null)).build();
+    WorkflowGraphRunRequest given = Optional.ofNullable(request).orElseGet(() -> new WorkflowGraphRunRequest());
+    WorkflowGraphRunRequest prepared = new WorkflowGraphRunRequest(Optional.ofNullable(handle.id()), request.workflowId().or(() -> options.workflowId()), given.graph(), given.initialState(), given.stateOverrides(), given.registeredHandlers(), given.raiseOnPendingApproval());
     JsonNode payload = Client.graphPayload(Json.enc(prepared, WorkflowGraphRunRequest::encode), "registered_handlers", handlers, fallback);
     return WorkflowGraphRunResponse.decode(Calls.run(client, "ish_ffi_workflow_graph_run_completion", payload, new Session(client, Client.routes(client, handlers), Client.fallback(client, fallback), allowAsync, List.of()), cancel, 0));
   }

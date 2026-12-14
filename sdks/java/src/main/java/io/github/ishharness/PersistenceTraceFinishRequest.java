@@ -6,51 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceTraceFinishRequest(Optional<String> handle, Optional<String> traceId, Optional<Double> endTime, Optional<String> status) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceTraceFinishRequest with every member given, in declared order.
+   * @param handle Persistence (WAL) handle from persistence.create
+   * @param endTime Unix seconds; defaults to now
+   */
+  public PersistenceTraceFinishRequest(Optional<String> handle, Optional<String> traceId, Optional<Double> endTime, Optional<String> status) {
+    this.handle = handle;
+    this.traceId = traceId;
+    this.endTime = endTime;
+    this.status = status;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).traceId(traceId.orElse(null)).endTime(endTime.orElse(null)).status(status.orElse(null));
-  }
-
-  /** Builds a PersistenceTraceFinishRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String traceId;
-    private Double endTime;
-    private String status;
-
-    private Builder() {}
-
-    /** Persistence (WAL) handle from persistence.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder traceId(String value) {
-      this.traceId = value;
-      return this;
-    }
-
-    /** Unix seconds; defaults to now */
-    public Builder endTime(Double value) {
-      this.endTime = value;
-      return this;
-    }
-
-    public Builder status(String value) {
-      this.status = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceTraceFinishRequest build() {
-      return new PersistenceTraceFinishRequest(Optional.ofNullable(handle), Optional.ofNullable(traceId), Optional.ofNullable(endTime), Optional.ofNullable(status));
-    }
+  /**
+   * A PersistenceTraceFinishRequest with no member set: every member is absent.
+   */
+  public PersistenceTraceFinishRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceTraceFinishRequest value) {

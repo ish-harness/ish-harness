@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record DataBlobStoreResponse(String reference, DataBlobStoreResponseMetadata metadata) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().reference(reference).metadata(metadata);
-  }
-
-  /** Builds a DataBlobStoreResponse: every member unset until given. */
-  public static final class Builder {
-    private String reference;
-    private DataBlobStoreResponseMetadata metadata;
-
-    private Builder() {}
-
-    public Builder reference(String value) {
-      this.reference = value;
-      return this;
-    }
-
-    public Builder metadata(DataBlobStoreResponseMetadata value) {
-      this.metadata = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataBlobStoreResponse build() {
-      return new DataBlobStoreResponse(reference, metadata);
-    }
+  /**
+   * A DataBlobStoreResponse with every member given, in declared order.
+   */
+  public DataBlobStoreResponse(String reference, DataBlobStoreResponseMetadata metadata) {
+    this.reference = reference;
+    this.metadata = metadata;
   }
 
   static JsonNode encode(DataBlobStoreResponse value) {

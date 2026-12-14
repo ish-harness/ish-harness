@@ -6,63 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record AsyncFleetToolDefinitionsResponseToolsItem(String name, String description, Map<String, JsonNode> parameters, String operation, Map<String, JsonNode> basePayload, String resultTextField) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().name(name).description(description).parameters(parameters).operation(operation).basePayload(basePayload).resultTextField(resultTextField);
-  }
-
-  /** Builds a AsyncFleetToolDefinitionsResponseToolsItem: every member unset until given. */
-  public static final class Builder {
-    private String name;
-    private String description;
-    private Map<String, JsonNode> parameters;
-    private String operation;
-    private Map<String, JsonNode> basePayload;
-    private String resultTextField;
-
-    private Builder() {}
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder description(String value) {
-      this.description = value;
-      return this;
-    }
-
-    public Builder parameters(Map<String, JsonNode> value) {
-      this.parameters = value;
-      return this;
-    }
-
-    /** Always async_fleet.tool_action: agent.run runs the tool in Rust. */
-    public Builder operation(String value) {
-      this.operation = value;
-      return this;
-    }
-
-    /** Fixed handle and tool_name merged over the model's arguments. */
-    public Builder basePayload(Map<String, JsonNode> value) {
-      this.basePayload = value;
-      return this;
-    }
-
-    public Builder resultTextField(String value) {
-      this.resultTextField = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncFleetToolDefinitionsResponseToolsItem build() {
-      return new AsyncFleetToolDefinitionsResponseToolsItem(name, description, parameters, operation, basePayload, resultTextField);
-    }
+  /**
+   * A AsyncFleetToolDefinitionsResponseToolsItem with every member given, in declared order.
+   * @param operation Always async_fleet.tool_action: agent.run runs the tool in Rust.
+   * @param basePayload Fixed handle and tool_name merged over the model's arguments.
+   */
+  public AsyncFleetToolDefinitionsResponseToolsItem(String name, String description, Map<String, JsonNode> parameters, String operation, Map<String, JsonNode> basePayload, String resultTextField) {
+    this.name = name;
+    this.description = description;
+    this.parameters = parameters;
+    this.operation = operation;
+    this.basePayload = basePayload;
+    this.resultTextField = resultTextField;
   }
 
   static JsonNode encode(AsyncFleetToolDefinitionsResponseToolsItem value) {

@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryCreateResponse(String handle, String defaultScope) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle).defaultScope(defaultScope);
-  }
-
-  /** Builds a MemoryCreateResponse: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String defaultScope;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder defaultScope(String value) {
-      this.defaultScope = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryCreateResponse build() {
-      return new MemoryCreateResponse(handle, defaultScope);
-    }
+  /**
+   * A MemoryCreateResponse with every member given, in declared order.
+   */
+  public MemoryCreateResponse(String handle, String defaultScope) {
+    this.handle = handle;
+    this.defaultScope = defaultScope;
   }
 
   static JsonNode encode(MemoryCreateResponse value) {

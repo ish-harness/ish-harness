@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record MemoryAgentToolsResponse(List<MemoryAgentToolsResponseToolsItem> tools) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().tools(tools);
-  }
-
-  /** Builds a MemoryAgentToolsResponse: every member unset until given. */
-  public static final class Builder {
-    private List<MemoryAgentToolsResponseToolsItem> tools;
-
-    private Builder() {}
-
-    public Builder tools(List<MemoryAgentToolsResponseToolsItem> value) {
-      this.tools = value;
-      return this;
-    }
-
-    /** The value. */
-    public MemoryAgentToolsResponse build() {
-      return new MemoryAgentToolsResponse(tools);
-    }
+  /**
+   * A MemoryAgentToolsResponse with every member given, in declared order.
+   */
+  public MemoryAgentToolsResponse(List<MemoryAgentToolsResponseToolsItem> tools) {
+    this.tools = tools;
   }
 
   static JsonNode encode(MemoryAgentToolsResponse value) {

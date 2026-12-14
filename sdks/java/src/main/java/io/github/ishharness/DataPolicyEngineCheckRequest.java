@@ -7,63 +7,25 @@ import java.util.*;
 
 /** data_policy.check decided by the host policy engine when it is registered (request {action:'authorize', calling_agent, source_tool, target_tool, payload_length}; Rust normalizes the answer as data_policy.normalize_callback_result does). */
 public record DataPolicyEngineCheckRequest(Optional<String> handle, Optional<String> agentName, Optional<String> sourceTool, Optional<String> targetTool, Optional<String> payload, Optional<List<String>> registeredHandlers) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A DataPolicyEngineCheckRequest with every member given, in declared order.
+   * @param payload The payload; the policy engine receives its length.
+   * @param registeredHandlers Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides.
+   */
+  public DataPolicyEngineCheckRequest(Optional<String> handle, Optional<String> agentName, Optional<String> sourceTool, Optional<String> targetTool, Optional<String> payload, Optional<List<String>> registeredHandlers) {
+    this.handle = handle;
+    this.agentName = agentName;
+    this.sourceTool = sourceTool;
+    this.targetTool = targetTool;
+    this.payload = payload;
+    this.registeredHandlers = registeredHandlers;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).agentName(agentName.orElse(null)).sourceTool(sourceTool.orElse(null)).targetTool(targetTool.orElse(null)).payload(payload.orElse(null)).registeredHandlers(registeredHandlers.orElse(null));
-  }
-
-  /** Builds a DataPolicyEngineCheckRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String agentName;
-    private String sourceTool;
-    private String targetTool;
-    private String payload;
-    private List<String> registeredHandlers;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder agentName(String value) {
-      this.agentName = value;
-      return this;
-    }
-
-    public Builder sourceTool(String value) {
-      this.sourceTool = value;
-      return this;
-    }
-
-    public Builder targetTool(String value) {
-      this.targetTool = value;
-      return this;
-    }
-
-    /** The payload; the policy engine receives its length. */
-    public Builder payload(String value) {
-      this.payload = value;
-      return this;
-    }
-
-    /** Handler names the host can service (ish_ffi_call_with_handlers). The host policy engine is the handler 'policy_engine'; without it the engine the data policy keeps (DataPlanePolicy.with_engine) answers, and without that the data policy handle decides. */
-    public Builder registeredHandlers(List<String> value) {
-      this.registeredHandlers = value;
-      return this;
-    }
-
-    /** The value. */
-    public DataPolicyEngineCheckRequest build() {
-      return new DataPolicyEngineCheckRequest(Optional.ofNullable(handle), Optional.ofNullable(agentName), Optional.ofNullable(sourceTool), Optional.ofNullable(targetTool), Optional.ofNullable(payload), Optional.ofNullable(registeredHandlers));
-    }
+  /**
+   * A DataPolicyEngineCheckRequest with no member set: every member is absent.
+   */
+  public DataPolicyEngineCheckRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(DataPolicyEngineCheckRequest value) {

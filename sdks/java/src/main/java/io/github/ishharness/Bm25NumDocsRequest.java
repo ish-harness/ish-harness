@@ -6,32 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record Bm25NumDocsRequest(Optional<String> handle) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A Bm25NumDocsRequest with every member given, in declared order.
+   * @param handle BM25 index handle.
+   */
+  public Bm25NumDocsRequest(Optional<String> handle) {
+    this.handle = handle;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null));
-  }
-
-  /** Builds a Bm25NumDocsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-
-    private Builder() {}
-
-    /** BM25 index handle. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The value. */
-    public Bm25NumDocsRequest build() {
-      return new Bm25NumDocsRequest(Optional.ofNullable(handle));
-    }
+  /**
+   * A Bm25NumDocsRequest with no member set: every member is absent.
+   */
+  public Bm25NumDocsRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(Bm25NumDocsRequest value) {

@@ -6,31 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ServerSseFrameResponse(String frame) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().frame(frame);
-  }
-
-  /** Builds a ServerSseFrameResponse: every member unset until given. */
-  public static final class Builder {
-    private String frame;
-
-    private Builder() {}
-
-    public Builder frame(String value) {
-      this.frame = value;
-      return this;
-    }
-
-    /** The value. */
-    public ServerSseFrameResponse build() {
-      return new ServerSseFrameResponse(frame);
-    }
+  /**
+   * A ServerSseFrameResponse with every member given, in declared order.
+   */
+  public ServerSseFrameResponse(String frame) {
+    this.frame = frame;
   }
 
   static JsonNode encode(ServerSseFrameResponse value) {

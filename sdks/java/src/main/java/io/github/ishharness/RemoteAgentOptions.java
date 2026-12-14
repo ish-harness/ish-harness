@@ -6,37 +6,19 @@ import java.util.*;
 
 /** Values the constructor of `RemoteAgent` carries and a request that leaves them unset gets. */
 public record RemoteAgentOptions(Optional<String> url, Optional<String> apiKey, Optional<Double> timeout) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RemoteAgentOptions with every member given, in declared order.
+   */
+  public RemoteAgentOptions(Optional<String> url, Optional<String> apiKey, Optional<Double> timeout) {
+    this.url = url;
+    this.apiKey = apiKey;
+    this.timeout = timeout;
   }
 
-  /** Builds RemoteAgentOptions: every member unset until given. */
-  public static final class Builder {
-    private String url;
-    private String apiKey;
-    private Double timeout;
-
-    private Builder() {}
-
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    public Builder apiKey(String value) {
-      this.apiKey = value;
-      return this;
-    }
-
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    /** The value. */
-    public RemoteAgentOptions build() {
-      return new RemoteAgentOptions(Optional.ofNullable(url), Optional.ofNullable(apiKey), Optional.ofNullable(timeout));
-    }
+  /**
+   * A RemoteAgentOptions with no member set: every member is absent.
+   */
+  public RemoteAgentOptions() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 }

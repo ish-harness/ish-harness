@@ -8,38 +8,20 @@ import java.util.*;
 public record AsyncJobsRenewResponse(Map<String, JsonNode> job, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("job");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A AsyncJobsRenewResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public AsyncJobsRenewResponse(Map<String, JsonNode> job, Map<String, JsonNode> extra) {
+    this.job = job;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().job(job).extra(extra);
-  }
-
-  /** Builds a AsyncJobsRenewResponse: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> job;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder job(Map<String, JsonNode> value) {
-      this.job = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public AsyncJobsRenewResponse build() {
-      return new AsyncJobsRenewResponse(job, extra);
-    }
+  /**
+   * A AsyncJobsRenewResponse with only its required members; every optional member is absent.
+   */
+  public AsyncJobsRenewResponse(Map<String, JsonNode> job) {
+    this(job, Map.of());
   }
 
   static JsonNode encode(AsyncJobsRenewResponse value) {

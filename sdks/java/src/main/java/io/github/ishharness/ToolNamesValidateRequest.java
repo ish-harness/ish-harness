@@ -6,39 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ToolNamesValidateRequest(Optional<List<String>> names, Optional<List<Map<String, JsonNode>>> tools) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ToolNamesValidateRequest with every member given, in declared order.
+   * @param names Tool names to check for duplicates.
+   * @param tools Tool descriptors; when present they are validated instead of names (duplicate names and execution metadata).
+   */
+  public ToolNamesValidateRequest(Optional<List<String>> names, Optional<List<Map<String, JsonNode>>> tools) {
+    this.names = names;
+    this.tools = tools;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().names(names.orElse(null)).tools(tools.orElse(null));
-  }
-
-  /** Builds a ToolNamesValidateRequest: every member unset until given. */
-  public static final class Builder {
-    private List<String> names;
-    private List<Map<String, JsonNode>> tools;
-
-    private Builder() {}
-
-    /** Tool names to check for duplicates. */
-    public Builder names(List<String> value) {
-      this.names = value;
-      return this;
-    }
-
-    /** Tool descriptors; when present they are validated instead of names (duplicate names and execution metadata). */
-    public Builder tools(List<Map<String, JsonNode>> value) {
-      this.tools = value;
-      return this;
-    }
-
-    /** The value. */
-    public ToolNamesValidateRequest build() {
-      return new ToolNamesValidateRequest(Optional.ofNullable(names), Optional.ofNullable(tools));
-    }
+  /**
+   * A ToolNamesValidateRequest with no member set: every member is absent.
+   */
+  public ToolNamesValidateRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(ToolNamesValidateRequest value) {

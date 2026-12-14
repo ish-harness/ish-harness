@@ -8,38 +8,20 @@ import java.util.*;
 public record A2aEndpointUnregisterResponse(Optional<Boolean> removed, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("removed");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A A2aEndpointUnregisterResponse with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public A2aEndpointUnregisterResponse(Optional<Boolean> removed, Map<String, JsonNode> extra) {
+    this.removed = removed;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().removed(removed.orElse(null)).extra(extra);
-  }
-
-  /** Builds a A2aEndpointUnregisterResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean removed;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder removed(Boolean value) {
-      this.removed = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public A2aEndpointUnregisterResponse build() {
-      return new A2aEndpointUnregisterResponse(Optional.ofNullable(removed), extra);
-    }
+  /**
+   * A A2aEndpointUnregisterResponse with no member set: every member is absent.
+   */
+  public A2aEndpointUnregisterResponse() {
+    this(Optional.empty(), Map.of());
   }
 
   static JsonNode encode(A2aEndpointUnregisterResponse value) {

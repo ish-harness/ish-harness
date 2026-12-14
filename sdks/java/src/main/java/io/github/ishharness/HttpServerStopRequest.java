@@ -7,39 +7,21 @@ import java.util.*;
 
 /** Stop accepting connections, cancel every running request, wait up to timeout_ms for open connections and release the handle. Stopping a stopped server again returns the same answer. */
 public record HttpServerStopRequest(Optional<String> handle, Optional<Long> timeoutMs) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A HttpServerStopRequest with every member given, in declared order.
+   * @param handle Server handle from ish_ffi_http_server_open.
+   * @param timeoutMs How long open requests may finish; their handlers are cancelled at once.
+   */
+  public HttpServerStopRequest(Optional<String> handle, Optional<Long> timeoutMs) {
+    this.handle = handle;
+    this.timeoutMs = timeoutMs;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).timeoutMs(timeoutMs.orElse(null));
-  }
-
-  /** Builds a HttpServerStopRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long timeoutMs;
-
-    private Builder() {}
-
-    /** Server handle from ish_ffi_http_server_open. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** How long open requests may finish; their handlers are cancelled at once. */
-    public Builder timeoutMs(Long value) {
-      this.timeoutMs = value;
-      return this;
-    }
-
-    /** The value. */
-    public HttpServerStopRequest build() {
-      return new HttpServerStopRequest(Optional.ofNullable(handle), Optional.ofNullable(timeoutMs));
-    }
+  /**
+   * A HttpServerStopRequest with no member set: every member is absent.
+   */
+  public HttpServerStopRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(HttpServerStopRequest value) {

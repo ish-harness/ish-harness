@@ -1,6 +1,6 @@
 """Java emitter: the Java SDK, generated from the one SDK description (sdks/generator/describe/api.json) and ish.h.
 
-Emits the package io.github.ishharness (sdks/java): the typed public API (records with builders, open enums, unions, one exception
+Emits the package io.github.ishharness (sdks/java): the typed public API (records with plain constructors, open enums, unions, one exception
 hierarchy, handler types, the client, 50 facades, entry classes, the agent entry points and the stream) plus the runtime the
 description specifies as data (JSON codec, completion session, native token, handle cell, library loader) and the generated FFM
 binding over the C ABI. No line of the SDK is hand-written. Python stdlib only.
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from java_classes import ClassesMixin
 from java_native import native_java
-from java_util import BANNER, PKG, SCALARS, camel, const_name, ident, javadoc, lit, pascal
+from java_util import BANNER, PKG, SCALARS, camel, const_name, constructors, ident, javadoc, lit, pascal
 
 HERE = Path(__file__).resolve().parent
 RUNTIME_FILES = ("Cancellation", "Json", "Session", "NativeToken", "Calls", "HandleCell", "ModelChunks", "Kernel")
@@ -154,24 +154,26 @@ class Emitter(ClassesMixin):
         body = []
         if has_extra or t.get("union_member"):
             body.append(f"  private static final Set<String> KNOWN = Set.of({', '.join(lit(k) for k in known)});\n\n")
-        body.append("  /** A builder with every member unset. */\n  public static Builder builder() {\n    return new Builder();\n  }\n\n")
+        cdefs = []
+        for ty, name, opt, f in comps:
+            if f is None:
+                cdefs.append((ty, name, "Members this SDK version does not know, kept as given.", "Map.of()"))
+            else:
+                cdefs.append((ty, name, f["doc"], "Optional.empty()" if opt else None))
+        body.append(constructors(n, cdefs) + "\n")
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
+            given = ident(f["name"])
+            args = []
+            for (ty, name, opt, field), (_, _, _, empty) in zip(comps, cdefs):
+                if field is f:
+                    args.append(f"Optional.ofNullable(value)" if opt else "value")
+                elif empty is None:
+                    raise SystemExit(f"{n}: the string shorthand {given} leaves the required member {name} unset")
+                else:
+                    args.append(empty)
             body.append(f"  /** The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest. */\n"
-                        f"  public static {n} from{pascal(f['name'])}({self.jty(f['type'])} value) {{\n    return builder().{ident(f['name'])}(value).build();\n  }}\n\n")
-        # toBuilder
-        chain = "".join(f".{name}({name}{'.orElse(null)' if opt else ''})" for _, name, opt, _ in comps)
-        body.append(f"  /** A builder holding this value's members. */\n  public Builder toBuilder() {{\n    return new Builder(){chain};\n  }}\n\n")
-        # Builder
-        fields, setters, args = [], [], []
-        for ty, name, opt, f in comps:
-            base = ty[len("Optional<"):-1] if opt else ty
-            fields.append(f"    private {base} {name};\n")
-            doc = javadoc(f["doc"], "    ") if f else javadoc("Members this SDK version does not know, kept as given.", "    ")
-            setters.append(f"{doc}    public Builder {name}({base} value) {{\n      this.{name} = value;\n      return this;\n    }}\n\n")
-            args.append(f"Optional.ofNullable({name})" if opt else name)
-        body.append(f"  /** Builds a {n}: every member unset until given. */\n  public static final class Builder {{\n{''.join(fields)}\n    private Builder() {{}}\n\n{''.join(setters)}"
-                    f"    /** The value. */\n    public {n} build() {{\n      return new {n}({', '.join(args)});\n    }}\n  }}\n\n")
+                        f"  public static {n} from{pascal(f['name'])}({self.jty(f['type'])} value) {{\n    return new {n}({', '.join(args)});\n  }}\n\n")
         # encode
         puts = []
         for ty, name, opt, f in comps:
@@ -249,17 +251,13 @@ class Emitter(ClassesMixin):
                 ty, dec, enc = kinds[ts[0]] if len(ts) == 1 else ("JsonNode", "Json::asJson", "Json::same")
                 comps.append((ident(member), member, ty, dec, enc, spec.get("description", "")))
             header = ", ".join(f"Optional<{ty}> {name}" for name, _, ty, _, _, _ in comps)
-            fields = "".join(f"    private {ty} {name};\n" for name, _, ty, _, _, _ in comps)
-            setters = "".join(f"    /** The `{key}` detail. */\n    public Builder {name}({ty} value) {{\n      this.{name} = value;\n      return this;\n    }}\n\n" for name, key, ty, _, _, _ in comps)
-            build = ", ".join(f"Optional.ofNullable({name})" for name, _, _, _, _, _ in comps)
+            ctors = constructors(d, [(f"Optional<{ty}>", name, f"The `{key}` detail.", "Optional.empty()") for name, key, ty, _, _, _ in comps]) if comps else ""
             puts = "".join(f"    Json.putOpt(object, {lit(key)}, value.{name}(), {enc});\n" for name, key, _, _, enc, _ in comps)
             reads = ",\n        ".join(f"Json.opt(node, {lit(key)}, {dec})" for _, key, _, dec, _, _ in comps)
             if comps:
                 files[f"{d}.java"] = (
                     HEAD + TYPE_IMPORTS + javadoc(f"The details members of a {cls} error: each is present when Rust sent it and it has its type.") + f"public record {d}({header}) {{\n"
-                    "  /** A builder with every member unset. */\n  public static Builder builder() {\n    return new Builder();\n  }\n\n"
-                    f"  /** Builds {d}: every member unset until given. */\n  public static final class Builder {{\n{fields}\n    private Builder() {{}}\n\n{setters}"
-                    f"    /** The value. */\n    public {d} build() {{\n      return new {d}({build});\n    }}\n  }}\n\n"
+                    f"{ctors}\n"
                     f"  static JsonNode encode({d} value) {{\n    ObjectNode object = Json.object();\n{puts}    return object;\n  }}\n\n"
                     f"  static {d} decode(JsonNode node) {{\n    return new {d}(\n        {reads});\n  }}\n}}\n")
             files[f"{n}.java"] = (

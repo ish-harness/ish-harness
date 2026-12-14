@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record ApprovalActionsValidateRequest(Optional<List<Map<String, JsonNode>>> approvedActions) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A ApprovalActionsValidateRequest with every member given, in declared order.
+   */
+  public ApprovalActionsValidateRequest(Optional<List<Map<String, JsonNode>>> approvedActions) {
+    this.approvedActions = approvedActions;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().approvedActions(approvedActions.orElse(null));
-  }
-
-  /** Builds a ApprovalActionsValidateRequest: every member unset until given. */
-  public static final class Builder {
-    private List<Map<String, JsonNode>> approvedActions;
-
-    private Builder() {}
-
-    public Builder approvedActions(List<Map<String, JsonNode>> value) {
-      this.approvedActions = value;
-      return this;
-    }
-
-    /** The value. */
-    public ApprovalActionsValidateRequest build() {
-      return new ApprovalActionsValidateRequest(Optional.ofNullable(approvedActions));
-    }
+  /**
+   * A ApprovalActionsValidateRequest with no member set: every member is absent.
+   */
+  public ApprovalActionsValidateRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(ApprovalActionsValidateRequest value) {

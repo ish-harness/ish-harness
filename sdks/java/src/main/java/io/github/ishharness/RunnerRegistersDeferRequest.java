@@ -6,46 +6,23 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersDeferRequest(Optional<String> handle, Optional<String> key, Optional<JsonNode> value) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerRegistersDeferRequest with every member given, in declared order.
+   * @param handle runner_registers handle of runner.registers.create.
+   * @param key The source register key (a tool name).
+   * @param value The output to hold back until finish; absent is null.
+   */
+  public RunnerRegistersDeferRequest(Optional<String> handle, Optional<String> key, Optional<JsonNode> value) {
+    this.handle = handle;
+    this.key = key;
+    this.value = value;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).key(key.orElse(null)).value(value.orElse(null));
-  }
-
-  /** Builds a RunnerRegistersDeferRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String key;
-    private JsonNode value;
-
-    private Builder() {}
-
-    /** runner_registers handle of runner.registers.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The source register key (a tool name). */
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** The output to hold back until finish; absent is null. */
-    public Builder value(JsonNode value) {
-      this.value = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersDeferRequest build() {
-      return new RunnerRegistersDeferRequest(Optional.ofNullable(handle), Optional.ofNullable(key), Optional.ofNullable(value));
-    }
+  /**
+   * A RunnerRegistersDeferRequest with no member set: every member is absent.
+   */
+  public RunnerRegistersDeferRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerRegistersDeferRequest value) {

@@ -1599,7 +1599,7 @@ public final class CaseProbes {
         "backoff_seconds", 0.0);
     Probes.WorkflowCallbackStepProbeState state = new Probes.WorkflowCallbackStepProbeState();
     Function<JsonNode, JsonNode> call = body -> {
-      DurableWorkflow workflow = DurableWorkflow.borrow(Host.client(), Probes.handleText(body), DurableWorkflowOptions.builder().build());
+      DurableWorkflow workflow = DurableWorkflow.borrow(Host.client(), Probes.handleText(body), new DurableWorkflowOptions());
       WorkflowCallbackStepRunRequest typedRequest;
       try {
         typedRequest = Host.typed(WorkflowCallbackStepRunRequest.class, body.deepCopy());

@@ -6,62 +6,24 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record McpTransportStartHttpRequest(Optional<Long> maxCatalogPages, Optional<String> url, Optional<Map<String, String>> headers, Optional<Double> timeout, Optional<String> clientName, Optional<String> clientVersion) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpTransportStartHttpRequest with every member given, in declared order.
+   * @param maxCatalogPages Most catalog pages one list request follows; omitted/null keeps the Rust default (64).
+   */
+  public McpTransportStartHttpRequest(Optional<Long> maxCatalogPages, Optional<String> url, Optional<Map<String, String>> headers, Optional<Double> timeout, Optional<String> clientName, Optional<String> clientVersion) {
+    this.maxCatalogPages = maxCatalogPages;
+    this.url = url;
+    this.headers = headers;
+    this.timeout = timeout;
+    this.clientName = clientName;
+    this.clientVersion = clientVersion;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().maxCatalogPages(maxCatalogPages.orElse(null)).url(url.orElse(null)).headers(headers.orElse(null)).timeout(timeout.orElse(null)).clientName(clientName.orElse(null)).clientVersion(clientVersion.orElse(null));
-  }
-
-  /** Builds a McpTransportStartHttpRequest: every member unset until given. */
-  public static final class Builder {
-    private Long maxCatalogPages;
-    private String url;
-    private Map<String, String> headers;
-    private Double timeout;
-    private String clientName;
-    private String clientVersion;
-
-    private Builder() {}
-
-    /** Most catalog pages one list request follows; omitted/null keeps the Rust default (64). */
-    public Builder maxCatalogPages(Long value) {
-      this.maxCatalogPages = value;
-      return this;
-    }
-
-    public Builder url(String value) {
-      this.url = value;
-      return this;
-    }
-
-    public Builder headers(Map<String, String> value) {
-      this.headers = value;
-      return this;
-    }
-
-    public Builder timeout(Double value) {
-      this.timeout = value;
-      return this;
-    }
-
-    public Builder clientName(String value) {
-      this.clientName = value;
-      return this;
-    }
-
-    public Builder clientVersion(String value) {
-      this.clientVersion = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpTransportStartHttpRequest build() {
-      return new McpTransportStartHttpRequest(Optional.ofNullable(maxCatalogPages), Optional.ofNullable(url), Optional.ofNullable(headers), Optional.ofNullable(timeout), Optional.ofNullable(clientName), Optional.ofNullable(clientVersion));
-    }
+  /**
+   * A McpTransportStartHttpRequest with no member set: every member is absent.
+   */
+  public McpTransportStartHttpRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(McpTransportStartHttpRequest value) {

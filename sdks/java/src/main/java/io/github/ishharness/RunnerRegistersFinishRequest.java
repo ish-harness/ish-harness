@@ -6,53 +6,25 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record RunnerRegistersFinishRequest(Optional<String> handle, Optional<Long> workerId, Optional<String> key, Optional<Boolean> publish) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A RunnerRegistersFinishRequest with every member given, in declared order.
+   * @param handle runner_registers handle of runner.registers.create.
+   * @param workerId The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's.
+   * @param key The source register key (a tool name).
+   * @param publish The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false.
+   */
+  public RunnerRegistersFinishRequest(Optional<String> handle, Optional<Long> workerId, Optional<String> key, Optional<Boolean> publish) {
+    this.handle = handle;
+    this.workerId = workerId;
+    this.key = key;
+    this.publish = publish;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).workerId(workerId.orElse(null)).key(key.orElse(null)).publish(publish.orElse(null));
-  }
-
-  /** Builds a RunnerRegistersFinishRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private Long workerId;
-    private String key;
-    private Boolean publish;
-
-    private Builder() {}
-
-    /** runner_registers handle of runner.registers.create. */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    /** The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's. */
-    public Builder workerId(Long value) {
-      this.workerId = value;
-      return this;
-    }
-
-    /** The source register key (a tool name). */
-    public Builder key(String value) {
-      this.key = value;
-      return this;
-    }
-
-    /** The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false. */
-    public Builder publish(Boolean value) {
-      this.publish = value;
-      return this;
-    }
-
-    /** The value. */
-    public RunnerRegistersFinishRequest build() {
-      return new RunnerRegistersFinishRequest(Optional.ofNullable(handle), Optional.ofNullable(workerId), Optional.ofNullable(key), Optional.ofNullable(publish));
-    }
+  /**
+   * A RunnerRegistersFinishRequest with no member set: every member is absent.
+   */
+  public RunnerRegistersFinishRequest() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(RunnerRegistersFinishRequest value) {

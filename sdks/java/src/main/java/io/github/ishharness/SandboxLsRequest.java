@@ -6,38 +6,20 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record SandboxLsRequest(Optional<String> handle, Optional<String> path) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A SandboxLsRequest with every member given, in declared order.
+   * @param handle Sandbox handle from sandbox.create
+   */
+  public SandboxLsRequest(Optional<String> handle, Optional<String> path) {
+    this.handle = handle;
+    this.path = path;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).path(path.orElse(null));
-  }
-
-  /** Builds a SandboxLsRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String path;
-
-    private Builder() {}
-
-    /** Sandbox handle from sandbox.create */
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder path(String value) {
-      this.path = value;
-      return this;
-    }
-
-    /** The value. */
-    public SandboxLsRequest build() {
-      return new SandboxLsRequest(Optional.ofNullable(handle), Optional.ofNullable(path));
-    }
+  /**
+   * A SandboxLsRequest with no member set: every member is absent.
+   */
+  public SandboxLsRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(SandboxLsRequest value) {

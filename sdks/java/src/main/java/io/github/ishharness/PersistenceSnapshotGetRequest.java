@@ -6,37 +6,19 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceSnapshotGetRequest(Optional<String> handle, Optional<String> snapshotId) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A PersistenceSnapshotGetRequest with every member given, in declared order.
+   */
+  public PersistenceSnapshotGetRequest(Optional<String> handle, Optional<String> snapshotId) {
+    this.handle = handle;
+    this.snapshotId = snapshotId;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().handle(handle.orElse(null)).snapshotId(snapshotId.orElse(null));
-  }
-
-  /** Builds a PersistenceSnapshotGetRequest: every member unset until given. */
-  public static final class Builder {
-    private String handle;
-    private String snapshotId;
-
-    private Builder() {}
-
-    public Builder handle(String value) {
-      this.handle = value;
-      return this;
-    }
-
-    public Builder snapshotId(String value) {
-      this.snapshotId = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceSnapshotGetRequest build() {
-      return new PersistenceSnapshotGetRequest(Optional.ofNullable(handle), Optional.ofNullable(snapshotId));
-    }
+  /**
+   * A PersistenceSnapshotGetRequest with no member set: every member is absent.
+   */
+  public PersistenceSnapshotGetRequest() {
+    this(Optional.empty(), Optional.empty());
   }
 
   static JsonNode encode(PersistenceSnapshotGetRequest value) {

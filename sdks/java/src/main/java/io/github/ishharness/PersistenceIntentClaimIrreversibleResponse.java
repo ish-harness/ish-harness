@@ -6,37 +6,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record PersistenceIntentClaimIrreversibleResponse(Boolean claimed, JsonNode completedResultJson) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
-  }
-
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().claimed(claimed).completedResultJson(completedResultJson);
-  }
-
-  /** Builds a PersistenceIntentClaimIrreversibleResponse: every member unset until given. */
-  public static final class Builder {
-    private Boolean claimed;
-    private JsonNode completedResultJson;
-
-    private Builder() {}
-
-    public Builder claimed(Boolean value) {
-      this.claimed = value;
-      return this;
-    }
-
-    public Builder completedResultJson(JsonNode value) {
-      this.completedResultJson = value;
-      return this;
-    }
-
-    /** The value. */
-    public PersistenceIntentClaimIrreversibleResponse build() {
-      return new PersistenceIntentClaimIrreversibleResponse(claimed, completedResultJson);
-    }
+  /**
+   * A PersistenceIntentClaimIrreversibleResponse with every member given, in declared order.
+   */
+  public PersistenceIntentClaimIrreversibleResponse(Boolean claimed, JsonNode completedResultJson) {
+    this.claimed = claimed;
+    this.completedResultJson = completedResultJson;
   }
 
   static JsonNode encode(PersistenceIntentClaimIrreversibleResponse value) {

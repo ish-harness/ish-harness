@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EvalFormatScoreboardRequest(Optional<Map<String, JsonNode>> suite) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EvalFormatScoreboardRequest with every member given, in declared order.
+   */
+  public EvalFormatScoreboardRequest(Optional<Map<String, JsonNode>> suite) {
+    this.suite = suite;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().suite(suite.orElse(null));
-  }
-
-  /** Builds a EvalFormatScoreboardRequest: every member unset until given. */
-  public static final class Builder {
-    private Map<String, JsonNode> suite;
-
-    private Builder() {}
-
-    public Builder suite(Map<String, JsonNode> value) {
-      this.suite = value;
-      return this;
-    }
-
-    /** The value. */
-    public EvalFormatScoreboardRequest build() {
-      return new EvalFormatScoreboardRequest(Optional.ofNullable(suite));
-    }
+  /**
+   * A EvalFormatScoreboardRequest with no member set: every member is absent.
+   */
+  public EvalFormatScoreboardRequest() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EvalFormatScoreboardRequest value) {

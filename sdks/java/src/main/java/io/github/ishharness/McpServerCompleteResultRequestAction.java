@@ -9,86 +9,28 @@ import java.util.*;
 public record McpServerCompleteResultRequestAction(Optional<McpServerCompleteResultRequestActionAction> action, Optional<JsonNode> id, Optional<String> name, Optional<String> callbackId, Optional<Map<String, JsonNode>> arguments, Optional<Boolean> modern, Optional<Map<String, JsonNode>> outputSchema, Optional<String> uri, Optional<String> promptDescription, Map<String, JsonNode> extra) {
   private static final Set<String> KNOWN = Set.of("action", "id", "name", "callback_id", "arguments", "modern", "output_schema", "uri", "prompt_description");
 
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A McpServerCompleteResultRequestAction with every member given, in declared order.
+   * @param extra Members this SDK version does not know, kept as given.
+   */
+  public McpServerCompleteResultRequestAction(Optional<McpServerCompleteResultRequestActionAction> action, Optional<JsonNode> id, Optional<String> name, Optional<String> callbackId, Optional<Map<String, JsonNode>> arguments, Optional<Boolean> modern, Optional<Map<String, JsonNode>> outputSchema, Optional<String> uri, Optional<String> promptDescription, Map<String, JsonNode> extra) {
+    this.action = action;
+    this.id = id;
+    this.name = name;
+    this.callbackId = callbackId;
+    this.arguments = arguments;
+    this.modern = modern;
+    this.outputSchema = outputSchema;
+    this.uri = uri;
+    this.promptDescription = promptDescription;
+    this.extra = extra;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().action(action.orElse(null)).id(id.orElse(null)).name(name.orElse(null)).callbackId(callbackId.orElse(null)).arguments(arguments.orElse(null)).modern(modern.orElse(null)).outputSchema(outputSchema.orElse(null)).uri(uri.orElse(null)).promptDescription(promptDescription.orElse(null)).extra(extra);
-  }
-
-  /** Builds a McpServerCompleteResultRequestAction: every member unset until given. */
-  public static final class Builder {
-    private McpServerCompleteResultRequestActionAction action;
-    private JsonNode id;
-    private String name;
-    private String callbackId;
-    private Map<String, JsonNode> arguments;
-    private Boolean modern;
-    private Map<String, JsonNode> outputSchema;
-    private String uri;
-    private String promptDescription;
-    private Map<String, JsonNode> extra;
-
-    private Builder() {}
-
-    public Builder action(McpServerCompleteResultRequestActionAction value) {
-      this.action = value;
-      return this;
-    }
-
-    public Builder id(JsonNode value) {
-      this.id = value;
-      return this;
-    }
-
-    public Builder name(String value) {
-      this.name = value;
-      return this;
-    }
-
-    public Builder callbackId(String value) {
-      this.callbackId = value;
-      return this;
-    }
-
-    public Builder arguments(Map<String, JsonNode> value) {
-      this.arguments = value;
-      return this;
-    }
-
-    public Builder modern(Boolean value) {
-      this.modern = value;
-      return this;
-    }
-
-    public Builder outputSchema(Map<String, JsonNode> value) {
-      this.outputSchema = value;
-      return this;
-    }
-
-    public Builder uri(String value) {
-      this.uri = value;
-      return this;
-    }
-
-    public Builder promptDescription(String value) {
-      this.promptDescription = value;
-      return this;
-    }
-
-    /** Members this SDK version does not know, kept as given. */
-    public Builder extra(Map<String, JsonNode> value) {
-      this.extra = value;
-      return this;
-    }
-
-    /** The value. */
-    public McpServerCompleteResultRequestAction build() {
-      return new McpServerCompleteResultRequestAction(Optional.ofNullable(action), Optional.ofNullable(id), Optional.ofNullable(name), Optional.ofNullable(callbackId), Optional.ofNullable(arguments), Optional.ofNullable(modern), Optional.ofNullable(outputSchema), Optional.ofNullable(uri), Optional.ofNullable(promptDescription), extra);
-    }
+  /**
+   * A McpServerCompleteResultRequestAction with no member set: every member is absent.
+   */
+  public McpServerCompleteResultRequestAction() {
+    this(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Map.of());
   }
 
   static JsonNode encode(McpServerCompleteResultRequestAction value) {

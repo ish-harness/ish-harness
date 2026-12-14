@@ -6,31 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.*;
 
 public record EventsMailboxPopResponse(Optional<EventsMailboxPopResponseMessage> message) {
-  /** A builder with every member unset. */
-  public static Builder builder() {
-    return new Builder();
+  /**
+   * A EventsMailboxPopResponse with every member given, in declared order.
+   */
+  public EventsMailboxPopResponse(Optional<EventsMailboxPopResponseMessage> message) {
+    this.message = message;
   }
 
-  /** A builder holding this value's members. */
-  public Builder toBuilder() {
-    return new Builder().message(message.orElse(null));
-  }
-
-  /** Builds a EventsMailboxPopResponse: every member unset until given. */
-  public static final class Builder {
-    private EventsMailboxPopResponseMessage message;
-
-    private Builder() {}
-
-    public Builder message(EventsMailboxPopResponseMessage value) {
-      this.message = value;
-      return this;
-    }
-
-    /** The value. */
-    public EventsMailboxPopResponse build() {
-      return new EventsMailboxPopResponse(Optional.ofNullable(message));
-    }
+  /**
+   * A EventsMailboxPopResponse with no member set: every member is absent.
+   */
+  public EventsMailboxPopResponse() {
+    this(Optional.empty());
   }
 
   static JsonNode encode(EventsMailboxPopResponse value) {
