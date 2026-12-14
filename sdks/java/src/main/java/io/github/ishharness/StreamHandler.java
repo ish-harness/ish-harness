@@ -22,29 +22,29 @@ public final class StreamHandler {
     CompletableFuture<Void> handleAsync(Map<String, JsonNode> event, Cancellation cancel) throws Exception;
   }
 
-  private final Async function;
+  private final Async run;
   private final boolean asynchronous;
 
-  private StreamHandler(Async function, boolean asynchronous) {
-    this.function = function;
+  private StreamHandler(Async run, boolean asynchronous) {
+    this.run = run;
     this.asynchronous = asynchronous;
   }
 
   /** A handler that runs to completion on the calling worker. */
-  public static StreamHandler blocking(Blocking function) {
+  public static StreamHandler blocking(Blocking run) {
     return new StreamHandler((event, cancel) -> {
-      function.handle(event, cancel);
+      run.handle(event, cancel);
       return CompletableFuture.completedFuture(null);
     }, false);
   }
 
   /** An asynchronous handler (usable with the async forms of the calls). */
-  public static StreamHandler asynchronous(Async function) {
-    return new StreamHandler(function, true);
+  public static StreamHandler asynchronous(Async run) {
+    return new StreamHandler(run, true);
   }
 
   /** The route that serves this handler's requests. */
   Session.Route route(Client client) {
-    return (name, arguments, cancel, id) -> Session.work(function.handleAsync(Json.readMap(Json::asJson).apply(arguments), cancel).thenApply(value -> NullNode.getInstance()), asynchronous);
+    return (name, arguments, cancel, id) -> Session.work(run.handleAsync(Json.readMap(Json::asJson).apply(arguments), cancel).thenApply(value -> NullNode.getInstance()), asynchronous);
   }
 }

@@ -22,28 +22,28 @@ public final class StorageHandler {
     CompletableFuture<JsonNode> handleAsync(StorageRequest request, Cancellation cancel) throws Exception;
   }
 
-  private final Async function;
+  private final Async run;
   private final boolean asynchronous;
 
-  private StorageHandler(Async function, boolean asynchronous) {
-    this.function = function;
+  private StorageHandler(Async run, boolean asynchronous) {
+    this.run = run;
     this.asynchronous = asynchronous;
   }
 
   /** A handler that runs to completion on the calling worker. */
-  public static StorageHandler blocking(Blocking function) {
+  public static StorageHandler blocking(Blocking run) {
     return new StorageHandler((request, cancel) -> {
-      return CompletableFuture.completedFuture(function.handle(request, cancel));
+      return CompletableFuture.completedFuture(run.handle(request, cancel));
     }, false);
   }
 
   /** An asynchronous handler (usable with the async forms of the calls). */
-  public static StorageHandler asynchronous(Async function) {
-    return new StorageHandler(function, true);
+  public static StorageHandler asynchronous(Async run) {
+    return new StorageHandler(run, true);
   }
 
   /** The route that serves this handler's requests. */
   Session.Route route(Client client) {
-    return (name, arguments, cancel, id) -> Session.work(function.handleAsync(Unions.decodeStorageRequest(arguments), cancel).thenApply(value -> value), asynchronous);
+    return (name, arguments, cancel, id) -> Session.work(run.handleAsync(Unions.decodeStorageRequest(arguments), cancel).thenApply(value -> value), asynchronous);
   }
 }

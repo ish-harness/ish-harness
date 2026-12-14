@@ -2757,7 +2757,6 @@ ish.handlers: __all__ StorageHandler
 ish.handlers: __all__ StreamHandler
 ish.handlers: __all__ ToolHandler
 ish.handlers: class ModelChunks()
-ish.handlers: def ModelChunks.__init__(self, request_id: int) -> None
 ish.handlers: def ModelChunks.send(self, text: str) -> None
 ish.handlers: field AgentHandlers.draft_model: ModelHandler | None = None
 ish.handlers: field AgentHandlers.host_persistence: dict[str, ToolHandler] = field(default_factory=dict)

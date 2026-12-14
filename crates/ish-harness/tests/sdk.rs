@@ -209,11 +209,11 @@ async fn an_agent_stream_iterates_asynchronously_with_the_same_events() {
 fn an_error_is_its_code_class_with_typed_details() {
     let budget = BudgetExceededError::new(
         "Budget exceeded: tokens",
-        BudgetExceededDetails {
+        Some(BudgetExceededDetails {
             kind: Some("tokens".into()),
             total_tokens: Some(7),
             ..Default::default()
-        },
+        }),
     );
     let error: Error = budget.clone().into();
     assert_eq!(error.code(), "budget_exceeded");

@@ -9198,8 +9198,8 @@ LifecycleHandler.Blocking: interface-member JsonNode handle(LifecycleRequest req
 LifecycleHandler: public final class LifecycleHandler
 LifecycleHandler: public interface Async
 LifecycleHandler: public interface Blocking
-LifecycleHandler: public static LifecycleHandler asynchronous(Async function)
-LifecycleHandler: public static LifecycleHandler blocking(Blocking function)
+LifecycleHandler: public static LifecycleHandler asynchronous(Async run)
+LifecycleHandler: public static LifecycleHandler blocking(Blocking run)
 LifecycleHookFailedDetails.Builder: public Builder kind(String value)
 LifecycleHookFailedDetails.Builder: public Builder message(String value)
 LifecycleHookFailedDetails.Builder: public LifecycleHookFailedDetails build()
@@ -10799,8 +10799,8 @@ ModelHandler.Blocking: interface-member ModelResponse handle(HostModelRequest re
 ModelHandler: public final class ModelHandler
 ModelHandler: public interface Async
 ModelHandler: public interface Blocking
-ModelHandler: public static ModelHandler asynchronous(Async function)
-ModelHandler: public static ModelHandler blocking(Blocking function)
+ModelHandler: public static ModelHandler asynchronous(Async run)
+ModelHandler: public static ModelHandler blocking(Blocking run)
 ModelProviderNormalizeRequest.Builder: public Builder anthropicPromptCaching(JsonNode value)
 ModelProviderNormalizeRequest.Builder: public Builder apiKey(String value)
 ModelProviderNormalizeRequest.Builder: public Builder baseUrl(String value)
@@ -13082,8 +13082,8 @@ PolicyCheckHandler.Blocking: interface-member JsonNode handle(JsonNode request, 
 PolicyCheckHandler: public final class PolicyCheckHandler
 PolicyCheckHandler: public interface Async
 PolicyCheckHandler: public interface Blocking
-PolicyCheckHandler: public static PolicyCheckHandler asynchronous(Async function)
-PolicyCheckHandler: public static PolicyCheckHandler blocking(Blocking function)
+PolicyCheckHandler: public static PolicyCheckHandler asynchronous(Async run)
+PolicyCheckHandler: public static PolicyCheckHandler blocking(Blocking run)
 PolicyDecision.Builder: public Builder allowed(Boolean value)
 PolicyDecision.Builder: public Builder reason(String value)
 PolicyDecision.Builder: public Builder sanitizedPayload(String value)
@@ -13100,8 +13100,8 @@ PolicyDecisionHandler.Blocking: interface-member JsonNode handle(JsonNode reques
 PolicyDecisionHandler: public final class PolicyDecisionHandler
 PolicyDecisionHandler: public interface Async
 PolicyDecisionHandler: public interface Blocking
-PolicyDecisionHandler: public static PolicyDecisionHandler asynchronous(Async function)
-PolicyDecisionHandler: public static PolicyDecisionHandler blocking(Blocking function)
+PolicyDecisionHandler: public static PolicyDecisionHandler asynchronous(Async run)
+PolicyDecisionHandler: public static PolicyDecisionHandler blocking(Blocking run)
 ProcessExecution.Builder: public Builder exitCode(Long value)
 ProcessExecution.Builder: public Builder isolationBackend(String value)
 ProcessExecution.Builder: public Builder stderr(String value)
@@ -15544,8 +15544,8 @@ StorageCloseHandler.Blocking: interface-member void handle(Cancellation cancel) 
 StorageCloseHandler: public final class StorageCloseHandler
 StorageCloseHandler: public interface Async
 StorageCloseHandler: public interface Blocking
-StorageCloseHandler: public static StorageCloseHandler asynchronous(Async function)
-StorageCloseHandler: public static StorageCloseHandler blocking(Blocking function)
+StorageCloseHandler: public static StorageCloseHandler asynchronous(Async run)
+StorageCloseHandler: public static StorageCloseHandler blocking(Blocking run)
 StorageDelete.Builder: public Builder collection(String value)
 StorageDelete.Builder: public Builder key(String value)
 StorageDelete.Builder: public Builder op(String value)
@@ -15573,8 +15573,8 @@ StorageHandler.Blocking: interface-member JsonNode handle(StorageRequest request
 StorageHandler: public final class StorageHandler
 StorageHandler: public interface Async
 StorageHandler: public interface Blocking
-StorageHandler: public static StorageHandler asynchronous(Async function)
-StorageHandler: public static StorageHandler blocking(Blocking function)
+StorageHandler: public static StorageHandler asynchronous(Async run)
+StorageHandler: public static StorageHandler blocking(Blocking run)
 StoragePut.Builder: public Builder collection(String value)
 StoragePut.Builder: public Builder key(String value)
 StoragePut.Builder: public Builder op(String value)
@@ -15668,8 +15668,8 @@ StreamHandler.Blocking: interface-member void handle(Map<String, JsonNode> event
 StreamHandler: public final class StreamHandler
 StreamHandler: public interface Async
 StreamHandler: public interface Blocking
-StreamHandler: public static StreamHandler asynchronous(Async function)
-StreamHandler: public static StreamHandler blocking(Blocking function)
+StreamHandler: public static StreamHandler asynchronous(Async run)
+StreamHandler: public static StreamHandler blocking(Blocking run)
 StreamHandlerFailedException: public StreamHandlerFailedException(String message)
 StreamHandlerFailedException: public final class StreamHandlerFailedException extends IshException
 StreamNotOpenException: public StreamNotOpenException(String message)
@@ -16138,8 +16138,8 @@ ToolHandler.Blocking: interface-member JsonNode handle(String name, JsonNode arg
 ToolHandler: public final class ToolHandler
 ToolHandler: public interface Async
 ToolHandler: public interface Blocking
-ToolHandler: public static ToolHandler asynchronous(Async function)
-ToolHandler: public static ToolHandler blocking(Blocking function)
+ToolHandler: public static ToolHandler asynchronous(Async run)
+ToolHandler: public static ToolHandler blocking(Blocking run)
 ToolNamesValidateRequest.Builder: public Builder names(List<String> value)
 ToolNamesValidateRequest.Builder: public Builder tools(List<Map<String, JsonNode>> value)
 ToolNamesValidateRequest.Builder: public ToolNamesValidateRequest build()

@@ -22,28 +22,28 @@ public final class PolicyDecisionHandler {
     CompletableFuture<JsonNode> handleAsync(JsonNode request, Cancellation cancel) throws Exception;
   }
 
-  private final Async function;
+  private final Async run;
   private final boolean asynchronous;
 
-  private PolicyDecisionHandler(Async function, boolean asynchronous) {
-    this.function = function;
+  private PolicyDecisionHandler(Async run, boolean asynchronous) {
+    this.run = run;
     this.asynchronous = asynchronous;
   }
 
   /** A handler that runs to completion on the calling worker. */
-  public static PolicyDecisionHandler blocking(Blocking function) {
+  public static PolicyDecisionHandler blocking(Blocking run) {
     return new PolicyDecisionHandler((request, cancel) -> {
-      return CompletableFuture.completedFuture(function.handle(request, cancel));
+      return CompletableFuture.completedFuture(run.handle(request, cancel));
     }, false);
   }
 
   /** An asynchronous handler (usable with the async forms of the calls). */
-  public static PolicyDecisionHandler asynchronous(Async function) {
-    return new PolicyDecisionHandler(function, true);
+  public static PolicyDecisionHandler asynchronous(Async run) {
+    return new PolicyDecisionHandler(run, true);
   }
 
   /** The route that serves this handler's requests. */
   Session.Route route(Client client) {
-    return (name, arguments, cancel, id) -> Session.work(function.handleAsync(arguments, cancel).thenApply(value -> value), asynchronous);
+    return (name, arguments, cancel, id) -> Session.work(run.handleAsync(arguments, cancel).thenApply(value -> value), asynchronous);
   }
 }

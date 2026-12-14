@@ -248,7 +248,9 @@ class Canon:
         m = re.match(r"^map\[(\w+)\](.*)$", t)  # Go map
         if m:
             return "map<" + self.cat(m.group(1))[0] + "," + self.cat(m.group(2))[0] + ">", optional
-        # callables
+        # callables (Java's nested functional interfaces of a handler type, `Blocking` and `Async`, are its callbacks)
+        if self.sdk == "java" and t in ("Blocking", "Async", "Function"):
+            return "callable", optional
         if re.match(r"^(Callable|Func|Action|Function|java\.util\.function\.\w+|BiFunction|Supplier|Consumer|Predicate)\b", t) \
                 or re.match(r"^\(.*\)\s*=>", t) or t.startswith("func("):
             return "callable", optional
@@ -489,12 +491,19 @@ class Model:
                 fk = ("field", False, mk[2])
                 if fk not in t.members:
                     # the accessor's own result type says whether the property is optional (Java `Optional<T>`, Rust `Option<T>`)
-                    optional = bool(re.search(r"(?:->\s*Option<|\bOptional<)", m.raw[0]))
+                    optional = bool(re.search(r"(?:->\s*Option<|\bOptional<)", m.raw[0])) or (self.sdk == "go" and bool(re.search(r"\(\)\s+\*", m.raw[0])))
                     t.members[fk] = Member(m.key, "field", m.name, sigs=[Sig((), m.sigs[0].ret, False, False, m.raw[0])], optional=optional, raw=m.raw)
 
     def normalise_protocol_results(self) -> None:
         """A constructor has no result (Go/Rust spell it as a function returning the object); iteration returns the language's own
         iterator type (the stream itself, a generator, an iterator): the protocol member is compared, not its iterator type."""
+        if self.sdk == "go":
+            # Go has no omitted parameters: the root error's `code?`, `details?` and `cause?` are its zero values ("", nil, nil).
+            # Only the root error's constructor is read this way; every other parameter keeps the optionality it declares.
+            for m in self.types.get("error:ish", TypeInfo("", "")).members.values():
+                if m.kind == "ctor":
+                    for sig in m.sigs:
+                        sig.params = tuple((n, c, o or n in ("code", "details", "cause"), v) for n, c, o, v in sig.params)
         for t in [*self.types.values(), self.module]:
             for mk, m in t.members.items():
                 if m.kind == "ctor" or mk[2] in ("iter", "aiter"):

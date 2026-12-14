@@ -165,6 +165,23 @@ class MockHandler(BaseHTTPRequestHandler):
             })
             call = len(self.state.requests)
         case = self.state.case
+        script = case.get("mock_script")
+        step = None
+        if script:  # a case may script the model endpoint: an entry with "match" answers the requests whose JSON contains that text
+            # (so the answer does not depend on how many calls came before); otherwise the `call`-th POST gets script[call - 1] (the last entry repeats)
+            if any("match" in entry for entry in script):
+                text = json.dumps(body)
+                step = next((entry for entry in script if entry.get("match") and entry["match"] in text), None)
+            else:
+                step = script[min(call, len(script)) - 1]
+        if step is not None:
+            response = json.dumps(step["body"]).encode()
+            self.send_response(step.get("status", 200))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            self.end_headers()
+            self.wfile.write(response)
+            return
         if case["kind"] == "speculative_prefetch":
             if body.get("model") == "draft-model":
                 message = {"role": "assistant", "content": None, "tool_calls": [{

@@ -5556,9 +5556,9 @@ fn ish.AguiEventValidateRequestEventType::as_str(&self) -> &str
 fn ish.AguiStreamEmitRequestEventType::as_str(&self) -> &str
 fn ish.AguiStreamReceiveResponseEventEventType::as_str(&self) -> &str
 fn ish.AguiStreamReceiveResponseStatus::as_str(&self) -> &str
-fn ish.AmbiguityError::new(message: impl Into<String>, details: AmbiguityDetails) -> AmbiguityError
+fn ish.AmbiguityError::new(message: impl Into<String>, details: Option<AmbiguityDetails>) -> AmbiguityError
 fn ish.AmbiguityError::typed_details(&self) -> AmbiguityDetails
-fn ish.ApprovalRequiredError::new(message: impl Into<String>, details: ApprovalRequiredDetails) -> ApprovalRequiredError
+fn ish.ApprovalRequiredError::new(message: impl Into<String>, details: Option<ApprovalRequiredDetails>) -> ApprovalRequiredError
 fn ish.ApprovalRequiredError::typed_details(&self) -> ApprovalRequiredDetails
 fn ish.ApprovalResumeSession::attach(client: &Client, handle: impl Into<String>) -> ApprovalResumeSession
 fn ish.ApprovalResumeSession::close(&self) -> Result<(), Error>
@@ -5646,13 +5646,13 @@ fn ish.BoundedMailbox::pop(&self, request: EventsMailboxPopRequest) -> Result<Ev
 fn ish.BoundedMailbox::send(&self, request: EventsMailboxSendRequest) -> Result<EventsMailboxSendResponse, Error>
 fn ish.BoundedMailbox::static_telemetry_tags(&self, request: EventsMailboxTelemetryTagsRequest) -> Result<EventsMailboxTelemetryTagsResponse, Error>
 fn ish.BoundedMailbox::stats(&self, request: EventsMailboxStatsRequest) -> Result<EventsMailboxStatsResponse, Error>
-fn ish.BudgetExceededError::new(message: impl Into<String>, details: BudgetExceededDetails) -> BudgetExceededError
+fn ish.BudgetExceededError::new(message: impl Into<String>, details: Option<BudgetExceededDetails>) -> BudgetExceededError
 fn ish.BudgetExceededError::typed_details(&self) -> BudgetExceededDetails
 fn ish.CallWithHandlersRequestOperation::as_str(&self) -> &str
 fn ish.CancelledError::new(message: impl Into<String>) -> CancelledError
-fn ish.CheckpointError::new(message: impl Into<String>, details: CheckpointDetails) -> CheckpointError
+fn ish.CheckpointError::new(message: impl Into<String>, details: Option<CheckpointDetails>) -> CheckpointError
 fn ish.CheckpointError::typed_details(&self) -> CheckpointDetails
-fn ish.CircularDelegationError::new(message: impl Into<String>, details: CircularDelegationDetails) -> CircularDelegationError
+fn ish.CircularDelegationError::new(message: impl Into<String>, details: Option<CircularDelegationDetails>) -> CircularDelegationError
 fn ish.CircularDelegationError::typed_details(&self) -> CircularDelegationDetails
 fn ish.Client::a2a_clear(&self, request: A2aClearRequest) -> Result<A2aClearResponse, Error>
 fn ish.Client::a2a_create(&self, request: A2aCreateRequest) -> Result<A2aCreateResponse, Error>
@@ -6153,7 +6153,7 @@ fn ish.ContextCompactor::close(&self) -> Result<(), Error>
 fn ish.ContextCompactor::compact(&self, request: ContextCompactMessagesRequest) -> Result<Json, Error>
 fn ish.ContextCompactor::handle_id(&self) -> Result<&str, Error>
 fn ish.ContextCompactor::new(client: &Client) -> ContextCompactor
-fn ish.ContextKeyNotFoundError::new(message: impl Into<String>, details: ContextKeyNotFoundDetails) -> ContextKeyNotFoundError
+fn ish.ContextKeyNotFoundError::new(message: impl Into<String>, details: Option<ContextKeyNotFoundDetails>) -> ContextKeyNotFoundError
 fn ish.ContextKeyNotFoundError::typed_details(&self) -> ContextKeyNotFoundDetails
 fn ish.ContextOffloader::close(&self) -> Result<(), Error>
 fn ish.ContextOffloader::handle_id(&self) -> Result<&str, Error>
@@ -6208,7 +6208,7 @@ fn ish.ControlPlaneServer::status(&self, request: ControlPlaneStatusRequest) -> 
 fn ish.ControlPlaneServer::stop(&self, request: ControlPlaneStopRequest) -> Result<ControlPlaneStopResult, Error>
 fn ish.ControlPlaneServer::url(&self) -> String
 fn ish.ControlPlaneServer::workspace(&self) -> String
-fn ish.CostConfigurationError::new(message: impl Into<String>, details: CostConfigurationDetails) -> CostConfigurationError
+fn ish.CostConfigurationError::new(message: impl Into<String>, details: Option<CostConfigurationDetails>) -> CostConfigurationError
 fn ish.CostConfigurationError::typed_details(&self) -> CostConfigurationDetails
 fn ish.CryptoSha256RequestForcedBackend::as_str(&self) -> &str
 fn ish.CycleDetector::attach(client: &Client, handle: impl Into<String>) -> CycleDetector
@@ -6233,9 +6233,9 @@ fn ish.DataPlanePolicy::sanitize_nested(&self, request: DataPolicySanitizeNested
 fn ish.DataPlanePolicy::sanitize_with_engine(&self, request: DataPolicyEngineSanitizeRequest, policy_engine: Option<ToolHandler>, cancel: Option<&CancellationToken>) -> Result<DataPolicyEngineSanitizeResponse, Error>
 fn ish.DataPlanePolicy::unmask_with_engine(&self, request: DataPolicyEngineUnmaskRequest, policy_engine: Option<ToolHandler>, cancel: Option<&CancellationToken>) -> Result<DataPolicyEngineUnmaskResponse, Error>
 fn ish.DataPlanePolicy::with_engine(mut self, engine: ToolHandler) -> DataPlanePolicy
-fn ish.DataPlanePolicyError::new(message: impl Into<String>, details: DataPlanePolicyDetails) -> DataPlanePolicyError
+fn ish.DataPlanePolicyError::new(message: impl Into<String>, details: Option<DataPlanePolicyDetails>) -> DataPlanePolicyError
 fn ish.DataPlanePolicyError::typed_details(&self) -> DataPlanePolicyDetails
-fn ish.DataPlanePolicyViolationError::new(message: impl Into<String>, details: DataPlanePolicyViolationDetails) -> DataPlanePolicyViolationError
+fn ish.DataPlanePolicyViolationError::new(message: impl Into<String>, details: Option<DataPlanePolicyViolationDetails>) -> DataPlanePolicyViolationError
 fn ish.DataPlanePolicyViolationError::typed_details(&self) -> DataPlanePolicyViolationDetails
 fn ish.DataPolicyNormalizeCallbackResultRequestAction::as_str(&self) -> &str
 fn ish.DecisionsClient::close(&self) -> Result<(), Error>
@@ -6337,7 +6337,7 @@ fn ish.EventsMailboxCreateRequestOverflowPolicy::as_str(&self) -> &str
 fn ish.EventsMailboxPopResponseMessageClass::as_str(&self) -> &str
 fn ish.EventsMailboxStatsResponseOverflowPolicy::as_str(&self) -> &str
 fn ish.FeatureDisabledError::new(message: impl Into<String>) -> FeatureDisabledError
-fn ish.FileNotFoundError::new(message: impl Into<String>, details: FileNotFoundDetails) -> FileNotFoundError
+fn ish.FileNotFoundError::new(message: impl Into<String>, details: Option<FileNotFoundDetails>) -> FileNotFoundError
 fn ish.FileNotFoundError::typed_details(&self) -> FileNotFoundDetails
 fn ish.GraphNodeKind::as_str(&self) -> &str
 fn ish.GuardrailCheckAllRequestStage::as_str(&self) -> &str
@@ -6348,13 +6348,13 @@ fn ish.GuardrailChecker::check_all(&self, request: GuardrailCheckAllRequest) -> 
 fn ish.GuardrailChecker::close(&self) -> Result<(), Error>
 fn ish.GuardrailChecker::create(client: &Client, request: GuardrailCreateRequest) -> Result<GuardrailChecker, Error>
 fn ish.GuardrailChecker::handle_id(&self) -> Result<&str, Error>
-fn ish.GuardrailConfigurationError::new(message: impl Into<String>, details: GuardrailConfigurationDetails) -> GuardrailConfigurationError
+fn ish.GuardrailConfigurationError::new(message: impl Into<String>, details: Option<GuardrailConfigurationDetails>) -> GuardrailConfigurationError
 fn ish.GuardrailConfigurationError::typed_details(&self) -> GuardrailConfigurationDetails
-fn ish.GuardrailViolationError::new(message: impl Into<String>, details: GuardrailViolationDetails) -> GuardrailViolationError
+fn ish.GuardrailViolationError::new(message: impl Into<String>, details: Option<GuardrailViolationDetails>) -> GuardrailViolationError
 fn ish.GuardrailViolationError::typed_details(&self) -> GuardrailViolationDetails
 fn ish.HandleClosedError::new(message: impl Into<String>) -> HandleClosedError
 fn ish.HandlerTimeoutError::new(message: impl Into<String>) -> HandlerTimeoutError
-fn ish.HostCallbackFailedError::new(message: impl Into<String>, details: HostCallbackFailedDetails) -> HostCallbackFailedError
+fn ish.HostCallbackFailedError::new(message: impl Into<String>, details: Option<HostCallbackFailedDetails>) -> HostCallbackFailedError
 fn ish.HostCallbackFailedError::typed_details(&self) -> HostCallbackFailedDetails
 fn ish.HostCallbackNotRegisteredError::new(message: impl Into<String>) -> HostCallbackNotRegisteredError
 fn ish.HostOptionsValidateRequestKind::as_str(&self) -> &str
@@ -6377,14 +6377,14 @@ fn ish.HttpServerPolicy::stream_record(&self, request: ServerStreamRecordRequest
 fn ish.HttpServerPolicy::validate_bind(&self, request: ServerValidateBindRequest) -> Result<ServerValidateBindResponse, Error>
 fn ish.HttpServerPolicy::validate_request(&self, request: ServerValidateRequestRequest) -> Result<ServerValidateRequestResponse, Error>
 fn ish.InvalidArgumentError::new(message: impl Into<String>) -> InvalidArgumentError
-fn ish.InvalidDelegationError::new(message: impl Into<String>, details: InvalidDelegationDetails) -> InvalidDelegationError
+fn ish.InvalidDelegationError::new(message: impl Into<String>, details: Option<InvalidDelegationDetails>) -> InvalidDelegationError
 fn ish.InvalidDelegationError::typed_details(&self) -> InvalidDelegationDetails
-fn ish.InvalidTypeError::new(message: impl Into<String>, details: InvalidTypeDetails) -> InvalidTypeError
+fn ish.InvalidTypeError::new(message: impl Into<String>, details: Option<InvalidTypeDetails>) -> InvalidTypeError
 fn ish.InvalidTypeError::typed_details(&self) -> InvalidTypeDetails
 fn ish.LifecycleEvent::as_str(&self) -> &str
-fn ish.LifecycleHandler::asynchronous(f: impl Fn(LifecycleRequest, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> LifecycleHandler
-fn ish.LifecycleHandler::blocking(f: impl Fn(LifecycleRequest, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> LifecycleHandler
-fn ish.LifecycleHookFailedError::new(message: impl Into<String>, details: LifecycleHookFailedDetails) -> LifecycleHookFailedError
+fn ish.LifecycleHandler::asynchronous(run: impl Fn(LifecycleRequest, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> LifecycleHandler
+fn ish.LifecycleHandler::blocking(run: impl Fn(LifecycleRequest, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> LifecycleHandler
+fn ish.LifecycleHookFailedError::new(message: impl Into<String>, details: Option<LifecycleHookFailedDetails>) -> LifecycleHookFailedError
 fn ish.LifecycleHookFailedError::typed_details(&self) -> LifecycleHookFailedDetails
 fn ish.LifecycleObserverEntityTypesItem::as_str(&self) -> &str
 fn ish.LifecycleObserverEventsItem::as_str(&self) -> &str
@@ -6448,7 +6448,7 @@ fn ish.MetricsInterceptor::record_error(&self, request: MetricsRecordErrorReques
 fn ish.MetricsInterceptor::snapshot(&self, request: MetricsSnapshotRequest) -> Result<MetricsSnapshotResponse, Error>
 fn ish.MetricsObserverRequestEntityTypesItem::as_str(&self) -> &str
 fn ish.MetricsObserverRequestEventsItem::as_str(&self) -> &str
-fn ish.MissingHandleError::new(message: impl Into<String>, details: MissingHandleDetails) -> MissingHandleError
+fn ish.MissingHandleError::new(message: impl Into<String>, details: Option<MissingHandleDetails>) -> MissingHandleError
 fn ish.MissingHandleError::typed_details(&self) -> MissingHandleDetails
 fn ish.ModelArgumentCheckRequestField::as_str(&self) -> &str
 fn ish.ModelChunks::send(&self, text: &str) -> Result<(), Error>
@@ -6457,10 +6457,10 @@ fn ish.ModelConfigProvider::as_str(&self) -> &str
 fn ish.ModelConfigProvidersItemProvider::as_str(&self) -> &str
 fn ish.ModelConfigRequestProvider::as_str(&self) -> &str
 fn ish.ModelDecideRequestQuestionsItemType::as_str(&self) -> &str
-fn ish.ModelFailureError::new(message: impl Into<String>, details: ModelFailureDetails) -> ModelFailureError
+fn ish.ModelFailureError::new(message: impl Into<String>, details: Option<ModelFailureDetails>) -> ModelFailureError
 fn ish.ModelFailureError::typed_details(&self) -> ModelFailureDetails
-fn ish.ModelHandler::asynchronous(f: impl Fn(HostModelRequest, ModelChunks, CancellationToken) -> impl std::future::Future<Output = Result<ModelResponse, Error>> + Send + 'static + Send + Sync + 'static) -> ModelHandler
-fn ish.ModelHandler::blocking(f: impl Fn(HostModelRequest, ModelChunks, CancellationToken) -> Result<ModelResponse, Error> + Send + Sync + 'static) -> ModelHandler
+fn ish.ModelHandler::asynchronous(run: impl Fn(HostModelRequest, ModelChunks, CancellationToken) -> impl std::future::Future<Output = Result<ModelResponse, Error>> + Send + 'static + Send + Sync + 'static) -> ModelHandler
+fn ish.ModelHandler::blocking(run: impl Fn(HostModelRequest, ModelChunks, CancellationToken) -> Result<ModelResponse, Error> + Send + Sync + 'static) -> ModelHandler
 fn ish.ModelProviders::anthropic(&self, request: ModelConfigRequest) -> Result<ModelConfigResponse, Error>
 fn ish.ModelProviders::close(&self) -> Result<(), Error>
 fn ish.ModelProviders::gemini(&self, request: ModelConfigRequest) -> Result<ModelConfigResponse, Error>
@@ -6470,7 +6470,7 @@ fn ish.ModelProviders::openai_chat(&self, request: ModelConfigRequest) -> Result
 fn ish.ModelProviders::openai_compatible(&self, request: ModelConfigRequest) -> Result<ModelConfigResponse, Error>
 fn ish.ModelProviders::openai_responses(&self, request: ModelConfigRequest) -> Result<ModelConfigResponse, Error>
 fn ish.ModelProviders::resolve(&self, request: ModelConfigRequest) -> Result<ModelConfigResponse, Error>
-fn ish.ModelUsageError::new(message: impl Into<String>, details: ModelUsageDetails) -> ModelUsageError
+fn ish.ModelUsageError::new(message: impl Into<String>, details: Option<ModelUsageDetails>) -> ModelUsageError
 fn ish.ModelUsageError::typed_details(&self) -> ModelUsageDetails
 fn ish.OTelInterceptor::attach(client: &Client, handle: impl Into<String>) -> OTelInterceptor
 fn ish.OTelInterceptor::close(&self) -> Result<(), Error>
@@ -6500,7 +6500,7 @@ fn ish.ObjectTable::len(&self, request: DataObjectLenRequest) -> Result<DataObje
 fn ish.ObjectTable::store(&self, request: DataObjectStoreRequest) -> Result<DataObjectStoreResponse, Error>
 fn ish.OtelExporterObserverRequestEntityTypesItem::as_str(&self) -> &str
 fn ish.OtelExporterObserverRequestEventsItem::as_str(&self) -> &str
-fn ish.PermissionDeniedError::new(message: impl Into<String>, details: PermissionDeniedDetails) -> PermissionDeniedError
+fn ish.PermissionDeniedError::new(message: impl Into<String>, details: Option<PermissionDeniedDetails>) -> PermissionDeniedError
 fn ish.PermissionDeniedError::typed_details(&self) -> PermissionDeniedDetails
 fn ish.PermissionsManager::attach(client: &Client, handle: impl Into<String>) -> PermissionsManager
 fn ish.PermissionsManager::check_file_tool(&self, request: PermissionsCheckFileToolRequest) -> Result<PermissionsCheckFileToolResponse, Error>
@@ -6589,10 +6589,10 @@ fn ish.Plan::steps(&self, request: PlanStepsRequest) -> Result<PlanStepsResponse
 fn ish.Plan::to_markdown(&self, request: PlanMarkdownRequest) -> Result<PlanMarkdownResponse, Error>
 fn ish.Plan::update_steps(&self, request: PlanUpdateRequest) -> Result<PlanUpdateResponse, Error>
 fn ish.PlanStepsResponseStepsItemStatus::as_str(&self) -> &str
-fn ish.PolicyCheckHandler::asynchronous(f: impl Fn(Json, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> PolicyCheckHandler
-fn ish.PolicyCheckHandler::blocking(f: impl Fn(Json, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> PolicyCheckHandler
-fn ish.PolicyDecisionHandler::asynchronous(f: impl Fn(Json, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> PolicyDecisionHandler
-fn ish.PolicyDecisionHandler::blocking(f: impl Fn(Json, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> PolicyDecisionHandler
+fn ish.PolicyCheckHandler::asynchronous(run: impl Fn(Json, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> PolicyCheckHandler
+fn ish.PolicyCheckHandler::blocking(run: impl Fn(Json, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> PolicyCheckHandler
+fn ish.PolicyDecisionHandler::asynchronous(run: impl Fn(Json, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> PolicyDecisionHandler
+fn ish.PolicyDecisionHandler::blocking(run: impl Fn(Json, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> PolicyDecisionHandler
 fn ish.ProgressiveContext::agent_tools(&self, request: ContextAgentToolsRequest) -> Result<ContextAgentToolsResponse, Error>
 fn ish.ProgressiveContext::borrow(client: &Client, handle: impl Into<String>, options: ProgressiveContextOptions) -> ProgressiveContext
 fn ish.ProgressiveContext::close(&self) -> Result<(), Error>
@@ -6605,7 +6605,7 @@ fn ish.PromptCache::close(&self) -> Result<(), Error>
 fn ish.PromptCache::handle_id(&self) -> Result<&str, Error>
 fn ish.PromptCache::mark_cacheable_text(&self, request: ModelCacheableTextRequest) -> Result<ModelCacheableTextResponse, Error>
 fn ish.PromptCache::new(client: &Client) -> PromptCache
-fn ish.RecursionDepthExceededError::new(message: impl Into<String>, details: RecursionDepthExceededDetails) -> RecursionDepthExceededError
+fn ish.RecursionDepthExceededError::new(message: impl Into<String>, details: Option<RecursionDepthExceededDetails>) -> RecursionDepthExceededError
 fn ish.RecursionDepthExceededError::typed_details(&self) -> RecursionDepthExceededDetails
 fn ish.RemoteAgent::close(&self) -> Result<(), Error>
 fn ish.RemoteAgent::handle_id(&self) -> Result<&str, Error>
@@ -6685,7 +6685,7 @@ fn ish.SecurityClient::find_forged_secret(&self, request: SecurityFindForgedSecr
 fn ish.SecurityClient::handle_id(&self) -> Result<&str, Error>
 fn ish.SecurityClient::new(client: &Client) -> SecurityClient
 fn ish.SecurityClient::sanitize(&self, request: SecuritySanitizeRequest) -> Result<SecuritySanitizeResponse, Error>
-fn ish.SecurityPolicyError::new(message: impl Into<String>, details: SecurityPolicyDetails) -> SecurityPolicyError
+fn ish.SecurityPolicyError::new(message: impl Into<String>, details: Option<SecurityPolicyDetails>) -> SecurityPolicyError
 fn ish.SecurityPolicyError::typed_details(&self) -> SecurityPolicyDetails
 fn ish.ServerResponsePlanRequestOutcome::as_str(&self) -> &str
 fn ish.ServerRouteResponseAction::as_str(&self) -> &str
@@ -6694,7 +6694,7 @@ fn ish.ServerStreamPlanResponseConnection::as_str(&self) -> &str
 fn ish.ServerStreamPlanResponseContentType::as_str(&self) -> &str
 fn ish.ServerStreamRecordRequestEventSource::as_str(&self) -> &str
 fn ish.ServerStreamRecordRequestFormat::as_str(&self) -> &str
-fn ish.SessionPersistenceError::new(message: impl Into<String>, details: SessionPersistenceDetails) -> SessionPersistenceError
+fn ish.SessionPersistenceError::new(message: impl Into<String>, details: Option<SessionPersistenceDetails>) -> SessionPersistenceError
 fn ish.SessionPersistenceError::typed_details(&self) -> SessionPersistenceDetails
 fn ish.SideEffectCapabilityTier::as_str(&self) -> &str
 fn ish.SideEffectStatus::as_str(&self) -> &str
@@ -6728,17 +6728,17 @@ fn ish.StatusLookupNotProvidedError::new(message: impl Into<String>) -> StatusLo
 fn ish.StorageCallbackPlanResponseMethod::as_str(&self) -> &str
 fn ish.StorageCallbackPlanResponseOp::as_str(&self) -> &str
 fn ish.StorageCallbackPlanResponseResult::as_str(&self) -> &str
-fn ish.StorageCloseHandler::asynchronous(f: impl Fn(CancellationToken) -> impl std::future::Future<Output = Result<(), Error>> + Send + 'static + Send + Sync + 'static) -> StorageCloseHandler
-fn ish.StorageCloseHandler::blocking(f: impl Fn(CancellationToken) -> Result<(), Error> + Send + Sync + 'static) -> StorageCloseHandler
-fn ish.StorageHandler::asynchronous(f: impl Fn(StorageRequest, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> StorageHandler
-fn ish.StorageHandler::blocking(f: impl Fn(StorageRequest, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> StorageHandler
+fn ish.StorageCloseHandler::asynchronous(run: impl Fn(CancellationToken) -> impl std::future::Future<Output = Result<(), Error>> + Send + 'static + Send + Sync + 'static) -> StorageCloseHandler
+fn ish.StorageCloseHandler::blocking(run: impl Fn(CancellationToken) -> Result<(), Error> + Send + Sync + 'static) -> StorageCloseHandler
+fn ish.StorageHandler::asynchronous(run: impl Fn(StorageRequest, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> StorageHandler
+fn ish.StorageHandler::blocking(run: impl Fn(StorageRequest, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> StorageHandler
 fn ish.StorageWorkflowAdapterMethod::as_str(&self) -> &str
 fn ish.StreamClosedError::new(message: impl Into<String>) -> StreamClosedError
-fn ish.StreamHandler::asynchronous(f: impl Fn(BTreeMap<String, Json>, CancellationToken) -> impl std::future::Future<Output = Result<(), Error>> + Send + 'static + Send + Sync + 'static) -> StreamHandler
-fn ish.StreamHandler::blocking(f: impl Fn(BTreeMap<String, Json>, CancellationToken) -> Result<(), Error> + Send + Sync + 'static) -> StreamHandler
+fn ish.StreamHandler::asynchronous(run: impl Fn(BTreeMap<String, Json>, CancellationToken) -> impl std::future::Future<Output = Result<(), Error>> + Send + 'static + Send + Sync + 'static) -> StreamHandler
+fn ish.StreamHandler::blocking(run: impl Fn(BTreeMap<String, Json>, CancellationToken) -> Result<(), Error> + Send + Sync + 'static) -> StreamHandler
 fn ish.StreamHandlerFailedError::new(message: impl Into<String>) -> StreamHandlerFailedError
 fn ish.StreamNotOpenError::new(message: impl Into<String>) -> StreamNotOpenError
-fn ish.StructuredOutputConfigurationError::new(message: impl Into<String>, details: StructuredOutputConfigurationDetails) -> StructuredOutputConfigurationError
+fn ish.StructuredOutputConfigurationError::new(message: impl Into<String>, details: Option<StructuredOutputConfigurationDetails>) -> StructuredOutputConfigurationError
 fn ish.StructuredOutputConfigurationError::typed_details(&self) -> StructuredOutputConfigurationDetails
 fn ish.SubagentGuardCheckResponseReason::as_str(&self) -> &str
 fn ish.SubagentSupport::check_recursion(&self, request: SubagentGuardCheckRequest) -> Result<SubagentGuardCheckResponse, Error>
@@ -6756,14 +6756,14 @@ fn ish.ToolDefinitions::close(&self) -> Result<(), Error>
 fn ish.ToolDefinitions::handle_id(&self) -> Result<&str, Error>
 fn ish.ToolDefinitions::new(client: &Client) -> ToolDefinitions
 fn ish.ToolDefinitions::to_openai_tool(&self, request: ToolOpenaiToolRequest) -> Result<ToolOpenaiToolResponse, Error>
-fn ish.ToolDispatchError::new(message: impl Into<String>, details: ToolDispatchDetails) -> ToolDispatchError
+fn ish.ToolDispatchError::new(message: impl Into<String>, details: Option<ToolDispatchDetails>) -> ToolDispatchError
 fn ish.ToolDispatchError::typed_details(&self) -> ToolDispatchDetails
-fn ish.ToolExecutionError::new(message: impl Into<String>, details: ToolExecutionDetails) -> ToolExecutionError
+fn ish.ToolExecutionError::new(message: impl Into<String>, details: Option<ToolExecutionDetails>) -> ToolExecutionError
 fn ish.ToolExecutionError::typed_details(&self) -> ToolExecutionDetails
-fn ish.ToolHandler::asynchronous(f: impl Fn(String, Json, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> ToolHandler
-fn ish.ToolHandler::blocking(f: impl Fn(String, Json, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> ToolHandler
+fn ish.ToolHandler::asynchronous(run: impl Fn(String, Json, CancellationToken) -> impl std::future::Future<Output = Result<Json, Error>> + Send + 'static + Send + Sync + 'static) -> ToolHandler
+fn ish.ToolHandler::blocking(run: impl Fn(String, Json, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static) -> ToolHandler
 fn ish.ToolSchemaFromSignatureRequestFunctionParametersItemKind::as_str(&self) -> &str
-fn ish.TraceError::new(message: impl Into<String>, details: TraceDetails) -> TraceError
+fn ish.TraceError::new(message: impl Into<String>, details: Option<TraceDetails>) -> TraceError
 fn ish.TraceError::typed_details(&self) -> TraceDetails
 fn ish.TransactionalSideEffect::borrow(client: &Client, handle: impl Into<String>) -> TransactionalSideEffect
 fn ish.TransactionalSideEffect::close(&self) -> Result<(), Error>

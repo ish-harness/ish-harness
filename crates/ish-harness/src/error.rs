@@ -166,12 +166,14 @@ impl ApprovalRequiredError {
     /// An ApprovalRequired error (code approval_required) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: ApprovalRequiredDetails,
+        details: Option<ApprovalRequiredDetails>,
     ) -> ApprovalRequiredError {
         ApprovalRequiredError(Error::build(
             message,
             "approval_required",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -239,11 +241,16 @@ impl TryFrom<Error> for BudgetExceededError {
 
 impl BudgetExceededError {
     /// An BudgetExceeded error (code budget_exceeded) with typed details.
-    pub fn new(message: impl Into<String>, details: BudgetExceededDetails) -> BudgetExceededError {
+    pub fn new(
+        message: impl Into<String>,
+        details: Option<BudgetExceededDetails>,
+    ) -> BudgetExceededError {
         BudgetExceededError(Error::build(
             message,
             "budget_exceeded",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -313,12 +320,14 @@ impl GuardrailViolationError {
     /// An GuardrailViolation error (code guardrail_violation) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: GuardrailViolationDetails,
+        details: Option<GuardrailViolationDetails>,
     ) -> GuardrailViolationError {
         GuardrailViolationError(Error::build(
             message,
             "guardrail_violation",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -384,12 +393,14 @@ impl GuardrailConfigurationError {
     /// An GuardrailConfiguration error (code guardrail_configuration) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: GuardrailConfigurationDetails,
+        details: Option<GuardrailConfigurationDetails>,
     ) -> GuardrailConfigurationError {
         GuardrailConfigurationError(Error::build(
             message,
             "guardrail_configuration",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -455,12 +466,14 @@ impl CostConfigurationError {
     /// An CostConfiguration error (code cost_configuration) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: CostConfigurationDetails,
+        details: Option<CostConfigurationDetails>,
     ) -> CostConfigurationError {
         CostConfigurationError(Error::build(
             message,
             "cost_configuration",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -526,12 +539,14 @@ impl StructuredOutputConfigurationError {
     /// An StructuredOutputConfiguration error (code structured_output_configuration) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: StructuredOutputConfigurationDetails,
+        details: Option<StructuredOutputConfigurationDetails>,
     ) -> StructuredOutputConfigurationError {
         StructuredOutputConfigurationError(Error::build(
             message,
             "structured_output_configuration",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -597,12 +612,14 @@ impl SessionPersistenceError {
     /// An SessionPersistence error (code session_history) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: SessionPersistenceDetails,
+        details: Option<SessionPersistenceDetails>,
     ) -> SessionPersistenceError {
         SessionPersistenceError(Error::build(
             message,
             "session_history",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -666,11 +683,13 @@ impl TryFrom<Error> for TraceError {
 
 impl TraceError {
     /// An Trace error (code trace_error) with typed details.
-    pub fn new(message: impl Into<String>, details: TraceDetails) -> TraceError {
+    pub fn new(message: impl Into<String>, details: Option<TraceDetails>) -> TraceError {
         TraceError(Error::build(
             message,
             "trace_error",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -734,11 +753,16 @@ impl TryFrom<Error> for ToolExecutionError {
 
 impl ToolExecutionError {
     /// An ToolExecution error (code tool_execution) with typed details.
-    pub fn new(message: impl Into<String>, details: ToolExecutionDetails) -> ToolExecutionError {
+    pub fn new(
+        message: impl Into<String>,
+        details: Option<ToolExecutionDetails>,
+    ) -> ToolExecutionError {
         ToolExecutionError(Error::build(
             message,
             "tool_execution",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -810,11 +834,16 @@ impl TryFrom<Error> for ToolDispatchError {
 
 impl ToolDispatchError {
     /// An ToolDispatch error (code tool_dispatch_error) with typed details.
-    pub fn new(message: impl Into<String>, details: ToolDispatchDetails) -> ToolDispatchError {
+    pub fn new(
+        message: impl Into<String>,
+        details: Option<ToolDispatchDetails>,
+    ) -> ToolDispatchError {
         ToolDispatchError(Error::build(
             message,
             "tool_dispatch_error",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -880,11 +909,13 @@ impl TryFrom<Error> for ModelUsageError {
 
 impl ModelUsageError {
     /// An ModelUsage error (code model_usage_error) with typed details.
-    pub fn new(message: impl Into<String>, details: ModelUsageDetails) -> ModelUsageError {
+    pub fn new(message: impl Into<String>, details: Option<ModelUsageDetails>) -> ModelUsageError {
         ModelUsageError(Error::build(
             message,
             "model_usage_error",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -948,11 +979,16 @@ impl TryFrom<Error> for ModelFailureError {
 
 impl ModelFailureError {
     /// An ModelFailure error (code model_failure) with typed details.
-    pub fn new(message: impl Into<String>, details: ModelFailureDetails) -> ModelFailureError {
+    pub fn new(
+        message: impl Into<String>,
+        details: Option<ModelFailureDetails>,
+    ) -> ModelFailureError {
         ModelFailureError(Error::build(
             message,
             "model_failure",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1018,11 +1054,13 @@ impl TryFrom<Error> for CheckpointError {
 
 impl CheckpointError {
     /// An Checkpoint error (code checkpoint_error) with typed details.
-    pub fn new(message: impl Into<String>, details: CheckpointDetails) -> CheckpointError {
+    pub fn new(message: impl Into<String>, details: Option<CheckpointDetails>) -> CheckpointError {
         CheckpointError(Error::build(
             message,
             "checkpoint_error",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1090,12 +1128,14 @@ impl RecursionDepthExceededError {
     /// An RecursionDepthExceeded error (code subagent_depth_exceeded) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: RecursionDepthExceededDetails,
+        details: Option<RecursionDepthExceededDetails>,
     ) -> RecursionDepthExceededError {
         RecursionDepthExceededError(Error::build(
             message,
             "subagent_depth_exceeded",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1165,12 +1205,14 @@ impl CircularDelegationError {
     /// An CircularDelegation error (code subagent_cycle) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: CircularDelegationDetails,
+        details: Option<CircularDelegationDetails>,
     ) -> CircularDelegationError {
         CircularDelegationError(Error::build(
             message,
             "subagent_cycle",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1238,12 +1280,14 @@ impl InvalidDelegationError {
     /// An InvalidDelegation error (code invalid_delegation) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: InvalidDelegationDetails,
+        details: Option<InvalidDelegationDetails>,
     ) -> InvalidDelegationError {
         InvalidDelegationError(Error::build(
             message,
             "invalid_delegation",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1321,12 +1365,14 @@ impl DataPlanePolicyViolationError {
     /// An DataPlanePolicyViolation error (code host_handle_access_denied) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: DataPlanePolicyViolationDetails,
+        details: Option<DataPlanePolicyViolationDetails>,
     ) -> DataPlanePolicyViolationError {
         DataPlanePolicyViolationError(Error::build(
             message,
             "host_handle_access_denied",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1398,11 +1444,16 @@ impl TryFrom<Error> for MissingHandleError {
 
 impl MissingHandleError {
     /// An MissingHandle error (code source_register_missing) with typed details.
-    pub fn new(message: impl Into<String>, details: MissingHandleDetails) -> MissingHandleError {
+    pub fn new(
+        message: impl Into<String>,
+        details: Option<MissingHandleDetails>,
+    ) -> MissingHandleError {
         MissingHandleError(Error::build(
             message,
             "source_register_missing",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1474,11 +1525,13 @@ impl TryFrom<Error> for AmbiguityError {
 
 impl AmbiguityError {
     /// An Ambiguity error (code source_register_ambiguous_local) with typed details.
-    pub fn new(message: impl Into<String>, details: AmbiguityDetails) -> AmbiguityError {
+    pub fn new(message: impl Into<String>, details: Option<AmbiguityDetails>) -> AmbiguityError {
         AmbiguityError(Error::build(
             message,
             "source_register_ambiguous_local",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1546,12 +1599,14 @@ impl DataPlanePolicyError {
     /// An DataPlanePolicy error (code source_register_policy_error) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: DataPlanePolicyDetails,
+        details: Option<DataPlanePolicyDetails>,
     ) -> DataPlanePolicyError {
         DataPlanePolicyError(Error::build(
             message,
             "source_register_policy_error",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1621,11 +1676,16 @@ impl TryFrom<Error> for SecurityPolicyError {
 
 impl SecurityPolicyError {
     /// An SecurityPolicy error (code security_policy_violation) with typed details.
-    pub fn new(message: impl Into<String>, details: SecurityPolicyDetails) -> SecurityPolicyError {
+    pub fn new(
+        message: impl Into<String>,
+        details: Option<SecurityPolicyDetails>,
+    ) -> SecurityPolicyError {
         SecurityPolicyError(Error::build(
             message,
             "security_policy_violation",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -1893,12 +1953,14 @@ impl HostCallbackFailedError {
     /// An HostCallbackFailed error (code host_callback_failed) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: HostCallbackFailedDetails,
+        details: Option<HostCallbackFailedDetails>,
     ) -> HostCallbackFailedError {
         HostCallbackFailedError(Error::build(
             message,
             "host_callback_failed",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -2372,12 +2434,14 @@ impl LifecycleHookFailedError {
     /// An LifecycleHookFailed error (code lifecycle_hook_failed) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: LifecycleHookFailedDetails,
+        details: Option<LifecycleHookFailedDetails>,
     ) -> LifecycleHookFailedError {
         LifecycleHookFailedError(Error::build(
             message,
             "lifecycle_hook_failed",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -2543,11 +2607,16 @@ impl TryFrom<Error> for InvalidTypeError {
 
 impl InvalidTypeError {
     /// An InvalidType error (code invalid_type) with typed details.
-    pub fn new(message: impl Into<String>, details: InvalidTypeDetails) -> InvalidTypeError {
+    pub fn new(
+        message: impl Into<String>,
+        details: Option<InvalidTypeDetails>,
+    ) -> InvalidTypeError {
         InvalidTypeError(Error::build(
             message,
             "invalid_type",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -2711,12 +2780,14 @@ impl ContextKeyNotFoundError {
     /// An ContextKeyNotFound error (code context_key_not_found) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: ContextKeyNotFoundDetails,
+        details: Option<ContextKeyNotFoundDetails>,
     ) -> ContextKeyNotFoundError {
         ContextKeyNotFoundError(Error::build(
             message,
             "context_key_not_found",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -2778,11 +2849,16 @@ impl TryFrom<Error> for FileNotFoundError {
 
 impl FileNotFoundError {
     /// An FileNotFound error (code file_not_found) with typed details.
-    pub fn new(message: impl Into<String>, details: FileNotFoundDetails) -> FileNotFoundError {
+    pub fn new(
+        message: impl Into<String>,
+        details: Option<FileNotFoundDetails>,
+    ) -> FileNotFoundError {
         FileNotFoundError(Error::build(
             message,
             "file_not_found",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 
@@ -2846,12 +2922,14 @@ impl PermissionDeniedError {
     /// An PermissionDenied error (code permission_denied) with typed details.
     pub fn new(
         message: impl Into<String>,
-        details: PermissionDeniedDetails,
+        details: Option<PermissionDeniedDetails>,
     ) -> PermissionDeniedError {
         PermissionDeniedError(Error::build(
             message,
             "permission_denied",
-            serde_json::to_value(details).unwrap_or(Json::Null),
+            details
+                .and_then(|d| serde_json::to_value(d).ok())
+                .unwrap_or(Json::Null),
         ))
     }
 

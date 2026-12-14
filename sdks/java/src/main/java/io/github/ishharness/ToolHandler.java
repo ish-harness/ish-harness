@@ -22,29 +22,29 @@ public final class ToolHandler {
     CompletableFuture<JsonNode> handleAsync(String name, JsonNode arguments, Cancellation cancel) throws Exception;
   }
 
-  private final Async function;
+  private final Async run;
   private final boolean asynchronous;
 
-  private ToolHandler(Async function, boolean asynchronous) {
-    this.function = function;
+  private ToolHandler(Async run, boolean asynchronous) {
+    this.run = run;
     this.asynchronous = asynchronous;
   }
 
   /** A handler that runs to completion on the calling worker. */
-  public static ToolHandler blocking(Blocking function) {
+  public static ToolHandler blocking(Blocking run) {
     return new ToolHandler((name, arguments, cancel) -> {
-      return CompletableFuture.completedFuture(function.handle(name, arguments, cancel));
+      return CompletableFuture.completedFuture(run.handle(name, arguments, cancel));
     }, false);
   }
 
   /** An asynchronous handler (usable with the async forms of the calls). */
-  public static ToolHandler asynchronous(Async function) {
-    return new ToolHandler(function, true);
+  public static ToolHandler asynchronous(Async run) {
+    return new ToolHandler(run, true);
   }
 
   /** The route that serves this handler's requests. */
   Session.Route route(Client client) {
-    return (name, arguments, cancel, id) -> Session.work(function.handleAsync(name, arguments, cancel).thenApply(value -> value), asynchronous);
+    return (name, arguments, cancel, id) -> Session.work(run.handleAsync(name, arguments, cancel).thenApply(value -> value), asynchronous);
   }
 
   /** A route serving every callback name from a table of handlers (a name not in the table is not registered). */

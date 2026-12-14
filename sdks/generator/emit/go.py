@@ -381,7 +381,7 @@ func detailsOf[D any](e *Error) D {
                     fields.append(doc(spec.get("description", ""), "\t") + f'\t{pascal_words(member)} {ty} `json:"{member},omitzero"`\n')
                 out.append(f"// {c}Details are the details members of a {cls}.\ntype {c}Details struct {{\n{''.join(fields)}}}\n\n")
                 out.append(f"// New{cls} builds a {cls} (code {v['codes'][0]}) with typed details.\n"
-                           f"func New{cls}(message string, details {c}Details) *{cls} {{\n\treturn &{cls}{{root: &Error{{code: {json.dumps(v['codes'][0])}, message: message, details: detailsMap(details)}}}}\n}}\n\n"
+                           f"func New{cls}(message string, details *{c}Details) *{cls} {{\n\treturn &{cls}{{root: &Error{{code: {json.dumps(v['codes'][0])}, message: message, details: detailsMap(details)}}}}\n}}\n\n"
                            f"// TypedDetails reads the details of the error; an absent or mistyped member stays absent.\n"
                            f"func (e *{cls}) TypedDetails() {c}Details {{\n\treturn detailsOf[{c}Details](e.root)\n}}\n\n")
             else:
@@ -415,8 +415,8 @@ func detailsOf[D any](e *Error) D {
             args = "".join(f", {p}" for p, _ in params)
             out.append(doc(h["doc"]))
             out.append(f"type {n} struct {{\n\tblocking {blocking}\n\tasync    {asynchronous}\n}}\n\n")
-            out.append(f"// Blocking{n} is a handler that runs to completion on the worker serving the request.\nfunc Blocking{n}(f {blocking}) {n} {{\n\treturn {n}{{blocking: f}}\n}}\n\n"
-                       f"// Asynchronous{n} is a handler whose result is a future (usable with the async forms of the calls).\nfunc Asynchronous{n}(f {asynchronous}) {n} {{\n\treturn {n}{{async: f}}\n}}\n\n")
+            out.append(f"// Blocking{n} is a handler that runs to completion on the worker serving the request.\nfunc Blocking{n}(run {blocking}) {n} {{\n\treturn {n}{{blocking: run}}\n}}\n\n"
+                       f"// Asynchronous{n} is a handler whose result is a future (usable with the async forms of the calls).\nfunc Asynchronous{n}(run {asynchronous}) {n} {{\n\treturn {n}{{async: run}}\n}}\n\n")
             label = "name" if kind == "tool" else json.dumps(kind)
             if ret:
                 run = f"\tif h.blocking != nil {{\n\t\tvalue, err := h.blocking(ctx{args})\n\t\treturn work{{value: value, err: err}}\n\t}}\n"

@@ -22,28 +22,28 @@ public final class LifecycleHandler {
     CompletableFuture<JsonNode> handleAsync(LifecycleRequest request, Cancellation cancel) throws Exception;
   }
 
-  private final Async function;
+  private final Async run;
   private final boolean asynchronous;
 
-  private LifecycleHandler(Async function, boolean asynchronous) {
-    this.function = function;
+  private LifecycleHandler(Async run, boolean asynchronous) {
+    this.run = run;
     this.asynchronous = asynchronous;
   }
 
   /** A handler that runs to completion on the calling worker. */
-  public static LifecycleHandler blocking(Blocking function) {
+  public static LifecycleHandler blocking(Blocking run) {
     return new LifecycleHandler((request, cancel) -> {
-      return CompletableFuture.completedFuture(function.handle(request, cancel));
+      return CompletableFuture.completedFuture(run.handle(request, cancel));
     }, false);
   }
 
   /** An asynchronous handler (usable with the async forms of the calls). */
-  public static LifecycleHandler asynchronous(Async function) {
-    return new LifecycleHandler(function, true);
+  public static LifecycleHandler asynchronous(Async run) {
+    return new LifecycleHandler(run, true);
   }
 
   /** The route that serves this handler's requests. */
   Session.Route route(Client client) {
-    return (name, arguments, cancel, id) -> Session.work(function.handleAsync(LifecycleRequest.decode(arguments), cancel).thenApply(value -> value), asynchronous);
+    return (name, arguments, cancel, id) -> Session.work(run.handleAsync(LifecycleRequest.decode(arguments), cancel).thenApply(value -> value), asynchronous);
   }
 }

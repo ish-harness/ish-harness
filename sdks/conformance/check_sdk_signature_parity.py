@@ -74,7 +74,8 @@ class Findings:
 def eq_cat(a: str, b: str) -> bool:
     if a == b:
         return True
-    if {a, b} == {"error", "error:base"}:  # the host's own error base type as a `cause`: TypeScript `Error`, Python `BaseException`
+    host_error = {"error", "error:base", "error:ish", "exception", "throwable"}
+    if a in host_error and b in host_error:  # the host language's own error base type as a `cause`: TS `Error`, Python `BaseException`, C# `Exception`, Java `Throwable`
         return True
     number = {"number", "int", "float"}
     if a in number and b in number and "number" in (a, b):
@@ -466,7 +467,7 @@ def main(argv: list[str]) -> int:
     if args.json:
         args.json.write_text(json.dumps(f.rows, indent=1) + "\n", encoding="utf-8")
     if not f.rows:
-        print("SDK signature parity passed: all five SDKs have the same public signatures.")
+        print("SDK signature parity passed: all six SDKs have the same public signatures.")
         return 0
     print(f"SDK signature parity FAILED: {len(f.rows)} findings", file=sys.stderr)
     for rule in sorted(by_rule):

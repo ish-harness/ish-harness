@@ -12939,6 +12939,747 @@
           }
         }
       }
+    },
+    {
+      "id": "rust_owned_state_and_data_error_codes",
+      "kind": "basic",
+      "temperature": null,
+      "description": "Rust names a closed or missing host object, a missing blob or artifact and a lost write with its catalogue code, the same in every SDK: host.state.require reports client_closed, runner_closed, stream_closed, handle_closed and stream_not_open; data.blob.get reports blob_not_found; context.file.read reports file_not_found; a context write whose expected_rev is stale reports revision_conflict (the message continues with a timestamp, so the case records only its stable prefix).",
+      "temporary_directory": true,
+      "operation_sequence": [
+        {
+          "key": "client_closed",
+          "operation": "host.state.require",
+          "payload": {
+            "subject": "client",
+            "state": "closed"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "runner_closed",
+          "operation": "host.state.require",
+          "payload": {
+            "subject": "runner",
+            "state": "closed"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "stream_closed",
+          "operation": "host.state.require",
+          "payload": {
+            "subject": "stream",
+            "state": "closed"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "handle_closed",
+          "operation": "host.state.require",
+          "payload": {
+            "subject": "handle",
+            "state": "closed",
+            "name": "x"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "stream_not_open",
+          "operation": "host.state.require",
+          "payload": {
+            "subject": "http_stream",
+            "state": "missing",
+            "name": "x"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "storage",
+          "operation": "sandbox.create",
+          "payload": {
+            "root_dir": "$case:storage_path"
+          },
+          "record": false
+        },
+        {
+          "key": "blobs",
+          "operation": "data.blob.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "blob_not_found",
+          "operation": "data.blob.get",
+          "payload": {
+            "handle": "$ref:blobs.handle",
+            "reference": "nope"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "file_not_found",
+          "operation": "context.file.read",
+          "payload": {
+            "storage_dir": "$case:storage_path",
+            "filename": "absent.txt"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "context",
+          "operation": "context.create",
+          "payload": {},
+          "record": false
+        },
+        {
+          "key": "context_first_write",
+          "operation": "context.set",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "k",
+            "value": 1
+          },
+          "record": false
+        },
+        {
+          "key": "revision_conflict",
+          "operation": "context.set",
+          "payload": {
+            "handle": "$ref:context.handle",
+            "key": "k",
+            "value": 2,
+            "expected_rev": 7
+          },
+          "expect_error": "Conflict on key 'k'. Expected rev 7, but key was modified to rev 1"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "client_closed": {
+            "error": "the ISH client is closed",
+            "code": "client_closed",
+            "error_type": "ClientClosed"
+          },
+          "runner_closed": {
+            "error": "the runner is closed",
+            "code": "runner_closed",
+            "error_type": "RunnerClosed"
+          },
+          "stream_closed": {
+            "error": "the stream is closed",
+            "code": "stream_closed",
+            "error_type": "StreamClosed"
+          },
+          "handle_closed": {
+            "error": "x is closed",
+            "code": "handle_closed",
+            "error_type": "HandleClosed"
+          },
+          "stream_not_open": {
+            "error": "no open stream for request x",
+            "code": "stream_not_open",
+            "error_type": "StreamNotOpen"
+          },
+          "blob_not_found": {
+            "error": "Blob reference not found",
+            "code": "blob_not_found",
+            "error_type": "BlobNotFound"
+          },
+          "file_not_found": {
+            "error": "Artifact 'absent.txt' not found.",
+            "code": "file_not_found",
+            "error_type": "FileNotFound"
+          },
+          "revision_conflict": {
+            "error_contains": "Conflict on key 'k'. Expected rev 7, but key was modified to rev 1",
+            "code": "revision_conflict",
+            "error_type": "RevisionConflict"
+          }
+        }
+      }
+    },
+    {
+      "id": "rust_owned_agent_run_configuration_error_codes",
+      "kind": "basic",
+      "temperature": null,
+      "description": "agent.run refuses a run it cannot start with a catalogue code, before any model call, the same in every SDK: invalid_delegation, model_failure (no API key), cost_configuration (max_cost_usd without provenance), structured_output_configuration, checkpoint_error (a checkpoint without a logger) and guardrail_violation (an input keyword guardrail).",
+      "operation_sequence": [
+        {
+          "key": "invalid_delegation",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "delegation": {
+              "max_depth": 3
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "model_failure",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "cost_configuration",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "max_cost_usd": 1
+          },
+          "expect_error": true
+        },
+        {
+          "key": "structured_output_configuration",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "structured_output_schema": 5
+          },
+          "expect_error": true
+        },
+        {
+          "key": "checkpoint_error",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "checkpoint_run_id": "r"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "guardrail_violation",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "hi",
+            "guardrails": {
+              "input": [
+                {
+                  "blocked_keywords": [
+                    "hi"
+                  ]
+                }
+              ]
+            }
+          },
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "invalid_delegation": {
+            "error": "Invalid delegation: missing field `depth`",
+            "code": "invalid_delegation",
+            "error_type": "InvalidDelegation"
+          },
+          "model_failure": {
+            "error": "ModelConfigurationError: no API key for provider 'openai_chat': pass api_key or set OPENAI_API_KEY or AZURE_AI_KEY",
+            "code": "model_failure",
+            "error_type": "ModelFailure"
+          },
+          "cost_configuration": {
+            "error": "CostConfigurationError: max_cost_usd=1 requires cost_rate_provenance for every selectable model price",
+            "code": "cost_configuration",
+            "error_type": "CostConfiguration"
+          },
+          "structured_output_configuration": {
+            "error": "StructuredOutputConfigurationError: structured_output_schema must be a JSON object",
+            "code": "structured_output_configuration",
+            "error_type": "StructuredOutputConfiguration"
+          },
+          "checkpoint_error": {
+            "error": "RunnerCheckpointError: checkpointing requires a configured SQLite WAL logger",
+            "code": "checkpoint_error",
+            "error_type": "Checkpoint"
+          },
+          "guardrail_violation": {
+            "error": "GuardrailViolationError: input: ValueError: Content Policy Violation: Keyword 'hi' is not permitted.",
+            "code": "guardrail_violation",
+            "error_type": "GuardrailViolation"
+          }
+        }
+      }
+    },
+    {
+      "id": "rust_owned_agent_run_model_and_tool_error_codes",
+      "kind": "basic",
+      "temperature": null,
+      "description": "agent.run, against a scripted model, ends with a catalogue code Rust chooses from what the run met, the same in every SDK: budget_exceeded (token budget raised), model_usage_error (cached tokens without cache pricing under max_cost_usd), tool_dispatch_error (tool arguments that are not an object), tool_execution (a fatal tool failure), source_register_missing / source_register_ambiguous_local / source_register_ambiguous_inherited (a bare $SOURCE_DATA reference against no, several local or several inherited registers), host_handle_access_denied (the data-plane policy denies a register) and session_history (a session write the store rejects).",
+      "temporary_directory": true,
+      "mock_script": [
+        {
+          "match": "[[budget]]",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "ok"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 100,
+              "completion_tokens": 100
+            }
+          }
+        },
+        {
+          "match": "[[usage]]",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": "x"
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 10,
+              "completion_tokens": 1,
+              "prompt_tokens_details": {
+                "cached_tokens": 5
+              }
+            }
+          }
+        },
+        {
+          "match": "[[dispatch]]",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "c1",
+                      "type": "function",
+                      "function": {
+                        "name": "t",
+                        "arguments": "[1]"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 1,
+              "completion_tokens": 1
+            }
+          }
+        },
+        {
+          "match": "[[execution]]",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "c1",
+                      "type": "function",
+                      "function": {
+                        "name": "t",
+                        "arguments": "{}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 1,
+              "completion_tokens": 1
+            }
+          }
+        },
+        {
+          "match": "[[source]]",
+          "body": {
+            "choices": [
+              {
+                "message": {
+                  "role": "assistant",
+                  "content": null,
+                  "tool_calls": [
+                    {
+                      "id": "c1",
+                      "type": "function",
+                      "function": {
+                        "name": "t",
+                        "arguments": "{\"values\": \"$SOURCE_DATA\"}"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "usage": {
+              "prompt_tokens": 1,
+              "completion_tokens": 1
+            }
+          }
+        }
+      ],
+      "operation_sequence": [
+        {
+          "key": "budget_exceeded",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[budget]] budget_exceeded",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "max_total_tokens": 10,
+            "on_budget_exceeded": "raise"
+          },
+          "expect_error": true
+        },
+        {
+          "key": "model_usage_error",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[usage]] model_usage_error",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "max_cost_usd": 1,
+            "cost_rate_provenance": {
+              "source": "conformance",
+              "revision": "r1",
+              "expires_at_unix": 99999999999
+            },
+            "prompt_cost_per_million_tokens": 1,
+            "completion_cost_per_million_tokens": 1
+          },
+          "expect_error": true
+        },
+        {
+          "key": "tool_dispatch_error",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[dispatch]] tool_dispatch_error",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "tools": [
+              {
+                "name": "t",
+                "description": "a Rust operation tool",
+                "parameters": {
+                  "type": "object"
+                },
+                "operation": "statistics.percentiles",
+                "base_payload": {}
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "tool_execution",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[execution]] tool_execution",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "tools": [
+              {
+                "name": "t",
+                "description": "a Rust operation tool",
+                "parameters": {
+                  "type": "object"
+                },
+                "operation": "skills.read_reference",
+                "base_payload": {
+                  "skill_dir": "/nonexistent-skill-dir",
+                  "skill_name": "skill",
+                  "relative_path": "../../x"
+                }
+              }
+            ]
+          },
+          "expect_error": true
+        },
+        {
+          "key": "source_register_missing",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[source]] source_register_missing",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "tools": [
+              {
+                "name": "t",
+                "description": "a Rust operation tool",
+                "parameters": {
+                  "type": "object"
+                },
+                "operation": "statistics.percentiles",
+                "base_payload": {}
+              }
+            ],
+            "resolve_source_data_in_rust": true,
+            "skip_rust_deref": true
+          },
+          "expect_error": true
+        },
+        {
+          "key": "source_register_ambiguous_local",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[source]] source_register_ambiguous_local",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "tools": [
+              {
+                "name": "t",
+                "description": "a Rust operation tool",
+                "parameters": {
+                  "type": "object"
+                },
+                "operation": "statistics.percentiles",
+                "base_payload": {}
+              }
+            ],
+            "resolve_source_data_in_rust": true,
+            "skip_rust_deref": true,
+            "initial_source_data": {
+              "zeta": "[1]",
+              "alpha": "[2]"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "source_register_ambiguous_inherited",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[source]] source_register_ambiguous_inherited",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "tools": [
+              {
+                "name": "t",
+                "description": "a Rust operation tool",
+                "parameters": {
+                  "type": "object"
+                },
+                "operation": "statistics.percentiles",
+                "base_payload": {}
+              }
+            ],
+            "resolve_source_data_in_rust": true,
+            "skip_rust_deref": true,
+            "inherited_source_data": {
+              "zeta": "[1]",
+              "alpha": "[2]"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "host_handle_access_denied",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[source]] host_handle_access_denied",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "tools": [
+              {
+                "name": "t",
+                "description": "a Rust operation tool",
+                "parameters": {
+                  "type": "object"
+                },
+                "operation": "statistics.percentiles",
+                "base_payload": {}
+              }
+            ],
+            "resolve_source_data_in_rust": true,
+            "skip_rust_deref": true,
+            "initial_source_data": {
+              "zeta": "[1]"
+            },
+            "data_plane_policy": {
+              "rules": [],
+              "default_mode": "deny"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "data_plane_policy_violation",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[source]] data_plane_policy_violation",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "tools": [
+              {
+                "name": "t",
+                "description": "a Rust operation tool",
+                "parameters": {
+                  "type": "object"
+                },
+                "operation": "statistics.percentiles",
+                "base_payload": {}
+              }
+            ],
+            "resolve_source_data_in_rust": true,
+            "initial_source_data": {
+              "zeta": "[1]"
+            },
+            "data_plane_policy": {
+              "rules": [],
+              "default_mode": "deny"
+            }
+          },
+          "expect_error": true
+        },
+        {
+          "key": "history_store",
+          "operation": "persistence.create",
+          "payload": {
+            "mode": "Tiered",
+            "path": "$case:storage_path/history.db",
+            "overflow_policy": "Reject",
+            "capacity": 2
+          },
+          "record": false
+        },
+        {
+          "key": "session_history",
+          "operation": "agent.run",
+          "payload": {
+            "user_prompt": "[[session]] session_history",
+            "model": {
+              "provider": "openai_chat",
+              "name": "gpt-4.1",
+              "base_url": "$env:ISH_CONFORMANCE_MOCK_URL",
+              "api_key": "conformance-test-key",
+              "temperature": 0.7
+            },
+            "session_id": "s",
+            "persistence_handle": "$ref:history_store.handle"
+          },
+          "expect_error": "SessionHistoryError: SessionPersistenceError: Buffer overflow: ring buffer at capacity (2)"
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 11,
+        "operation_sequence_results": {
+          "budget_exceeded": {
+            "error": "Budget exceeded: Token budget of 10 exceeded (tokens: 200, cost: $0.0020)",
+            "code": "budget_exceeded",
+            "error_type": "BudgetExceeded"
+          },
+          "model_usage_error": {
+            "error": "ModelUsageError: cached prompt usage was reported without cache-specific pricing; cannot enforce max_cost_usd accurately",
+            "code": "model_usage_error",
+            "error_type": "ModelUsage"
+          },
+          "tool_dispatch_error": {
+            "error": "ToolArgumentsError: arguments for 't' must be a JSON object",
+            "code": "tool_dispatch_error",
+            "error_type": "ToolDispatch"
+          },
+          "tool_execution": {
+            "error": "ToolExecutionError: PermissionError: Access denied: '../../x' outside skill directory.",
+            "code": "tool_execution",
+            "error_type": "ToolExecution"
+          },
+          "source_register_missing": {
+            "error": "MissingHandleError: Register '$SOURCE_DATA' is empty or unregistered before invoking 't'",
+            "code": "source_register_missing",
+            "error_type": "MissingHandle"
+          },
+          "source_register_ambiguous_local": {
+            "error": "AmbiguityError: Ambiguous $SOURCE_DATA reference with multiple eligible local sources: [\"alpha\", \"zeta\"]. Use explicit $SOURCE_DATA:<tool_name>.",
+            "code": "source_register_ambiguous_local",
+            "error_type": "Ambiguity"
+          },
+          "source_register_ambiguous_inherited": {
+            "error": "AmbiguityError: Ambiguous $SOURCE_DATA reference with multiple eligible inherited sources: [\"alpha\", \"zeta\"]. Use explicit $SOURCE_DATA:<tool_name>.",
+            "code": "source_register_ambiguous_inherited",
+            "error_type": "Ambiguity"
+          },
+          "host_handle_access_denied": {
+            "error": "DataPlanePolicyViolationError: Access denied: agent calling t cannot access register 'zeta'",
+            "code": "host_handle_access_denied",
+            "error_type": "DataPlanePolicyViolation"
+          },
+          "data_plane_policy_violation": {
+            "error": "DataPlanePolicyViolationError: Access denied: agent calling t cannot access register 'zeta'",
+            "code": "data_plane_policy_violation",
+            "error_type": "DataPlanePolicyViolation"
+          },
+          "session_history": {
+            "error_contains": "SessionHistoryError: SessionPersistenceError: Buffer overflow: ring buffer at capacity (2)",
+            "code": "session_history",
+            "error_type": "SessionPersistence"
+          }
+        }
+      }
     }
   ]
 }

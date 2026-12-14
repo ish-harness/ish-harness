@@ -220,7 +220,7 @@ class Emitter(ClassesMixin):
             types = ", ".join([t for _, t in params] + ["CancellationToken"])
             if ret is None:
                 run_ty, fn_ty, async_ty = f"Func<{types}, Task>", f"Action<{types}>", f"Func<{types}, Task>"
-                blocking = f"({args}) =>\n            {{\n                try\n                {{\n                    f({args});\n                    return Task.CompletedTask;\n                }}\n                catch (Exception error)\n                {{\n                    return Task.FromException(error);\n                }}\n            }}"
+                blocking = f"({args}) =>\n            {{\n                try\n                {{\n                    run({args});\n                    return Task.CompletedTask;\n                }}\n                catch (Exception error)\n                {{\n                    return Task.FromException(error);\n                }}\n            }}"
                 finish = '    private static async Task<string> Finish(Task task)\n    {\n        await task.ConfigureAwait(false);\n        return "null";\n    }\n'
                 done = 'Task.FromResult("null")'
             else:

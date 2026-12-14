@@ -22,29 +22,29 @@ public final class StorageCloseHandler {
     CompletableFuture<Void> handleAsync(Cancellation cancel) throws Exception;
   }
 
-  private final Async function;
+  private final Async run;
   private final boolean asynchronous;
 
-  private StorageCloseHandler(Async function, boolean asynchronous) {
-    this.function = function;
+  private StorageCloseHandler(Async run, boolean asynchronous) {
+    this.run = run;
     this.asynchronous = asynchronous;
   }
 
   /** A handler that runs to completion on the calling worker. */
-  public static StorageCloseHandler blocking(Blocking function) {
+  public static StorageCloseHandler blocking(Blocking run) {
     return new StorageCloseHandler((cancel) -> {
-      function.handle(cancel);
+      run.handle(cancel);
       return CompletableFuture.completedFuture(null);
     }, false);
   }
 
   /** An asynchronous handler (usable with the async forms of the calls). */
-  public static StorageCloseHandler asynchronous(Async function) {
-    return new StorageCloseHandler(function, true);
+  public static StorageCloseHandler asynchronous(Async run) {
+    return new StorageCloseHandler(run, true);
   }
 
   /** The route that serves this handler's requests. */
   Session.Route route(Client client) {
-    return (name, arguments, cancel, id) -> Session.work(function.handleAsync(cancel).thenApply(value -> NullNode.getInstance()), asynchronous);
+    return (name, arguments, cancel, id) -> Session.work(run.handleAsync(cancel).thenApply(value -> NullNode.getInstance()), asynchronous);
   }
 }

@@ -17,13 +17,13 @@ type ToolHandler struct {
 }
 
 // BlockingToolHandler is a handler that runs to completion on the worker serving the request.
-func BlockingToolHandler(f func(ctx context.Context, name string, arguments any) (any, error)) ToolHandler {
-	return ToolHandler{blocking: f}
+func BlockingToolHandler(run func(ctx context.Context, name string, arguments any) (any, error)) ToolHandler {
+	return ToolHandler{blocking: run}
 }
 
 // AsynchronousToolHandler is a handler whose result is a future (usable with the async forms of the calls).
-func AsynchronousToolHandler(f func(ctx context.Context, name string, arguments any) *Future[any]) ToolHandler {
-	return ToolHandler{async: f}
+func AsynchronousToolHandler(run func(ctx context.Context, name string, arguments any) *Future[any]) ToolHandler {
+	return ToolHandler{async: run}
 }
 
 func (h ToolHandler) work(ctx context.Context, name string, arguments any) work {
@@ -50,13 +50,13 @@ type StreamHandler struct {
 }
 
 // BlockingStreamHandler is a handler that runs to completion on the worker serving the request.
-func BlockingStreamHandler(f func(ctx context.Context, event map[string]any) error) StreamHandler {
-	return StreamHandler{blocking: f}
+func BlockingStreamHandler(run func(ctx context.Context, event map[string]any) error) StreamHandler {
+	return StreamHandler{blocking: run}
 }
 
 // AsynchronousStreamHandler is a handler whose result is a future (usable with the async forms of the calls).
-func AsynchronousStreamHandler(f func(ctx context.Context, event map[string]any) *Future[struct{}]) StreamHandler {
-	return StreamHandler{async: f}
+func AsynchronousStreamHandler(run func(ctx context.Context, event map[string]any) *Future[struct{}]) StreamHandler {
+	return StreamHandler{async: run}
 }
 
 func (h StreamHandler) work(ctx context.Context, event map[string]any) work {
@@ -82,13 +82,13 @@ type LifecycleHandler struct {
 }
 
 // BlockingLifecycleHandler is a handler that runs to completion on the worker serving the request.
-func BlockingLifecycleHandler(f func(ctx context.Context, request LifecycleRequest) (any, error)) LifecycleHandler {
-	return LifecycleHandler{blocking: f}
+func BlockingLifecycleHandler(run func(ctx context.Context, request LifecycleRequest) (any, error)) LifecycleHandler {
+	return LifecycleHandler{blocking: run}
 }
 
 // AsynchronousLifecycleHandler is a handler whose result is a future (usable with the async forms of the calls).
-func AsynchronousLifecycleHandler(f func(ctx context.Context, request LifecycleRequest) *Future[any]) LifecycleHandler {
-	return LifecycleHandler{async: f}
+func AsynchronousLifecycleHandler(run func(ctx context.Context, request LifecycleRequest) *Future[any]) LifecycleHandler {
+	return LifecycleHandler{async: run}
 }
 
 func (h LifecycleHandler) work(ctx context.Context, request LifecycleRequest) work {
@@ -115,13 +115,13 @@ type ModelHandler struct {
 }
 
 // BlockingModelHandler is a handler that runs to completion on the worker serving the request.
-func BlockingModelHandler(f func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) (ModelResponse, error)) ModelHandler {
-	return ModelHandler{blocking: f}
+func BlockingModelHandler(run func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) (ModelResponse, error)) ModelHandler {
+	return ModelHandler{blocking: run}
 }
 
 // AsynchronousModelHandler is a handler whose result is a future (usable with the async forms of the calls).
-func AsynchronousModelHandler(f func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) *Future[ModelResponse]) ModelHandler {
-	return ModelHandler{async: f}
+func AsynchronousModelHandler(run func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) *Future[ModelResponse]) ModelHandler {
+	return ModelHandler{async: run}
 }
 
 func (h ModelHandler) work(ctx context.Context, request HostModelRequest, chunks *ModelChunks) work {
@@ -148,13 +148,13 @@ type PolicyCheckHandler struct {
 }
 
 // BlockingPolicyCheckHandler is a handler that runs to completion on the worker serving the request.
-func BlockingPolicyCheckHandler(f func(ctx context.Context, request any) (any, error)) PolicyCheckHandler {
-	return PolicyCheckHandler{blocking: f}
+func BlockingPolicyCheckHandler(run func(ctx context.Context, request any) (any, error)) PolicyCheckHandler {
+	return PolicyCheckHandler{blocking: run}
 }
 
 // AsynchronousPolicyCheckHandler is a handler whose result is a future (usable with the async forms of the calls).
-func AsynchronousPolicyCheckHandler(f func(ctx context.Context, request any) *Future[any]) PolicyCheckHandler {
-	return PolicyCheckHandler{async: f}
+func AsynchronousPolicyCheckHandler(run func(ctx context.Context, request any) *Future[any]) PolicyCheckHandler {
+	return PolicyCheckHandler{async: run}
 }
 
 func (h PolicyCheckHandler) work(ctx context.Context, request any) work {
@@ -181,13 +181,13 @@ type PolicyDecisionHandler struct {
 }
 
 // BlockingPolicyDecisionHandler is a handler that runs to completion on the worker serving the request.
-func BlockingPolicyDecisionHandler(f func(ctx context.Context, request any) (any, error)) PolicyDecisionHandler {
-	return PolicyDecisionHandler{blocking: f}
+func BlockingPolicyDecisionHandler(run func(ctx context.Context, request any) (any, error)) PolicyDecisionHandler {
+	return PolicyDecisionHandler{blocking: run}
 }
 
 // AsynchronousPolicyDecisionHandler is a handler whose result is a future (usable with the async forms of the calls).
-func AsynchronousPolicyDecisionHandler(f func(ctx context.Context, request any) *Future[any]) PolicyDecisionHandler {
-	return PolicyDecisionHandler{async: f}
+func AsynchronousPolicyDecisionHandler(run func(ctx context.Context, request any) *Future[any]) PolicyDecisionHandler {
+	return PolicyDecisionHandler{async: run}
 }
 
 func (h PolicyDecisionHandler) work(ctx context.Context, request any) work {
@@ -214,13 +214,13 @@ type StorageHandler struct {
 }
 
 // BlockingStorageHandler is a handler that runs to completion on the worker serving the request.
-func BlockingStorageHandler(f func(ctx context.Context, request StorageRequest) (any, error)) StorageHandler {
-	return StorageHandler{blocking: f}
+func BlockingStorageHandler(run func(ctx context.Context, request StorageRequest) (any, error)) StorageHandler {
+	return StorageHandler{blocking: run}
 }
 
 // AsynchronousStorageHandler is a handler whose result is a future (usable with the async forms of the calls).
-func AsynchronousStorageHandler(f func(ctx context.Context, request StorageRequest) *Future[any]) StorageHandler {
-	return StorageHandler{async: f}
+func AsynchronousStorageHandler(run func(ctx context.Context, request StorageRequest) *Future[any]) StorageHandler {
+	return StorageHandler{async: run}
 }
 
 func (h StorageHandler) work(ctx context.Context, request StorageRequest) work {
@@ -247,13 +247,13 @@ type StorageCloseHandler struct {
 }
 
 // BlockingStorageCloseHandler is a handler that runs to completion on the worker serving the request.
-func BlockingStorageCloseHandler(f func(ctx context.Context) error) StorageCloseHandler {
-	return StorageCloseHandler{blocking: f}
+func BlockingStorageCloseHandler(run func(ctx context.Context) error) StorageCloseHandler {
+	return StorageCloseHandler{blocking: run}
 }
 
 // AsynchronousStorageCloseHandler is a handler whose result is a future (usable with the async forms of the calls).
-func AsynchronousStorageCloseHandler(f func(ctx context.Context) *Future[struct{}]) StorageCloseHandler {
-	return StorageCloseHandler{async: f}
+func AsynchronousStorageCloseHandler(run func(ctx context.Context) *Future[struct{}]) StorageCloseHandler {
+	return StorageCloseHandler{async: run}
 }
 
 func (h StorageCloseHandler) work(ctx context.Context) work {

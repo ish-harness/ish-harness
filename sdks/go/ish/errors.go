@@ -153,7 +153,7 @@ type ApprovalRequiredDetails struct {
 }
 
 // NewApprovalRequiredError builds a ApprovalRequiredError (code approval_required) with typed details.
-func NewApprovalRequiredError(message string, details ApprovalRequiredDetails) *ApprovalRequiredError {
+func NewApprovalRequiredError(message string, details *ApprovalRequiredDetails) *ApprovalRequiredError {
 	return &ApprovalRequiredError{root: &Error{code: "approval_required", message: message, details: detailsMap(details)}}
 }
 
@@ -199,7 +199,7 @@ type BudgetExceededDetails struct {
 }
 
 // NewBudgetExceededError builds a BudgetExceededError (code budget_exceeded) with typed details.
-func NewBudgetExceededError(message string, details BudgetExceededDetails) *BudgetExceededError {
+func NewBudgetExceededError(message string, details *BudgetExceededDetails) *BudgetExceededError {
 	return &BudgetExceededError{root: &Error{code: "budget_exceeded", message: message, details: detailsMap(details)}}
 }
 
@@ -245,7 +245,7 @@ type GuardrailViolationDetails struct {
 }
 
 // NewGuardrailViolationError builds a GuardrailViolationError (code guardrail_violation) with typed details.
-func NewGuardrailViolationError(message string, details GuardrailViolationDetails) *GuardrailViolationError {
+func NewGuardrailViolationError(message string, details *GuardrailViolationDetails) *GuardrailViolationError {
 	return &GuardrailViolationError{root: &Error{code: "guardrail_violation", message: message, details: detailsMap(details)}}
 }
 
@@ -289,7 +289,7 @@ type GuardrailConfigurationDetails struct {
 }
 
 // NewGuardrailConfigurationError builds a GuardrailConfigurationError (code guardrail_configuration) with typed details.
-func NewGuardrailConfigurationError(message string, details GuardrailConfigurationDetails) *GuardrailConfigurationError {
+func NewGuardrailConfigurationError(message string, details *GuardrailConfigurationDetails) *GuardrailConfigurationError {
 	return &GuardrailConfigurationError{root: &Error{code: "guardrail_configuration", message: message, details: detailsMap(details)}}
 }
 
@@ -333,7 +333,7 @@ type CostConfigurationDetails struct {
 }
 
 // NewCostConfigurationError builds a CostConfigurationError (code cost_configuration) with typed details.
-func NewCostConfigurationError(message string, details CostConfigurationDetails) *CostConfigurationError {
+func NewCostConfigurationError(message string, details *CostConfigurationDetails) *CostConfigurationError {
 	return &CostConfigurationError{root: &Error{code: "cost_configuration", message: message, details: detailsMap(details)}}
 }
 
@@ -377,7 +377,7 @@ type StructuredOutputConfigurationDetails struct {
 }
 
 // NewStructuredOutputConfigurationError builds a StructuredOutputConfigurationError (code structured_output_configuration) with typed details.
-func NewStructuredOutputConfigurationError(message string, details StructuredOutputConfigurationDetails) *StructuredOutputConfigurationError {
+func NewStructuredOutputConfigurationError(message string, details *StructuredOutputConfigurationDetails) *StructuredOutputConfigurationError {
 	return &StructuredOutputConfigurationError{root: &Error{code: "structured_output_configuration", message: message, details: detailsMap(details)}}
 }
 
@@ -421,7 +421,7 @@ type SessionPersistenceDetails struct {
 }
 
 // NewSessionPersistenceError builds a SessionPersistenceError (code session_history) with typed details.
-func NewSessionPersistenceError(message string, details SessionPersistenceDetails) *SessionPersistenceError {
+func NewSessionPersistenceError(message string, details *SessionPersistenceDetails) *SessionPersistenceError {
 	return &SessionPersistenceError{root: &Error{code: "session_history", message: message, details: detailsMap(details)}}
 }
 
@@ -465,7 +465,7 @@ type TraceDetails struct {
 }
 
 // NewTraceError builds a TraceError (code trace_error) with typed details.
-func NewTraceError(message string, details TraceDetails) *TraceError {
+func NewTraceError(message string, details *TraceDetails) *TraceError {
 	return &TraceError{root: &Error{code: "trace_error", message: message, details: detailsMap(details)}}
 }
 
@@ -509,7 +509,7 @@ type ToolExecutionDetails struct {
 }
 
 // NewToolExecutionError builds a ToolExecutionError (code tool_execution) with typed details.
-func NewToolExecutionError(message string, details ToolExecutionDetails) *ToolExecutionError {
+func NewToolExecutionError(message string, details *ToolExecutionDetails) *ToolExecutionError {
 	return &ToolExecutionError{root: &Error{code: "tool_execution", message: message, details: detailsMap(details)}}
 }
 
@@ -557,7 +557,7 @@ type ToolDispatchDetails struct {
 }
 
 // NewToolDispatchError builds a ToolDispatchError (code tool_dispatch_error) with typed details.
-func NewToolDispatchError(message string, details ToolDispatchDetails) *ToolDispatchError {
+func NewToolDispatchError(message string, details *ToolDispatchDetails) *ToolDispatchError {
 	return &ToolDispatchError{root: &Error{code: "tool_dispatch_error", message: message, details: detailsMap(details)}}
 }
 
@@ -602,7 +602,7 @@ type ModelUsageDetails struct {
 }
 
 // NewModelUsageError builds a ModelUsageError (code model_usage_error) with typed details.
-func NewModelUsageError(message string, details ModelUsageDetails) *ModelUsageError {
+func NewModelUsageError(message string, details *ModelUsageDetails) *ModelUsageError {
 	return &ModelUsageError{root: &Error{code: "model_usage_error", message: message, details: detailsMap(details)}}
 }
 
@@ -646,7 +646,7 @@ type ModelFailureDetails struct {
 }
 
 // NewModelFailureError builds a ModelFailureError (code model_failure) with typed details.
-func NewModelFailureError(message string, details ModelFailureDetails) *ModelFailureError {
+func NewModelFailureError(message string, details *ModelFailureDetails) *ModelFailureError {
 	return &ModelFailureError{root: &Error{code: "model_failure", message: message, details: detailsMap(details)}}
 }
 
@@ -691,7 +691,7 @@ type CheckpointDetails struct {
 }
 
 // NewCheckpointError builds a CheckpointError (code checkpoint_error) with typed details.
-func NewCheckpointError(message string, details CheckpointDetails) *CheckpointError {
+func NewCheckpointError(message string, details *CheckpointDetails) *CheckpointError {
 	return &CheckpointError{root: &Error{code: "checkpoint_error", message: message, details: detailsMap(details)}}
 }
 
@@ -736,7 +736,7 @@ type RecursionDepthExceededDetails struct {
 }
 
 // NewRecursionDepthExceededError builds a RecursionDepthExceededError (code subagent_depth_exceeded) with typed details.
-func NewRecursionDepthExceededError(message string, details RecursionDepthExceededDetails) *RecursionDepthExceededError {
+func NewRecursionDepthExceededError(message string, details *RecursionDepthExceededDetails) *RecursionDepthExceededError {
 	return &RecursionDepthExceededError{root: &Error{code: "subagent_depth_exceeded", message: message, details: detailsMap(details)}}
 }
 
@@ -782,7 +782,7 @@ type CircularDelegationDetails struct {
 }
 
 // NewCircularDelegationError builds a CircularDelegationError (code subagent_cycle) with typed details.
-func NewCircularDelegationError(message string, details CircularDelegationDetails) *CircularDelegationError {
+func NewCircularDelegationError(message string, details *CircularDelegationDetails) *CircularDelegationError {
 	return &CircularDelegationError{root: &Error{code: "subagent_cycle", message: message, details: detailsMap(details)}}
 }
 
@@ -827,7 +827,7 @@ type InvalidDelegationDetails struct {
 }
 
 // NewInvalidDelegationError builds a InvalidDelegationError (code invalid_delegation) with typed details.
-func NewInvalidDelegationError(message string, details InvalidDelegationDetails) *InvalidDelegationError {
+func NewInvalidDelegationError(message string, details *InvalidDelegationDetails) *InvalidDelegationError {
 	return &InvalidDelegationError{root: &Error{code: "invalid_delegation", message: message, details: detailsMap(details)}}
 }
 
@@ -877,7 +877,7 @@ type DataPlanePolicyViolationDetails struct {
 }
 
 // NewDataPlanePolicyViolationError builds a DataPlanePolicyViolationError (code host_handle_access_denied) with typed details.
-func NewDataPlanePolicyViolationError(message string, details DataPlanePolicyViolationDetails) *DataPlanePolicyViolationError {
+func NewDataPlanePolicyViolationError(message string, details *DataPlanePolicyViolationDetails) *DataPlanePolicyViolationError {
 	return &DataPlanePolicyViolationError{root: &Error{code: "host_handle_access_denied", message: message, details: detailsMap(details)}}
 }
 
@@ -925,7 +925,7 @@ type MissingHandleDetails struct {
 }
 
 // NewMissingHandleError builds a MissingHandleError (code source_register_missing) with typed details.
-func NewMissingHandleError(message string, details MissingHandleDetails) *MissingHandleError {
+func NewMissingHandleError(message string, details *MissingHandleDetails) *MissingHandleError {
 	return &MissingHandleError{root: &Error{code: "source_register_missing", message: message, details: detailsMap(details)}}
 }
 
@@ -973,7 +973,7 @@ type AmbiguityDetails struct {
 }
 
 // NewAmbiguityError builds a AmbiguityError (code source_register_ambiguous_local) with typed details.
-func NewAmbiguityError(message string, details AmbiguityDetails) *AmbiguityError {
+func NewAmbiguityError(message string, details *AmbiguityDetails) *AmbiguityError {
 	return &AmbiguityError{root: &Error{code: "source_register_ambiguous_local", message: message, details: detailsMap(details)}}
 }
 
@@ -1018,7 +1018,7 @@ type DataPlanePolicyDetails struct {
 }
 
 // NewDataPlanePolicyError builds a DataPlanePolicyError (code source_register_policy_error) with typed details.
-func NewDataPlanePolicyError(message string, details DataPlanePolicyDetails) *DataPlanePolicyError {
+func NewDataPlanePolicyError(message string, details *DataPlanePolicyDetails) *DataPlanePolicyError {
 	return &DataPlanePolicyError{root: &Error{code: "source_register_policy_error", message: message, details: detailsMap(details)}}
 }
 
@@ -1065,7 +1065,7 @@ type SecurityPolicyDetails struct {
 }
 
 // NewSecurityPolicyError builds a SecurityPolicyError (code security_policy_violation) with typed details.
-func NewSecurityPolicyError(message string, details SecurityPolicyDetails) *SecurityPolicyError {
+func NewSecurityPolicyError(message string, details *SecurityPolicyDetails) *SecurityPolicyError {
 	return &SecurityPolicyError{root: &Error{code: "security_policy_violation", message: message, details: detailsMap(details)}}
 }
 
@@ -1240,7 +1240,7 @@ type HostCallbackFailedDetails struct {
 }
 
 // NewHostCallbackFailedError builds a HostCallbackFailedError (code host_callback_failed) with typed details.
-func NewHostCallbackFailedError(message string, details HostCallbackFailedDetails) *HostCallbackFailedError {
+func NewHostCallbackFailedError(message string, details *HostCallbackFailedDetails) *HostCallbackFailedError {
 	return &HostCallbackFailedError{root: &Error{code: "host_callback_failed", message: message, details: detailsMap(details)}}
 }
 
@@ -1548,7 +1548,7 @@ type LifecycleHookFailedDetails struct {
 }
 
 // NewLifecycleHookFailedError builds a LifecycleHookFailedError (code lifecycle_hook_failed) with typed details.
-func NewLifecycleHookFailedError(message string, details LifecycleHookFailedDetails) *LifecycleHookFailedError {
+func NewLifecycleHookFailedError(message string, details *LifecycleHookFailedDetails) *LifecycleHookFailedError {
 	return &LifecycleHookFailedError{root: &Error{code: "lifecycle_hook_failed", message: message, details: detailsMap(details)}}
 }
 
@@ -1657,7 +1657,7 @@ type InvalidTypeDetails struct {
 }
 
 // NewInvalidTypeError builds a InvalidTypeError (code invalid_type) with typed details.
-func NewInvalidTypeError(message string, details InvalidTypeDetails) *InvalidTypeError {
+func NewInvalidTypeError(message string, details *InvalidTypeDetails) *InvalidTypeError {
 	return &InvalidTypeError{root: &Error{code: "invalid_type", message: message, details: detailsMap(details)}}
 }
 
@@ -1766,7 +1766,7 @@ type ContextKeyNotFoundDetails struct {
 }
 
 // NewContextKeyNotFoundError builds a ContextKeyNotFoundError (code context_key_not_found) with typed details.
-func NewContextKeyNotFoundError(message string, details ContextKeyNotFoundDetails) *ContextKeyNotFoundError {
+func NewContextKeyNotFoundError(message string, details *ContextKeyNotFoundDetails) *ContextKeyNotFoundError {
 	return &ContextKeyNotFoundError{root: &Error{code: "context_key_not_found", message: message, details: detailsMap(details)}}
 }
 
@@ -1809,7 +1809,7 @@ type FileNotFoundDetails struct {
 }
 
 // NewFileNotFoundError builds a FileNotFoundError (code file_not_found) with typed details.
-func NewFileNotFoundError(message string, details FileNotFoundDetails) *FileNotFoundError {
+func NewFileNotFoundError(message string, details *FileNotFoundDetails) *FileNotFoundError {
 	return &FileNotFoundError{root: &Error{code: "file_not_found", message: message, details: detailsMap(details)}}
 }
 
@@ -1852,7 +1852,7 @@ type PermissionDeniedDetails struct {
 }
 
 // NewPermissionDeniedError builds a PermissionDeniedError (code permission_denied) with typed details.
-func NewPermissionDeniedError(message string, details PermissionDeniedDetails) *PermissionDeniedError {
+func NewPermissionDeniedError(message string, details *PermissionDeniedDetails) *PermissionDeniedError {
 	return &PermissionDeniedError{root: &Error{code: "permission_denied", message: message, details: detailsMap(details)}}
 }
 

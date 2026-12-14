@@ -7262,14 +7262,14 @@ func ish.(WorkflowRetryPolicyResponse) MarshalJSON() ([]byte, error)
 func ish.(WorkflowRunStepResponse) MarshalJSON() ([]byte, error)
 func ish.(WorkflowStepDecisionResponse) MarshalJSON() ([]byte, error)
 func ish.(WorkflowStepKeyResponse) MarshalJSON() ([]byte, error)
-func ish.AsynchronousLifecycleHandler(f func(ctx context.Context, request LifecycleRequest) *Future[any]) LifecycleHandler
-func ish.AsynchronousModelHandler(f func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) *Future[ModelResponse]) ModelHandler
-func ish.AsynchronousPolicyCheckHandler(f func(ctx context.Context, request any) *Future[any]) PolicyCheckHandler
-func ish.AsynchronousPolicyDecisionHandler(f func(ctx context.Context, request any) *Future[any]) PolicyDecisionHandler
-func ish.AsynchronousStorageCloseHandler(f func(ctx context.Context) *Future[struct{}]) StorageCloseHandler
-func ish.AsynchronousStorageHandler(f func(ctx context.Context, request StorageRequest) *Future[any]) StorageHandler
-func ish.AsynchronousStreamHandler(f func(ctx context.Context, event map[string]any) *Future[struct{}]) StreamHandler
-func ish.AsynchronousToolHandler(f func(ctx context.Context, name string, arguments any) *Future[any]) ToolHandler
+func ish.AsynchronousLifecycleHandler(run func(ctx context.Context, request LifecycleRequest) *Future[any]) LifecycleHandler
+func ish.AsynchronousModelHandler(run func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) *Future[ModelResponse]) ModelHandler
+func ish.AsynchronousPolicyCheckHandler(run func(ctx context.Context, request any) *Future[any]) PolicyCheckHandler
+func ish.AsynchronousPolicyDecisionHandler(run func(ctx context.Context, request any) *Future[any]) PolicyDecisionHandler
+func ish.AsynchronousStorageCloseHandler(run func(ctx context.Context) *Future[struct{}]) StorageCloseHandler
+func ish.AsynchronousStorageHandler(run func(ctx context.Context, request StorageRequest) *Future[any]) StorageHandler
+func ish.AsynchronousStreamHandler(run func(ctx context.Context, event map[string]any) *Future[struct{}]) StreamHandler
+func ish.AsynchronousToolHandler(run func(ctx context.Context, name string, arguments any) *Future[any]) ToolHandler
 func ish.AttachA2ARouter(client Client, handle string) *A2ARouter
 func ish.AttachACPServer(client Client, handle string) *ACPServer
 func ish.AttachAGUIStream(client Client, handle string) *AGUIStream
@@ -7302,14 +7302,14 @@ func ish.AttachScratchpad(client Client, handle string) *Scratchpad
 func ish.AttachSecretMasker(client Client, handle string) *SecretMasker
 func ish.AttachSkillCatalog(client Client, handle string) *SkillCatalog
 func ish.AttachWorkflowGraphBuilder(client Client, handle string) *WorkflowGraphBuilder
-func ish.BlockingLifecycleHandler(f func(ctx context.Context, request LifecycleRequest) (any, error)) LifecycleHandler
-func ish.BlockingModelHandler(f func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) (ModelResponse, error)) ModelHandler
-func ish.BlockingPolicyCheckHandler(f func(ctx context.Context, request any) (any, error)) PolicyCheckHandler
-func ish.BlockingPolicyDecisionHandler(f func(ctx context.Context, request any) (any, error)) PolicyDecisionHandler
-func ish.BlockingStorageCloseHandler(f func(ctx context.Context) error) StorageCloseHandler
-func ish.BlockingStorageHandler(f func(ctx context.Context, request StorageRequest) (any, error)) StorageHandler
-func ish.BlockingStreamHandler(f func(ctx context.Context, event map[string]any) error) StreamHandler
-func ish.BlockingToolHandler(f func(ctx context.Context, name string, arguments any) (any, error)) ToolHandler
+func ish.BlockingLifecycleHandler(run func(ctx context.Context, request LifecycleRequest) (any, error)) LifecycleHandler
+func ish.BlockingModelHandler(run func(ctx context.Context, request HostModelRequest, chunks *ModelChunks) (ModelResponse, error)) ModelHandler
+func ish.BlockingPolicyCheckHandler(run func(ctx context.Context, request any) (any, error)) PolicyCheckHandler
+func ish.BlockingPolicyDecisionHandler(run func(ctx context.Context, request any) (any, error)) PolicyDecisionHandler
+func ish.BlockingStorageCloseHandler(run func(ctx context.Context) error) StorageCloseHandler
+func ish.BlockingStorageHandler(run func(ctx context.Context, request StorageRequest) (any, error)) StorageHandler
+func ish.BlockingStreamHandler(run func(ctx context.Context, event map[string]any) error) StreamHandler
+func ish.BlockingToolHandler(run func(ctx context.Context, name string, arguments any) (any, error)) ToolHandler
 func ish.BorrowDurableWorkflow(client Client, handle string, options DurableWorkflowOptions) *DurableWorkflow
 func ish.BorrowMcpToolSet(client Client, handle string) *McpToolSet
 func ish.BorrowProgressiveContext(client Client, handle string, options ProgressiveContextOptions) *ProgressiveContext
@@ -7387,65 +7387,65 @@ func ish.CreateWorkflowGraphBuilder(client Client, request WorkflowGraphCreateRe
 func ish.CreateWorkflowGraphBuilderAsync(client Client, request WorkflowGraphCreateRequest) *Future[*WorkflowGraphBuilder]
 func ish.ModelConfigFromName(value string) ModelConfig
 func ish.NewAGUIEvent(client Client, options AGUIEventOptions) *AGUIEvent
-func ish.NewAmbiguityError(message string, details AmbiguityDetails) *AmbiguityError
-func ish.NewApprovalRequiredError(message string, details ApprovalRequiredDetails) *ApprovalRequiredError
+func ish.NewAmbiguityError(message string, details *AmbiguityDetails) *AmbiguityError
+func ish.NewApprovalRequiredError(message string, details *ApprovalRequiredDetails) *ApprovalRequiredError
 func ish.NewAsyncHandlerInSyncCallError(message string) *AsyncHandlerInSyncCallError
 func ish.NewBlobNotFoundError(message string) *BlobNotFoundError
-func ish.NewBudgetExceededError(message string, details BudgetExceededDetails) *BudgetExceededError
+func ish.NewBudgetExceededError(message string, details *BudgetExceededDetails) *BudgetExceededError
 func ish.NewCancelledError(message string) *CancelledError
-func ish.NewCheckpointError(message string, details CheckpointDetails) *CheckpointError
-func ish.NewCircularDelegationError(message string, details CircularDelegationDetails) *CircularDelegationError
+func ish.NewCheckpointError(message string, details *CheckpointDetails) *CheckpointError
+func ish.NewCircularDelegationError(message string, details *CircularDelegationDetails) *CircularDelegationError
 func ish.NewClientClosedError(message string) *ClientClosedError
 func ish.NewCodeEvaluator(client Client) *CodeEvaluator
 func ish.NewContextCompactor(client Client) *ContextCompactor
-func ish.NewContextKeyNotFoundError(message string, details ContextKeyNotFoundDetails) *ContextKeyNotFoundError
+func ish.NewContextKeyNotFoundError(message string, details *ContextKeyNotFoundDetails) *ContextKeyNotFoundError
 func ish.NewContextOffloader(client Client) *ContextOffloader
-func ish.NewCostConfigurationError(message string, details CostConfigurationDetails) *CostConfigurationError
-func ish.NewDataPlanePolicyError(message string, details DataPlanePolicyDetails) *DataPlanePolicyError
-func ish.NewDataPlanePolicyViolationError(message string, details DataPlanePolicyViolationDetails) *DataPlanePolicyViolationError
+func ish.NewCostConfigurationError(message string, details *CostConfigurationDetails) *CostConfigurationError
+func ish.NewDataPlanePolicyError(message string, details *DataPlanePolicyDetails) *DataPlanePolicyError
+func ish.NewDataPlanePolicyViolationError(message string, details *DataPlanePolicyViolationDetails) *DataPlanePolicyViolationError
 func ish.NewDecisionsClient(client Client, options DecisionsClientOptions) *DecisionsClient
 func ish.NewError(message, code string, details map[string]any, cause error) error
 func ish.NewEvaluationClient(client Client) *EvaluationClient
 func ish.NewFeatureDisabledError(message string) *FeatureDisabledError
-func ish.NewFileNotFoundError(message string, details FileNotFoundDetails) *FileNotFoundError
+func ish.NewFileNotFoundError(message string, details *FileNotFoundDetails) *FileNotFoundError
 func ish.NewFuture[T any]() *Future[T] { return &Future[T]{done: make(chan struct{})} }
-func ish.NewGuardrailConfigurationError(message string, details GuardrailConfigurationDetails) *GuardrailConfigurationError
-func ish.NewGuardrailViolationError(message string, details GuardrailViolationDetails) *GuardrailViolationError
+func ish.NewGuardrailConfigurationError(message string, details *GuardrailConfigurationDetails) *GuardrailConfigurationError
+func ish.NewGuardrailViolationError(message string, details *GuardrailViolationDetails) *GuardrailViolationError
 func ish.NewHandleClosedError(message string) *HandleClosedError
 func ish.NewHandlerTimeoutError(message string) *HandlerTimeoutError
-func ish.NewHostCallbackFailedError(message string, details HostCallbackFailedDetails) *HostCallbackFailedError
+func ish.NewHostCallbackFailedError(message string, details *HostCallbackFailedDetails) *HostCallbackFailedError
 func ish.NewHostCallbackNotRegisteredError(message string) *HostCallbackNotRegisteredError
 func ish.NewHttpServerPolicy(client Client) *HttpServerPolicy
 func ish.NewInvalidArgumentError(message string) *InvalidArgumentError
-func ish.NewInvalidDelegationError(message string, details InvalidDelegationDetails) *InvalidDelegationError
-func ish.NewInvalidTypeError(message string, details InvalidTypeDetails) *InvalidTypeError
-func ish.NewLifecycleHookFailedError(message string, details LifecycleHookFailedDetails) *LifecycleHookFailedError
+func ish.NewInvalidDelegationError(message string, details *InvalidDelegationDetails) *InvalidDelegationError
+func ish.NewInvalidTypeError(message string, details *InvalidTypeDetails) *InvalidTypeError
+func ish.NewLifecycleHookFailedError(message string, details *LifecycleHookFailedDetails) *LifecycleHookFailedError
 func ish.NewManualReconciliationRequiredError(message string) *ManualReconciliationRequiredError
 func ish.NewMcpCatalogError(message string) *McpCatalogError
-func ish.NewMissingHandleError(message string, details MissingHandleDetails) *MissingHandleError
-func ish.NewModelFailureError(message string, details ModelFailureDetails) *ModelFailureError
+func ish.NewMissingHandleError(message string, details *MissingHandleDetails) *MissingHandleError
+func ish.NewModelFailureError(message string, details *ModelFailureDetails) *ModelFailureError
 func ish.NewModelProviders(client Client) *ModelProviders
-func ish.NewModelUsageError(message string, details ModelUsageDetails) *ModelUsageError
-func ish.NewPermissionDeniedError(message string, details PermissionDeniedDetails) *PermissionDeniedError
+func ish.NewModelUsageError(message string, details *ModelUsageDetails) *ModelUsageError
+func ish.NewPermissionDeniedError(message string, details *PermissionDeniedDetails) *PermissionDeniedError
 func ish.NewPromptAssembler(client Client) *PromptAssembler
 func ish.NewPromptCache(client Client) *PromptCache
-func ish.NewRecursionDepthExceededError(message string, details RecursionDepthExceededDetails) *RecursionDepthExceededError
+func ish.NewRecursionDepthExceededError(message string, details *RecursionDepthExceededDetails) *RecursionDepthExceededError
 func ish.NewRemoteAgent(client Client, options RemoteAgentOptions) *RemoteAgent
 func ish.NewRevisionConflictError(message string) *RevisionConflictError
 func ish.NewRunnerClosedError(message string) *RunnerClosedError
 func ish.NewSecurityClient(client Client) *SecurityClient
-func ish.NewSecurityPolicyError(message string, details SecurityPolicyDetails) *SecurityPolicyError
-func ish.NewSessionPersistenceError(message string, details SessionPersistenceDetails) *SessionPersistenceError
+func ish.NewSecurityPolicyError(message string, details *SecurityPolicyDetails) *SecurityPolicyError
+func ish.NewSessionPersistenceError(message string, details *SessionPersistenceDetails) *SessionPersistenceError
 func ish.NewStatusLookupNotProvidedError(message string) *StatusLookupNotProvidedError
 func ish.NewStreamClosedError(message string) *StreamClosedError
 func ish.NewStreamHandlerFailedError(message string) *StreamHandlerFailedError
 func ish.NewStreamNotOpenError(message string) *StreamNotOpenError
-func ish.NewStructuredOutputConfigurationError(message string, details StructuredOutputConfigurationDetails) *StructuredOutputConfigurationError
+func ish.NewStructuredOutputConfigurationError(message string, details *StructuredOutputConfigurationDetails) *StructuredOutputConfigurationError
 func ish.NewSubagentSupport(client Client) *SubagentSupport
 func ish.NewToolDefinitions(client Client) *ToolDefinitions
-func ish.NewToolDispatchError(message string, details ToolDispatchDetails) *ToolDispatchError
-func ish.NewToolExecutionError(message string, details ToolExecutionDetails) *ToolExecutionError
-func ish.NewTraceError(message string, details TraceDetails) *TraceError
+func ish.NewToolDispatchError(message string, details *ToolDispatchDetails) *ToolDispatchError
+func ish.NewToolExecutionError(message string, details *ToolExecutionDetails) *ToolExecutionError
+func ish.NewTraceError(message string, details *TraceDetails) *TraceError
 func ish.NewUnimplementedError(message string) *UnimplementedError
 func ish.NewWebTools(client Client) *WebTools
 func ish.OpenClient(options ClientOptions) (Client, error)

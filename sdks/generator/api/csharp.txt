@@ -2481,22 +2481,22 @@ Handlers.g/HostTool: public required ToolDescriptor Descriptor { get; init; }
 Handlers.g/HostTool: public required ToolHandler Handler { get; init; }
 Handlers.g/HostWorkflow: public required ToolDescriptor Descriptor { get; init; }
 Handlers.g/HostWorkflow: public required ToolHandler Handler { get; init; }
-Handlers.g/LifecycleHandler: public static LifecycleHandler Asynchronous(Func<LifecycleRequest, CancellationToken, Task<JsonElement>> f)
-Handlers.g/LifecycleHandler: public static LifecycleHandler Blocking(Func<LifecycleRequest, CancellationToken, JsonElement> f)
-Handlers.g/ModelHandler: public static ModelHandler Asynchronous(Func<HostModelRequest, ModelChunks, CancellationToken, Task<ModelResponse>> f)
-Handlers.g/ModelHandler: public static ModelHandler Blocking(Func<HostModelRequest, ModelChunks, CancellationToken, ModelResponse> f)
-Handlers.g/PolicyCheckHandler: public static PolicyCheckHandler Asynchronous(Func<JsonElement, CancellationToken, Task<JsonElement>> f)
-Handlers.g/PolicyCheckHandler: public static PolicyCheckHandler Blocking(Func<JsonElement, CancellationToken, JsonElement> f)
-Handlers.g/PolicyDecisionHandler: public static PolicyDecisionHandler Asynchronous(Func<JsonElement, CancellationToken, Task<JsonElement>> f)
-Handlers.g/PolicyDecisionHandler: public static PolicyDecisionHandler Blocking(Func<JsonElement, CancellationToken, JsonElement> f)
-Handlers.g/StorageCloseHandler: public static StorageCloseHandler Asynchronous(Func<CancellationToken, Task> f)
-Handlers.g/StorageCloseHandler: public static StorageCloseHandler Blocking(Action<CancellationToken> f)
-Handlers.g/StorageHandler: public static StorageHandler Asynchronous(Func<StorageRequest, CancellationToken, Task<JsonElement>> f)
-Handlers.g/StorageHandler: public static StorageHandler Blocking(Func<StorageRequest, CancellationToken, JsonElement> f)
-Handlers.g/StreamHandler: public static StreamHandler Asynchronous(Func<IReadOnlyDictionary<string, JsonElement>, CancellationToken, Task> f)
-Handlers.g/StreamHandler: public static StreamHandler Blocking(Action<IReadOnlyDictionary<string, JsonElement>, CancellationToken> f)
-Handlers.g/ToolHandler: public static ToolHandler Asynchronous(Func<string, JsonElement, CancellationToken, Task<JsonElement>> f)
-Handlers.g/ToolHandler: public static ToolHandler Blocking(Func<string, JsonElement, CancellationToken, JsonElement> f)
+Handlers.g/LifecycleHandler: public static LifecycleHandler Asynchronous(Func<LifecycleRequest, CancellationToken, Task<JsonElement>> run)
+Handlers.g/LifecycleHandler: public static LifecycleHandler Blocking(Func<LifecycleRequest, CancellationToken, JsonElement> run)
+Handlers.g/ModelHandler: public static ModelHandler Asynchronous(Func<HostModelRequest, ModelChunks, CancellationToken, Task<ModelResponse>> run)
+Handlers.g/ModelHandler: public static ModelHandler Blocking(Func<HostModelRequest, ModelChunks, CancellationToken, ModelResponse> run)
+Handlers.g/PolicyCheckHandler: public static PolicyCheckHandler Asynchronous(Func<JsonElement, CancellationToken, Task<JsonElement>> run)
+Handlers.g/PolicyCheckHandler: public static PolicyCheckHandler Blocking(Func<JsonElement, CancellationToken, JsonElement> run)
+Handlers.g/PolicyDecisionHandler: public static PolicyDecisionHandler Asynchronous(Func<JsonElement, CancellationToken, Task<JsonElement>> run)
+Handlers.g/PolicyDecisionHandler: public static PolicyDecisionHandler Blocking(Func<JsonElement, CancellationToken, JsonElement> run)
+Handlers.g/StorageCloseHandler: public static StorageCloseHandler Asynchronous(Func<CancellationToken, Task> run)
+Handlers.g/StorageCloseHandler: public static StorageCloseHandler Blocking(Action<CancellationToken> run)
+Handlers.g/StorageHandler: public static StorageHandler Asynchronous(Func<StorageRequest, CancellationToken, Task<JsonElement>> run)
+Handlers.g/StorageHandler: public static StorageHandler Blocking(Func<StorageRequest, CancellationToken, JsonElement> run)
+Handlers.g/StreamHandler: public static StreamHandler Asynchronous(Func<IReadOnlyDictionary<string, JsonElement>, CancellationToken, Task> run)
+Handlers.g/StreamHandler: public static StreamHandler Blocking(Action<IReadOnlyDictionary<string, JsonElement>, CancellationToken> run)
+Handlers.g/ToolHandler: public static ToolHandler Asynchronous(Func<string, JsonElement, CancellationToken, Task<JsonElement>> run)
+Handlers.g/ToolHandler: public static ToolHandler Blocking(Func<string, JsonElement, CancellationToken, JsonElement> run)
 Handlers.g: public sealed class LifecycleHandler
 Handlers.g: public sealed class ModelHandler
 Handlers.g: public sealed class PolicyCheckHandler

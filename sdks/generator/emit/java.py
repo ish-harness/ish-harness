@@ -306,16 +306,16 @@ class Emitter(ClassesMixin):
             encode = "value -> value"
         else:
             encode = self.enc(h["returns"])
-        wrap_blocking = (f"      function.handle({names});\n      return CompletableFuture.completedFuture(null);\n" if ret == "Void"
-                         else f"      return CompletableFuture.completedFuture(function.handle({names}));\n")
+        wrap_blocking = (f"      run.handle({names});\n      return CompletableFuture.completedFuture(null);\n" if ret == "Void"
+                         else f"      return CompletableFuture.completedFuture(run.handle({names}));\n")
         return (HEAD + TYPE_IMPORTS + "import com.fasterxml.jackson.databind.node.NullNode;\nimport java.util.concurrent.CompletableFuture;\n\n" + javadoc(h["doc"]) +
                 f"public final class {n} {{\n"
                 f"  /** The handler as a blocking function: it runs to completion on the worker that serves the request. */\n  @FunctionalInterface\n  public interface Blocking {{\n    {'void' if ret == 'Void' else ret} handle({sig}) throws Exception;\n  }}\n\n"
                 f"  /** The handler as an asynchronous function: it answers with a future (usable with the async forms of the calls). */\n  @FunctionalInterface\n  public interface Async {{\n    CompletableFuture<{ret}> handleAsync({sig}) throws Exception;\n  }}\n\n"
-                f"  private final Async function;\n  private final boolean asynchronous;\n\n  private {n}(Async function, boolean asynchronous) {{\n    this.function = function;\n    this.asynchronous = asynchronous;\n  }}\n\n"
-                f"  /** A handler that runs to completion on the calling worker. */\n  public static {n} blocking(Blocking function) {{\n    return new {n}(({', '.join(p for p, _, _ in params + [('cancel', '', None)])}) -> {{\n{wrap_blocking}    }}, false);\n  }}\n\n"
-                f"  /** An asynchronous handler (usable with the async forms of the calls). */\n  public static {n} asynchronous(Async function) {{\n    return new {n}(function, true);\n  }}\n\n"
-                f"  /** The route that serves this handler's requests. */\n  Session.Route route(Client client) {{\n    return (name, arguments, cancel, id) -> Session.work(function.handleAsync({decoded_args}).thenApply({encode}), asynchronous);\n  }}\n"
+                f"  private final Async run;\n  private final boolean asynchronous;\n\n  private {n}(Async run, boolean asynchronous) {{\n    this.run = run;\n    this.asynchronous = asynchronous;\n  }}\n\n"
+                f"  /** A handler that runs to completion on the calling worker. */\n  public static {n} blocking(Blocking run) {{\n    return new {n}(({', '.join(p for p, _, _ in params + [('cancel', '', None)])}) -> {{\n{wrap_blocking}    }}, false);\n  }}\n\n"
+                f"  /** An asynchronous handler (usable with the async forms of the calls). */\n  public static {n} asynchronous(Async run) {{\n    return new {n}(run, true);\n  }}\n\n"
+                f"  /** The route that serves this handler's requests. */\n  Session.Route route(Client client) {{\n    return (name, arguments, cancel, id) -> Session.work(run.handleAsync({decoded_args}).thenApply({encode}), asynchronous);\n  }}\n"
                 + (self.tool_tables() if kind == "tool" else "") + "}\n")
 
     def tool_tables(self) -> str:

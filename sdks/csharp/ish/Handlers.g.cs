@@ -93,7 +93,7 @@ public sealed class StreamHandler
             {
                 try
                 {
-                    f(@event, cancel);
+                    run(@event, cancel);
                     return Task.CompletedTask;
                 }
                 catch (Exception error)
@@ -398,7 +398,7 @@ public sealed class StorageCloseHandler
             {
                 try
                 {
-                    f(cancel);
+                    run(cancel);
                     return Task.CompletedTask;
                 }
                 catch (Exception error)

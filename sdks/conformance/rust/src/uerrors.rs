@@ -105,10 +105,10 @@ pub fn host_tool_approval() -> Value {
         Box::new(|_, _| {
             Err(ish_harness::ApprovalRequiredError::new(
                 "Approval required: needs sign-off",
-                ish_harness::ApprovalRequiredDetails {
+                Some(ish_harness::ApprovalRequiredDetails {
                     reason: Some("needs sign-off".into()),
                     ..Default::default()
-                },
+                }),
             )
             .into())
         }),

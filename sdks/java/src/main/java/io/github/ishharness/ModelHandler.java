@@ -22,28 +22,28 @@ public final class ModelHandler {
     CompletableFuture<ModelResponse> handleAsync(HostModelRequest request, ModelChunks chunks, Cancellation cancel) throws Exception;
   }
 
-  private final Async function;
+  private final Async run;
   private final boolean asynchronous;
 
-  private ModelHandler(Async function, boolean asynchronous) {
-    this.function = function;
+  private ModelHandler(Async run, boolean asynchronous) {
+    this.run = run;
     this.asynchronous = asynchronous;
   }
 
   /** A handler that runs to completion on the calling worker. */
-  public static ModelHandler blocking(Blocking function) {
+  public static ModelHandler blocking(Blocking run) {
     return new ModelHandler((request, chunks, cancel) -> {
-      return CompletableFuture.completedFuture(function.handle(request, chunks, cancel));
+      return CompletableFuture.completedFuture(run.handle(request, chunks, cancel));
     }, false);
   }
 
   /** An asynchronous handler (usable with the async forms of the calls). */
-  public static ModelHandler asynchronous(Async function) {
-    return new ModelHandler(function, true);
+  public static ModelHandler asynchronous(Async run) {
+    return new ModelHandler(run, true);
   }
 
   /** The route that serves this handler's requests. */
   Session.Route route(Client client) {
-    return (name, arguments, cancel, id) -> Session.work(function.handleAsync(HostModelRequest.decode(arguments), new ModelChunks(client.library(), id), cancel).thenApply(ModelResponse::encode), asynchronous);
+    return (name, arguments, cancel, id) -> Session.work(run.handleAsync(HostModelRequest.decode(arguments), new ModelChunks(client.library(), id), cancel).thenApply(ModelResponse::encode), asynchronous);
   }
 }

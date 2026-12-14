@@ -20,21 +20,21 @@ pub enum ToolHandler {
 
 impl ToolHandler {
     /// A handler that runs to completion on the calling worker.
-    pub fn blocking<F>(f: F) -> Self
+    pub fn blocking<F>(run: F) -> Self
     where
         F: Fn(String, Json, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static,
     {
-        ToolHandler::Blocking(Arc::new(f))
+        ToolHandler::Blocking(Arc::new(run))
     }
 
     /// An asynchronous handler (usable with the async forms of the calls).
-    pub fn asynchronous<F, Fut>(f: F) -> Self
+    pub fn asynchronous<F, Fut>(run: F) -> Self
     where
         F: Fn(String, Json, CancellationToken) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<Json, Error>> + Send + 'static,
     {
         ToolHandler::Async(Arc::new(move |name, arguments, cancel| {
-            Box::pin(f(name, arguments, cancel))
+            Box::pin(run(name, arguments, cancel))
         }))
     }
 
@@ -84,23 +84,23 @@ pub enum StreamHandler {
 
 impl StreamHandler {
     /// A handler that runs to completion on the calling worker.
-    pub fn blocking<F>(f: F) -> Self
+    pub fn blocking<F>(run: F) -> Self
     where
         F: Fn(BTreeMap<String, Json>, CancellationToken) -> Result<(), Error>
             + Send
             + Sync
             + 'static,
     {
-        StreamHandler::Blocking(Arc::new(f))
+        StreamHandler::Blocking(Arc::new(run))
     }
 
     /// An asynchronous handler (usable with the async forms of the calls).
-    pub fn asynchronous<F, Fut>(f: F) -> Self
+    pub fn asynchronous<F, Fut>(run: F) -> Self
     where
         F: Fn(BTreeMap<String, Json>, CancellationToken) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<(), Error>> + Send + 'static,
     {
-        StreamHandler::Async(Arc::new(move |event, cancel| Box::pin(f(event, cancel))))
+        StreamHandler::Async(Arc::new(move |event, cancel| Box::pin(run(event, cancel))))
     }
 
     #[allow(dead_code)]
@@ -147,21 +147,21 @@ pub enum LifecycleHandler {
 
 impl LifecycleHandler {
     /// A handler that runs to completion on the calling worker.
-    pub fn blocking<F>(f: F) -> Self
+    pub fn blocking<F>(run: F) -> Self
     where
         F: Fn(LifecycleRequest, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static,
     {
-        LifecycleHandler::Blocking(Arc::new(f))
+        LifecycleHandler::Blocking(Arc::new(run))
     }
 
     /// An asynchronous handler (usable with the async forms of the calls).
-    pub fn asynchronous<F, Fut>(f: F) -> Self
+    pub fn asynchronous<F, Fut>(run: F) -> Self
     where
         F: Fn(LifecycleRequest, CancellationToken) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<Json, Error>> + Send + 'static,
     {
         LifecycleHandler::Async(Arc::new(move |request, cancel| {
-            Box::pin(f(request, cancel))
+            Box::pin(run(request, cancel))
         }))
     }
 
@@ -222,24 +222,24 @@ pub enum ModelHandler {
 
 impl ModelHandler {
     /// A handler that runs to completion on the calling worker.
-    pub fn blocking<F>(f: F) -> Self
+    pub fn blocking<F>(run: F) -> Self
     where
         F: Fn(HostModelRequest, ModelChunks, CancellationToken) -> Result<ModelResponse, Error>
             + Send
             + Sync
             + 'static,
     {
-        ModelHandler::Blocking(Arc::new(f))
+        ModelHandler::Blocking(Arc::new(run))
     }
 
     /// An asynchronous handler (usable with the async forms of the calls).
-    pub fn asynchronous<F, Fut>(f: F) -> Self
+    pub fn asynchronous<F, Fut>(run: F) -> Self
     where
         F: Fn(HostModelRequest, ModelChunks, CancellationToken) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<ModelResponse, Error>> + Send + 'static,
     {
         ModelHandler::Async(Arc::new(move |request, chunks, cancel| {
-            Box::pin(f(request, chunks, cancel))
+            Box::pin(run(request, chunks, cancel))
         }))
     }
 
@@ -291,21 +291,21 @@ pub enum PolicyCheckHandler {
 
 impl PolicyCheckHandler {
     /// A handler that runs to completion on the calling worker.
-    pub fn blocking<F>(f: F) -> Self
+    pub fn blocking<F>(run: F) -> Self
     where
         F: Fn(Json, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static,
     {
-        PolicyCheckHandler::Blocking(Arc::new(f))
+        PolicyCheckHandler::Blocking(Arc::new(run))
     }
 
     /// An asynchronous handler (usable with the async forms of the calls).
-    pub fn asynchronous<F, Fut>(f: F) -> Self
+    pub fn asynchronous<F, Fut>(run: F) -> Self
     where
         F: Fn(Json, CancellationToken) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<Json, Error>> + Send + 'static,
     {
         PolicyCheckHandler::Async(Arc::new(move |request, cancel| {
-            Box::pin(f(request, cancel))
+            Box::pin(run(request, cancel))
         }))
     }
 
@@ -347,21 +347,21 @@ pub enum PolicyDecisionHandler {
 
 impl PolicyDecisionHandler {
     /// A handler that runs to completion on the calling worker.
-    pub fn blocking<F>(f: F) -> Self
+    pub fn blocking<F>(run: F) -> Self
     where
         F: Fn(Json, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static,
     {
-        PolicyDecisionHandler::Blocking(Arc::new(f))
+        PolicyDecisionHandler::Blocking(Arc::new(run))
     }
 
     /// An asynchronous handler (usable with the async forms of the calls).
-    pub fn asynchronous<F, Fut>(f: F) -> Self
+    pub fn asynchronous<F, Fut>(run: F) -> Self
     where
         F: Fn(Json, CancellationToken) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<Json, Error>> + Send + 'static,
     {
         PolicyDecisionHandler::Async(Arc::new(move |request, cancel| {
-            Box::pin(f(request, cancel))
+            Box::pin(run(request, cancel))
         }))
     }
 
@@ -411,21 +411,21 @@ pub enum StorageHandler {
 
 impl StorageHandler {
     /// A handler that runs to completion on the calling worker.
-    pub fn blocking<F>(f: F) -> Self
+    pub fn blocking<F>(run: F) -> Self
     where
         F: Fn(StorageRequest, CancellationToken) -> Result<Json, Error> + Send + Sync + 'static,
     {
-        StorageHandler::Blocking(Arc::new(f))
+        StorageHandler::Blocking(Arc::new(run))
     }
 
     /// An asynchronous handler (usable with the async forms of the calls).
-    pub fn asynchronous<F, Fut>(f: F) -> Self
+    pub fn asynchronous<F, Fut>(run: F) -> Self
     where
         F: Fn(StorageRequest, CancellationToken) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<Json, Error>> + Send + 'static,
     {
         StorageHandler::Async(Arc::new(move |request, cancel| {
-            Box::pin(f(request, cancel))
+            Box::pin(run(request, cancel))
         }))
     }
 
@@ -470,20 +470,20 @@ pub enum StorageCloseHandler {
 
 impl StorageCloseHandler {
     /// A handler that runs to completion on the calling worker.
-    pub fn blocking<F>(f: F) -> Self
+    pub fn blocking<F>(run: F) -> Self
     where
         F: Fn(CancellationToken) -> Result<(), Error> + Send + Sync + 'static,
     {
-        StorageCloseHandler::Blocking(Arc::new(f))
+        StorageCloseHandler::Blocking(Arc::new(run))
     }
 
     /// An asynchronous handler (usable with the async forms of the calls).
-    pub fn asynchronous<F, Fut>(f: F) -> Self
+    pub fn asynchronous<F, Fut>(run: F) -> Self
     where
         F: Fn(CancellationToken) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = Result<(), Error>> + Send + 'static,
     {
-        StorageCloseHandler::Async(Arc::new(move |cancel| Box::pin(f(cancel))))
+        StorageCloseHandler::Async(Arc::new(move |cancel| Box::pin(run(cancel))))
     }
 
     #[allow(dead_code)]

@@ -120,7 +120,7 @@ func (p *uProbe) runRaw(ctx context.Context, c ish.Client, request map[string]an
 func hostToolApproval(c ish.Client) any {
 	probe := newUProbe(toolCallScript("ship"), func(context.Context, any) (string, error) {
 		return "", ish.NewApprovalRequiredError("Approval required: needs sign-off",
-			ish.ApprovalRequiredDetails{Reason: ref("needs sign-off")})
+			&ish.ApprovalRequiredDetails{Reason: ref("needs sign-off")})
 	})
 	data, err := probe.runRaw(context.Background(), c, toolRequest("ship"))
 	coded, ok := a_asCoded(err)
