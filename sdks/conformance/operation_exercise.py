@@ -84,12 +84,33 @@ def evaluate(traces: dict[tuple[str, str], list[tuple[str, str]]], write: bool =
 VOLATILE = re.compile(
     r"(/(?:var|tmp|private|Users|home)/[^\"]*|[A-Za-z]:\\\\[^\"]*"
     r"|\b[a-z][a-z0-9_]*_[0-9a-f]{6,}\b|\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"
-    r"|\b[0-9a-f]{16,}\b|\d{4}-\d{2}-\d{2}T[0-9:.]+Z?|\$BLOB:[0-9a-f]+)"
+    r"|\b[0-9a-f]{16,}\b|\d{4}-\d{2}-\d{2}T[0-9:.]+Z?|\$BLOB:[0-9a-f]+|127\.0\.0\.1:\d+|\[SECRET:[0-9a-fA-F]+\])"
 )
 
 
+def _canonical(value):
+    """The JSON value with integral floats as integers (`2` and `2.0` are one number: languages print them differently) and
+    without null members (an absent optional member and an explicit null are the same `None` to Rust)."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, list):
+        return [_canonical(item) for item in value]
+    if isinstance(value, dict):
+        return {key: "<v>" if key in MEASURED else _canonical(item) for key, item in value.items() if item is not None and item != [] and item != {}}
+    return value
+
+
+# Fields that hold a clock reading or a measured duration: each SDK samples its own, so only their presence is compared.
+MEASURED = frozenset({"duration_ms", "timestamp", "latency_ms"})
+
+
 def shape(payload: str) -> str:
-    """Request JSON with machine-specific values masked so SDKs can be compared."""
+    """Request JSON with machine-specific values masked (ids, paths, timestamps, the port of each SDK's own mock server) and
+    numbers and key order canonical, so SDKs can be compared."""
+    try:
+        payload = json.dumps(_canonical(json.loads(payload)), sort_keys=True, separators=(",", ":"))
+    except ValueError:
+        pass
     return VOLATILE.sub("<v>", payload)
 
 
@@ -98,7 +119,7 @@ def top_keys(payload: str) -> tuple[str, ...]:
         value = json.loads(payload)
     except ValueError:
         return ("<non-json>",)
-    return tuple(sorted(value)) if isinstance(value, dict) else ("<non-object>",)
+    return tuple(sorted(_canonical(value))) if isinstance(value, dict) else ("<non-object>",)
 
 
 def differential(traces: dict[tuple[str, str], list[tuple[str, str]]]) -> dict[str, dict[str, dict[str, list[str]]]]:
