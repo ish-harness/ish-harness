@@ -2,23 +2,19 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) stream_not_open (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request &lt;request_id&gt;'. Raised through host.state.require (subject http_stream, state missing). */
+/** The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request &lt;request_id&gt;'. Raised through host.state.require (subject http_stream, state missing). */
 public final class StreamNotOpenException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'stream_not_open': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A StreamNotOpen error (code stream_not_open) with its details. */
   public StreamNotOpenException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "stream_not_open", details);
   }
 
-  /** A host-raised failure with code 'stream_not_open' and a cause. */
-  public StreamNotOpenException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "stream_not_open", details, cause);
+  StreamNotOpenException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  StreamNotOpenException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
+
 }

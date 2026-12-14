@@ -2,23 +2,19 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) async_handler_in_sync_call (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers. */
+/** A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers. */
 public final class AsyncHandlerInSyncCallException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'async_handler_in_sync_call': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A AsyncHandlerInSyncCall error (code async_handler_in_sync_call) with its details. */
   public AsyncHandlerInSyncCallException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "async_handler_in_sync_call", details);
   }
 
-  /** A host-raised failure with code 'async_handler_in_sync_call' and a cause. */
-  public AsyncHandlerInSyncCallException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "async_handler_in_sync_call", details, cause);
+  AsyncHandlerInSyncCallException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  AsyncHandlerInSyncCallException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
+
 }

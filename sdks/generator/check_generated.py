@@ -39,8 +39,8 @@ KERNEL_CAP = HAND_WRITTEN_CAP  # the kernel alone can never exceed the cap eithe
 KERNELS = {
     "go": lambda: sorted(p for p in (GO / "internal" / "kernel").glob("*") if p.suffix in (".go", ".c", ".h")),
     "csharp": lambda: sorted((CS / "kernel").glob("*.cs")),
-    # The Java kernel files sit in the SDK package itself.
-    "java": lambda: [JAVA_GEN / "Kernel.java", JAVA_GEN / "Cancellation.java"],
+    # Every Java file is generated, the loader and the FFM binding included.
+    "java": lambda: [],
     "python": lambda: [PY / "_kernel.py"],
     "typescript": lambda: [TS / "kernel.ts"],
 }

@@ -2,28 +2,22 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) permission_denied (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: &lt;message&gt;'; details.message is the bare message. */
+/** skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: &lt;message&gt;'; details.message is the bare message. */
 public final class PermissionDeniedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'permission_denied': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A PermissionDenied error (code permission_denied) with its details. */
   public PermissionDeniedException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "permission_denied", details);
   }
 
-  /** A host-raised failure with code 'permission_denied' and a cause. */
-  public PermissionDeniedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "permission_denied", details, cause);
+  PermissionDeniedException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  PermissionDeniedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The `message` detail, when present and of its type. */
+  public Optional<String> message() {
+    return Json.opt(details, "message", Json::asString);
   }
 }

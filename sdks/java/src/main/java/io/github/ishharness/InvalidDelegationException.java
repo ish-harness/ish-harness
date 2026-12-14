@@ -2,38 +2,32 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) invalid_delegation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: &lt;reason&gt;'). details: depth, max_depth, chain. */
+/** A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: &lt;reason&gt;'). details: depth, max_depth, chain. */
 public final class InvalidDelegationException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'invalid_delegation': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A InvalidDelegation error (code invalid_delegation) with its details. */
   public InvalidDelegationException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "invalid_delegation", details);
   }
 
-  /** A host-raised failure with code 'invalid_delegation' and a cause. */
-  public InvalidDelegationException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "invalid_delegation", details, cause);
+  InvalidDelegationException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  InvalidDelegationException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `depth` detail, when present and of its type. */
+  public Optional<Long> depth() {
+    return Json.opt(details, "depth", Json::asLong);
   }
 
-  /** The details member 'depth', or null when the envelope has none. */
-  public Long depth() {
-    return detailLong("depth");
+  /** The `max_depth` detail, when present and of its type. */
+  public Optional<Long> maxDepth() {
+    return Json.opt(details, "max_depth", Json::asLong);
   }
 
-  /** The details member 'max_depth', or null when the envelope has none. */
-  public Long maxDepth() {
-    return detailLong("max_depth");
-  }
-
-  /** The details member 'chain', or null when the envelope has none. */
-  public JsonNode chain() {
-    return detail("chain");
+  /** The `chain` detail, when present and of its type. */
+  public Optional<List<JsonNode>> chain() {
+    return Json.opt(details, "chain", Json.readList(Json::asJson));
   }
 }

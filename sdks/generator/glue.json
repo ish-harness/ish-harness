@@ -131,60 +131,7 @@
       "budget": 46
     }
   },
-  "java": {
-    "sdks/java/src/main/java/io/github/ishharness/IshClient.java": {
-      "purpose": "agent-run adapter: completion-mode host request handlers, CompletableFuture bridging and cancellation around agent.run, the AgentStream pull iterator over agent.stream.*, host persistence hook dispatch; withDelegation/delegationFromContext",
-      "budget": 1252,
-      "note": "u-errors 1044 -> 1215: agent run/stream moved onto ish_ffi_agent_run_completion_v2 (handler table per request name, per-request CancellationToken linked to the run's) (C6), the AgentStream pull iterator with lazy start, close with the consumer's failure, drain and join on early stop, push forms as loops over it (C5), CompletableFuture async forms whose cancel cancels the Rust token and waits for the run to end (C6); then 1044 -> 1082 (u-surface-d, 2.21): Agent runAsync/streamAsync and streamSse/streamSseAsync with and without a prompt, the same options as stream; last-differences 1298 -> 1327: workflow/asyncWorkflow take the same overloads as tool/asyncTool; sync-async-registration 1327 -> 1432: awaitStage (Rust's async_handler_in_sync_call rule: a blocking call refuses a pending CompletionStage, an asynchronous call awaits it) with the call mode per handler thread, the AgentTool value with tool/tools/workflow/workflows/subagent list and single registration, and the missing policy overloads (runAgentWithPolicy/streamWithPolicy with AsyncPolicyEvaluator, runAgentWithPolicyAsync/streamWithPolicyAsync with PolicyAuthorizer); parity 1432 -> 1252: every call form generated (AgentCalls, Agent), PolicyEvaluator merges the two policy interfaces, add* registration"
-    },
-    "sdks/java/src/main/java/io/github/ishharness/AgentHttpServer.java": {
-      "purpose": "handle over the Rust HTTP server (ish_ffi_http_server_open, http_server.start/address/stop): serves the adapter callbacks as Rust's handlers under a per-call CancellationToken (Rust's __ish_cancel, sent when Rust's own deadline fires, cancels it and interrupts the thread), one iterator item per stream_next",
-      "budget": 192,
-      "note": "parity protocols 173 -> 187: the async twin of each adapter callback (D6), stopAsync and close; parity protocols 187 -> 192: the async twin of each adapter callback (D6), stopAsync and close"
-    },
-    "sdks/java/src/main/java/io/github/ishharness/HttpAgentAdapter.java": {
-      "purpose": "the AgentHttpServer adapter record: the six host callback interfaces",
-      "budget": 55,
-      "note": "parity protocols 29 -> 31: the six async callback components (D6); parity protocols 31 -> 55: the six async callback components and their CompletionStage callback interfaces (D6)"
-    },
-    "sdks/java/src/main/java/io/github/ishharness/McpServer.java": {
-      "purpose": "MCP host handler table and the stdio byte adapters of mcp.server.serve_stdio (the loop is Rust's)",
-      "budget": 210,
-      "note": "last-differences 185 -> 186: serveStdio sends the catalog page size, as in every SDK; parity 186 -> 210: handleRequest with a cancellation, handleRequestAsync and serveStdioAsync on IshClient.background (offset by IshClient)"
-    },
-    "sdks/java/src/main/java/io/github/ishharness/A2ARouter.java": {
-      "purpose": "A2A host handler table",
-      "budget": 98,
-      "note": "parity 84 -> 98: send/request with a cancellation, sendAsync/requestAsync on IshClient.background (offset by IshClient)"
-    },
-    "sdks/java/src/main/java/io/github/ishharness/ACPServer.java": {
-      "purpose": "ACP host handler (sync and CompletionStage)",
-      "budget": 66,
-      "note": "parity 55 -> 62: handleRPC with a cancellation, handleRPCAsync on IshClient.background (offset by IshClient); parity protocols 62 -> 66: setRunner/setRunnerAsync (D6) and sessionStatus over the client-held handle (D1)"
-    },
-    "sdks/java/src/main/java/io/github/ishharness/AsyncDelegationFleet.java": {
-      "purpose": "async fleet: retained subagent callback and cancellation",
-      "budget": 137
-    },
-    "sdks/java/src/main/java/io/github/ishharness/Callbacks.java": {
-      "purpose": "JSON handler shapes (JsonHandler, AsyncJsonHandler for the D6 async-handler forms) and the adapter (Callbacks.json) from a host JSON function to a completion Kernel.Handler",
-      "budget": 13,
-      "note": "parity WIP merge 11 -> 13: the forks' additions together (to be reviewed)"
-    },
-    "sdks/java/src/main/java/io/github/ishharness/StepHandler.java": {
-      "purpose": "workflow step handler (sync and CompletionStage)",
-      "budget": 24
-    },
-    "sdks/java/src/main/java/io/github/ishharness/HostHandler.java": {
-      "purpose": "host handler (sync and CompletionStage)",
-      "budget": 14,
-      "note": "parity 22 -> 14: async awaits through IshClient.awaitStage"
-    },
-    "sdks/java/src/main/java/io/github/ishharness/NativeLocator.java": {
-      "purpose": "native library lookup, the same in every SDK (explicit path, ISH_NATIVE_LIBRARY as an existing file, the bundled library, the bare file name for the system loader), the one-library-per-process load and the ABI check; loader code, no portable decisions; extraction of the bundled jar resource to a temporary file",
-      "budget": 85
-    }
-  },
+  "java": {},
   "typescript": {
     "sdks/typescript/src/glue/agent.ts": {
       "purpose": "agent-run adapter: tool/model/policy/lifecycle callback dispatchers, AbortSignal bridging (Promise.race, the run signal combined with the kernel's per-request abort signal), the reserved host-subagent and host-persistence tools (AsyncLocalStorage carries a host subagent's delegation into nested runs; persistence hooks dispatched to host methods) and the async event queue of Agent.stream (early return cancels the run); withDelegation/delegationFromContext; the one host handler table of every agent call (tool, model, draft model, policy, lifecycle; runHandlers), the same for the blocking forms (a Promise is handed back for the kernel to reject with Rust's async_handler_in_sync_call) and the asynchronous ones, the blocking Agent.stream generator over the Rust pump (early return closes the stream and drains) and the async policy stream loop",

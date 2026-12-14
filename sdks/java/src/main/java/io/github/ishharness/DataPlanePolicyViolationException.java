@@ -2,63 +2,57 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) host_handle_access_denied, data_plane_policy_violation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. agent.run: an untyped DataPlanePolicyViolationError. details: kind='other', error_class, message (without the class prefix). An agent run raises it in Python as a RuntimeError (IshError) with the envelope text, as 0.1.2 did. */
+/** agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. */
 public final class DataPlanePolicyViolationException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'host_handle_access_denied': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A DataPlanePolicyViolation error (code host_handle_access_denied) with its details. */
   public DataPlanePolicyViolationException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "host_handle_access_denied", details);
   }
 
-  /** A host-raised failure with code 'host_handle_access_denied' and a cause. */
-  public DataPlanePolicyViolationException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "host_handle_access_denied", details, cause);
+  DataPlanePolicyViolationException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  DataPlanePolicyViolationException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `kind` detail, when present and of its type. */
+  public Optional<String> kind() {
+    return Json.opt(details, "kind", Json::asString);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
+  /** The `access` detail, when present and of its type. */
+  public Optional<String> access() {
+    return Json.opt(details, "access", Json::asString);
   }
 
-  /** The details member 'access', or null when the envelope has none. */
-  public String access() {
-    return detailText("access");
+  /** The `calling_agent` detail, when present and of its type. */
+  public Optional<String> callingAgent() {
+    return Json.opt(details, "calling_agent", Json::asString);
   }
 
-  /** The details member 'calling_agent', or null when the envelope has none. */
-  public String callingAgent() {
-    return detailText("calling_agent");
+  /** The `target_tool` detail, when present and of its type. */
+  public Optional<String> targetTool() {
+    return Json.opt(details, "target_tool", Json::asString);
   }
 
-  /** The details member 'target_tool', or null when the envelope has none. */
-  public String targetTool() {
-    return detailText("target_tool");
+  /** The `resource` detail, when present and of its type. */
+  public Optional<String> resource() {
+    return Json.opt(details, "resource", Json::asString);
   }
 
-  /** The details member 'resource', or null when the envelope has none. */
-  public String resource() {
-    return detailText("resource");
+  /** The `handle` detail, when present and of its type. */
+  public Optional<String> handle() {
+    return Json.opt(details, "handle", Json::asString);
   }
 
-  /** The details member 'handle', or null when the envelope has none. */
-  public String handle() {
-    return detailText("handle");
+  /** The `error_class` detail, when present and of its type. */
+  public Optional<String> errorClass() {
+    return Json.opt(details, "error_class", Json::asString);
   }
 
-  /** The details member 'error_class', or null when the envelope has none. */
-  public String errorClass() {
-    return detailText("error_class");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The `message` detail, when present and of its type. */
+  public Optional<String> message() {
+    return Json.opt(details, "message", Json::asString);
   }
 }

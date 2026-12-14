@@ -2,48 +2,42 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) security_policy_violation (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it). */
+/** agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it). */
 public final class SecurityPolicyException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'security_policy_violation': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A SecurityPolicy error (code security_policy_violation) with its details. */
   public SecurityPolicyException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "security_policy_violation", details);
   }
 
-  /** A host-raised failure with code 'security_policy_violation' and a cause. */
-  public SecurityPolicyException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "security_policy_violation", details, cause);
+  SecurityPolicyException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  SecurityPolicyException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
+  /** The `kind` detail, when present and of its type. */
+  public Optional<String> kind() {
+    return Json.opt(details, "kind", Json::asString);
   }
 
-  /** The details member 'kind', or null when the envelope has none. */
-  public String kind() {
-    return detailText("kind");
+  /** The `target_tool` detail, when present and of its type. */
+  public Optional<String> targetTool() {
+    return Json.opt(details, "target_tool", Json::asString);
   }
 
-  /** The details member 'target_tool', or null when the envelope has none. */
-  public String targetTool() {
-    return detailText("target_tool");
+  /** The `argument_path` detail, when present and of its type. */
+  public Optional<String> argumentPath() {
+    return Json.opt(details, "argument_path", Json::asString);
   }
 
-  /** The details member 'argument_path', or null when the envelope has none. */
-  public String argumentPath() {
-    return detailText("argument_path");
+  /** The `marker` detail, when present and of its type. */
+  public Optional<String> marker() {
+    return Json.opt(details, "marker", Json::asString);
   }
 
-  /** The details member 'marker', or null when the envelope has none. */
-  public String marker() {
-    return detailText("marker");
-  }
-
-  /** The details member 'message', or null when the envelope has none. */
-  public String detailMessage() {
-    return detailText("message");
+  /** The `message` detail, when present and of its type. */
+  public Optional<String> message() {
+    return Json.opt(details, "message", Json::asString);
   }
 }

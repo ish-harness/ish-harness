@@ -2,23 +2,19 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) client_closed (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK. */
+/** A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK. */
 public final class ClientClosedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'client_closed': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A ClientClosed error (code client_closed) with its details. */
   public ClientClosedException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "client_closed", details);
   }
 
-  /** A host-raised failure with code 'client_closed' and a cause. */
-  public ClientClosedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "client_closed", details, cause);
+  ClientClosedException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  ClientClosedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
+
 }

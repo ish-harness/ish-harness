@@ -2,23 +2,19 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) not_implemented (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '&lt;scheme&gt;' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. */
+/** The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '&lt;scheme&gt;' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. */
 public final class UnimplementedException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'not_implemented': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A Unimplemented error (code not_implemented) with its details. */
   public UnimplementedException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "not_implemented", details);
   }
 
-  /** A host-raised failure with code 'not_implemented' and a cause. */
-  public UnimplementedException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "not_implemented", details, cause);
+  UnimplementedException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  UnimplementedException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
+
 }

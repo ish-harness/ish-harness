@@ -2,23 +2,19 @@
 package io.github.ishharness;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.*;
 
-/** The failure of error code(s) handler_timeout (sdks/generator/surface/surface.json + crates/ish-core/schemas/error-codes.json). A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'. */
+/** A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'. */
 public final class HandlerTimeoutException extends IshException {
-  private static final long serialVersionUID = 1L;
-
-  /** A host-raised failure with code 'handler_timeout': Rust reads the code and details from the failure report of the callback that throws it. */
+  /** A HandlerTimeout error (code handler_timeout) with its details. */
   public HandlerTimeoutException(String message, JsonNode details) {
-    this(message, details, null);
+    super(message, "handler_timeout", details);
   }
 
-  /** A host-raised failure with code 'handler_timeout' and a cause. */
-  public HandlerTimeoutException(String message, JsonNode details, Throwable cause) {
-    super(message, null, "handler_timeout", details, cause);
+  HandlerTimeoutException(String message, String code, JsonNode details) {
+    super(message, code, details);
   }
 
-  /** The failure of an error envelope (see IshException.fromEnvelope). */
-  HandlerTimeoutException(String message, String responseJson, String code, JsonNode details, Throwable cause) {
-    super(message, responseJson, code, details, cause);
-  }
+
 }
