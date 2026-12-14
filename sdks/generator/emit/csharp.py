@@ -63,7 +63,7 @@ class Emitter(ClassesMixin):
                     self.unions[v] = n
         public = set(self.T) | set(d["facades"])
         for reserved in ("Session", "Route", "Library", "Runtime", "Codec", "Errors", "NativeToken", "HandleCell", "Prepared", "FloatConverter", "IshUnion",
-                         "OpenEnumConverter", "UnionConverter", "IshClient", "IshException", "ClientOptions", "AgentHandlers", "HostTool", "HostSubagent",
+                         "OpenEnumConverter", "UnionConverter", "IshClient", "IshException", "ClientOptions", "AgentHandlers", "HostTool", "HostWorkflow", "HostSubagent",
                          "AgentStream", "ModelChunks", "AsyncDelegationFleet", "AgentHttpServer", "Dispatch"):
             if reserved in public:
                 raise SystemExit(f"description type {reserved} collides with an SDK runtime type")
@@ -128,6 +128,15 @@ class Emitter(ClassesMixin):
                 raise SystemExit(f"{n} has two members named {name}")
             names.add(name)
             lines.append(doc(f["doc"], "    ") + f"    [JsonPropertyName({lit(f['key'])})]\n")
+            if t["direction"] == "response" and f["required"] and f["nullable"]:
+                lines.append("    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]\n")
+            ft = f["type"]
+            if ft["k"] == "json" and optional:
+                lines.append("    [JsonConverter(typeof(PresentJsonConverter))]\n")
+            if ft["k"] == "type" and self.T[ft["name"]].get("string_shorthand"):
+                lines.append(f"    [JsonConverter(typeof({ft['name']}Shorthand))]\n")
+            elif ft["k"] in ("list", "map") and ft["of"]["k"] == "type" and self.T[ft["of"]["name"]].get("string_shorthand"):
+                raise SystemExit(f"{n}.{f['key']}: a string shorthand inside a list or map is not supported")
             if optional:
                 lines.append(f"    public {ty} {name} {{ get; init; }}\n\n")
             elif f["type"]["k"] == "list":
@@ -145,6 +154,13 @@ class Emitter(ClassesMixin):
             lines.append(f"    /// <summary>The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest.</summary>\n"
                          f"    public static {n} From{pascal(f['name'])}(string value) => new() {{ {member(f['name'], n)} = value }};\n\n")
         text = "".join(lines).rstrip("\n") + "\n}\n\n"
+        if t.get("string_shorthand"):
+            f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
+            text += (f"/// <summary>Reads a string as the value naming only its `{f['key']}`, any other JSON as the value itself.</summary>\n"
+                     f"internal sealed class {n}Shorthand : JsonConverter<{n}>\n{{\n"
+                     f"    public override {n}? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>\n"
+                     f"        reader.TokenType == JsonTokenType.String ? {n}.From{pascal(f['name'])}(reader.GetString()!) : JsonSerializer.Deserialize<{n}>(ref reader, options);\n\n"
+                     f"    public override void Write(Utf8JsonWriter writer, {n} value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, options);\n}}\n\n")
         return text
 
     def union_cs(self, t: dict) -> str:
@@ -239,6 +255,7 @@ class Emitter(ClassesMixin):
         ah = self.d["runtime"]["agent_handlers"]
         out = [doc(ah["description"])]
         out.append("/// <summary>A host tool: its descriptor and the handler that runs it.</summary>\npublic sealed record HostTool\n{\n    /// <summary>The tool's descriptor.</summary>\n    public required ToolDescriptor Descriptor { get; init; }\n\n    /// <summary>The handler that runs the tool.</summary>\n    public required ToolHandler Handler { get; init; }\n}\n\n")
+        out.append("/// <summary>A host workflow: its descriptor and the handler that runs it.</summary>\npublic sealed record HostWorkflow\n{\n    /// <summary>The workflow's descriptor.</summary>\n    public required ToolDescriptor Descriptor { get; init; }\n\n    /// <summary>The handler that runs the subagent.</summary>\n    public required ToolHandler Handler { get; init; }\n}\n\n")
         out.append("/// <summary>A host subagent: its descriptor and the handler that runs it.</summary>\npublic sealed record HostSubagent\n{\n    /// <summary>The subagent's descriptor.</summary>\n    public required HostSubagentDescriptor Descriptor { get; init; }\n\n    /// <summary>The handler that runs the subagent.</summary>\n    public required ToolHandler Handler { get; init; }\n}\n\n")
         fields = []
         for f in ah["fields"]:
@@ -280,7 +297,7 @@ class Emitter(ClassesMixin):
         arms = []
         for m in self.d["client_methods"]:
             rq, rs = m["request"] or "JsonElement", self.resp_ty(m["response"])
-            arms.append(f"            {lit(m['op'])} => Wrap(client.{pascal(m['name'])}(Codec.Decode<{rq}>(payload))),\n")
+            arms.append(f"            {lit(m['op'])} => Wrap(client.{pascal(m['name'])}(Typed<{rq}>(payload))),\n")
         return BANNER + tpl((HERE / "csharp" / "Dispatch.cs").read_text(encoding="utf-8"), arms="".join(arms))
 
 

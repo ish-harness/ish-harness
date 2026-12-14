@@ -63065,6 +63065,22 @@
    "request_field": "handle",
    "creator_request": "McpServerCreateRequest",
    "creator_response": "McpServerCreateResponse"
+  },
+  "a2a": {
+   "creator": "a2a.create",
+   "close": "handle.close",
+   "owned_prefix": "a2a.",
+   "request_field": "handle",
+   "creator_request": "A2aCreateRequest",
+   "creator_response": "A2aCreateResponse"
+  },
+  "acp": {
+   "creator": "acp.create",
+   "close": "handle.close",
+   "owned_prefix": "acp.",
+   "request_field": "handle",
+   "creator_request": "AcpCreateRequest",
+   "creator_response": "AcpCreateResponse"
   }
  },
  "facades": {
@@ -70989,6 +71005,292 @@
    "graph": null,
    "host_engine": null,
    "excluded": {}
+  },
+  "A2ARouter": {
+   "name": "A2ARouter",
+   "handle_kind": "a2a",
+   "owner_kind": "a2a",
+   "uses_handle": null,
+   "handle_field": "handle",
+   "creator": {
+    "op": "a2a.create",
+    "request": "A2aCreateRequest",
+    "response": "A2aCreateResponse"
+   },
+   "constructor_fields": [],
+   "request_defaults": [],
+   "properties": [],
+   "methods": [
+    {
+     "name": "register_endpoint",
+     "op": "a2a.endpoint.register",
+     "request": "A2aEndpointRegisterRequest",
+     "response": "A2aEndpointRegisterResponse",
+     "result": {
+      "kind": "field",
+      "field": "registered",
+      "name": "registered",
+      "type": {
+       "k": "boolean"
+      },
+      "nullable": true
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "unregister_endpoint",
+     "op": "a2a.endpoint.unregister",
+     "request": "A2aEndpointUnregisterRequest",
+     "response": "A2aEndpointUnregisterResponse",
+     "result": {
+      "kind": "field",
+      "field": "removed",
+      "name": "removed",
+      "type": {
+       "k": "boolean"
+      },
+      "nullable": true
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "create_message",
+     "op": "a2a.message.create",
+     "request": "A2aMessageCreateRequest",
+     "response": "A2aMessageCreateResponse",
+     "result": {
+      "kind": "field",
+      "field": "message",
+      "name": "message",
+      "type": {
+       "k": "type",
+       "name": "A2aMessageCreateResponseMessage"
+      },
+      "nullable": false
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "append_message",
+     "op": "a2a.message.append",
+     "request": "A2aMessageAppendRequest",
+     "response": "A2aMessageAppendResponse",
+     "result": {
+      "kind": "field",
+      "field": "appended",
+      "name": "appended",
+      "type": {
+       "k": "boolean"
+      },
+      "nullable": false
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "route_message",
+     "op": "a2a.message.route",
+     "request": "A2aMessageRouteRequest",
+     "response": "A2aMessageRouteResponse",
+     "result": {
+      "kind": "whole",
+      "type": {
+       "k": "type",
+       "name": "A2aMessageRouteResponse"
+      }
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "history",
+     "op": "a2a.history",
+     "request": "A2aHistoryRequest",
+     "response": "A2aHistoryResponse",
+     "result": {
+      "kind": "field",
+      "field": "messages",
+      "name": "messages",
+      "type": {
+       "k": "list",
+       "of": {
+        "k": "json"
+       }
+      },
+      "nullable": false
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "stats",
+     "op": "a2a.stats",
+     "request": "A2aStatsRequest",
+     "response": "A2aStatsResponse",
+     "result": {
+      "kind": "whole",
+      "type": {
+       "k": "type",
+       "name": "A2aStatsResponse"
+      }
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "limits",
+     "op": "a2a.limits",
+     "request": "A2aLimitsRequest",
+     "response": "A2aLimitsResponse",
+     "result": {
+      "kind": "whole",
+      "type": {
+       "k": "type",
+       "name": "A2aLimitsResponse"
+      }
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "clear",
+     "op": "a2a.clear",
+     "request": "A2aClearRequest",
+     "response": "A2aClearResponse",
+     "result": {
+      "kind": "field",
+      "field": "cleared",
+      "name": "cleared",
+      "type": {
+       "k": "boolean"
+      },
+      "nullable": false
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    }
+   ],
+   "callback_methods": [],
+   "dynamic_handler_methods": [
+    {
+     "name": "send",
+     "entry": "ish_ffi_call_with_handlers",
+     "op": "a2a.message.send",
+     "request": "A2aMessageSendRequest",
+     "response": "A2aMessageSendResponse",
+     "result": {
+      "kind": "whole",
+      "type": {
+       "k": "type",
+       "name": "A2aMessageSendResponse"
+      }
+     }
+    }
+   ],
+   "graph": null,
+   "host_engine": null,
+   "excluded": {}
+  },
+  "ACPServer": {
+   "name": "ACPServer",
+   "handle_kind": "acp",
+   "owner_kind": "acp",
+   "uses_handle": null,
+   "handle_field": "handle",
+   "creator": {
+    "op": "acp.create",
+    "request": "AcpCreateRequest",
+    "response": "AcpCreateResponse"
+   },
+   "constructor_fields": [],
+   "request_defaults": [],
+   "properties": [],
+   "methods": [
+    {
+     "name": "handle_rpc",
+     "op": "acp.handle_rpc",
+     "request": "AcpHandleRpcRequest",
+     "response": "AcpHandleRpcResponse",
+     "result": {
+      "kind": "whole",
+      "type": {
+       "k": "type",
+       "name": "AcpHandleRpcResponse"
+      }
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "complete_turn",
+     "op": "acp.complete_turn",
+     "request": "AcpCompleteTurnRequest",
+     "response": "AcpCompleteTurnResponse",
+     "result": {
+      "kind": "whole",
+      "type": {
+       "k": "type",
+       "name": "AcpCompleteTurnResponse"
+      }
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    },
+    {
+     "name": "session_status",
+     "op": "acp.session_status",
+     "request": "AcpSessionStatusRequest",
+     "response": "AcpSessionStatusResponse",
+     "result": {
+      "kind": "field",
+      "field": "status",
+      "name": "status",
+      "type": {
+       "k": "string"
+      },
+      "nullable": true
+     },
+     "fixed": {},
+     "handlers": [],
+     "doc": ""
+    }
+   ],
+   "callback_methods": [],
+   "dynamic_handler_methods": [
+    {
+     "name": "serve_rpc",
+     "entry": "ish_ffi_call_with_handlers",
+     "op": "acp.serve_rpc",
+     "request": "AcpServeRpcRequest",
+     "response": "AcpServeRpcResponse",
+     "result": {
+      "kind": "field",
+      "field": "response",
+      "name": "response",
+      "type": {
+       "k": "json"
+      },
+      "nullable": false
+     }
+    }
+   ],
+   "graph": null,
+   "host_engine": null,
+   "excluded": {}
   }
  },
  "entries": {
@@ -71345,7 +71647,11 @@
      "on_approval_required"
     ],
     "names_field": "handlers",
-    "doc": "The HttpAgentAdapter: one handler per served route (run is required)."
+    "unlisted": [
+     "stream_next",
+     "stream_close"
+    ],
+    "doc": "The HttpAgentAdapter: one handler per served route (run is required). stream_next and stream_close serve the producer a stream or events handler opened (Rust pulls it one item at a time and releases it): they are in the handler table but never in the request's handlers, which names only the routes."
    },
    "prefix": "http_server.",
    "close_notice": "__ish_http_server_closed",
@@ -72372,6 +72678,14 @@
      "doc": "Host tools: each HostTool pairs the tool's descriptor (name, description, parameters, ... : Rust refuses a missing or blank name) with its handler. The model-facing callback name is the descriptor's name."
     },
     {
+     "name": "workflows",
+     "kind": "tool",
+     "list": "HostWorkflow",
+     "descriptor": "ToolDescriptor",
+     "fact": "workflow",
+     "doc": "Agent-callable workflows: each HostWorkflow pairs the workflow's descriptor (the same shape as a tool's) with the handler that runs it. Rust makes it a model tool of entity type workflow (the request's workflows member), reports its calls as workflow events and serves it by the descriptor's name."
+    },
+    {
      "name": "host_subagents",
      "kind": "tool",
      "list": "HostSubagent",
@@ -72437,7 +72751,7 @@
     "run": "ish_ffi_agent_run_completion_v2",
     "stream": "ish_ffi_agent_stream_completion_v2"
    },
-   "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor} followed by one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself."
+   "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor}, then one per HostWorkflow {kind: workflow, name: descriptor.name, has_executor: true, descriptor}, then one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself."
   },
   "entry_classes": {
    "description": "Public classes created by a completion entry point that keeps host callbacks beyond the call (a retained session). Each has the blocking and async open forms, the methods of its operations (typed request in, typed response out, handle filled by the class) and close().",
@@ -72483,7 +72797,11 @@
        "on_approval_required"
       ],
       "names_field": "handlers",
-      "doc": "The HttpAgentAdapter: one handler per served route (run is required)."
+      "unlisted": [
+       "stream_next",
+       "stream_close"
+      ],
+      "doc": "The HttpAgentAdapter: one handler per served route (run is required). stream_next and stream_close serve the producer a stream or events handler opened (Rust pulls it one item at a time and releases it): they are in the handler table but never in the request's handlers, which names only the routes."
      },
      "prefix": "http_server.",
      "close_notice": "__ish_http_server_closed",

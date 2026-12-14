@@ -51,6 +51,20 @@ internal sealed class IshUnionAttribute(params Type[] variants) : Attribute
     public Type[] Variants { get; } = variants;
 }
 
+/// <summary>An optional JSON member: an absent member is left out, a JSON null is a value (a present null), as Rust reads it.</summary>
+internal sealed class PresentJsonConverter : JsonConverter<JsonElement?>
+{
+    public override bool HandleNull => true;
+
+    public override JsonElement? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => JsonElement.ParseValue(ref reader);
+
+    public override void Write(Utf8JsonWriter writer, JsonElement? value, JsonSerializerOptions options)
+    {
+        if (value is { } element) element.WriteTo(writer);
+        else writer.WriteNullValue();
+    }
+}
+
 /// <summary>An untagged union: it holds exactly one variant, decoded by trying the variants in listed order.</summary>
 internal sealed class UnionConverter<T> : JsonConverter<T> where T : class
 {
@@ -110,8 +124,15 @@ internal static class Codec
     /// <summary>The compact JSON text of a value (a JSON value that was never set is null).</summary>
     internal static string Encode(object? value)
     {
-        return value is null ? "null" : value is JsonElement element ? EncodeElement(element) : EncodeValue(value);
+        var text = value is null ? "null" : value is JsonElement element ? EncodeElement(element) : EncodeValue(value);
+        return text.Contains("\\u0000ish:", StringComparison.Ordinal) ? NonFinite(text) : text;
     }
+
+    /// <summary>A non-finite number marker (what the one JSON codec writes for NaN and the infinities) becomes the bare token Rust refuses itself.</summary>
+    private static string NonFinite(string text) =>
+        text.Replace("\"\\u0000ish:NaN\\u0000\"", "NaN", StringComparison.Ordinal)
+            .Replace("\"\\u0000ish:+Inf\\u0000\"", "Infinity", StringComparison.Ordinal)
+            .Replace("\"\\u0000ish:-Inf\\u0000\"", "-Infinity", StringComparison.Ordinal);
 
     private static string EncodeElement(JsonElement element) => element.ValueKind == JsonValueKind.Undefined ? "null" : element.GetRawText();
 
@@ -467,6 +488,9 @@ internal sealed class HandleCell
     }
 
     internal string Id() => Volatile.Read(ref _closed) != 0 ? Runtime.Require<string>("handle", "closed", _label) : _id;
+
+    /// <summary>The id of a stream; a closed stream is Rust's stream_closed state.</summary>
+    internal string OpenStream() => Volatile.Read(ref _closed) != 0 ? Runtime.Require<string>("stream", "closed", null) : _id;
 
     internal void Close()
     {

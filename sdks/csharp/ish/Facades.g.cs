@@ -6762,3 +6762,285 @@ public sealed class WorkflowGraphBuilder : IDisposable, IAsyncDisposable
         Task.Run(() => Validate(request, cancellationToken));
 }
 
+/// <summary>The A2ARouter class: a2a.</summary>
+public sealed class A2ARouter : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private A2ARouter(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`a2a.create`) and owns it.</summary>
+    public static A2ARouter Create(IshClient client, A2aCreateRequest? request = null, CancellationToken cancellationToken = default)
+    {
+        request ??= new A2aCreateRequest();
+        var response = client.Call<A2aCreateResponse>("a2a.create", request, cancellationToken);
+        return new A2ARouter(client, new HandleCell(response.Handle, true, "A2ARouter"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<A2ARouter> CreateAsync(IshClient client, A2aCreateRequest? request = null, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static A2ARouter Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "A2ARouter"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public bool? RegisterEndpoint(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aEndpointRegisterResponse>("a2a.endpoint.register", request, cancellationToken);
+        return response.Registered;
+    }
+
+    /// <summary>The async form of `RegisterEndpoint`.</summary>
+    public Task<bool?> RegisterEndpointAsync(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RegisterEndpoint(request, cancellationToken));
+
+    public bool? UnregisterEndpoint(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aEndpointUnregisterResponse>("a2a.endpoint.unregister", request, cancellationToken);
+        return response.Removed;
+    }
+
+    /// <summary>The async form of `UnregisterEndpoint`.</summary>
+    public Task<bool?> UnregisterEndpointAsync(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => UnregisterEndpoint(request, cancellationToken));
+
+    public A2aMessageCreateResponseMessage CreateMessage(A2aMessageCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aMessageCreateResponse>("a2a.message.create", request, cancellationToken);
+        return response.Message;
+    }
+
+    /// <summary>The async form of `CreateMessage`.</summary>
+    public Task<A2aMessageCreateResponseMessage> CreateMessageAsync(A2aMessageCreateRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CreateMessage(request, cancellationToken));
+
+    public bool AppendMessage(A2aMessageAppendRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aMessageAppendResponse>("a2a.message.append", request, cancellationToken);
+        return response.Appended;
+    }
+
+    /// <summary>The async form of `AppendMessage`.</summary>
+    public Task<bool> AppendMessageAsync(A2aMessageAppendRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => AppendMessage(request, cancellationToken));
+
+    public A2aMessageRouteResponse RouteMessage(A2aMessageRouteRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aMessageRouteResponse>("a2a.message.route", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `RouteMessage`.</summary>
+    public Task<A2aMessageRouteResponse> RouteMessageAsync(A2aMessageRouteRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => RouteMessage(request, cancellationToken));
+
+    public IReadOnlyList<JsonElement> History(A2aHistoryRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aHistoryResponse>("a2a.history", request, cancellationToken);
+        return response.Messages;
+    }
+
+    /// <summary>The async form of `History`.</summary>
+    public Task<IReadOnlyList<JsonElement>> HistoryAsync(A2aHistoryRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => History(request, cancellationToken));
+
+    public A2aStatsResponse Stats(A2aStatsRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aStatsResponse>("a2a.stats", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Stats`.</summary>
+    public Task<A2aStatsResponse> StatsAsync(A2aStatsRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Stats(request, cancellationToken));
+
+    public A2aLimitsResponse Limits(A2aLimitsRequest? request = null, CancellationToken cancellationToken = default)
+    {
+        request ??= new A2aLimitsRequest();
+        var response = _client.Call<A2aLimitsResponse>("a2a.limits", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `Limits`.</summary>
+    public Task<A2aLimitsResponse> LimitsAsync(A2aLimitsRequest? request = null, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Limits(request, cancellationToken));
+
+    public bool Clear(A2aClearRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<A2aClearResponse>("a2a.clear", request, cancellationToken);
+        return response.Cleared;
+    }
+
+    /// <summary>The async form of `Clear`.</summary>
+    public Task<bool> ClearAsync(A2aClearRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Clear(request, cancellationToken));
+
+    /// <summary>Runs `a2a.message.send` with one host handler per registered name (the names `Register` answered).</summary>
+    public A2aMessageSendResponse Send(A2aMessageSendRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<A2aMessageSendResponse>(_client.RunEntryCall(SendPrepare(request, handlers), cancellationToken, false));
+        return response;
+    }
+
+    /// <summary>The async form of `Send`.</summary>
+    public async Task<A2aMessageSendResponse> SendAsync(A2aMessageSendRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<A2aMessageSendResponse>(await _client.RunEntryCallAsync(SendPrepare(request, handlers), cancellationToken).ConfigureAwait(false));
+        return response;
+    }
+
+    private Prepared SendPrepare(A2aMessageSendRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
+    {
+        request = request with { Handle = _handle.Id() };
+        var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("a2a.message.send", request, names), routes, null, 0);
+    }
+}
+
+/// <summary>The ACPServer class: acp.</summary>
+public sealed class ACPServer : IDisposable, IAsyncDisposable
+{
+    private readonly IshClient _client;
+    private readonly HandleCell _handle;
+
+    private ACPServer(IshClient client, HandleCell handle, object? options, object? created)
+    {
+        _client = client;
+        _handle = handle;
+    }
+
+    /// <summary>Creates the handle (`acp.create`) and owns it.</summary>
+    public static ACPServer Create(IshClient client, AcpCreateRequest? request = null, CancellationToken cancellationToken = default)
+    {
+        request ??= new AcpCreateRequest();
+        var response = client.Call<AcpCreateResponse>("acp.create", request, cancellationToken);
+        return new ACPServer(client, new HandleCell(response.Handle, true, "ACPServer"), null, null);
+    }
+
+    /// <summary>The async form of `Create`.</summary>
+    public static Task<ACPServer> CreateAsync(IshClient client, AcpCreateRequest? request = null, CancellationToken cancellationToken = default) =>
+        Task.Run(() => Create(client, request, cancellationToken));
+
+    /// <summary>Wraps a handle the host already holds; `Close` releases it.</summary>
+    public static ACPServer Attach(IshClient client, string handle) =>
+        new(client, new HandleCell(handle, true, "ACPServer"), null, null);
+
+    /// <summary>The handle this class is bound to.</summary>
+    public string HandleId() => _handle.Id();
+
+    /// <summary>Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.</summary>
+    public void Close() => _handle.Close();
+
+    /// <summary>The async form of `Close`.</summary>
+    public Task CloseAsync() => Task.Run(Close);
+
+    /// <summary>The async form of `Dispose`.</summary>
+    public ValueTask DisposeAsync() => new(Task.Run(Dispose));
+
+    /// <summary>Releases the handle; a failure to release is swallowed (`Close` reports it).</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Close();
+        }
+        catch (IshException)
+        {
+        }
+    }
+
+    public AcpHandleRpcResponse HandleRpc(AcpHandleRpcRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AcpHandleRpcResponse>("acp.handle_rpc", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `HandleRpc`.</summary>
+    public Task<AcpHandleRpcResponse> HandleRpcAsync(AcpHandleRpcRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => HandleRpc(request, cancellationToken));
+
+    public AcpCompleteTurnResponse CompleteTurn(AcpCompleteTurnRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AcpCompleteTurnResponse>("acp.complete_turn", request, cancellationToken);
+        return response;
+    }
+
+    /// <summary>The async form of `CompleteTurn`.</summary>
+    public Task<AcpCompleteTurnResponse> CompleteTurnAsync(AcpCompleteTurnRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => CompleteTurn(request, cancellationToken));
+
+    public string? SessionStatus(AcpSessionStatusRequest request, CancellationToken cancellationToken = default)
+    {
+        request = request with { Handle = _handle.Id() };
+        var response = _client.Call<AcpSessionStatusResponse>("acp.session_status", request, cancellationToken);
+        return response.Status;
+    }
+
+    /// <summary>The async form of `SessionStatus`.</summary>
+    public Task<string?> SessionStatusAsync(AcpSessionStatusRequest request, CancellationToken cancellationToken = default) =>
+        Task.Run(() => SessionStatus(request, cancellationToken));
+
+    /// <summary>Runs `acp.serve_rpc` with one host handler per registered name (the names `Register` answered).</summary>
+    public JsonElement ServeRpc(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<AcpServeRpcResponse>(_client.RunEntryCall(ServeRpcPrepare(request, handlers), cancellationToken, false));
+        return response.Response;
+    }
+
+    /// <summary>The async form of `ServeRpc`.</summary>
+    public async Task<JsonElement> ServeRpcAsync(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+    {
+        var response = Codec.Decode<AcpServeRpcResponse>(await _client.RunEntryCallAsync(ServeRpcPrepare(request, handlers), cancellationToken).ConfigureAwait(false));
+        return response.Response;
+    }
+
+    private Prepared ServeRpcPrepare(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
+    {
+        request = request with { Handle = _handle.Id() };
+        var names = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
+        var routes = handlers.ToDictionary(h => h.Key, h => h.Value.AsRoute());
+        return new Prepared("ish_ffi_call_with_completion_handlers", IshClient.HandlersPayload("acp.serve_rpc", request, names), routes, null, 0);
+    }
+}
+

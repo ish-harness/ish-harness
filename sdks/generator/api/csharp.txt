@@ -5,6 +5,7 @@ Agent.g/AgentHttpServer: public Task CloseAsync()
 Agent.g/AgentHttpServer: public Task<HttpServerAddressResponse> AddressAsync(HttpServerAddressRequest request, CancellationToken cancellationToken = default)
 Agent.g/AgentHttpServer: public Task<HttpServerStartResponse> StartAsync(HttpServerStartRequest request, CancellationToken cancellationToken = default)
 Agent.g/AgentHttpServer: public Task<HttpServerStopResponse> StopAsync(HttpServerStopRequest request, CancellationToken cancellationToken = default)
+Agent.g/AgentHttpServer: public ValueTask DisposeAsync()
 Agent.g/AgentHttpServer: public string HandleId()
 Agent.g/AgentHttpServer: public void Close()
 Agent.g/AgentHttpServer: public void Dispose()
@@ -17,6 +18,7 @@ Agent.g/AgentStream: public Task CloseAsync()
 Agent.g/AgentStream: public Task<AgentRunResponse?> ResultAsync(CancellationToken cancellationToken = default)
 Agent.g/AgentStream: public Task<AgentStreamDemandResponse> RequestAsync(long n, CancellationToken cancellationToken = default)
 Agent.g/AgentStream: public Task<IReadOnlyDictionary<string, JsonElement>?> NextAsync(CancellationToken cancellationToken = default)
+Agent.g/AgentStream: public ValueTask DisposeAsync()
 Agent.g/AgentStream: public void Close()
 Agent.g/AgentStream: public void Dispose()
 Agent.g/AsyncDelegationFleet: public AsyncFleetCancelResponse Cancel(AsyncFleetCancelRequest request, CancellationToken cancellationToken = default)
@@ -36,6 +38,7 @@ Agent.g/AsyncDelegationFleet: public Task<AsyncFleetListResponse> ListAsync(Asyn
 Agent.g/AsyncDelegationFleet: public Task<AsyncFleetRegisterSubagentResponse> RegisterSubagentAsync(AsyncFleetRegisterSubagentRequest request, CancellationToken cancellationToken = default)
 Agent.g/AsyncDelegationFleet: public Task<AsyncFleetToolActionResponse> ToolActionAsync(AsyncFleetToolActionRequest request, CancellationToken cancellationToken = default)
 Agent.g/AsyncDelegationFleet: public Task<AsyncFleetToolDefinitionsResponse> ToolDefinitionsAsync(AsyncFleetToolDefinitionsRequest request, CancellationToken cancellationToken = default)
+Agent.g/AsyncDelegationFleet: public ValueTask DisposeAsync()
 Agent.g/AsyncDelegationFleet: public string HandleId()
 Agent.g/AsyncDelegationFleet: public void Close()
 Agent.g/AsyncDelegationFleet: public void Dispose()
@@ -49,14 +52,15 @@ Agent.g/IshClient: public Task<AgentRunResponse> AgentRunAsync(AgentRunRequest r
 Agent.g/IshClient: public Task<AgentStream> AgentStreamAsync(AgentRunRequest request, AgentHandlers handlers, CancellationToken cancellationToken = default)
 Agent.g/IshClient: public Task<AsyncDelegationFleet> OpenAsyncFleetAsync(AsyncJobsOpenFleetRequest request, IReadOnlyDictionary<string, ToolHandler> handlers)
 Agent.g/IshClient: public Task<PersistenceStore> OpenPersistenceConnectorAsync(PersistenceOpenConnectorRequest request, StorageHandler storage, StorageCloseHandler? storageClose = default)
-Agent.g: public sealed class AgentHttpServer : IDisposable
-Agent.g: public sealed class AgentStream : IEnumerable<IReadOnlyDictionary<string, JsonElement>>, IAsyncEnumerable<IReadOnlyDictionary<string, JsonElement>>, IDisposable
-Agent.g: public sealed class AsyncDelegationFleet : IDisposable
+Agent.g: public sealed class AgentHttpServer : IDisposable, IAsyncDisposable
+Agent.g: public sealed class AgentStream : IEnumerable<IReadOnlyDictionary<string, JsonElement>>, IAsyncEnumerable<IReadOnlyDictionary<string, JsonElement>>, IDisposable, IAsyncDisposable
+Agent.g: public sealed class AsyncDelegationFleet : IDisposable, IAsyncDisposable
 Agent.g: public sealed partial class IshClient
 Client.g/ClientOptions: public string? NativeLibrary { get; init; }
 Client.g/IshClient: public AbiVersion AbiVersion()
 Client.g/IshClient: public Task CloseAsync()
 Client.g/IshClient: public Task<AbiVersion> AbiVersionAsync()
+Client.g/IshClient: public ValueTask DisposeAsync()
 Client.g/IshClient: public bool IsClosed
 Client.g/IshClient: public static IshClient Open(ClientOptions? options = default)
 Client.g/IshClient: public static Task<IshClient> OpenAsync(ClientOptions? options = default)
@@ -992,7 +996,7 @@ Client.g: public WorkflowStepCacheKeyResponse WorkflowStepCacheKey(WorkflowStepC
 Client.g: public WorkflowStepDecisionResponse WorkflowStepDecision(WorkflowStepDecisionRequest? request = default, CancellationToken cancellationToken = default)
 Client.g: public WorkflowStepInputMatchesResponse WorkflowStepInputMatches(WorkflowStepInputMatchesRequest request, CancellationToken cancellationToken = default)
 Client.g: public WorkflowStepKeyResponse WorkflowStepKey(WorkflowStepKeyRequest request, CancellationToken cancellationToken = default)
-Client.g: public sealed partial class IshClient : IDisposable
+Client.g: public sealed partial class IshClient : IDisposable, IAsyncDisposable
 Client.g: public sealed record ClientOptions
 Errors.g/AmbiguityDetails: public IReadOnlyList<JsonElement>? Sources { get; init; }
 Errors.g/AmbiguityDetails: public string? DetailMessage { get; init; }
@@ -1293,11 +1297,56 @@ Errors.g: public sealed record StructuredOutputConfigurationDetails
 Errors.g: public sealed record ToolDispatchDetails
 Errors.g: public sealed record ToolExecutionDetails
 Errors.g: public sealed record TraceDetails
+Facades.g/A2ARouter: public A2aLimitsResponse Limits(A2aLimitsRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public A2aMessageCreateResponseMessage CreateMessage(A2aMessageCreateRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public A2aMessageRouteResponse RouteMessage(A2aMessageRouteRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public A2aMessageSendResponse Send(A2aMessageSendRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public A2aStatsResponse Stats(A2aStatsRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public IReadOnlyList<JsonElement> History(A2aHistoryRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task CloseAsync()
+Facades.g/A2ARouter: public Task<A2aLimitsResponse> LimitsAsync(A2aLimitsRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task<A2aMessageCreateResponseMessage> CreateMessageAsync(A2aMessageCreateRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task<A2aMessageRouteResponse> RouteMessageAsync(A2aMessageRouteRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task<A2aMessageSendResponse> SendAsync(A2aMessageSendRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task<A2aStatsResponse> StatsAsync(A2aStatsRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task<IReadOnlyList<JsonElement>> HistoryAsync(A2aHistoryRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task<bool> AppendMessageAsync(A2aMessageAppendRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task<bool> ClearAsync(A2aClearRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task<bool?> RegisterEndpointAsync(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public Task<bool?> UnregisterEndpointAsync(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public ValueTask DisposeAsync()
+Facades.g/A2ARouter: public bool AppendMessage(A2aMessageAppendRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public bool Clear(A2aClearRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public bool? RegisterEndpoint(A2aEndpointRegisterRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public bool? UnregisterEndpoint(A2aEndpointUnregisterRequest request, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public static A2ARouter Attach(IshClient client, string handle)
+Facades.g/A2ARouter: public static A2ARouter Create(IshClient client, A2aCreateRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public static Task<A2ARouter> CreateAsync(IshClient client, A2aCreateRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/A2ARouter: public string HandleId()
+Facades.g/A2ARouter: public void Close()
+Facades.g/A2ARouter: public void Dispose()
+Facades.g/ACPServer: public AcpCompleteTurnResponse CompleteTurn(AcpCompleteTurnRequest request, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public AcpHandleRpcResponse HandleRpc(AcpHandleRpcRequest request, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public JsonElement ServeRpc(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public Task CloseAsync()
+Facades.g/ACPServer: public Task<AcpCompleteTurnResponse> CompleteTurnAsync(AcpCompleteTurnRequest request, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public Task<AcpHandleRpcResponse> HandleRpcAsync(AcpHandleRpcRequest request, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public Task<JsonElement> ServeRpcAsync(AcpServeRpcRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public Task<string?> SessionStatusAsync(AcpSessionStatusRequest request, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public ValueTask DisposeAsync()
+Facades.g/ACPServer: public static ACPServer Attach(IshClient client, string handle)
+Facades.g/ACPServer: public static ACPServer Create(IshClient client, AcpCreateRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public static Task<ACPServer> CreateAsync(IshClient client, AcpCreateRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public string HandleId()
+Facades.g/ACPServer: public string? SessionStatus(AcpSessionStatusRequest request, CancellationToken cancellationToken = default)
+Facades.g/ACPServer: public void Close()
+Facades.g/ACPServer: public void Dispose()
 Facades.g/AGUIEvent: public AGUIEvent(IshClient client, AGUIEventOptions? options = default)
 Facades.g/AGUIEvent: public AguiEventValidateResponse Validate(AguiEventValidateRequest request, CancellationToken cancellationToken = default)
 Facades.g/AGUIEvent: public Task CloseAsync()
 Facades.g/AGUIEvent: public Task<AguiEventValidateResponse> ValidateAsync(AguiEventValidateRequest request, CancellationToken cancellationToken = default)
 Facades.g/AGUIEvent: public Task<string?> ToSseAsync(AguiEventSseRequest request, CancellationToken cancellationToken = default)
+Facades.g/AGUIEvent: public ValueTask DisposeAsync()
 Facades.g/AGUIEvent: public string HandleId()
 Facades.g/AGUIEvent: public string? ToSse(AguiEventSseRequest request, CancellationToken cancellationToken = default)
 Facades.g/AGUIEvent: public void Close()
@@ -1310,6 +1359,7 @@ Facades.g/AGUIStream: public Task CloseAsync()
 Facades.g/AGUIStream: public Task<AguiStreamReceiveResponse> ReceiveAsync(AguiStreamReceiveRequest request, CancellationToken cancellationToken = default)
 Facades.g/AGUIStream: public Task<bool> CloseStreamAsync(AguiStreamCloseRequest request, CancellationToken cancellationToken = default)
 Facades.g/AGUIStream: public Task<double> EmitAsync(AguiStreamEmitRequest request, CancellationToken cancellationToken = default)
+Facades.g/AGUIStream: public ValueTask DisposeAsync()
 Facades.g/AGUIStream: public bool CloseStream(AguiStreamCloseRequest request, CancellationToken cancellationToken = default)
 Facades.g/AGUIStream: public double Emit(AguiStreamEmitRequest request, CancellationToken cancellationToken = default)
 Facades.g/AGUIStream: public static AGUIStream Attach(IshClient client, string handle)
@@ -1322,6 +1372,7 @@ Facades.g/AgentsMdMemory: public Task AppendAsync(AgentsMdAppendRequest request,
 Facades.g/AgentsMdMemory: public Task AppendPitfallAsync(AgentsMdAppendPitfallRequest request, CancellationToken cancellationToken = default)
 Facades.g/AgentsMdMemory: public Task CloseAsync()
 Facades.g/AgentsMdMemory: public Task<string> LoadAsync(AgentsMdLoadRequest request, CancellationToken cancellationToken = default)
+Facades.g/AgentsMdMemory: public ValueTask DisposeAsync()
 Facades.g/AgentsMdMemory: public static AgentsMdMemory Attach(IshClient client, string handle)
 Facades.g/AgentsMdMemory: public static AgentsMdMemory Create(IshClient client, AgentsMdCreateRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/AgentsMdMemory: public static Task<AgentsMdMemory> CreateAsync(IshClient client, AgentsMdCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -1344,6 +1395,7 @@ Facades.g/ApprovalResumeSession: public Task<ApprovalResumeSessionSettleResponse
 Facades.g/ApprovalResumeSession: public Task<ApprovalResumeSessionStateResponse> StateAsync(ApprovalResumeSessionStateRequest request, CancellationToken cancellationToken = default)
 Facades.g/ApprovalResumeSession: public Task<IReadOnlyList<JsonElement>> HistoryAsync(ApprovalResumeHistoryRequest request, CancellationToken cancellationToken = default)
 Facades.g/ApprovalResumeSession: public Task<bool> FinishAsync(ApprovalResumeSessionFinishRequest request, CancellationToken cancellationToken = default)
+Facades.g/ApprovalResumeSession: public ValueTask DisposeAsync()
 Facades.g/ApprovalResumeSession: public bool Finish(ApprovalResumeSessionFinishRequest request, CancellationToken cancellationToken = default)
 Facades.g/ApprovalResumeSession: public static ApprovalResumeSession Attach(IshClient client, string handle)
 Facades.g/ApprovalResumeSession: public static ApprovalResumeSession Create(IshClient client, ApprovalResumeSessionBeginRequest request, CancellationToken cancellationToken = default)
@@ -1385,6 +1437,7 @@ Facades.g/AsyncJobStore: public Task<IReadOnlyDictionary<string, JsonElement>> U
 Facades.g/AsyncJobStore: public Task<IReadOnlyDictionary<string, JsonElement>?> ClaimAsync(AsyncJobsClaimRequest request, CancellationToken cancellationToken = default)
 Facades.g/AsyncJobStore: public Task<IReadOnlyList<AsyncJobsListResponseJobsItem>> ListAsync(AsyncJobsListRequest request, CancellationToken cancellationToken = default)
 Facades.g/AsyncJobStore: public Task<bool> ReleaseClaimAsync(AsyncJobsReleaseRequest request, CancellationToken cancellationToken = default)
+Facades.g/AsyncJobStore: public ValueTask DisposeAsync()
 Facades.g/AsyncJobStore: public bool ReleaseClaim(AsyncJobsReleaseRequest request, CancellationToken cancellationToken = default)
 Facades.g/AsyncJobStore: public static AsyncJobStore Attach(IshClient client, string handle)
 Facades.g/AsyncJobStore: public static AsyncJobStore Create(IshClient client, AsyncJobsCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -1399,6 +1452,7 @@ Facades.g/BM25Index: public Task<IReadOnlyList<Bm25SearchResponseResultsItem>> S
 Facades.g/BM25Index: public Task<IReadOnlyList<string>> TokenizeAsync(Bm25TokenizeRequest request, CancellationToken cancellationToken = default)
 Facades.g/BM25Index: public Task<long> AddDocumentAsync(Bm25AddRequest request, CancellationToken cancellationToken = default)
 Facades.g/BM25Index: public Task<long> NumDocsAsync(Bm25NumDocsRequest request, CancellationToken cancellationToken = default)
+Facades.g/BM25Index: public ValueTask DisposeAsync()
 Facades.g/BM25Index: public long AddDocument(Bm25AddRequest request, CancellationToken cancellationToken = default)
 Facades.g/BM25Index: public long NumDocs(Bm25NumDocsRequest request, CancellationToken cancellationToken = default)
 Facades.g/BM25Index: public static BM25Index Attach(IshClient client, string handle)
@@ -1426,6 +1480,7 @@ Facades.g/BlobTable: public Task<long> LenAsync(DataBlobLenRequest request, Canc
 Facades.g/BlobTable: public Task<long?> CacheCapacityBytesAsync(DataBlobCacheStatsRequest request, CancellationToken cancellationToken = default)
 Facades.g/BlobTable: public Task<long?> CachedBytesAsync(DataBlobCacheStatsRequest request, CancellationToken cancellationToken = default)
 Facades.g/BlobTable: public Task<string?> GetPathAsync(DataBlobPathRequest request, CancellationToken cancellationToken = default)
+Facades.g/BlobTable: public ValueTask DisposeAsync()
 Facades.g/BlobTable: public bool Delete(DataBlobDeleteRequest request, CancellationToken cancellationToken = default)
 Facades.g/BlobTable: public bool IsEmpty(DataBlobLenRequest request, CancellationToken cancellationToken = default)
 Facades.g/BlobTable: public bool? Contains(DataBlobContainsRequest request, CancellationToken cancellationToken = default)
@@ -1459,6 +1514,7 @@ Facades.g/BoundedMailbox: public Task<bool> IsEmptyAsync(EventsMailboxStatsReque
 Facades.g/BoundedMailbox: public Task<long> CurrentBytesAsync(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
 Facades.g/BoundedMailbox: public Task<long> LenAsync(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
 Facades.g/BoundedMailbox: public Task<long> SendAsync(EventsMailboxSendRequest request, CancellationToken cancellationToken = default)
+Facades.g/BoundedMailbox: public ValueTask DisposeAsync()
 Facades.g/BoundedMailbox: public bool IsEmpty(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
 Facades.g/BoundedMailbox: public long CurrentBytes(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
 Facades.g/BoundedMailbox: public long Len(EventsMailboxStatsRequest request, CancellationToken cancellationToken = default)
@@ -1474,6 +1530,7 @@ Facades.g/CodeEvaluator: public IReadOnlyList<IReadOnlyDictionary<string, JsonEl
 Facades.g/CodeEvaluator: public Task CloseAsync()
 Facades.g/CodeEvaluator: public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(SandboxToolsRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/CodeEvaluator: public Task<string> EvalCodeAsync(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default)
+Facades.g/CodeEvaluator: public ValueTask DisposeAsync()
 Facades.g/CodeEvaluator: public string EvalCode(SandboxEvalExpressionRequest request, CancellationToken cancellationToken = default)
 Facades.g/CodeEvaluator: public string HandleId()
 Facades.g/CodeEvaluator: public void Close()
@@ -1482,12 +1539,14 @@ Facades.g/ContextCompactor: public ContextCompactor(IshClient client)
 Facades.g/ContextCompactor: public JsonElement Compact(ContextCompactMessagesRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/ContextCompactor: public Task CloseAsync()
 Facades.g/ContextCompactor: public Task<JsonElement> CompactAsync(ContextCompactMessagesRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/ContextCompactor: public ValueTask DisposeAsync()
 Facades.g/ContextCompactor: public string HandleId()
 Facades.g/ContextCompactor: public void Close()
 Facades.g/ContextCompactor: public void Dispose()
 Facades.g/ContextOffloader: public ContextOffloader(IshClient client)
 Facades.g/ContextOffloader: public Task CloseAsync()
 Facades.g/ContextOffloader: public Task<string?> OffloadAsync(ContextOffloadOutputRequest request, CancellationToken cancellationToken = default)
+Facades.g/ContextOffloader: public ValueTask DisposeAsync()
 Facades.g/ContextOffloader: public string HandleId()
 Facades.g/ContextOffloader: public string? Offload(ContextOffloadOutputRequest request, CancellationToken cancellationToken = default)
 Facades.g/ContextOffloader: public void Close()
@@ -1532,6 +1591,7 @@ Facades.g/ContextStore: public Task<string> SearchDocumentAsync(ContextDocumentS
 Facades.g/ContextStore: public Task<string> SearchFormattedAsync(ContextSearchFormattedRequest request, CancellationToken cancellationToken = default)
 Facades.g/ContextStore: public Task<string> SectionAsync(ContextSectionRequest request, CancellationToken cancellationToken = default)
 Facades.g/ContextStore: public Task<string> ToolActionAsync(ContextToolActionRequest request, CancellationToken cancellationToken = default)
+Facades.g/ContextStore: public ValueTask DisposeAsync()
 Facades.g/ContextStore: public bool Has(ContextHasRequest request, CancellationToken cancellationToken = default)
 Facades.g/ContextStore: public long Append(ContextAppendRequest request, CancellationToken cancellationToken = default)
 Facades.g/ContextStore: public long Patch(ContextPatchRequest request, CancellationToken cancellationToken = default)
@@ -1565,6 +1625,7 @@ Facades.g/ControlPlaneServer: public ControlPlaneStopResult Stop(ControlPlaneSto
 Facades.g/ControlPlaneServer: public Task CloseAsync()
 Facades.g/ControlPlaneServer: public Task<ControlPlaneStatus> StatusAsync(ControlPlaneStatusRequest request, CancellationToken cancellationToken = default)
 Facades.g/ControlPlaneServer: public Task<ControlPlaneStopResult> StopAsync(ControlPlaneStopRequest request, CancellationToken cancellationToken = default)
+Facades.g/ControlPlaneServer: public ValueTask DisposeAsync()
 Facades.g/ControlPlaneServer: public long? Port
 Facades.g/ControlPlaneServer: public static ControlPlaneServer Attach(IshClient client, string handle)
 Facades.g/ControlPlaneServer: public static ControlPlaneServer Create(IshClient client, ControlPlaneStartRequest? request = default, CancellationToken cancellationToken = default)
@@ -1587,6 +1648,7 @@ Facades.g/CycleDetector: public Task<CycleDetectorBeforeToolResponse> BeforeTool
 Facades.g/CycleDetector: public Task<CycleDetectorRecordEventResponse> RecordEventAsync(CycleDetectorRecordEventRequest request, CancellationToken cancellationToken = default)
 Facades.g/CycleDetector: public Task<CycleDetectorRecordResponse> RecordAsync(CycleDetectorRecordRequest request, CancellationToken cancellationToken = default)
 Facades.g/CycleDetector: public Task<IReadOnlyList<CycleDetectorHistoryResponseCyclesItem>> HistoryAsync(CycleDetectorHistoryRequest request, CancellationToken cancellationToken = default)
+Facades.g/CycleDetector: public ValueTask DisposeAsync()
 Facades.g/CycleDetector: public static CycleDetector Attach(IshClient client, string handle)
 Facades.g/CycleDetector: public static CycleDetector Create(IshClient client, CycleDetectorCreateRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/CycleDetector: public static Task<CycleDetector> CreateAsync(IshClient client, CycleDetectorCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -1609,6 +1671,7 @@ Facades.g/DataPlanePolicy: public Task<bool> CheckAsync(DataPolicyCheckRequest r
 Facades.g/DataPlanePolicy: public Task<long> PayloadLengthAsync(DataPolicyPayloadLengthRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/DataPlanePolicy: public Task<string> SanitizeAsync(DataPolicySanitizeRequest request, CancellationToken cancellationToken = default)
 Facades.g/DataPlanePolicy: public Task<string> SanitizeWithEngineAsync(DataPolicyEngineSanitizeRequest request, ToolHandler? policyEngine = default, CancellationToken cancellationToken = default)
+Facades.g/DataPlanePolicy: public ValueTask DisposeAsync()
 Facades.g/DataPlanePolicy: public bool Check(DataPolicyCheckRequest request, CancellationToken cancellationToken = default)
 Facades.g/DataPlanePolicy: public long PayloadLength(DataPolicyPayloadLengthRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/DataPlanePolicy: public static DataPlanePolicy Attach(IshClient client, string handle)
@@ -1623,6 +1686,7 @@ Facades.g/DecisionsClient: public DecisionsClient(IshClient client, DecisionsCli
 Facades.g/DecisionsClient: public ModelDecideResponse Decide(ModelDecideRequest request, CancellationToken cancellationToken = default)
 Facades.g/DecisionsClient: public Task CloseAsync()
 Facades.g/DecisionsClient: public Task<ModelDecideResponse> DecideAsync(ModelDecideRequest request, CancellationToken cancellationToken = default)
+Facades.g/DecisionsClient: public ValueTask DisposeAsync()
 Facades.g/DecisionsClient: public string HandleId()
 Facades.g/DecisionsClient: public void Close()
 Facades.g/DecisionsClient: public void Dispose()
@@ -1637,6 +1701,7 @@ Facades.g/DocumentIndex: public Task<string> CompareAsync(DocumentIndexCompareRe
 Facades.g/DocumentIndex: public Task<string> InspectAsync(DocumentIndexInspectRequest request, CancellationToken cancellationToken = default)
 Facades.g/DocumentIndex: public Task<string> ReadAsync(DocumentIndexReadRequest request, CancellationToken cancellationToken = default)
 Facades.g/DocumentIndex: public Task<string> SearchAsync(DocumentIndexSearchRequest request, CancellationToken cancellationToken = default)
+Facades.g/DocumentIndex: public ValueTask DisposeAsync()
 Facades.g/DocumentIndex: public static DocumentIndex Attach(IshClient client, string handle)
 Facades.g/DocumentIndex: public static DocumentIndex Create(IshClient client, DocumentIndexCreateRequest request, CancellationToken cancellationToken = default)
 Facades.g/DocumentIndex: public static Task<DocumentIndex> CreateAsync(IshClient client, DocumentIndexCreateRequest request, CancellationToken cancellationToken = default)
@@ -1661,6 +1726,7 @@ Facades.g/DurableMailbox: public Task<bool> IsEmptyAsync(EventsDurableMailboxSta
 Facades.g/DurableMailbox: public Task<long> CurrentBytesAsync(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
 Facades.g/DurableMailbox: public Task<long> LenAsync(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
 Facades.g/DurableMailbox: public Task<long> SendAsync(EventsDurableMailboxSendRequest request, CancellationToken cancellationToken = default)
+Facades.g/DurableMailbox: public ValueTask DisposeAsync()
 Facades.g/DurableMailbox: public bool Ack(EventsDurableMailboxAckRequest request, CancellationToken cancellationToken = default)
 Facades.g/DurableMailbox: public bool IsEmpty(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
 Facades.g/DurableMailbox: public long CurrentBytes(EventsDurableMailboxStatsRequest request, CancellationToken cancellationToken = default)
@@ -1687,6 +1753,7 @@ Facades.g/DurableWorkflow: public Task<WorkflowRetryPolicyResponse> RetryPolicyA
 Facades.g/DurableWorkflow: public Task<WorkflowRunStepResponse> RunStepAsync(WorkflowRunStepRequest request, CancellationToken cancellationToken = default)
 Facades.g/DurableWorkflow: public Task<WorkflowStepDecisionResponse> DecideStepAsync(WorkflowStepDecisionRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/DurableWorkflow: public Task<string> StepKeyAsync(WorkflowStepKeyRequest request, CancellationToken cancellationToken = default)
+Facades.g/DurableWorkflow: public ValueTask DisposeAsync()
 Facades.g/DurableWorkflow: public WorkflowCallbackStepRunResponse RunHostStep(WorkflowCallbackStepRunRequest request, ToolHandler handler, CancellationToken cancellationToken = default)
 Facades.g/DurableWorkflow: public WorkflowGraphRunResponse RunGraph(WorkflowGraphRunRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, ToolHandler? fallback = default, CancellationToken cancellationToken = default)
 Facades.g/DurableWorkflow: public WorkflowGraphValidateResponse ValidateGraph(WorkflowGraphValidateRequest? request = default, CancellationToken cancellationToken = default)
@@ -1745,6 +1812,7 @@ Facades.g/EvaluationClient: public Task<long> NormalizeConcurrencyAsync(EvalNorm
 Facades.g/EvaluationClient: public Task<string> CaseIdAsync(EvalCaseIdRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/EvaluationClient: public Task<string> FormatScoreboardAsync(EvalFormatScoreboardRequest request, CancellationToken cancellationToken = default)
 Facades.g/EvaluationClient: public Task<string?> GetRunAsync(EvalRunGetRequest request, CancellationToken cancellationToken = default)
+Facades.g/EvaluationClient: public ValueTask DisposeAsync()
 Facades.g/EvaluationClient: public bool ReleaseRunClaim(EvalRunReleaseRequest request, CancellationToken cancellationToken = default)
 Facades.g/EvaluationClient: public long NormalizeConcurrency(EvalNormalizeConcurrencyRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/EvaluationClient: public string CaseId(EvalCaseIdRequest? request = default, CancellationToken cancellationToken = default)
@@ -1782,6 +1850,7 @@ Facades.g/EventBus: public Task<bool> UnregisterCallbackAsync(EventsCallbackUnre
 Facades.g/EventBus: public Task<bool> UnsubscribeAsync(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default)
 Facades.g/EventBus: public Task<string> RegisterCallbackAsync(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default)
 Facades.g/EventBus: public Task<string?> SubscribeAsync(EventsSubscribeRequest request, CancellationToken cancellationToken = default)
+Facades.g/EventBus: public ValueTask DisposeAsync()
 Facades.g/EventBus: public bool MatchesTopic(EventsMatchesTopicRequest request, CancellationToken cancellationToken = default)
 Facades.g/EventBus: public bool UnregisterCallback(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default)
 Facades.g/EventBus: public bool Unsubscribe(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default)
@@ -1802,6 +1871,7 @@ Facades.g/GuardrailChecker: public GuardrailCheckResponseViolation? Check(Guardr
 Facades.g/GuardrailChecker: public Task CloseAsync()
 Facades.g/GuardrailChecker: public Task<GuardrailCheckAllResponseViolation?> CheckAllAsync(GuardrailCheckAllRequest request, CancellationToken cancellationToken = default)
 Facades.g/GuardrailChecker: public Task<GuardrailCheckResponseViolation?> CheckAsync(GuardrailCheckRequest request, CancellationToken cancellationToken = default)
+Facades.g/GuardrailChecker: public ValueTask DisposeAsync()
 Facades.g/GuardrailChecker: public static GuardrailChecker Attach(IshClient client, string handle)
 Facades.g/GuardrailChecker: public static GuardrailChecker Create(IshClient client, GuardrailCreateRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/GuardrailChecker: public static Task<GuardrailChecker> CreateAsync(IshClient client, GuardrailCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -1828,6 +1898,7 @@ Facades.g/HttpServerPolicy: public Task<ServerValidateBindResponse> ValidateBind
 Facades.g/HttpServerPolicy: public Task<ServerValidateRequestResponse> ValidateRequestAsync(ServerValidateRequestRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/HttpServerPolicy: public Task<string> SseFrameAsync(ServerSseFrameRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/HttpServerPolicy: public Task<string> StreamRecordAsync(ServerStreamRecordRequest request, CancellationToken cancellationToken = default)
+Facades.g/HttpServerPolicy: public ValueTask DisposeAsync()
 Facades.g/HttpServerPolicy: public string HandleId()
 Facades.g/HttpServerPolicy: public string SseFrame(ServerSseFrameRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/HttpServerPolicy: public string StreamRecord(ServerStreamRecordRequest request, CancellationToken cancellationToken = default)
@@ -1851,6 +1922,7 @@ Facades.g/McpClient: public Task<JsonElement> GetPromptAsync(McpTransportGetProm
 Facades.g/McpClient: public Task<JsonElement> ReadResourceAsync(McpTransportReadResourceRequest request, CancellationToken cancellationToken = default)
 Facades.g/McpClient: public Task<JsonElement> RequestAsync(McpTransportRequestRequest request, CancellationToken cancellationToken = default)
 Facades.g/McpClient: public Task<string> CallToolAsync(McpTransportCallToolRequest request, CancellationToken cancellationToken = default)
+Facades.g/McpClient: public ValueTask DisposeAsync()
 Facades.g/McpClient: public static McpClient Attach(IshClient client, string handle)
 Facades.g/McpClient: public static McpClient Create(IshClient client, McpTransportStartRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/McpClient: public static Task<McpClient> CreateAsync(IshClient client, McpTransportStartRequest? request = default, CancellationToken cancellationToken = default)
@@ -1866,6 +1938,7 @@ Facades.g/McpServer: public Task ConfigureAsync(McpServerConfigureRequest reques
 Facades.g/McpServer: public Task<IReadOnlyDictionary<string, JsonElement>?> HandleAsync(McpServerHandleRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
 Facades.g/McpServer: public Task<McpServerRegisterResponse> RegisterAsync(McpServerRegisterRequest request, CancellationToken cancellationToken = default)
 Facades.g/McpServer: public Task<long> ServeStdioAsync(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
+Facades.g/McpServer: public ValueTask DisposeAsync()
 Facades.g/McpServer: public long ServeStdio(McpServerServeStdioRequest request, IReadOnlyDictionary<string, ToolHandler> handlers, CancellationToken cancellationToken = default)
 Facades.g/McpServer: public static McpServer Attach(IshClient client, string handle)
 Facades.g/McpServer: public static McpServer Create(IshClient client, McpServerCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -1877,6 +1950,7 @@ Facades.g/McpServer: public void Dispose()
 Facades.g/McpToolSet: public IReadOnlyList<McpTransportAgentToolsResponseToolsItem> Tools(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default)
 Facades.g/McpToolSet: public Task CloseAsync()
 Facades.g/McpToolSet: public Task<IReadOnlyList<McpTransportAgentToolsResponseToolsItem>> ToolsAsync(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default)
+Facades.g/McpToolSet: public ValueTask DisposeAsync()
 Facades.g/McpToolSet: public static McpToolSet Borrow(IshClient client, string handle)
 Facades.g/McpToolSet: public static McpToolSet Create(IshClient client, McpTransportStartRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/McpToolSet: public static Task<McpToolSet> CreateAsync(IshClient client, McpTransportStartRequest? request = default, CancellationToken cancellationToken = default)
@@ -1893,6 +1967,7 @@ Facades.g/MemoryStore: public Task<MemorySearchResponse> SearchAsync(MemorySearc
 Facades.g/MemoryStore: public Task<string> GetSystemPromptBlockAsync(MemoryPromptRequest request, CancellationToken cancellationToken = default)
 Facades.g/MemoryStore: public Task<string> RecallFormattedAsync(MemoryRecallRequest request, CancellationToken cancellationToken = default)
 Facades.g/MemoryStore: public Task<string?> GetAsync(MemoryGetRequest request, CancellationToken cancellationToken = default)
+Facades.g/MemoryStore: public ValueTask DisposeAsync()
 Facades.g/MemoryStore: public static MemoryStore Attach(IshClient client, string handle)
 Facades.g/MemoryStore: public static MemoryStore Create(IshClient client, MemoryCreateRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/MemoryStore: public static Task<MemoryStore> CreateAsync(IshClient client, MemoryCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -1916,6 +1991,7 @@ Facades.g/MetricsInterceptor: public Task<LifecycleObserver> ObserverAsync(Metri
 Facades.g/MetricsInterceptor: public Task<MetricsSnapshotResponse> SnapshotAsync(MetricsSnapshotRequest request, CancellationToken cancellationToken = default)
 Facades.g/MetricsInterceptor: public Task<double> TotalDurationMsAsync(MetricsSnapshotRequest request, CancellationToken cancellationToken = default)
 Facades.g/MetricsInterceptor: public Task<long> ErrorsCountAsync(MetricsSnapshotRequest request, CancellationToken cancellationToken = default)
+Facades.g/MetricsInterceptor: public ValueTask DisposeAsync()
 Facades.g/MetricsInterceptor: public double TotalDurationMs(MetricsSnapshotRequest request, CancellationToken cancellationToken = default)
 Facades.g/MetricsInterceptor: public long ErrorsCount(MetricsSnapshotRequest request, CancellationToken cancellationToken = default)
 Facades.g/MetricsInterceptor: public static MetricsInterceptor Attach(IshClient client, string handle)
@@ -1941,6 +2017,7 @@ Facades.g/ModelProviders: public Task<ModelConfig> OpenaiChatAsync(ModelConfigRe
 Facades.g/ModelProviders: public Task<ModelConfig> OpenaiCompatibleAsync(ModelConfigRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/ModelProviders: public Task<ModelConfig> OpenaiResponsesAsync(ModelConfigRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/ModelProviders: public Task<ModelConfig> ResolveAsync(ModelConfigRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/ModelProviders: public ValueTask DisposeAsync()
 Facades.g/ModelProviders: public string HandleId()
 Facades.g/ModelProviders: public void Close()
 Facades.g/ModelProviders: public void Dispose()
@@ -1954,6 +2031,7 @@ Facades.g/OTelInterceptor: public Task<IReadOnlyDictionary<string, string>> Head
 Facades.g/OTelInterceptor: public Task<IReadOnlyList<JsonElement>?> ExportedSpansAsync(OtelExporterSpansRequest request, CancellationToken cancellationToken = default)
 Facades.g/OTelInterceptor: public Task<LifecycleObserver> ObserverAsync(OtelExporterObserverRequest request, CancellationToken cancellationToken = default)
 Facades.g/OTelInterceptor: public Task<OtelExporterDescribeResponse> DescribeAsync(OtelExporterDescribeRequest request, CancellationToken cancellationToken = default)
+Facades.g/OTelInterceptor: public ValueTask DisposeAsync()
 Facades.g/OTelInterceptor: public bool? Disabled
 Facades.g/OTelInterceptor: public bool? ExportToMemory
 Facades.g/OTelInterceptor: public bool? Genai
@@ -1977,6 +2055,7 @@ Facades.g/ObjectTable: public Task<bool> DeleteAsync(DataObjectDeleteRequest req
 Facades.g/ObjectTable: public Task<long> LenAsync(DataObjectLenRequest request, CancellationToken cancellationToken = default)
 Facades.g/ObjectTable: public Task<string> StoreAsync(DataObjectStoreRequest request, CancellationToken cancellationToken = default)
 Facades.g/ObjectTable: public Task<string?> GetStringAsync(DataObjectGetStrRequest request, CancellationToken cancellationToken = default)
+Facades.g/ObjectTable: public ValueTask DisposeAsync()
 Facades.g/ObjectTable: public bool Contains(DataObjectContainsRequest request, CancellationToken cancellationToken = default)
 Facades.g/ObjectTable: public bool Delete(DataObjectDeleteRequest request, CancellationToken cancellationToken = default)
 Facades.g/ObjectTable: public long Len(DataObjectLenRequest request, CancellationToken cancellationToken = default)
@@ -2000,6 +2079,7 @@ Facades.g/PermissionsManager: public Task<PermissionsCheckToolCallResponse> Chec
 Facades.g/PermissionsManager: public Task<PermissionsDescribeResponse> DescribeAsync(PermissionsDescribeRequest request, CancellationToken cancellationToken = default)
 Facades.g/PermissionsManager: public Task<bool> CheckAsync(PermissionsCheckRequest request, CancellationToken cancellationToken = default)
 Facades.g/PermissionsManager: public Task<bool?> CheckFileToolAsync(PermissionsCheckFileToolRequest request, CancellationToken cancellationToken = default)
+Facades.g/PermissionsManager: public ValueTask DisposeAsync()
 Facades.g/PermissionsManager: public bool Check(PermissionsCheckRequest request, CancellationToken cancellationToken = default)
 Facades.g/PermissionsManager: public bool? CheckFileTool(PermissionsCheckFileToolRequest request, CancellationToken cancellationToken = default)
 Facades.g/PermissionsManager: public static PermissionsManager Attach(IshClient client, string handle)
@@ -2072,6 +2152,7 @@ Facades.g/PersistenceStore: public Task<long> FlushAsync(PersistenceFlushRequest
 Facades.g/PersistenceStore: public Task<long> SaveIntentAsync(PersistenceIntentSaveRequest request, CancellationToken cancellationToken = default)
 Facades.g/PersistenceStore: public Task<long> UpdateIntentStatusAsync(PersistenceIntentUpdateRequest request, CancellationToken cancellationToken = default)
 Facades.g/PersistenceStore: public Task<string> SaveStepAsync(PersistenceStepSaveRequest request, CancellationToken cancellationToken = default)
+Facades.g/PersistenceStore: public ValueTask DisposeAsync()
 Facades.g/PersistenceStore: public bool ClaimResume(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default)
 Facades.g/PersistenceStore: public bool FinishResume(PersistenceSnapshotFinishResumeRequest request, CancellationToken cancellationToken = default)
 Facades.g/PersistenceStore: public bool ReconcileResume(PersistenceSnapshotReconcileResumeRequest request, CancellationToken cancellationToken = default)
@@ -2103,6 +2184,7 @@ Facades.g/Plan: public Task<IReadOnlyList<PlanAgentToolsResponseToolsItem>> Agen
 Facades.g/Plan: public Task<IReadOnlyList<PlanStepsResponseStepsItem>> StepsAsync(PlanStepsRequest request, CancellationToken cancellationToken = default)
 Facades.g/Plan: public Task<string> ToMarkdownAsync(PlanMarkdownRequest request, CancellationToken cancellationToken = default)
 Facades.g/Plan: public Task<string> UpdateStepsAsync(PlanUpdateRequest request, CancellationToken cancellationToken = default)
+Facades.g/Plan: public ValueTask DisposeAsync()
 Facades.g/Plan: public static Plan Attach(IshClient client, string handle)
 Facades.g/Plan: public static Plan Create(IshClient client, PlanCreateRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/Plan: public static Task<Plan> CreateAsync(IshClient client, PlanCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -2114,6 +2196,7 @@ Facades.g/Plan: public void Dispose()
 Facades.g/ProgressiveContext: public IReadOnlyList<IReadOnlyDictionary<string, JsonElement>> AgentTools(ContextAgentToolsRequest request, CancellationToken cancellationToken = default)
 Facades.g/ProgressiveContext: public Task CloseAsync()
 Facades.g/ProgressiveContext: public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(ContextAgentToolsRequest request, CancellationToken cancellationToken = default)
+Facades.g/ProgressiveContext: public ValueTask DisposeAsync()
 Facades.g/ProgressiveContext: public static ProgressiveContext Borrow(IshClient client, string handle, ProgressiveContextOptions? options = default)
 Facades.g/ProgressiveContext: public string HandleId()
 Facades.g/ProgressiveContext: public void Close()
@@ -2122,6 +2205,7 @@ Facades.g/ProgressiveContextOptions: public string? DefaultKey { get; init; }
 Facades.g/PromptAssembler: public PromptAssembler(IshClient client)
 Facades.g/PromptAssembler: public Task CloseAsync()
 Facades.g/PromptAssembler: public Task<string> AssembleAsync(PromptAssembleRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/PromptAssembler: public ValueTask DisposeAsync()
 Facades.g/PromptAssembler: public string Assemble(PromptAssembleRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/PromptAssembler: public string HandleId()
 Facades.g/PromptAssembler: public void Close()
@@ -2130,6 +2214,7 @@ Facades.g/PromptCache: public ModelCacheableTextResponseBlock MarkCacheableText(
 Facades.g/PromptCache: public PromptCache(IshClient client)
 Facades.g/PromptCache: public Task CloseAsync()
 Facades.g/PromptCache: public Task<ModelCacheableTextResponseBlock> MarkCacheableTextAsync(ModelCacheableTextRequest request, CancellationToken cancellationToken = default)
+Facades.g/PromptCache: public ValueTask DisposeAsync()
 Facades.g/PromptCache: public string HandleId()
 Facades.g/PromptCache: public void Close()
 Facades.g/PromptCache: public void Dispose()
@@ -2137,6 +2222,7 @@ Facades.g/RemoteAgent: public IReadOnlyDictionary<string, JsonElement> Run(Remot
 Facades.g/RemoteAgent: public RemoteAgent(IshClient client, RemoteAgentOptions? options = default)
 Facades.g/RemoteAgent: public Task CloseAsync()
 Facades.g/RemoteAgent: public Task<IReadOnlyDictionary<string, JsonElement>> RunAsync(RemoteAgentRunRequest request, CancellationToken cancellationToken = default)
+Facades.g/RemoteAgent: public ValueTask DisposeAsync()
 Facades.g/RemoteAgent: public string HandleId()
 Facades.g/RemoteAgent: public void Close()
 Facades.g/RemoteAgent: public void Dispose()
@@ -2149,6 +2235,7 @@ Facades.g/RunnerCheckpointStore: public Task CloseAsync()
 Facades.g/RunnerCheckpointStore: public Task FlushAsync(PersistenceFlushRequest request, CancellationToken cancellationToken = default)
 Facades.g/RunnerCheckpointStore: public Task<IReadOnlyDictionary<string, JsonElement>?> GetAsync(RunnerCheckpointGetRequest request, CancellationToken cancellationToken = default)
 Facades.g/RunnerCheckpointStore: public Task<IReadOnlyDictionary<string, JsonElement>?> ReconcileAsync(RunnerCheckpointReconcileRequest request, CancellationToken cancellationToken = default)
+Facades.g/RunnerCheckpointStore: public ValueTask DisposeAsync()
 Facades.g/RunnerCheckpointStore: public static RunnerCheckpointStore Borrow(IshClient client, string handle)
 Facades.g/RunnerCheckpointStore: public static RunnerCheckpointStore Create(IshClient client, PersistenceCreateRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/RunnerCheckpointStore: public static Task<RunnerCheckpointStore> CreateAsync(IshClient client, PersistenceCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -2165,6 +2252,7 @@ Facades.g/RunnerRegisters: public Task<RunnerRegistersCloneResponse> CopyAsync(R
 Facades.g/RunnerRegisters: public Task<bool> FinishAsync(RunnerRegistersFinishRequest request, CancellationToken cancellationToken = default)
 Facades.g/RunnerRegisters: public Task<long> DeferAsync(RunnerRegistersDeferRequest request, CancellationToken cancellationToken = default)
 Facades.g/RunnerRegisters: public Task<long> PublishAsync(RunnerRegistersPublishRequest request, CancellationToken cancellationToken = default)
+Facades.g/RunnerRegisters: public ValueTask DisposeAsync()
 Facades.g/RunnerRegisters: public bool Finish(RunnerRegistersFinishRequest request, CancellationToken cancellationToken = default)
 Facades.g/RunnerRegisters: public long Defer(RunnerRegistersDeferRequest request, CancellationToken cancellationToken = default)
 Facades.g/RunnerRegisters: public long Publish(RunnerRegistersPublishRequest request, CancellationToken cancellationToken = default)
@@ -2198,6 +2286,7 @@ Facades.g/Sandbox: public Task<string> ListAsync(SandboxLsRequest request, Cance
 Facades.g/Sandbox: public Task<string> ReadFileAsync(SandboxReadFileRequest request, CancellationToken cancellationToken = default)
 Facades.g/Sandbox: public Task<string> ResolveAsync(SandboxResolveRequest request, CancellationToken cancellationToken = default)
 Facades.g/Sandbox: public Task<string> WriteFileAsync(SandboxWriteFileRequest request, CancellationToken cancellationToken = default)
+Facades.g/Sandbox: public ValueTask DisposeAsync()
 Facades.g/Sandbox: public static Sandbox Attach(IshClient client, string handle)
 Facades.g/Sandbox: public static Sandbox Create(IshClient client, SandboxCreateRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/Sandbox: public static Task<Sandbox> CreateAsync(IshClient client, SandboxCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -2226,6 +2315,7 @@ Facades.g/Scratchpad: public Task<JsonElement> GetAsync(ScratchpadGetRequest req
 Facades.g/Scratchpad: public Task<ScratchpadExportResponse> ExportAsync(ScratchpadExportRequest request, CancellationToken cancellationToken = default)
 Facades.g/Scratchpad: public Task<ScratchpadMergeResponse> MergeAsync(ScratchpadMergeRequest request, CancellationToken cancellationToken = default)
 Facades.g/Scratchpad: public Task<ScratchpadNormalizeEntriesResponse> NormalizeEntriesAsync(ScratchpadNormalizeEntriesRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/Scratchpad: public ValueTask DisposeAsync()
 Facades.g/Scratchpad: public static Scratchpad Attach(IshClient client, string handle)
 Facades.g/Scratchpad: public static Scratchpad Create(IshClient client, ScratchpadCreateRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/Scratchpad: public static Task<Scratchpad> CreateAsync(IshClient client, ScratchpadCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -2252,6 +2342,7 @@ Facades.g/SecretMasker: public Task<string> ResolveSecretReferenceAsync(Security
 Facades.g/SecretMasker: public Task<string> SessionIdAsync(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default)
 Facades.g/SecretMasker: public Task<string> TenantIdAsync(SecurityMaskerInfoRequest request, CancellationToken cancellationToken = default)
 Facades.g/SecretMasker: public Task<string> UnmaskTextAsync(SecurityMaskerUnmaskRequest request, CancellationToken cancellationToken = default)
+Facades.g/SecretMasker: public ValueTask DisposeAsync()
 Facades.g/SecretMasker: public bool HasToken(SecurityMaskerHasRequest request, CancellationToken cancellationToken = default)
 Facades.g/SecretMasker: public bool IsValidToken(SecurityMaskerValidRequest request, CancellationToken cancellationToken = default)
 Facades.g/SecretMasker: public bool RevokeToken(SecurityMaskerRevokeRequest request, CancellationToken cancellationToken = default)
@@ -2274,6 +2365,7 @@ Facades.g/SecurityClient: public Task CloseAsync()
 Facades.g/SecurityClient: public Task<bool> CheckDomainAsync(SecurityCheckDomainRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/SecurityClient: public Task<string> SanitizeAsync(SecuritySanitizeRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/SecurityClient: public Task<string?> FindForgedSecretAsync(SecurityFindForgedSecretRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/SecurityClient: public ValueTask DisposeAsync()
 Facades.g/SecurityClient: public bool CheckDomain(SecurityCheckDomainRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/SecurityClient: public string HandleId()
 Facades.g/SecurityClient: public string Sanitize(SecuritySanitizeRequest? request = default, CancellationToken cancellationToken = default)
@@ -2313,6 +2405,7 @@ Facades.g/SkillCatalog: public Task<string> AttachPromptAsync(SkillsAttachPrompt
 Facades.g/SkillCatalog: public Task<string> GetCatalogPromptAsync(SkillsPromptRequest request, CancellationToken cancellationToken = default)
 Facades.g/SkillCatalog: public Task<string> ReadReferenceAsync(SkillsReadReferenceRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/SkillCatalog: public Task<string?> GetAsync(SkillsGetRequest request, CancellationToken cancellationToken = default)
+Facades.g/SkillCatalog: public ValueTask DisposeAsync()
 Facades.g/SkillCatalog: public bool Remove(SkillsRemoveRequest request, CancellationToken cancellationToken = default)
 Facades.g/SkillCatalog: public static SkillCatalog Attach(IshClient client, string handle)
 Facades.g/SkillCatalog: public static SkillCatalog Create(IshClient client, SkillsCreateRequest? request = default, CancellationToken cancellationToken = default)
@@ -2341,6 +2434,7 @@ Facades.g/SubagentSupport: public Task<SubagentTaskPrepareResponse> PrepareTaskA
 Facades.g/SubagentSupport: public Task<SubagentTaskSchemaResponse> TaskSchemaAsync(SubagentTaskSchemaRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/SubagentSupport: public Task<SubagentTaskVirtualizationPlanResponse> VirtualizationPlanAsync(SubagentTaskVirtualizationPlanRequest request, CancellationToken cancellationToken = default)
 Facades.g/SubagentSupport: public Task<SubagentTaskVirtualizedReferenceResponse> VirtualizedReferenceAsync(SubagentTaskVirtualizedReferenceRequest? request = default, CancellationToken cancellationToken = default)
+Facades.g/SubagentSupport: public ValueTask DisposeAsync()
 Facades.g/SubagentSupport: public string HandleId()
 Facades.g/SubagentSupport: public void Close()
 Facades.g/SubagentSupport: public void Dispose()
@@ -2348,12 +2442,14 @@ Facades.g/ToolDefinitions: public Task CloseAsync()
 Facades.g/ToolDefinitions: public Task<ToolOpenaiToolResponseTool> ToOpenaiToolAsync(ToolOpenaiToolRequest request, CancellationToken cancellationToken = default)
 Facades.g/ToolDefinitions: public ToolDefinitions(IshClient client)
 Facades.g/ToolDefinitions: public ToolOpenaiToolResponseTool ToOpenaiTool(ToolOpenaiToolRequest request, CancellationToken cancellationToken = default)
+Facades.g/ToolDefinitions: public ValueTask DisposeAsync()
 Facades.g/ToolDefinitions: public string HandleId()
 Facades.g/ToolDefinitions: public void Close()
 Facades.g/ToolDefinitions: public void Dispose()
 Facades.g/TransactionalSideEffect: public JsonElement Execute(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler? statusLookup = default, CancellationToken cancellationToken = default)
 Facades.g/TransactionalSideEffect: public Task CloseAsync()
 Facades.g/TransactionalSideEffect: public Task<JsonElement> ExecuteAsync(TransactionalSideEffectRunRequest request, ToolHandler handler, ToolHandler? statusLookup = default, CancellationToken cancellationToken = default)
+Facades.g/TransactionalSideEffect: public ValueTask DisposeAsync()
 Facades.g/TransactionalSideEffect: public static TransactionalSideEffect Borrow(IshClient client, string handle)
 Facades.g/TransactionalSideEffect: public string HandleId()
 Facades.g/TransactionalSideEffect: public void Close()
@@ -2362,6 +2458,7 @@ Facades.g/WebTools: public IReadOnlyList<IReadOnlyDictionary<string, JsonElement
 Facades.g/WebTools: public Task CloseAsync()
 Facades.g/WebTools: public Task<IReadOnlyList<IReadOnlyDictionary<string, JsonElement>>> AgentToolsAsync(WebToolsRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/WebTools: public Task<string> FetchPageAsync(WebFetchPageRequest request, CancellationToken cancellationToken = default)
+Facades.g/WebTools: public ValueTask DisposeAsync()
 Facades.g/WebTools: public WebTools(IshClient client)
 Facades.g/WebTools: public string FetchPage(WebFetchPageRequest request, CancellationToken cancellationToken = default)
 Facades.g/WebTools: public string HandleId()
@@ -2376,6 +2473,7 @@ Facades.g/WorkflowGraphBuilder: public Task<WorkflowGraphBuildResponse> BuildAsy
 Facades.g/WorkflowGraphBuilder: public Task<WorkflowGraphValidateResponse> ValidateAsync(WorkflowGraphValidateRequest? request = default, CancellationToken cancellationToken = default)
 Facades.g/WorkflowGraphBuilder: public Task<long> AddConditionalAsync(WorkflowGraphAddConditionalRequest request, CancellationToken cancellationToken = default)
 Facades.g/WorkflowGraphBuilder: public Task<long> AddEdgeAsync(WorkflowGraphAddEdgeRequest request, CancellationToken cancellationToken = default)
+Facades.g/WorkflowGraphBuilder: public ValueTask DisposeAsync()
 Facades.g/WorkflowGraphBuilder: public WorkflowGraphAddNodeResponse AddNode(WorkflowGraphAddNodeRequest request, CancellationToken cancellationToken = default)
 Facades.g/WorkflowGraphBuilder: public WorkflowGraphBuildResponse Build(WorkflowGraphBuildRequest request, CancellationToken cancellationToken = default)
 Facades.g/WorkflowGraphBuilder: public WorkflowGraphValidateResponse Validate(WorkflowGraphValidateRequest? request = default, CancellationToken cancellationToken = default)
@@ -2390,56 +2488,58 @@ Facades.g/WorkflowGraphBuilder: public void Close()
 Facades.g/WorkflowGraphBuilder: public void Configure(WorkflowGraphConfigureRequest request, CancellationToken cancellationToken = default)
 Facades.g/WorkflowGraphBuilder: public void Dispose()
 Facades.g/WorkflowGraphBuilder: public void SetReducer(WorkflowGraphSetReducerRequest request, CancellationToken cancellationToken = default)
-Facades.g: public sealed class AGUIEvent : IDisposable
-Facades.g: public sealed class AGUIStream : IDisposable
-Facades.g: public sealed class AgentsMdMemory : IDisposable
-Facades.g: public sealed class ApprovalResumeSession : IDisposable
-Facades.g: public sealed class AsyncJobStore : IDisposable
-Facades.g: public sealed class BM25Index : IDisposable
-Facades.g: public sealed class BlobTable : IDisposable
-Facades.g: public sealed class BoundedMailbox : IDisposable
-Facades.g: public sealed class CodeEvaluator : IDisposable
-Facades.g: public sealed class ContextCompactor : IDisposable
-Facades.g: public sealed class ContextOffloader : IDisposable
-Facades.g: public sealed class ContextStore : IDisposable
-Facades.g: public sealed class ControlPlaneServer : IDisposable
-Facades.g: public sealed class CycleDetector : IDisposable
-Facades.g: public sealed class DataPlanePolicy : IDisposable
-Facades.g: public sealed class DecisionsClient : IDisposable
-Facades.g: public sealed class DocumentIndex : IDisposable
-Facades.g: public sealed class DurableMailbox : IDisposable
-Facades.g: public sealed class DurableWorkflow : IDisposable
-Facades.g: public sealed class EvaluationClient : IDisposable
-Facades.g: public sealed class EventBus : IDisposable
-Facades.g: public sealed class GuardrailChecker : IDisposable
-Facades.g: public sealed class HttpServerPolicy : IDisposable
-Facades.g: public sealed class McpClient : IDisposable
-Facades.g: public sealed class McpServer : IDisposable
-Facades.g: public sealed class McpToolSet : IDisposable
-Facades.g: public sealed class MemoryStore : IDisposable
-Facades.g: public sealed class MetricsInterceptor : IDisposable
-Facades.g: public sealed class ModelProviders : IDisposable
-Facades.g: public sealed class OTelInterceptor : IDisposable
-Facades.g: public sealed class ObjectTable : IDisposable
-Facades.g: public sealed class PermissionsManager : IDisposable
-Facades.g: public sealed class PersistenceStore : IDisposable
-Facades.g: public sealed class Plan : IDisposable
-Facades.g: public sealed class ProgressiveContext : IDisposable
-Facades.g: public sealed class PromptAssembler : IDisposable
-Facades.g: public sealed class PromptCache : IDisposable
-Facades.g: public sealed class RemoteAgent : IDisposable
-Facades.g: public sealed class RunnerCheckpointStore : IDisposable
-Facades.g: public sealed class RunnerRegisters : IDisposable
-Facades.g: public sealed class Sandbox : IDisposable
-Facades.g: public sealed class Scratchpad : IDisposable
-Facades.g: public sealed class SecretMasker : IDisposable
-Facades.g: public sealed class SecurityClient : IDisposable
-Facades.g: public sealed class SkillCatalog : IDisposable
-Facades.g: public sealed class SubagentSupport : IDisposable
-Facades.g: public sealed class ToolDefinitions : IDisposable
-Facades.g: public sealed class TransactionalSideEffect : IDisposable
-Facades.g: public sealed class WebTools : IDisposable
-Facades.g: public sealed class WorkflowGraphBuilder : IDisposable
+Facades.g: public sealed class A2ARouter : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ACPServer : IDisposable, IAsyncDisposable
+Facades.g: public sealed class AGUIEvent : IDisposable, IAsyncDisposable
+Facades.g: public sealed class AGUIStream : IDisposable, IAsyncDisposable
+Facades.g: public sealed class AgentsMdMemory : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ApprovalResumeSession : IDisposable, IAsyncDisposable
+Facades.g: public sealed class AsyncJobStore : IDisposable, IAsyncDisposable
+Facades.g: public sealed class BM25Index : IDisposable, IAsyncDisposable
+Facades.g: public sealed class BlobTable : IDisposable, IAsyncDisposable
+Facades.g: public sealed class BoundedMailbox : IDisposable, IAsyncDisposable
+Facades.g: public sealed class CodeEvaluator : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ContextCompactor : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ContextOffloader : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ContextStore : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ControlPlaneServer : IDisposable, IAsyncDisposable
+Facades.g: public sealed class CycleDetector : IDisposable, IAsyncDisposable
+Facades.g: public sealed class DataPlanePolicy : IDisposable, IAsyncDisposable
+Facades.g: public sealed class DecisionsClient : IDisposable, IAsyncDisposable
+Facades.g: public sealed class DocumentIndex : IDisposable, IAsyncDisposable
+Facades.g: public sealed class DurableMailbox : IDisposable, IAsyncDisposable
+Facades.g: public sealed class DurableWorkflow : IDisposable, IAsyncDisposable
+Facades.g: public sealed class EvaluationClient : IDisposable, IAsyncDisposable
+Facades.g: public sealed class EventBus : IDisposable, IAsyncDisposable
+Facades.g: public sealed class GuardrailChecker : IDisposable, IAsyncDisposable
+Facades.g: public sealed class HttpServerPolicy : IDisposable, IAsyncDisposable
+Facades.g: public sealed class McpClient : IDisposable, IAsyncDisposable
+Facades.g: public sealed class McpServer : IDisposable, IAsyncDisposable
+Facades.g: public sealed class McpToolSet : IDisposable, IAsyncDisposable
+Facades.g: public sealed class MemoryStore : IDisposable, IAsyncDisposable
+Facades.g: public sealed class MetricsInterceptor : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ModelProviders : IDisposable, IAsyncDisposable
+Facades.g: public sealed class OTelInterceptor : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ObjectTable : IDisposable, IAsyncDisposable
+Facades.g: public sealed class PermissionsManager : IDisposable, IAsyncDisposable
+Facades.g: public sealed class PersistenceStore : IDisposable, IAsyncDisposable
+Facades.g: public sealed class Plan : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ProgressiveContext : IDisposable, IAsyncDisposable
+Facades.g: public sealed class PromptAssembler : IDisposable, IAsyncDisposable
+Facades.g: public sealed class PromptCache : IDisposable, IAsyncDisposable
+Facades.g: public sealed class RemoteAgent : IDisposable, IAsyncDisposable
+Facades.g: public sealed class RunnerCheckpointStore : IDisposable, IAsyncDisposable
+Facades.g: public sealed class RunnerRegisters : IDisposable, IAsyncDisposable
+Facades.g: public sealed class Sandbox : IDisposable, IAsyncDisposable
+Facades.g: public sealed class Scratchpad : IDisposable, IAsyncDisposable
+Facades.g: public sealed class SecretMasker : IDisposable, IAsyncDisposable
+Facades.g: public sealed class SecurityClient : IDisposable, IAsyncDisposable
+Facades.g: public sealed class SkillCatalog : IDisposable, IAsyncDisposable
+Facades.g: public sealed class SubagentSupport : IDisposable, IAsyncDisposable
+Facades.g: public sealed class ToolDefinitions : IDisposable, IAsyncDisposable
+Facades.g: public sealed class TransactionalSideEffect : IDisposable, IAsyncDisposable
+Facades.g: public sealed class WebTools : IDisposable, IAsyncDisposable
+Facades.g: public sealed class WorkflowGraphBuilder : IDisposable, IAsyncDisposable
 Facades.g: public sealed record AGUIEventOptions
 Facades.g: public sealed record DecisionsClientOptions
 Facades.g: public sealed record DurableWorkflowOptions
@@ -2448,6 +2548,7 @@ Facades.g: public sealed record RemoteAgentOptions
 Handlers.g/AgentHandlers: public IReadOnlyDictionary<string, ToolHandler> HostPersistence { get; init; } = default, ToolHandler>()
 Handlers.g/AgentHandlers: public IReadOnlyList<HostSubagent> HostSubagents { get; init; } = []
 Handlers.g/AgentHandlers: public IReadOnlyList<HostTool> Tools { get; init; } = []
+Handlers.g/AgentHandlers: public IReadOnlyList<HostWorkflow> Workflows { get; init; } = []
 Handlers.g/AgentHandlers: public LifecycleHandler? Lifecycle { get; init; }
 Handlers.g/AgentHandlers: public ModelHandler? DraftModel { get; init; }
 Handlers.g/AgentHandlers: public ModelHandler? Model { get; init; }
@@ -2458,6 +2559,8 @@ Handlers.g/HostSubagent: public required HostSubagentDescriptor Descriptor { get
 Handlers.g/HostSubagent: public required ToolHandler Handler { get; init; }
 Handlers.g/HostTool: public required ToolDescriptor Descriptor { get; init; }
 Handlers.g/HostTool: public required ToolHandler Handler { get; init; }
+Handlers.g/HostWorkflow: public required ToolDescriptor Descriptor { get; init; }
+Handlers.g/HostWorkflow: public required ToolHandler Handler { get; init; }
 Handlers.g/LifecycleHandler: public static LifecycleHandler Asynchronous(Func<LifecycleRequest, CancellationToken, Task<JsonElement>> f)
 Handlers.g/LifecycleHandler: public static LifecycleHandler Blocking(Func<LifecycleRequest, CancellationToken, JsonElement> f)
 Handlers.g/ModelHandler: public static ModelHandler Asynchronous(Func<HostModelRequest, ModelChunks, CancellationToken, Task<ModelResponse>> f)
@@ -2485,6 +2588,7 @@ Handlers.g: public sealed class ToolHandler
 Handlers.g: public sealed record AgentHandlers
 Handlers.g: public sealed record HostSubagent
 Handlers.g: public sealed record HostTool
+Handlers.g: public sealed record HostWorkflow
 Runtime.g/ModelChunks: public void Send(string text)
 Runtime.g: public sealed class ModelChunks
 Types.g/A2aClearRequest: public string? Handle { get; init; }

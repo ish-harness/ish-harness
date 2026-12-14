@@ -43,6 +43,8 @@ pub(super) struct Applied {
     pub planner_entries: Vec<Value>,
     /// Whether the host sent primitives (the request's `registered_tools` is then the host's executors).
     pub primitives_given: bool,
+    /// Names of every tool, workflow and host subagent primitive the host sent, in the order it sent them.
+    pub sent: Vec<String>,
 }
 
 fn object<'a>(value: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
@@ -201,6 +203,7 @@ fn apply_primitives(
                     if kind == "tool" { "tools" } else { "workflows" },
                     descriptor,
                 )?;
+                applied.sent.push(name.to_string());
                 if flag(primitive, "has_executor")? {
                     applied.executors.push(name.to_string());
                 }
@@ -231,6 +234,7 @@ fn apply_primitives(
                     return Err(format!("Duplicate tool name: {name}"));
                 }
                 descriptor.insert("name".into(), json!(name));
+                applied.sent.push(name.clone());
                 for (field, default) in [
                     ("description", json!("")),
                     ("return_direct", json!(false)),

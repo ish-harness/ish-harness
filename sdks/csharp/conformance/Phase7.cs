@@ -1,0 +1,199 @@
+// Port of run_case's final result assembly (sdks/conformance/rust/src/main.rs lines 7804-7996).
+using System.Text.Json.Nodes;
+
+namespace Ish.Harness.Conformance;
+
+public static partial class Runner
+{
+    /// <summary>`value.get(key).cloned().unwrap_or(fallback)`: a present member (JSON null included) wins over the fallback.</summary>
+    private static JsonNode? Phase7Member(JsonNode? value, string key, JsonNode? fallback) =>
+        value is JsonObject o && o.TryGetPropertyValue(key, out var member) ? Js.Clone(member) : fallback;
+
+    public static JsonNode? Phase7(Ctx c)
+    {
+        c.FinalContent = c.StreamedContent is { } streamed
+            ? JsonValue.Create(streamed)
+            : Phase7Member(c.Result, "content", null);
+
+        if (c.Kind == "tool_metadata_batch")
+        {
+            List<string> v;
+            lock (c.State.Gate) v = c.State.ToolMetadataArguments.ToList();
+            v.Sort(StringComparer.Ordinal);
+            c.ToolArgsOut = Js.ArrOf(v.Select(s => (object?)s));
+        }
+        else
+        {
+            lock (c.State.Gate) c.ToolArgsOut = Js.ArrOf(c.State.ToolArguments.Select(a => (object?)Js.Clone(a)));
+        }
+
+        if (c.ImplicitContextResults is { } ic)
+        {
+            c.ToolCallsOut = Js.Node(
+                (Js.U64(Js.At(ic, "first_tool_calls")) ?? 0UL)
+                + (Js.U64(Js.At(ic, "second_tool_calls")) ?? 0UL));
+        }
+        else
+        {
+            c.ToolCallsOut = Phase7Member(c.Result, "tool_calls_count", Js.Node(0));
+        }
+
+        if (c.Kind == "tool_metadata_batch")
+        {
+            object maxActive;
+            lock (c.State.Gate) maxActive = c.State.ToolMetadataMaxActive;
+            c.ToolMetadataResults = Js.Obj(("max_active_calls", maxActive));
+        }
+        else
+        {
+            c.ToolMetadataResults = null;
+        }
+        // The Rust host's "original error" is the failure it named: the run's error carries its callback id.
+        if (c.Kind == "tool_errors")
+        {
+            ulong? toolFailureId;
+            lock (c.State.Gate) toolFailureId = c.State.ToolFailureId;
+            c.ToolErrorResults = UErrors.ToolErrorResults(
+                c.RaisedError,
+                toolFailureId,
+                c.RaisedCallbackId,
+                c.RaisedCode);
+        }
+        else
+        {
+            c.ToolErrorResults = null;
+        }
+        c.UErrorResults = c.Kind switch
+        {
+            "host_tool_approval" => UErrors.HostToolApproval(),
+            "stream_pull" => UErrors.StreamPull(),
+            "cancel_code" => UErrors.CancelCode(),
+            "workflow_pending_raise" => UErrors.WorkflowPendingRaise(),
+            "event_bus_wait" => UErrors.EventBusWait(),
+            "json_numbers" => UErrors.JsonNumbers(),
+            _ => null,
+        };
+        // The leftover agent surface: one result object per case kind, the same in every runner.
+        c.LeftoverResults = c.Kind switch
+        {
+            "agent_workflows" => Leftovers.AgentWorkflows(),
+            "agent_resume_claim" => Leftovers.AgentResumeClaim(),
+            "agent_stream_policy" => Leftovers.AgentStreamPolicy(),
+            "agent_sse" => Leftovers.AgentSse(),
+            "agent_sse_forms" => Leftovers.AgentSseForms(),
+            "agent_history" => Leftovers.AgentHistory(),
+            "agent_call_forms" => Leftovers.AgentCallForms(),
+            "agent_registration_forms" => Leftovers.AgentRegistrationForms(),
+            "agent_stream_forms" => Leftovers.AgentStreamForms(),
+            "agent_policy_forms" => Leftovers.AgentPolicyForms(),
+            "host_handler_forms" => Leftovers.HostHandlerForms(),
+            "callable_requirements" => Leftovers.CallableRequirements(),
+            "host_argument_checks" => Leftovers.HostArgumentChecks(),
+            _ => null,
+        };
+        c.LeftoverResult = name => c.Kind == name ? Js.Clone(c.LeftoverResults) : null;
+
+        c.MetricSrc = c.StreamMetrics ?? c.Result;
+        c.PromptTokens = Phase7Member(c.MetricSrc, "prompt_tokens", Js.Node(0));
+        c.CompletionTokens = Phase7Member(c.MetricSrc, "completion_tokens", Js.Node(0));
+        c.TotalTokens = Phase7Member(c.MetricSrc, "total_tokens", Js.Node(0));
+        c.TotalCostUsd = Phase7Member(c.MetricSrc, "total_cost_usd", Js.Node(0));
+        c.TraceId = Phase7Member(c.Result, "trace_id", null);
+        c.Verification = Phase7Member(c.MetricSrc, "verification", null);
+        c.OperationSequenceResults = RunOperationSequence(c.TestCase);
+        c.Abi = Host.Invoke("abi.schema", Js.Obj());
+        lock (c.State.Gate) c.EventsOut = c.State.Events.Select(s => (JsonNode?)JsonValue.Create(s)).ToList();
+
+        foreach (var h in c.OwnedHandles)
+        {
+            try
+            {
+                Host.Invoke("handle.close", Js.Obj(("handle", h)));
+            }
+            catch (InvokeError)
+            {
+            }
+        }
+
+        JsonObject? hostSubagentResults;
+        lock (c.State.Gate) hostSubagentResults = c.State.HostSubagentResults is { } map ? (JsonObject)map.DeepClone() : null;
+        return Js.Obj(
+            ("content", c.FinalContent),
+            ("trace_id", c.TraceId),
+            ("stream_summary", c.StreamSummary),
+            ("error", c.Failed),
+            ("error_message", c.ErrorMessage),
+            ("events", c.EventsOut),
+            ("tool_arguments", c.ToolArgsOut),
+            ("tool_calls", c.ToolCallsOut),
+            ("implicit_context_results", c.ImplicitContextResults),
+            ("trace_context_results", c.TraceContextResults),
+            ("storage_connector_results", c.StorageConnectorResults),
+            ("checkpoint_results", c.CheckpointResults),
+            ("tool_metadata_results", c.ToolMetadataResults),
+            ("tool_error_results", c.ToolErrorResults),
+            ("host_tool_approval_results", c.Kind == "host_tool_approval" ? Js.Clone(c.UErrorResults) : null),
+            ("stream_pull_results", c.Kind == "stream_pull" ? Js.Clone(c.UErrorResults) : null),
+            ("cancel_code_results", c.Kind == "cancel_code" ? Js.Clone(c.UErrorResults) : null),
+            ("workflow_pending_raise_results", c.Kind == "workflow_pending_raise" ? Js.Clone(c.UErrorResults) : null),
+            ("event_bus_wait_results", c.Kind == "event_bus_wait" ? Js.Clone(c.UErrorResults) : null),
+            ("json_numbers_results", c.Kind == "json_numbers" ? Js.Clone(c.UErrorResults) : null),
+            ("agent_workflows_results", c.LeftoverResult("agent_workflows")),
+            ("agent_resume_claim_results", c.LeftoverResult("agent_resume_claim")),
+            ("agent_stream_policy_results", c.LeftoverResult("agent_stream_policy")),
+            ("agent_sse_results", c.LeftoverResult("agent_sse")),
+            ("agent_sse_forms_results", c.LeftoverResult("agent_sse_forms")),
+            ("agent_history_results", c.LeftoverResult("agent_history")),
+            ("agent_call_forms_results", c.LeftoverResult("agent_call_forms")),
+            ("agent_registration_forms_results", c.LeftoverResult("agent_registration_forms")),
+            ("agent_stream_forms_results", c.LeftoverResult("agent_stream_forms")),
+            ("agent_policy_forms_results", c.LeftoverResult("agent_policy_forms")),
+            ("host_handler_forms_results", c.LeftoverResult("host_handler_forms")),
+            ("callable_requirements_results", c.LeftoverResult("callable_requirements")),
+            ("host_argument_checks_results", c.LeftoverResult("host_argument_checks")),
+            ("prompt_tokens", c.PromptTokens),
+            ("completion_tokens", c.CompletionTokens),
+            ("total_tokens", c.TotalTokens),
+            ("total_cost_usd", c.TotalCostUsd),
+            ("state", c.StateVal),
+            ("durable_state_results", c.DurableStateResults),
+            ("context_result_publication", c.ContextResultPublication),
+            ("decision_results", c.DecisionResults),
+            ("otel_resolution", c.OtelResolution),
+            ("otel_wrapper_resolution", c.OtelWrapperResolution),
+            ("otel_lifecycle_spans", c.OtelLifecycleSpans),
+            ("otel_network_export", c.OtelNetworkExport),
+            ("otel_metrics_snapshot", c.OtelMetricsSnapshot),
+            ("otel_direct_metrics_snapshot", c.OtelDirectMetricsSnapshot),
+            ("otel_direct_metrics_closed_rejected", c.OtelDirectMetricsClosedRejected),
+            ("document_results", c.DocumentResults),
+            ("sandbox_web_results", c.SandboxWebResults),
+            ("sandbox_kernel_isolation_results", c.SandboxKernelIsolationResults),
+            ("protocol_results", c.ProtocolResults),
+            ("protocol_event_probes", c.ProtocolEventProbes),
+            ("skill_results", c.SkillResults),
+            ("skill_bundle_results", c.SkillBundleResults),
+            ("skill_limit_results", c.SkillLimitResults),
+            ("prompt_results", c.PromptResults),
+            ("data_plane_results", c.DataPlaneResults),
+            ("portable_helper_results", c.PortableHelperResults),
+            ("operation_sequence_results", c.OperationSequenceResults),
+            ("abi_validation_probe_results", c.AbiValidationProbeResults),
+            ("security_results", c.SecurityResults),
+            ("plan_results", c.PlanResults),
+            ("memory_results", c.MemoryResults),
+            ("event_results", c.EventResults),
+            ("mailbox_a2a_limit_results", c.MailboxA2aLimitResults),
+            ("workflow_results", c.WorkflowResults),
+            ("evaluation_results", c.EvaluationResults),
+            ("persistence_results", c.PersistenceResults),
+            ("persistence_limit_results", c.PersistenceLimitResults),
+            ("http_server_policy_results", c.HttpServerPolicyResults),
+            ("host_model_results", c.HostModelResults),
+            ("host_subagent_results", hostSubagentResults),
+            ("model_config_errors", c.ModelConfigErrors),
+            ("verification", c.Verification),
+            ("abi", c.Abi)
+        );
+    }
+}

@@ -304,8 +304,9 @@ class ClassesMixin:
         if h.get("fixed"):
             allowed = ", ".join(lit(x) for x in h["fixed"])
             fixed = f"        foreach (var name in handlers.Keys)\n        {{\n            if (Array.IndexOf(new[] {{ {allowed} }}, name) < 0) Runtime.Require<int>(\"handler\", \"not_registered\", name);\n        }}\n"
-        names = ("handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList()" if names_ty["k"] == "string"
-                 else f"handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).Select(k => new {names_ty['name']}(k)).ToList()")
+        listed = ".Where(k => Array.IndexOf(new[] { " + ", ".join(lit(x) for x in h["unlisted"]) + " }, k) < 0)" if h.get("unlisted") else ""
+        names = (f"handlers.Keys{listed}.OrderBy(k => k, StringComparer.Ordinal).ToList()" if names_ty["k"] == "string"
+                 else f"handlers.Keys{listed}.OrderBy(k => k, StringComparer.Ordinal).Select(k => new {names_ty['name']}(k)).ToList()")
         names_member = member(names_field["name"], c["request"])
         cls = (doc(c["doc"]) + f"public sealed class {n} : IDisposable, IAsyncDisposable\n{{\n    private readonly IshClient _client;\n    private readonly HandleCell _handle;\n\n"
                f"    internal {n}(IshClient client, HandleCell handle)\n    {{\n        _client = client;\n        _handle = handle;\n    }}\n\n"
@@ -357,15 +358,13 @@ class ClassesMixin:
     {{
         var primitives = new List<object>();
         var table = new List<ToolHandler>();
-        foreach (var tool in handlers.Tools)
+        var served = handlers.Tools.Select(t => ("tool", t.Descriptor.Name, (object)t.Descriptor, t.Handler))
+            .Concat(handlers.Workflows.Select(w => ("workflow", w.Descriptor.Name, (object)w.Descriptor, w.Handler)))
+            .Concat(handlers.HostSubagents.Select(s => ("host_subagent", s.Descriptor.Name, (object)s.Descriptor, s.Handler)));
+        foreach (var (kind, name, descriptor, handler) in served)
         {{
-            primitives.Add(new Dictionary<string, object?> {{ ["kind"] = "tool", ["name"] = tool.Descriptor.Name, ["has_executor"] = true, ["descriptor"] = tool.Descriptor }});
-            table.Add(tool.Handler);
-        }}
-        foreach (var subagent in handlers.HostSubagents)
-        {{
-            primitives.Add(new Dictionary<string, object?> {{ ["kind"] = "host_subagent", ["name"] = subagent.Descriptor.Name, ["has_executor"] = true, ["descriptor"] = subagent.Descriptor }});
-            table.Add(subagent.Handler);
+            primitives.Add(new Dictionary<string, object?> {{ ["kind"] = kind, ["name"] = name, ["has_executor"] = true, ["descriptor"] = descriptor }});
+            table.Add(handler);
         }}
         var host = new Dictionary<string, object?> {{ ["primitives"] = primitives }};
         if (handlers.HostPersistence.Count > 0) host["persistence_hooks"] = handlers.HostPersistence.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
@@ -394,7 +393,7 @@ class ClassesMixin:
         var tools = new Dictionary<string, ToolHandler>();
         for (var index = 0; index < table.Count && index < order.Count; index++)
         {{
-            if (index < handlers.Tools.Count) tools[order[index]] = table[index];
+            if (index < handlers.Tools.Count + handlers.Workflows.Count) tools[order[index]] = table[index];
             else subagents[order[index]] = table[index];
         }}
         foreach (var (name, handler) in tools) routes[name] = handler.AsRoute();
@@ -463,7 +462,7 @@ public sealed class AgentStream : IEnumerable<{event_ty}>, IAsyncEnumerable<{eve
     /// <summary>Takes the next event; null at the end (`agent.stream.advance`).</summary>
     public {event_ty}? Next(CancellationToken cancellationToken = default)
     {{
-        var response = _client.Call<AgentStreamAdvanceResponse>("agent.stream.advance", new AgentStreamAdvanceRequest {{ Stream = _stream.Id() }}, cancellationToken);
+        var response = _client.Call<AgentStreamAdvanceResponse>("agent.stream.advance", new AgentStreamAdvanceRequest {{ Stream = _stream.OpenStream() }}, cancellationToken);
         if (response.Event is null) Volatile.Write(ref _ended, 1);
         return response.Event;
     }}
@@ -473,7 +472,7 @@ public sealed class AgentStream : IEnumerable<{event_ty}>, IAsyncEnumerable<{eve
 
     /// <summary>Adds `n` to the outstanding demand (`agent.stream.demand`).</summary>
     public AgentStreamDemandResponse Request(long n, CancellationToken cancellationToken = default) =>
-        _client.Call<AgentStreamDemandResponse>("agent.stream.demand", new AgentStreamDemandRequest {{ Stream = _stream.Id(), N = n }}, cancellationToken);
+        _client.Call<AgentStreamDemandResponse>("agent.stream.demand", new AgentStreamDemandRequest {{ Stream = _stream.OpenStream(), N = n }}, cancellationToken);
 
     /// <summary>The async form of `Request`.</summary>
     public Task<AgentStreamDemandResponse> RequestAsync(long n, CancellationToken cancellationToken = default) => Task.Run(() => Request(n, cancellationToken));
@@ -481,7 +480,7 @@ public sealed class AgentStream : IEnumerable<{event_ty}>, IAsyncEnumerable<{eve
     /// <summary>Waits for the run and returns its response; null after an early stop (`agent.stream.result`).</summary>
     public AgentRunResponse? Result(CancellationToken cancellationToken = default)
     {{
-        var response = _client.Call<JsonElement>("agent.stream.result", new AgentStreamResultRequest {{ Stream = _stream.Id() }}, cancellationToken);
+        var response = _client.Call<JsonElement>("agent.stream.result", new AgentStreamResultRequest {{ Stream = _stream.OpenStream() }}, cancellationToken);
         return response.ValueKind == JsonValueKind.Object && response.TryGetProperty("result", out var result) && result.ValueKind != JsonValueKind.Null
             ? Codec.Decode<AgentRunResponse>(result) : null;
     }}

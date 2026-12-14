@@ -194,6 +194,18 @@
       "close": "handle.close",
       "owned_prefix": "mcp.server.",
       "request_field": "handle"
+    },
+    "a2a": {
+      "creator": "a2a.create",
+      "close": "handle.close",
+      "owned_prefix": "a2a.",
+      "request_field": "handle"
+    },
+    "acp": {
+      "creator": "acp.create",
+      "close": "handle.close",
+      "owned_prefix": "acp.",
+      "request_field": "handle"
     }
   },
   "facades": {
@@ -2715,6 +2727,100 @@
           "name": "validate",
           "op": "workflow.graph.validate",
           "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "A2ARouter": {
+      "handle_kind": "a2a",
+      "prefixes": [
+        "a2a."
+      ],
+      "methods": [
+        {
+          "name": "register_endpoint",
+          "op": "a2a.endpoint.register",
+          "result": "registered"
+        },
+        {
+          "name": "unregister_endpoint",
+          "op": "a2a.endpoint.unregister",
+          "result": "removed"
+        },
+        {
+          "name": "create_message",
+          "op": "a2a.message.create",
+          "result": "message"
+        },
+        {
+          "name": "append_message",
+          "op": "a2a.message.append",
+          "result": "appended"
+        },
+        {
+          "name": "route_message",
+          "op": "a2a.message.route",
+          "result": "*"
+        },
+        {
+          "name": "history",
+          "op": "a2a.history",
+          "result": "messages"
+        },
+        {
+          "name": "stats",
+          "op": "a2a.stats",
+          "result": "*"
+        },
+        {
+          "name": "limits",
+          "op": "a2a.limits",
+          "result": "*"
+        },
+        {
+          "name": "clear",
+          "op": "a2a.clear",
+          "result": "cleared"
+        }
+      ],
+      "dynamic_handler_methods": [
+        {
+          "name": "send",
+          "entry": "ish_ffi_call_with_handlers",
+          "op": "a2a.message.send",
+          "result": "*"
+        }
+      ],
+      "excluded": {}
+    },
+    "ACPServer": {
+      "handle_kind": "acp",
+      "prefixes": [
+        "acp."
+      ],
+      "methods": [
+        {
+          "name": "handle_rpc",
+          "op": "acp.handle_rpc",
+          "result": "*"
+        },
+        {
+          "name": "complete_turn",
+          "op": "acp.complete_turn",
+          "result": "*"
+        },
+        {
+          "name": "session_status",
+          "op": "acp.session_status",
+          "result": "status"
+        }
+      ],
+      "dynamic_handler_methods": [
+        {
+          "name": "serve_rpc",
+          "entry": "ish_ffi_call_with_handlers",
+          "op": "acp.serve_rpc",
+          "result": "response"
         }
       ],
       "excluded": {}

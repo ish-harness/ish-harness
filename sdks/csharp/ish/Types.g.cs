@@ -126,6 +126,7 @@ public sealed record A2aMessageAppendRequest
     public string? Handle { get; init; }
 
     [JsonPropertyName("message")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Message { get; init; }
 }
 
@@ -150,6 +151,7 @@ public sealed record A2aMessageCreateRequest
     public string? Action { get; init; }
 
     [JsonPropertyName("payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Payload { get; init; }
 
     /// <summary>Empty string generates a corr_ id; null stays null</summary>
@@ -181,6 +183,7 @@ public sealed record A2aMessageCreateResponseMessage
     public required string MessageId { get; init; }
 
     [JsonPropertyName("correlation_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? CorrelationId { get; init; }
 
     [JsonPropertyName("timestamp")]
@@ -272,6 +275,7 @@ public sealed record A2aMessageSendResponse
 
     /// <summary>The recipient handler's JSON result when status is dispatched.</summary>
     [JsonPropertyName("result")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Result { get; init; }
 }
 
@@ -374,6 +378,7 @@ public sealed record AbiValidateRequest
     public string? Operation { get; init; }
 
     [JsonPropertyName("payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Payload { get; init; }
 }
 
@@ -409,6 +414,7 @@ public sealed record AcpCompleteTurnRequest
     public string? Handle { get; init; }
 
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Id { get; init; }
 
     [JsonPropertyName("id_json")]
@@ -418,6 +424,7 @@ public sealed record AcpCompleteTurnRequest
     public string? Request { get; init; }
 
     [JsonPropertyName("response")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Response { get; init; }
 
     [JsonPropertyName("session_id")]
@@ -455,6 +462,7 @@ public sealed record AcpCompleteTurnResponseError
     public required string Message { get; init; }
 
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -469,6 +477,7 @@ public sealed record AcpCompleteTurnResponseResult
     public required JsonElement Response { get; init; }
 
     [JsonPropertyName("sessionId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? SessionId { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -510,6 +519,7 @@ public sealed record AcpHandleRpcResponse
     public required JsonElement Id { get; init; }
 
     [JsonPropertyName("session_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? SessionId { get; init; }
 
     [JsonPropertyName("prompt")]
@@ -550,6 +560,7 @@ public sealed record AcpSessionStatusRequest
 public sealed record AcpSessionStatusResponse
 {
     [JsonPropertyName("status")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Status { get; init; }
 }
 
@@ -562,6 +573,7 @@ public sealed record AgentHostRunnerPrepareRequest
 
     /// <summary>The provider configuration the host model object reported (null when it reported none or a non-object). A Rust-run provider (openai_chat, anthropic, gemini, openai_responses), a provider cascade or a defaults-only object becomes the request model; anything else means the host serves the model</summary>
     [JsonPropertyName("model_config")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ModelConfig { get; init; }
 
     /// <summary>The host model object is a host model provider whose options are sent as the model options</summary>
@@ -574,10 +586,12 @@ public sealed record AgentHostRunnerPrepareRequest
 
     /// <summary>Positive finite seconds applied to a single-provider or default model configuration; validated as runner.options.validate timeout_seconds</summary>
     [JsonPropertyName("model_timeout_override")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ModelTimeoutOverride { get; init; }
 
     /// <summary>Copied into the request when not null</summary>
     [JsonPropertyName("max_turns")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? MaxTurns { get; init; }
 
     [JsonPropertyName("artifact_barrier")]
@@ -589,6 +603,7 @@ public sealed record AgentHostRunnerPrepareRequest
 
     /// <summary>Used with artifact_barrier when not null</summary>
     [JsonPropertyName("max_artifact_retries")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? MaxArtifactRetries { get; init; }
 
     /// <summary>Native handle fields of the request (null = not attached)</summary>
@@ -709,6 +724,7 @@ public sealed record AgentRequestComposeRequestHost
     public IReadOnlyList<string>? PersistenceHooks { get; init; }
 
     [JsonPropertyName("ambient_delegation")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? AmbientDelegation { get; init; }
 
     [JsonPropertyName("context")]
@@ -926,6 +942,7 @@ public sealed record AgentRunRequest
     public IReadOnlyList<LifecycleObserver>? LifecycleObservers { get; init; }
 
     [JsonPropertyName("model")]
+    [JsonConverter(typeof(ModelConfigShorthand))]
     public ModelConfig? Model { get; init; }
 
     /// <summary>Agent-level reasoning effort: replaces the model configuration's reasoning_effort for this run (on every member of a `providers` cascade). Omitted/null keeps the model configuration's own value.</summary>
@@ -955,6 +972,7 @@ public sealed record AgentRunRequest
 
     /// <summary>Optional provider-backed model configuration for one speculative read-only tool prefetch. `{"host": true}` serves the draft model through the completion-mode host handler `__ish_draft_model` (bit 16 of the `handlers` mask of ish_ffi_agent_*_completion_v2). A string is a model name: the shorthand of {"name": &lt;string&gt;}, resolved by agent.run.</summary>
     [JsonPropertyName("speculative_draft_model")]
+    [JsonConverter(typeof(ModelConfigShorthand))]
     public ModelConfig? SpeculativeDraftModel { get; init; }
 
     /// <summary>Speculative tool execution gate. Only read_only tools without approval requirements are eligible.</summary>
@@ -1032,6 +1050,7 @@ public sealed record AgentRunRequest
 
     /// <summary>Rust-owned automatic artifact offloading for oversized tool observations. true uses the shared defaults.</summary>
     [JsonPropertyName("context_offload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ContextOffload { get; init; }
 
     [JsonPropertyName("tombstone_observations")]
@@ -1102,6 +1121,7 @@ public sealed record AgentRunRequest
 
     /// <summary>A persistence object implemented by the host (the 0.1.2 Python duck-typed store): true for all five hooks, or {"hooks": [...]} for those the host implements (at least one: an empty list is refused with invalid_argument). Rust calls them through the tool callback as `__ish_host_persistence` (host-callbacks.json callbacks.host_persistence) and owns the session: session_id is not handed to a Rust store. Not with persistence_handle.</summary>
     [JsonPropertyName("host_persistence")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? HostPersistence { get; init; }
 
     [JsonPropertyName("data_policy_handle")]
@@ -1569,6 +1589,7 @@ public sealed record AgentRunResponse
     public IReadOnlyList<AgentRunResponseModelUsagesItem>? ModelUsages { get; init; }
 
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 
     /// <summary>The request's host_warnings (an empty array when none).</summary>
@@ -1608,6 +1629,7 @@ public sealed record AgentStreamAdvanceResponse
 {
     /// <summary>A stream event, as Rust emits it.</summary>
     [JsonPropertyName("event")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Event { get; init; }
 
     /// <summary>The demand still outstanding after this pull; present only when the request set demanded.</summary>
@@ -1706,6 +1728,7 @@ public sealed record AgentStreamResultResponse
 {
     /// <summary>The run's result (the agent.run response), or null.</summary>
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Result { get; init; }
 }
 
@@ -1805,6 +1828,7 @@ public sealed record AguiEventSseRequest
     public AguiEventSseRequestEventType? EventType { get; init; }
 
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 
     /// <summary>defaults to now</summary>
@@ -1862,9 +1886,11 @@ public readonly struct AguiEventSseRequestEventType : IEquatable<AguiEventSseReq
 public sealed record AguiEventSseResponse
 {
     [JsonPropertyName("sse")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Sse { get; init; }
 
     [JsonPropertyName("timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? Timestamp { get; init; }
 }
 
@@ -1874,6 +1900,7 @@ public sealed record AguiEventValidateRequest
     public AguiEventValidateRequestEventType? EventType { get; init; }
 
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 
     /// <summary>defaults to now</summary>
@@ -1934,6 +1961,7 @@ public sealed record AguiEventValidateResponse
     public required bool Valid { get; init; }
 
     [JsonPropertyName("timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? Timestamp { get; init; }
 }
 
@@ -1968,6 +1996,7 @@ public sealed record AguiStreamEmitRequest
     public AguiStreamEmitRequestEventType? EventType { get; init; }
 
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 
     [JsonPropertyName("timestamp")]
@@ -2147,6 +2176,7 @@ public sealed record ApprovalActionsIndexRequest
     public string? ToolName { get; init; }
 
     [JsonPropertyName("arguments")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Arguments { get; init; }
 
     [JsonPropertyName("approved_actions")]
@@ -2157,6 +2187,7 @@ public sealed record ApprovalActionsIndexResponse
 {
     /// <summary>Position of the matching approved action, or null.</summary>
     [JsonPropertyName("index")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? Index { get; init; }
 }
 
@@ -2217,6 +2248,7 @@ public sealed record ApprovalResumeFinishRequest
     public string? ClaimToken { get; init; }
 
     [JsonPropertyName("status")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Status { get; init; }
 }
 
@@ -2289,6 +2321,7 @@ public sealed record ApprovalResumeInspectRequest
     public bool? VerifyEnvironment { get; init; }
 
     [JsonPropertyName("on_drift")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? OnDrift { get; init; }
 
     [JsonPropertyName("base_dir")]
@@ -2307,6 +2340,7 @@ public sealed record ApprovalResumeInspectResponse
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Drift { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 
     [JsonPropertyName("warning")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Warning { get; init; }
 
     [JsonPropertyName("blocked")]
@@ -2395,10 +2429,12 @@ public sealed record ApprovalResumeSaveProgressResponse
     public required bool Saved { get; init; }
 
     [JsonPropertyName("revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? Revision { get; init; }
 
     /// <summary>The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.</summary>
     [JsonPropertyName("snapshot")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Snapshot { get; init; }
 }
 
@@ -2556,6 +2592,7 @@ public sealed record ApprovalResumeSessionInspectResponse
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Drift { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
 
     [JsonPropertyName("warning")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Warning { get; init; }
 
     [JsonPropertyName("blocked")]
@@ -2577,10 +2614,12 @@ public sealed record ApprovalResumeSessionSaveProgressResponse
     public required bool Saved { get; init; }
 
     [JsonPropertyName("revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? Revision { get; init; }
 
     /// <summary>The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.</summary>
     [JsonPropertyName("snapshot")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Snapshot { get; init; }
 }
 
@@ -2926,6 +2965,7 @@ public sealed record AsyncFleetGetRequest
 public sealed record AsyncFleetGetResponse
 {
     [JsonPropertyName("job")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public AsyncJob? Job { get; init; }
 }
 
@@ -2970,12 +3010,15 @@ public sealed record AsyncFleetLaunchResponseJob
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3014,12 +3057,15 @@ public sealed record AsyncFleetListResponseJobsItem
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3179,12 +3225,15 @@ public sealed record AsyncJob
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3278,6 +3327,7 @@ public sealed record AsyncJobsCallbackResultResponse
     public required AsyncJobsCallbackResultResponseStatus Status { get; init; }
 
     [JsonPropertyName("job")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Job { get; init; }
 }
 
@@ -3384,12 +3434,15 @@ public sealed record AsyncJobsCancelResponseJob
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3412,6 +3465,7 @@ public sealed record AsyncJobsClaimRequest
 public sealed record AsyncJobsClaimResponse
 {
     [JsonPropertyName("job")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Job { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3487,12 +3541,15 @@ public sealed record AsyncJobsCompleteResponseJob
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3589,12 +3646,15 @@ public sealed record AsyncJobsFailResponseJob
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3614,6 +3674,7 @@ public sealed record AsyncJobsGetRequest
 public sealed record AsyncJobsGetResponse
 {
     [JsonPropertyName("job")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public AsyncJobsGetResponseJob? Job { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3639,12 +3700,15 @@ public sealed record AsyncJobsGetResponseJob
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3692,12 +3756,15 @@ public sealed record AsyncJobsLaunchResponseJob
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3739,12 +3806,15 @@ public sealed record AsyncJobsListResponseJobsItem
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -3862,12 +3932,15 @@ public sealed record AsyncJobsReconcileResponseJob
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -4098,12 +4171,15 @@ public sealed record AsyncJobsUpdateResponseJob
     public required string Status { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Result { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("completed_at")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? CompletedAt { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -4120,6 +4196,7 @@ public sealed record Bm25AddRequest
     public string? Text { get; init; }
 
     [JsonPropertyName("metadata")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Metadata { get; init; }
 }
 
@@ -4318,6 +4395,7 @@ public sealed record ConditionCompare : Condition
 
     /// <summary>Literal to compare with; an absent value is the same as null.</summary>
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 }
 
@@ -4653,6 +4731,7 @@ public sealed record ContextCompactMessagesRequestMessagesItemToolCallsItem
     public string? Name { get; init; }
 
     [JsonPropertyName("arguments")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Arguments { get; init; }
 }
 
@@ -4732,6 +4811,7 @@ public sealed record ContextDeleteResponse
     public required bool Deleted { get; init; }
 
     [JsonPropertyName("revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? Revision { get; init; }
 }
 
@@ -4997,6 +5077,7 @@ public sealed record ContextGetRequest
 public sealed record ContextGetResponse
 {
     [JsonPropertyName("entry")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public ContextEntry? Entry { get; init; }
 }
 
@@ -5124,6 +5205,7 @@ public sealed record ContextOffloadOutputRequest
 public sealed record ContextOffloadOutputResponse
 {
     [JsonPropertyName("offloaded")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Offloaded { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -5144,6 +5226,7 @@ public sealed record ContextPatchRequest
     public string? Path { get; init; }
 
     [JsonPropertyName("content")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Content { get; init; }
 
     [JsonPropertyName("author")]
@@ -5180,6 +5263,7 @@ public sealed record ContextProjectResponse
 public sealed record ContextPromptProjectionRequest
 {
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 }
 
@@ -5227,6 +5311,7 @@ public sealed record ContextReadBytesResponse
 {
     /// <summary>null when key is missing or offset is out of range</summary>
     [JsonPropertyName("slice")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public ContextReadBytesResponseSlice? Slice { get; init; }
 }
 
@@ -5296,6 +5381,7 @@ public sealed record ContextReadLinesResponse
 {
     /// <summary>null when key is missing or start_line is out of range; entries under 300 lines are returned whole</summary>
     [JsonPropertyName("slice")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public ContextReadLinesResponseSlice? Slice { get; init; }
 }
 
@@ -5428,6 +5514,7 @@ public sealed record ContextSetRequest
     public string? Key { get; init; }
 
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 
     [JsonPropertyName("author")]
@@ -5876,6 +5963,7 @@ public sealed record CycleDetectorRecordEventResponse
 
     /// <summary>Present only when a cycle was detected.</summary>
     [JsonPropertyName("record")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public CycleDetectorRecordEventResponseRecord? Record { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -6064,6 +6152,7 @@ public sealed record DataBlobGetResponse
 
     /// <summary>UTF-8 decoding of bytes, null if not valid UTF-8.</summary>
     [JsonPropertyName("text")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Text { get; init; }
 }
 
@@ -6095,6 +6184,7 @@ public sealed record DataBlobMetadataResponse
 {
     /// <summary>null when the reference is unknown.</summary>
     [JsonPropertyName("metadata")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public DataBlobMetadataResponseMetadata? Metadata { get; init; }
 }
 
@@ -6111,6 +6201,7 @@ public sealed record DataBlobMetadataResponseMetadata
     public required string MimeType { get; init; }
 
     [JsonPropertyName("filename")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Filename { get; init; }
 
     /// <summary>On-disk path of the blob; present when resolvable.</summary>
@@ -6194,6 +6285,7 @@ public sealed record DataBlobStoreResponseMetadata
     public required string MimeType { get; init; }
 
     [JsonPropertyName("filename")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Filename { get; init; }
 }
 
@@ -6288,9 +6380,11 @@ public sealed record DataObjectGetRequest
 public sealed record DataObjectGetResponse
 {
     [JsonPropertyName("bytes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyList<long>? Bytes { get; init; }
 
     [JsonPropertyName("text")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Text { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -6314,6 +6408,7 @@ public sealed record DataObjectGetStrRequest
 public sealed record DataObjectGetStrResponse
 {
     [JsonPropertyName("text")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Text { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -6477,6 +6572,7 @@ public sealed record DataPolicyEngineCheckResponse
     public required bool Allowed { get; init; }
 
     [JsonPropertyName("reason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Reason { get; init; }
 }
 
@@ -6521,6 +6617,7 @@ public sealed record DataPolicyEngineUnmaskRequest
 
     /// <summary>Any JSON value; strings are unmasked recursively</summary>
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 
     [JsonPropertyName("principal")]
@@ -6553,6 +6650,7 @@ public sealed record DataPolicyNormalizeCallbackResultRequest
     public DataPolicyNormalizeCallbackResultRequestAction? Action { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Result { get; init; }
 }
 
@@ -6606,6 +6704,7 @@ public sealed record DataPolicySanitizeNestedRequest
 
     /// <summary>Any JSON value; every string is sanitized with the policy (absent = null)</summary>
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 
     /// <summary>Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.</summary>
@@ -6734,6 +6833,7 @@ public sealed record DocumentIndexReadRequest
     public long? StartLine { get; init; }
 
     [JsonPropertyName("end_line")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? EndLine { get; init; }
 
     [JsonPropertyName("path")]
@@ -6828,6 +6928,7 @@ public sealed record DurableStepOptions
     public string? Operation { get; init; }
 
     [JsonPropertyName("input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Input { get; init; }
 
     [JsonPropertyName("position")]
@@ -7604,6 +7705,7 @@ public sealed record EvalRunGetRequest
 public sealed record EvalRunGetResponse
 {
     [JsonPropertyName("artifact_json")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? ArtifactJson { get; init; }
 }
 
@@ -7928,6 +8030,7 @@ public sealed record EvalSuiteResponse
     public string? RunId { get; init; }
 
     [JsonPropertyName("artifact_version")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ArtifactVersion { get; init; }
 
     [JsonPropertyName("input_sha256")]
@@ -8185,6 +8288,7 @@ public sealed record EventsDurableMailboxClaimRequest
 public sealed record EventsDurableMailboxClaimResponse
 {
     [JsonPropertyName("claim")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public EventsDurableMailboxClaimResponseClaim? Claim { get; init; }
 }
 
@@ -8292,6 +8396,7 @@ public sealed record EventsDurableMailboxPopRequest
 public sealed record EventsDurableMailboxPopResponse
 {
     [JsonPropertyName("message")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Message { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -8309,6 +8414,7 @@ public sealed record EventsDurableMailboxSendRequest
     public string? Topic { get; init; }
 
     [JsonPropertyName("payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Payload { get; init; }
 }
 
@@ -8392,12 +8498,15 @@ public sealed record EventsHistoryResponse
 public sealed record EventsHistoryResponseEventsItem
 {
     [JsonPropertyName("event_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? EventId { get; init; }
 
     [JsonPropertyName("topic")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Topic { get; init; }
 
     [JsonPropertyName("source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Source { get; init; }
 
     /// <summary>JSON-encoded payload text</summary>
@@ -8405,6 +8514,7 @@ public sealed record EventsHistoryResponseEventsItem
     public required string Payload { get; init; }
 
     [JsonPropertyName("timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? Timestamp { get; init; }
 }
 
@@ -8433,12 +8543,15 @@ public sealed record EventsInboxResponse
 public sealed record EventsInboxResponseEventsItem
 {
     [JsonPropertyName("event_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? EventId { get; init; }
 
     [JsonPropertyName("topic")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Topic { get; init; }
 
     [JsonPropertyName("source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Source { get; init; }
 
     /// <summary>JSON-encoded payload text</summary>
@@ -8446,6 +8559,7 @@ public sealed record EventsInboxResponseEventsItem
     public required string Payload { get; init; }
 
     [JsonPropertyName("timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? Timestamp { get; init; }
 }
 
@@ -8547,6 +8661,7 @@ public sealed record EventsMailboxDeliveryGapsResponse
 public sealed record EventsMailboxDeliveryGapsResponseDeliveryGapsItem
 {
     [JsonPropertyName("topic")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Topic { get; init; }
 
     [JsonPropertyName("first_missing_sequence")]
@@ -8559,6 +8674,7 @@ public sealed record EventsMailboxDeliveryGapsResponseDeliveryGapsItem
     public required long GapCount { get; init; }
 
     [JsonPropertyName("timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? Timestamp { get; init; }
 }
 
@@ -8571,6 +8687,7 @@ public sealed record EventsMailboxPopRequest
 public sealed record EventsMailboxPopResponse
 {
     [JsonPropertyName("message")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public EventsMailboxPopResponseMessage? Message { get; init; }
 }
 
@@ -8583,15 +8700,18 @@ public sealed record EventsMailboxPopResponseMessage
     public required EventsMailboxPopResponseMessageClass Class { get; init; }
 
     [JsonPropertyName("topic")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Topic { get; init; }
 
     [JsonPropertyName("payload")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Payload { get; init; }
 
     [JsonPropertyName("size_bytes")]
     public required long SizeBytes { get; init; }
 
     [JsonPropertyName("timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? Timestamp { get; init; }
 }
 
@@ -8639,6 +8759,7 @@ public sealed record EventsMailboxSendRequest
     public string? Topic { get; init; }
 
     [JsonPropertyName("payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Payload { get; init; }
 
     [JsonPropertyName("message_class")]
@@ -8827,6 +8948,7 @@ public sealed record EventsPublishBatchRequestEventsItem
     public string? Topic { get; init; }
 
     [JsonPropertyName("payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Payload { get; init; }
 
     /// <summary>Payload text stored verbatim (non-JSON text and exact formatting survive); mutually exclusive with payload</summary>
@@ -8846,12 +8968,15 @@ public sealed record EventsPublishBatchResponse
 public sealed record EventsPublishBatchResponseEventsItem
 {
     [JsonPropertyName("event_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? EventId { get; init; }
 
     [JsonPropertyName("topic")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Topic { get; init; }
 
     [JsonPropertyName("source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Source { get; init; }
 
     /// <summary>JSON-encoded payload text</summary>
@@ -8859,6 +8984,7 @@ public sealed record EventsPublishBatchResponseEventsItem
     public required string Payload { get; init; }
 
     [JsonPropertyName("timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? Timestamp { get; init; }
 }
 
@@ -8871,6 +8997,7 @@ public sealed record EventsPublishRequest
     public string? Topic { get; init; }
 
     [JsonPropertyName("payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Payload { get; init; }
 
     [JsonPropertyName("source")]
@@ -8893,12 +9020,15 @@ public sealed record EventsPublishResponse
 public sealed record EventsPublishResponseEvent
 {
     [JsonPropertyName("event_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? EventId { get; init; }
 
     [JsonPropertyName("topic")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Topic { get; init; }
 
     [JsonPropertyName("source")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Source { get; init; }
 
     /// <summary>JSON-encoded payload text</summary>
@@ -8906,6 +9036,7 @@ public sealed record EventsPublishResponseEvent
     public required string Payload { get; init; }
 
     [JsonPropertyName("timestamp")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? Timestamp { get; init; }
 }
 
@@ -8937,6 +9068,7 @@ public sealed record EventsSubscribeRequest
 public sealed record EventsSubscribeResponse
 {
     [JsonPropertyName("subscription")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Subscription { get; init; }
 }
 
@@ -9105,6 +9237,7 @@ public readonly struct GuardrailCheckAllRequestStage : IEquatable<GuardrailCheck
 public sealed record GuardrailCheckAllResponse
 {
     [JsonPropertyName("violation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public GuardrailCheckAllResponseViolation? Violation { get; init; }
 }
 
@@ -9133,6 +9266,7 @@ public sealed record GuardrailCheckResponse
 {
     /// <summary>null when no policy is violated.</summary>
     [JsonPropertyName("violation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public GuardrailCheckResponseViolation? Violation { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -9632,6 +9766,7 @@ public sealed record HostSubagentRequest
 
     /// <summary>The model's optional `context` argument; null when absent or empty.</summary>
     [JsonPropertyName("context")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Context { get; init; }
 
     /// <summary>`prompt` with the parent run's relevant source data attached (or referenced when pass_by_reference is set). It does not include `context`.</summary>
@@ -9710,6 +9845,7 @@ public sealed record HttpRoutePlan
     public bool? Approved { get; init; }
 
     [JsonPropertyName("feedback")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Feedback { get; init; }
 
     [JsonPropertyName("path")]
@@ -9732,14 +9868,17 @@ public sealed record HttpServerAddressResponse
 
     /// <summary>The bound IP address.</summary>
     [JsonPropertyName("host")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Host { get; init; }
 
     /// <summary>The bound port (the actual one when 0 was asked for).</summary>
     [JsonPropertyName("port")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? Port { get; init; }
 
     /// <summary>http://host:port of the bound socket.</summary>
     [JsonPropertyName("url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Url { get; init; }
 }
 
@@ -9812,9 +9951,11 @@ public sealed record HttpServerOpenResponse
     public required long MaxBodyBytes { get; init; }
 
     [JsonPropertyName("public_base_url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? PublicBaseUrl { get; init; }
 
     [JsonPropertyName("webhook_url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? WebhookUrl { get; init; }
 
     /// <summary>Resolved hard handler timeout; 0 means none.</summary>
@@ -9904,14 +10045,17 @@ public sealed record HttpServerStartResponse
 
     /// <summary>The bound IP address.</summary>
     [JsonPropertyName("host")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Host { get; init; }
 
     /// <summary>The bound port (the actual one when 0 was asked for).</summary>
     [JsonPropertyName("port")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? Port { get; init; }
 
     /// <summary>http://host:port of the bound socket.</summary>
     [JsonPropertyName("url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Url { get; init; }
 }
 
@@ -9976,9 +10120,11 @@ public sealed record LifecycleContext
     public string? ParentSpanId { get; init; }
 
     [JsonPropertyName("input_payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? InputPayload { get; init; }
 
     [JsonPropertyName("output_payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? OutputPayload { get; init; }
 
     [JsonPropertyName("error")]
@@ -9994,6 +10140,7 @@ public sealed record LifecycleContext
     public double? DurationMs { get; init; }
 
     [JsonPropertyName("metadata")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Metadata { get; init; }
 }
 
@@ -10246,6 +10393,7 @@ public sealed record McpClientCatalogPageResponse
     public IReadOnlyList<JsonElement> Items { get; init; } = [];
 
     [JsonPropertyName("next_cursor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? NextCursor { get; init; }
 }
 
@@ -10304,6 +10452,7 @@ public sealed record McpClientNotificationRequest
     public string? Method { get; init; }
 
     [JsonPropertyName("params")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Params { get; init; }
 }
 
@@ -10313,6 +10462,7 @@ public sealed record McpClientNotificationResponse
     public required string Jsonrpc { get; init; }
 
     [JsonPropertyName("method")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Method { get; init; }
 
     [JsonPropertyName("params")]
@@ -10326,6 +10476,7 @@ public sealed record McpClientNotificationResponse
 public sealed record McpClientRequestRequest
 {
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Id { get; init; }
 
     [JsonPropertyName("method")]
@@ -10333,6 +10484,7 @@ public sealed record McpClientRequestRequest
 
     /// <summary>non-object values are replaced by {}</summary>
     [JsonPropertyName("params")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Params { get; init; }
 
     [JsonPropertyName("protocol_version")]
@@ -10354,6 +10506,7 @@ public sealed record McpClientRequestResponse
     public required JsonElement Id { get; init; }
 
     [JsonPropertyName("method")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Method { get; init; }
 
     [JsonPropertyName("params")]
@@ -10364,9 +10517,11 @@ public sealed record McpClientResultRequest
 {
     /// <summary>JSON-RPC 2.0 response object</summary>
     [JsonPropertyName("response")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Response { get; init; }
 
     [JsonPropertyName("expected_id")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ExpectedId { get; init; }
 }
 
@@ -10382,6 +10537,7 @@ public sealed record McpClientRouteResponseResponse
     public required JsonElement Id { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Result { get; init; }
 
     /// <summary>error message (also when the id is missing)</summary>
@@ -10396,12 +10552,14 @@ public sealed record McpClientRouteResponseResponse
 public sealed record McpClientToolTextRequest
 {
     [JsonPropertyName("result")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Result { get; init; }
 }
 
 public sealed record McpClientToolTextResponse
 {
     [JsonPropertyName("text")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Text { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -10413,6 +10571,7 @@ public sealed record McpClientToolsRequest
 {
     /// <summary>tools/list result containing a tools array</summary>
     [JsonPropertyName("result")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Result { get; init; }
 }
 
@@ -10425,9 +10584,11 @@ public sealed record McpClientToolsResponse
 public sealed record McpServerCompleteResultRequest
 {
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Id { get; init; }
 
     [JsonPropertyName("result")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Result { get; init; }
 
     [JsonPropertyName("modern")]
@@ -10471,6 +10632,7 @@ public sealed record McpServerCompleteResultRequestAction
     public McpServerCompleteResultRequestActionAction? Action { get; init; }
 
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Id { get; init; }
 
     [JsonPropertyName("name")]
@@ -10579,6 +10741,7 @@ public sealed record McpServerCompleteResultResponse
 public sealed record McpServerCompleteToolRequest
 {
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Id { get; init; }
 
     [JsonPropertyName("text")]
@@ -10589,6 +10752,7 @@ public sealed record McpServerCompleteToolRequest
     public IReadOnlyDictionary<string, JsonElement>? ToolResult { get; init; }
 
     [JsonPropertyName("tool_value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ToolValue { get; init; }
 
     /// <summary>Host callback failure details; Rust formats the canonical MCP tool error result.</summary>
@@ -10618,6 +10782,7 @@ public sealed record McpServerCompleteToolRequest
 public sealed record McpServerCompleteToolRequestToolError
 {
     [JsonPropertyName("kind")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Kind { get; init; }
 
     [JsonPropertyName("message")]
@@ -10690,6 +10855,7 @@ public sealed record McpServerDispatchRequest
 
     /// <summary>JSON-RPC request object or raw JSON line; malformed lines receive a Rust-generated -32700 Parse error response.</summary>
     [JsonPropertyName("request")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Request { get; init; }
 
     [JsonPropertyName("server_name")]
@@ -10725,6 +10891,7 @@ public sealed record McpServerDispatchResponse
 public sealed record McpServerErrorRequest
 {
     [JsonPropertyName("id")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Id { get; init; }
 
     [JsonPropertyName("code")]
@@ -10785,6 +10952,7 @@ public sealed record McpServerHandleRequest
 
     /// <summary>JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response.</summary>
     [JsonPropertyName("request")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Request { get; init; }
 
     /// <summary>Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name.</summary>
@@ -10796,6 +10964,7 @@ public sealed record McpServerHandleResponse
 {
     /// <summary>The JSON-RPC response to write, or null when the message needs none (a notification).</summary>
     [JsonPropertyName("response")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Response { get; init; }
 }
 
@@ -10811,6 +10980,7 @@ public sealed record McpServerRegisterRequest
 
     /// <summary>The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins.</summary>
     [JsonPropertyName("descriptor")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Descriptor { get; init; }
 
     /// <summary>Host fact: whether the host supplied the handler that serves the entry; Rust refuses an entry without one.</summary>
@@ -11345,6 +11515,7 @@ public sealed record MemoryGetRequest
 public sealed record MemoryGetResponse
 {
     [JsonPropertyName("value")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Value { get; init; }
 }
 
@@ -11834,6 +12005,15 @@ public sealed record ModelConfig
     public static ModelConfig FromName(string value) => new() { Name = value };
 }
 
+/// <summary>Reads a string as the value naming only its `name`, any other JSON as the value itself.</summary>
+internal sealed class ModelConfigShorthand : JsonConverter<ModelConfig>
+{
+    public override ModelConfig? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String ? ModelConfig.FromName(reader.GetString()!) : JsonSerializer.Deserialize<ModelConfig>(ref reader, options);
+
+    public override void Write(Utf8JsonWriter writer, ModelConfig value, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, value, options);
+}
+
 public sealed record ModelConfigCostRateProvenance
 {
     [JsonPropertyName("source")]
@@ -12085,6 +12265,7 @@ public readonly struct ModelConfigRequestProvider : IEquatable<ModelConfigReques
 public sealed record ModelConfigResponse
 {
     [JsonPropertyName("config")]
+    [JsonConverter(typeof(ModelConfigShorthand))]
     public required ModelConfig Config { get; init; }
 }
 
@@ -12229,10 +12410,12 @@ public sealed record ModelDecideResponseAnswersItem
     public required JsonElement Answer { get; init; }
 
     [JsonPropertyName("confidence")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? Confidence { get; init; }
 
     /// <summary>Map of option to probability.</summary>
     [JsonPropertyName("probabilities")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Probabilities { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -12341,18 +12524,22 @@ public sealed record ModelProviderNormalizeRequest
 
     /// <summary>Optional; must be a finite number (a host sends a non-finite float as its text).</summary>
     [JsonPropertyName("temperature")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Temperature { get; init; }
 
     /// <summary>Optional provider option; must be a boolean or null (anything else is a TypeError).</summary>
     [JsonPropertyName("store")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Store { get; init; }
 
     /// <summary>Optional provider option; must be a boolean or null (anything else is a TypeError).</summary>
     [JsonPropertyName("anthropic_prompt_caching")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? AnthropicPromptCaching { get; init; }
 
     /// <summary>Optional provider option; must be a boolean or null (anything else is a TypeError).</summary>
     [JsonPropertyName("stream_options_include_usage")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? StreamOptionsIncludeUsage { get; init; }
 }
 
@@ -12366,6 +12553,7 @@ public sealed record ModelProviderNormalizeResponse
 
     /// <summary>The supplied api_key, or null: Rust reads the provider's API key environment variable when the model runs, never here.</summary>
     [JsonPropertyName("api_key")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? ApiKey { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -12648,6 +12836,7 @@ public sealed record OtelExporterCreateResponse
     public required bool Genai { get; init; }
 
     [JsonPropertyName("preset")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Preset { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -12690,6 +12879,7 @@ public sealed record OtelExporterDescribeResponse
     public required bool Genai { get; init; }
 
     [JsonPropertyName("preset")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Preset { get; init; }
 }
 
@@ -12905,6 +13095,7 @@ public sealed record OtelLifecycleSpanResponse
 public sealed record OtelProjectRequest
 {
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 
     [JsonPropertyName("mode")]
@@ -12998,6 +13189,7 @@ public sealed record PermissionsCheckFileToolResponse
 {
     /// <summary>Null means the tool name has no built-in file-operation mapping.</summary>
     [JsonPropertyName("allowed")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool? Allowed { get; init; }
 }
 
@@ -13028,9 +13220,11 @@ public sealed record PermissionsCheckResponse
     public required string Source { get; init; }
 
     [JsonPropertyName("matched_rule_index")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? MatchedRuleIndex { get; init; }
 
     [JsonPropertyName("matched_pattern")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? MatchedPattern { get; init; }
 
     [JsonPropertyName("reason")]
@@ -13120,6 +13314,7 @@ public sealed record PermissionsExplainFileToolResponse
 {
     /// <summary>The shared permission decision, or null when the tool has no built-in file-operation mapping.</summary>
     [JsonPropertyName("decision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Decision { get; init; }
 }
 
@@ -13348,6 +13543,7 @@ public sealed record PersistenceCreateResponse
 
     /// <summary>The SQLite file path with ~ expanded; null for an in-memory store.</summary>
     [JsonPropertyName("db_path")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? DbPath { get; init; }
 }
 
@@ -13482,9 +13678,11 @@ public sealed record PersistenceIntentClaimIrreversibleRequestIntent
     public double? UpdatedAt { get; init; }
 
     [JsonPropertyName("result_json")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ResultJson { get; init; }
 
     [JsonPropertyName("error_message")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ErrorMessage { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -13543,6 +13741,7 @@ public sealed record PersistenceIntentGetByKeyRequest
 public sealed record PersistenceIntentGetByKeyResponse
 {
     [JsonPropertyName("intent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public PersistenceIntentGetByKeyResponseIntent? Intent { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -13581,9 +13780,11 @@ public sealed record PersistenceIntentGetByKeyResponseIntent
     public required double UpdatedAt { get; init; }
 
     [JsonPropertyName("result_json")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? ResultJson { get; init; }
 
     [JsonPropertyName("error_message")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? ErrorMessage { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -13676,6 +13877,7 @@ public sealed record PersistenceIntentGetRequest
 public sealed record PersistenceIntentGetResponse
 {
     [JsonPropertyName("intent")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public PersistenceIntentGetResponseIntent? Intent { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -13714,9 +13916,11 @@ public sealed record PersistenceIntentGetResponseIntent
     public required double UpdatedAt { get; init; }
 
     [JsonPropertyName("result_json")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? ResultJson { get; init; }
 
     [JsonPropertyName("error_message")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? ErrorMessage { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -13835,6 +14039,7 @@ public sealed record PersistenceIntentUpdateRequest
 
     /// <summary>Any JSON value, stored JSON-encoded when result_json is absent</summary>
     [JsonPropertyName("result")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Result { get; init; }
 
     [JsonPropertyName("error")]
@@ -14177,6 +14382,7 @@ public sealed record PersistenceResolveResponse
 
     /// <summary>The SQLite file path with ~ expanded; null for an in-memory store and for an existing handle.</summary>
     [JsonPropertyName("db_path")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? DbPath { get; init; }
 
     /// <summary>false when handle named an existing store</summary>
@@ -14264,15 +14470,18 @@ public sealed record PersistenceSessionGetMessagesResponseMessagesItem
     public required string Role { get; init; }
 
     [JsonPropertyName("content")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Content { get; init; }
 
     [JsonPropertyName("tool_calls")]
     public required JsonElement ToolCalls { get; init; }
 
     [JsonPropertyName("tool_call_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? ToolCallId { get; init; }
 
     [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Name { get; init; }
 
     /// <summary>The stored tool_calls text verbatim</summary>
@@ -14297,6 +14506,7 @@ public sealed record PersistenceSessionSaveMessageRequest
 
     /// <summary>Any JSON value, stored JSON-encoded</summary>
     [JsonPropertyName("tool_calls")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ToolCalls { get; init; }
 
     [JsonPropertyName("tool_call_id")]
@@ -14540,9 +14750,11 @@ public sealed record PersistenceSnapshotGetRequest
 public sealed record PersistenceSnapshotGetResponse
 {
     [JsonPropertyName("payload")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Payload { get; init; }
 
     [JsonPropertyName("revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? Revision { get; init; }
 
     /// <summary>The stored payload text verbatim (null when the snapshot is absent)</summary>
@@ -14562,6 +14774,7 @@ public sealed record PersistenceSnapshotGetResumeClaimRequest
 public sealed record PersistenceSnapshotGetResumeClaimResponse
 {
     [JsonPropertyName("claim")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public PersistenceSnapshotGetResumeClaimResponseClaim? Claim { get; init; }
 }
 
@@ -14645,6 +14858,7 @@ public sealed record PersistenceSnapshotSaveClaimedRequest
 
     /// <summary>The snapshot: a JSON object or null, stored JSON-encoded. Any other JSON value is refused with invalid_type.</summary>
     [JsonPropertyName("payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Payload { get; init; }
 
     [JsonPropertyName("updated_at")]
@@ -14661,6 +14875,7 @@ public sealed record PersistenceSnapshotSaveClaimedResponse
     public required bool Saved { get; init; }
 
     [JsonPropertyName("revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? Revision { get; init; }
 }
 
@@ -14675,6 +14890,7 @@ public sealed record PersistenceSnapshotSaveRequest
 
     /// <summary>The snapshot: a JSON object, stored JSON-encoded (null when absent). Any other JSON value is refused with invalid_type.</summary>
     [JsonPropertyName("payload")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Payload { get; init; }
 
     /// <summary>Unix seconds; defaults to now</summary>
@@ -14722,6 +14938,7 @@ public sealed record PersistenceSpanListAllResponseTracesItemSpansItem
     public required string TraceId { get; init; }
 
     [JsonPropertyName("parent_span_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? ParentSpanId { get; init; }
 
     [JsonPropertyName("name")]
@@ -14731,6 +14948,7 @@ public sealed record PersistenceSpanListAllResponseTracesItemSpansItem
     public required string EntityType { get; init; }
 
     [JsonPropertyName("output_json")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? OutputJson { get; init; }
 
     [JsonPropertyName("duration_ms")]
@@ -14795,6 +15013,7 @@ public sealed record PersistenceSpanListResponseSpansItem
     public required string TraceId { get; init; }
 
     [JsonPropertyName("parent_span_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? ParentSpanId { get; init; }
 
     [JsonPropertyName("name")]
@@ -14804,6 +15023,7 @@ public sealed record PersistenceSpanListResponseSpansItem
     public required string EntityType { get; init; }
 
     [JsonPropertyName("output_json")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? OutputJson { get; init; }
 
     [JsonPropertyName("duration_ms")]
@@ -14865,6 +15085,7 @@ public sealed record PersistenceSpanLogRequest
     public string? ParentSpanId { get; init; }
 
     [JsonPropertyName("output")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Output { get; init; }
 
     [JsonPropertyName("duration_ms")]
@@ -14894,6 +15115,7 @@ public sealed record PersistenceStepGetRequest
 public sealed record PersistenceStepGetResponse
 {
     [JsonPropertyName("step")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public PersistenceStepGetResponseStep? Step { get; init; }
 }
 
@@ -14909,6 +15131,7 @@ public sealed record PersistenceStepGetResponseStep
     public required string StepName { get; init; }
 
     [JsonPropertyName("step_key")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? StepKey { get; init; }
 
     [JsonPropertyName("status")]
@@ -14921,6 +15144,7 @@ public sealed record PersistenceStepGetResponseStep
     public required JsonElement Output { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("duration_ms")]
@@ -14945,6 +15169,7 @@ public sealed record PersistenceStepResultRequest
 public sealed record PersistenceStepResultResponse
 {
     [JsonPropertyName("step")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public PersistenceStepResultResponseStep? Step { get; init; }
 }
 
@@ -15005,9 +15230,11 @@ public sealed record PersistenceStepSaveRequest
     public string? Status { get; init; }
 
     [JsonPropertyName("input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Input { get; init; }
 
     [JsonPropertyName("output")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Output { get; init; }
 
     [JsonPropertyName("error")]
@@ -15158,6 +15385,7 @@ public sealed record PersistenceTraceListResponseTracesItem
     public required double StartTime { get; init; }
 
     [JsonPropertyName("end_time")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? EndTime { get; init; }
 }
 
@@ -15253,6 +15481,7 @@ public sealed record PersistenceWorkflowStepsResponseExecutionClaimsItem
     public required JsonElement Output { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("updated_at")]
@@ -15271,6 +15500,7 @@ public sealed record PersistenceWorkflowStepsResponseStepsItem
     public required string StepName { get; init; }
 
     [JsonPropertyName("step_key")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? StepKey { get; init; }
 
     [JsonPropertyName("status")]
@@ -15283,6 +15513,7 @@ public sealed record PersistenceWorkflowStepsResponseStepsItem
     public required JsonElement Output { get; init; }
 
     [JsonPropertyName("error")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Error { get; init; }
 
     [JsonPropertyName("duration_ms")]
@@ -15429,6 +15660,7 @@ public sealed record PlanStepsResponseStepsItem
     public required PlanStepsResponseStepsItemStatus Status { get; init; }
 
     [JsonPropertyName("notes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Notes { get; init; }
 }
 
@@ -15540,6 +15772,7 @@ public sealed record ProcessExecution
     public required string Stderr { get; init; }
 
     [JsonPropertyName("exit_code")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? ExitCode { get; init; }
 
     [JsonPropertyName("timed_out")]
@@ -15655,6 +15888,7 @@ public sealed record RunnerCheckpointGetRequest
 public sealed record RunnerCheckpointGetResponse
 {
     [JsonPropertyName("checkpoint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Checkpoint { get; init; }
 }
 
@@ -15679,6 +15913,7 @@ public sealed record RunnerCheckpointReconcileRequest
 public sealed record RunnerCheckpointReconcileResponse
 {
     [JsonPropertyName("checkpoint")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? Checkpoint { get; init; }
 }
 
@@ -15716,6 +15951,7 @@ public sealed record RunnerOptionsValidateResponse
     public required bool Valid { get; init; }
 
     [JsonPropertyName("worker_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? WorkerId { get; init; }
 }
 
@@ -15763,6 +15999,7 @@ public sealed record RunnerRegistersDeferRequest
 
     /// <summary>The output to hold back until finish; absent is null.</summary>
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 }
 
@@ -15869,6 +16106,7 @@ public sealed record RunnerRegistersPublishRequest
 
     /// <summary>The published value; absent is null.</summary>
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 }
 
@@ -15988,6 +16226,7 @@ public sealed record SandboxAssessResponse
     public IReadOnlyDictionary<string, JsonElement> Profile { get; init; } = new Dictionary<string, JsonElement>();
 
     [JsonPropertyName("backend")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Backend { get; init; }
 
     [JsonPropertyName("accepted")]
@@ -16051,10 +16290,12 @@ public sealed record SandboxCreateResponse
 
     /// <summary>Effective CPU-seconds limit; null means none.</summary>
     [JsonPropertyName("max_cpu_seconds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? MaxCpuSeconds { get; init; }
 
     /// <summary>Effective memory limit; null means none.</summary>
     [JsonPropertyName("max_memory_bytes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? MaxMemoryBytes { get; init; }
 
     [JsonPropertyName("handle")]
@@ -16062,6 +16303,7 @@ public sealed record SandboxCreateResponse
 
     /// <summary>Detected kernel isolation backend (e.g. sandbox-exec, bwrap) or null when unavailable</summary>
     [JsonPropertyName("kernel_isolation_backend")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? KernelIsolationBackend { get; init; }
 
     /// <summary>Canonical sandbox root directory.</summary>
@@ -16416,6 +16658,7 @@ public sealed record SandboxWasmExecuteRequest
 public sealed record SandboxWasmExecuteResponse
 {
     [JsonPropertyName("exit_code")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? ExitCode { get; init; }
 
     [JsonPropertyName("timed_out")]
@@ -16453,6 +16696,7 @@ public sealed record SandboxWriteFileResponse
 public sealed record SchemaMinifyRequest
 {
     [JsonPropertyName("schema")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Schema { get; init; }
 }
 
@@ -16610,6 +16854,7 @@ public sealed record ScratchpadSetRequest
     public string? Key { get; init; }
 
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 
     [JsonPropertyName("timestamp")]
@@ -16652,6 +16897,7 @@ public sealed record SecurityFindForgedSecretRequest
 {
     /// <summary>Any JSON value to scan (absent = null)</summary>
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 
     /// <summary>Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.</summary>
@@ -16663,6 +16909,7 @@ public sealed record SecurityFindForgedSecretResponse
 {
     /// <summary>Display path (a.b[1].c) of the first string containing '[SECRET:', or null when there is none</summary>
     [JsonPropertyName("path")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Path { get; init; }
 }
 
@@ -16851,6 +17098,7 @@ public sealed record SecurityMaskerUnmaskNestedHostRequest
 
     /// <summary>Any JSON value; strings are unmasked recursively (absent = null)</summary>
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 
     [JsonPropertyName("principal")]
@@ -16879,6 +17127,7 @@ public sealed record SecurityMaskerUnmaskNestedHostRequest
 
     /// <summary>Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)</summary>
     [JsonPropertyName("tool_schema")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ToolSchema { get; init; }
 
     /// <summary>Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.</summary>
@@ -16908,6 +17157,7 @@ public sealed record SecurityMaskerUnmaskNestedRequest
 
     /// <summary>Any JSON value; strings are unmasked recursively (absent = null)</summary>
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 
     [JsonPropertyName("principal")]
@@ -16936,6 +17186,7 @@ public sealed record SecurityMaskerUnmaskNestedRequest
 
     /// <summary>Tool parameters / OpenAI tool schema checked for x-ish-secret-input (see secret_input_paths)</summary>
     [JsonPropertyName("tool_schema")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? ToolSchema { get; init; }
 
     /// <summary>Paths (arrays of object keys / integer array indexes from the root) whose values are returned unchanged.</summary>
@@ -17030,6 +17281,7 @@ public sealed record ServerConfigureWebhooksResponse
 public sealed record ServerJsonBodyRequest
 {
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 }
 
@@ -17106,6 +17358,7 @@ public sealed record ServerResponsePlanRequest
 
     /// <summary>Response data used with status; for status 202, fields are normalized as approval-required data.</summary>
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 
     [JsonPropertyName("error")]
@@ -17121,6 +17374,7 @@ public sealed record ServerResponsePlanRequest
     public string? Reason { get; init; }
 
     [JsonPropertyName("action")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Action { get; init; }
 
     [JsonPropertyName("resume_url")]
@@ -17281,6 +17535,7 @@ public sealed record ServerSseFrameRequest
     public string? EventType { get; init; }
 
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 
     /// <summary>SSE comment payload for a keepalive frame; mutually exclusive with data and event_type.</summary>
@@ -17426,6 +17681,7 @@ public sealed record ServerStreamRecordRequest
     public string? EventType { get; init; }
 
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 
     [JsonPropertyName("comment")]
@@ -17580,10 +17836,12 @@ public sealed record ServerValidateBindResponse
 
     /// <summary>Null when absent or empty.</summary>
     [JsonPropertyName("public_base_url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? PublicBaseUrl { get; init; }
 
     /// <summary>Null when absent or empty.</summary>
     [JsonPropertyName("webhook_url")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? WebhookUrl { get; init; }
 
     /// <summary>Resolved hard per-request handler timeout in milliseconds; 0 means none.</summary>
@@ -18073,6 +18331,7 @@ public sealed record SkillsGetRequest
 public sealed record SkillsGetResponse
 {
     [JsonPropertyName("content")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Content { get; init; }
 
     [JsonPropertyName("references")]
@@ -18099,6 +18358,7 @@ public sealed record SkillsGetResponseRecord
     public required string Content { get; init; }
 
     [JsonPropertyName("directory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Directory { get; init; }
 }
 
@@ -18155,6 +18415,7 @@ public sealed record SkillsListResponseRecordsItem
     public required string Content { get; init; }
 
     [JsonPropertyName("directory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Directory { get; init; }
 }
 
@@ -18321,6 +18582,7 @@ public sealed record SkillsSearchResponseRecordsItem
     public required string Content { get; init; }
 
     [JsonPropertyName("directory")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Directory { get; init; }
 }
 
@@ -18336,6 +18598,7 @@ public sealed record SqliteDsnParseResponse
     public required string Scheme { get; init; }
 
     [JsonPropertyName("path")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Path { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -18423,6 +18686,7 @@ public sealed record StorageCallbackPlanRequest
 {
     /// <summary>The request Rust sent the host storage callback (an object or its JSON text).</summary>
     [JsonPropertyName("request")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Request { get; init; }
 }
 
@@ -18632,6 +18896,7 @@ public sealed record StoragePutIf : StorageRequest
 
     /// <summary>null means the record must not exist; otherwise the stored record's revision must equal it.</summary>
     [JsonPropertyName("expected_revision")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? ExpectedRevision { get; init; }
 }
 
@@ -18650,12 +18915,14 @@ public sealed record StorageQuery : StorageRequest
     public IReadOnlyDictionary<string, JsonElement>? Filters { get; init; }
 
     [JsonPropertyName("order_by")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? OrderBy { get; init; }
 
     [JsonPropertyName("descending")]
     public bool? Descending { get; init; }
 
     [JsonPropertyName("limit")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public long? Limit { get; init; }
 }
 
@@ -18777,6 +19044,7 @@ public sealed record SubagentGuardCheckResponse
     public required bool Allowed { get; init; }
 
     [JsonPropertyName("reason")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public SubagentGuardCheckResponseReason? Reason { get; init; }
 
     [JsonPropertyName("depth")]
@@ -18862,6 +19130,7 @@ public sealed record SubagentTaskNormalizeResponse
     public required string Prompt { get; init; }
 
     [JsonPropertyName("context")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Context { get; init; }
 }
 
@@ -19096,6 +19365,7 @@ public sealed record ToolAcceptsSecretPathRequest
     public IReadOnlyList<string>? SecretInputPaths { get; init; }
 
     [JsonPropertyName("schema")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Schema { get; init; }
 
     [JsonPropertyName("path")]
@@ -19121,6 +19391,7 @@ public sealed record ToolCall
     public string? Name { get; init; }
 
     [JsonPropertyName("arguments")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Arguments { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -19222,6 +19493,7 @@ public sealed record ToolExecutionMetadataNormalizeResponse
 
     /// <summary>The descriptor's explicit parallel_safe flag; null when it sets none (a run then treats the tool as parallel-safe when it is read-only).</summary>
     [JsonPropertyName("parallel_safe")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool? ParallelSafe { get; init; }
 }
 
@@ -19331,6 +19603,7 @@ public sealed record ToolOperationRequestRequest
 
     /// <summary>The model-generated tool arguments; anything but an object counts as no arguments</summary>
     [JsonPropertyName("arguments")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Arguments { get; init; }
 }
 
@@ -19375,6 +19648,7 @@ public sealed record ToolOperationResultRequest
 
     /// <summary>The data of the tool operation's response</summary>
     [JsonPropertyName("data")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Data { get; init; }
 }
 
@@ -19401,6 +19675,7 @@ public sealed record ToolOperationResultRequestTool
 public sealed record ToolOperationResultResponse
 {
     [JsonPropertyName("text")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Text { get; init; }
 }
 
@@ -19456,12 +19731,14 @@ public sealed record ToolSchemaFromSignatureRequestFunctionParametersItem
     public ToolSchemaFromSignatureRequestFunctionParametersItemKind? Kind { get; init; }
 
     [JsonPropertyName("annotation")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Annotation { get; init; }
 
     [JsonPropertyName("has_default")]
     public bool? HasDefault { get; init; }
 
     [JsonPropertyName("default")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Default { get; init; }
 
     /// <summary>The text of a default the host cannot write as JSON; it becomes the property's default string when no default is given.</summary>
@@ -19510,12 +19787,15 @@ public readonly struct ToolSchemaFromSignatureRequestFunctionParametersItemKind 
 public sealed record ToolSchemaFromSignatureResponse
 {
     [JsonPropertyName("name")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Name { get; init; }
 
     [JsonPropertyName("description")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Description { get; init; }
 
     [JsonPropertyName("parameters_schema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public IReadOnlyDictionary<string, JsonElement>? ParametersSchema { get; init; }
 }
 
@@ -19537,6 +19817,7 @@ public sealed record TraceContextChildResponse
     public required TraceContextChildResponseTraceparent Traceparent { get; init; }
 
     [JsonPropertyName("tracestate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Tracestate { get; init; }
 }
 
@@ -19611,6 +19892,7 @@ public sealed record TraceContextParseResponse
     public required TraceContextParseResponseTraceparent Traceparent { get; init; }
 
     [JsonPropertyName("tracestate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? Tracestate { get; init; }
 }
 
@@ -19654,6 +19936,7 @@ public sealed record TransactionalSideEffectRunRequest
 
     /// <summary>Arguments passed to the callback as JSON. Defaults to null.</summary>
     [JsonPropertyName("arguments")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Arguments { get; init; }
 
     /// <summary>Callback names the host can service: tool_name and, for status lookup, __ish_status_lookup. When present, Rust fails with "no callback registered for tool '&lt;name&gt;'" before any persistence change if tool_name is not listed. Omit it when the host answers every name.</summary>
@@ -19767,12 +20050,15 @@ public sealed record WorkflowCallbackStepFinishRequest
     public string? StepKey { get; init; }
 
     [JsonPropertyName("input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Input { get; init; }
 
     [JsonPropertyName("status")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Status { get; init; }
 
     [JsonPropertyName("output")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Output { get; init; }
 
     [JsonPropertyName("error")]
@@ -19791,6 +20077,7 @@ public sealed record WorkflowCallbackStepFinishResponse
     public required JsonElement Output { get; init; }
 
     [JsonPropertyName("snapshot_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? SnapshotId { get; init; }
 
     [JsonPropertyName("error")]
@@ -19812,6 +20099,7 @@ public sealed record WorkflowCallbackStepPrepareRequest
     public string? StepKey { get; init; }
 
     [JsonPropertyName("input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Input { get; init; }
 
     [JsonPropertyName("requires_approval")]
@@ -19824,9 +20112,11 @@ public sealed record WorkflowCallbackStepPrepareResponse
     public required JsonElement Status { get; init; }
 
     [JsonPropertyName("input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Input { get; init; }
 
     [JsonPropertyName("output")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Output { get; init; }
 
     [JsonPropertyName("snapshot_id")]
@@ -19855,6 +20145,7 @@ public sealed record WorkflowCallbackStepRunRequest
 
     /// <summary>JSON input passed to the callback and compared on replay.</summary>
     [JsonPropertyName("input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Input { get; init; }
 
     [JsonPropertyName("requires_approval")]
@@ -19878,6 +20169,7 @@ public sealed record WorkflowCallbackStepRunResponse
 
     /// <summary>Callback output, or the replayed output; null when none.</summary>
     [JsonPropertyName("output")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Output { get; init; }
 
     [JsonPropertyName("snapshot_id")]
@@ -19899,6 +20191,7 @@ public sealed record WorkflowConditionBuildRequest
 
     /// <summary>The literal of a comparison; a present value is kept, null included; absent means null.</summary>
     [JsonPropertyName("value")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Value { get; init; }
 
     /// <summary>all and any: the conditions.</summary>
@@ -20228,6 +20521,7 @@ public sealed record WorkflowGraphRunRequest
 
     /// <summary>Initial workflow state (any JSON value, normally an object).</summary>
     [JsonPropertyName("initial_state")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? InitialState { get; init; }
 
     /// <summary>Optional keyword state merged over an object initial_state (the host's keyword arguments); ignored when empty.</summary>
@@ -20463,6 +20757,7 @@ public sealed record WorkflowReconcileClaimRequest
     public WorkflowReconcileClaimRequestResolution? Resolution { get; init; }
 
     [JsonPropertyName("output")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Output { get; init; }
 
     [JsonPropertyName("process_stopped")]
@@ -20512,6 +20807,7 @@ public sealed record WorkflowReconcileClaimResponse
     public required WorkflowReconcileClaimResponseResolution Resolution { get; init; }
 
     [JsonPropertyName("snapshot_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? SnapshotId { get; init; }
 }
 
@@ -20592,6 +20888,7 @@ public sealed record WorkflowRetryPolicyResponse
 
     /// <summary>Seconds (clamped to 0..60); null when no further retry or failed_attempt absent</summary>
     [JsonPropertyName("delay_after_failure")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public double? DelayAfterFailure { get; init; }
 
     /// <summary>Members this SDK version does not know, kept as given.</summary>
@@ -20611,6 +20908,7 @@ public sealed record WorkflowRunStepRequest
 
     /// <summary>Step input merged into the operation payload (object)</summary>
     [JsonPropertyName("input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Input { get; init; }
 
     /// <summary>Fixed payload entries overriding input</summary>
@@ -20654,6 +20952,7 @@ public sealed record WorkflowRunStepResponse
     public required JsonElement Output { get; init; }
 
     [JsonPropertyName("snapshot_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public string? SnapshotId { get; init; }
 
     [JsonPropertyName("error")]
@@ -20690,14 +20989,17 @@ public sealed record WorkflowStepDecisionRequest
 
     /// <summary>Current step input</summary>
     [JsonPropertyName("input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Input { get; init; }
 
     /// <summary>Stored step input</summary>
     [JsonPropertyName("stored_input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? StoredInput { get; init; }
 
     /// <summary>Stored step output</summary>
     [JsonPropertyName("stored_output")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? StoredOutput { get; init; }
 
     [JsonPropertyName("requires_approval")]
@@ -20711,6 +21013,7 @@ public sealed record WorkflowStepDecisionResponse
 
     /// <summary>Stored output (present only for replay)</summary>
     [JsonPropertyName("output")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Output { get; init; }
 
     /// <summary>Present only for unresolved</summary>
@@ -20782,6 +21085,7 @@ public sealed record WorkflowStepKeyRequest
 
     /// <summary>Step input (any JSON; null when absent)</summary>
     [JsonPropertyName("input")]
+    [JsonConverter(typeof(PresentJsonConverter))]
     public JsonElement? Input { get; init; }
 }
 
