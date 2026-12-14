@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message. */
 public final class DataPlanePolicyException extends IshException {
-  /** A DataPlanePolicy error (code source_register_policy_error) with its details. */
-  public DataPlanePolicyException(String message, DataPlanePolicyDetails details) {
-    super(message, "source_register_policy_error", DataPlanePolicyDetails.encode(details));
+  /** A DataPlanePolicy error (code source_register_policy_error). */
+  public DataPlanePolicyException(String message) {
+    super(message, "source_register_policy_error");
   }
 
-  DataPlanePolicyException(String message, String code, JsonNode details) {
+  /** A DataPlanePolicy error (code source_register_policy_error) with its details. */
+  public DataPlanePolicyException(String message, DataPlanePolicyDetails details) {
+    super(message, "source_register_policy_error", Json.readMap(Json::asJson).apply(DataPlanePolicyDetails.encode(details)));
+  }
+
+  DataPlanePolicyException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public DataPlanePolicyDetails typedDetails() {
-    return DataPlanePolicyDetails.decode(details);
+    return DataPlanePolicyDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

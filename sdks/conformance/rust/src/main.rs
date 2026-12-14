@@ -35,12 +35,17 @@ struct WorkflowCallbackStepProbeState {
 fn workflow_callback_step_probe(state: Arc<WorkflowCallbackStepProbeState>) -> ToolHandler {
     tool_handler(move |name, _input| {
         if name != "callback_lifecycle" {
-            return Err(Error::new(None, "unexpected workflow callback name"));
+            return Err(Error::new(
+                "unexpected workflow callback name",
+                None,
+                None,
+                None,
+            ));
         }
         let mut calls = state.calls.lock();
         *calls += 1;
         if *calls == 1 {
-            return Err(Error::new(None, "retry once"));
+            return Err(Error::new("retry once", None, None, None));
         }
         Ok(json!({"answer": 42}))
     })
@@ -91,7 +96,9 @@ fn facade_step_probe(probe: &FacadeStepProbe) -> ToolHandler {
     let output = probe.output.clone();
     tool_handler(move |_name, _input| {
         *calls.lock() += 1;
-        output.clone().ok_or_else(|| Error::new(None, "boom"))
+        output
+            .clone()
+            .ok_or_else(|| Error::new("boom", None, None, None))
     })
 }
 
@@ -389,8 +396,10 @@ fn invoke_with_engine(
             .and_then(|request| policy.unmask_with_engine(request, handler, None))
             .and_then(host::to_json),
         other => Err(Error::new(
-            None,
             format!("not a policy engine operation: {other}"),
+            None,
+            None,
+            None,
         )),
     };
     outcome.map_err(InvokeError::from)
@@ -1520,7 +1529,12 @@ fn protocol_host_probes() -> Result<Map<String, Value>, InvokeError> {
                     name.clone(),
                     tool_handler(|name, _args| match name {
                         "tool:dup" => Ok(json!("first")),
-                        other => Err(Error::new(None, format!("unexpected handler {other}"))),
+                        other => Err(Error::new(
+                            format!("unexpected handler {other}"),
+                            None,
+                            None,
+                            None,
+                        )),
                     }),
                 )
             })
@@ -1668,7 +1682,12 @@ fn on_lifecycle(state: &AgentCallbackState, req: &Value) -> Result<Value, Error>
     }
     if state.kind == "before_model_failure" && event == "before_model" {
         *state.callback_failure.lock() = Some("conformance lifecycle failure".to_string());
-        return Err(Error::new(None, "conformance lifecycle failure"));
+        return Err(Error::new(
+            "conformance lifecycle failure",
+            None,
+            None,
+            None,
+        ));
     }
     Ok(Value::Null)
 }
@@ -1888,13 +1907,13 @@ fn call_agent(
     let tool = tool_handler(move |name, args| {
         tool_call(&tool_state, name, args)
             .map(Value::String)
-            .map_err(|text| Error::new(None, text))
+            .map_err(|text| Error::new(text, None, None, None))
     });
     let subagent_state = state.clone();
     let subagent = tool_handler(move |_name, args| {
         host_subagent_invocation(&subagent_state, args)
             .map(Value::String)
-            .map_err(|text| Error::new(None, text))
+            .map_err(|text| Error::new(text, None, None, None))
     });
     host::host_primitives(&mut request, &mut handlers, &tool, &subagent)
         .map_err(InvokeError::from)?;
@@ -6749,8 +6768,8 @@ fn run_case() -> Result<Value, InvokeError> {
         let rows: Arc<Mutex<HashMap<String, Value>>> = Arc::new(Mutex::new(HashMap::new()));
         let rows_for_store = rows.clone();
         let adapter = ish_harness::StorageHandler::blocking(move |request, _cancel| {
-            let request =
-                serde_json::to_value(&request).map_err(|e| Error::new(None, e.to_string()))?;
+            let request = serde_json::to_value(&request)
+                .map_err(|e| Error::new(e.to_string(), None, None, None))?;
             let method = request["method"].as_str().unwrap_or_default();
             let payload = request["arguments"].clone();
             let key = format!(
@@ -6782,8 +6801,10 @@ fn run_case() -> Result<Value, InvokeError> {
                     Ok(payload["absent"].clone())
                 }
                 _ => Err(Error::new(
-                    None,
                     format!("unknown workflow adapter callback {method}"),
+                    None,
+                    None,
+                    None,
                 )),
             }
         });
@@ -8042,7 +8063,7 @@ fn socket_handlers() -> BTreeMap<String, ToolHandler> {
                 "approve" => Ok(
                     json!({"approval_required": {"reason": "needs review", "action": {"tool": "t"}}}),
                 ),
-                "fail" => Err(Error::new(None, "run failed")),
+                "fail" => Err(Error::new("run failed", None, None, None)),
                 "slow" => {
                     let deadline = Instant::now() + Duration::from_secs(10);
                     while Instant::now() < deadline && !cancel.is_cancelled() {
@@ -8053,7 +8074,7 @@ fn socket_handlers() -> BTreeMap<String, ToolHandler> {
                             .lock()
                             .insert(args["request_id"].as_str().unwrap_or_default().to_string());
                     }
-                    Err(Error::new(None, "cancelled"))
+                    Err(Error::new("cancelled", None, None, None))
                 }
                 prompt => Ok(json!({"echo": prompt})),
             }
@@ -8080,7 +8101,7 @@ fn socket_handlers() -> BTreeMap<String, ToolHandler> {
             if *count == 1 {
                 Ok(json!({"events": [{"n": 1}], "done": false}))
             } else {
-                Err(Error::new(None, "producer failed"))
+                Err(Error::new("producer failed", None, None, None))
             }
         }),
     );

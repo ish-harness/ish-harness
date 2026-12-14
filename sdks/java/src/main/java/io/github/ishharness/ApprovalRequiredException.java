@@ -7,17 +7,22 @@ import java.util.*;
 
 /** The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: &lt;reason&gt;'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state. */
 public final class ApprovalRequiredException extends IshException {
-  /** A ApprovalRequired error (code approval_required) with its details. */
-  public ApprovalRequiredException(String message, ApprovalRequiredDetails details) {
-    super(message, "approval_required", ApprovalRequiredDetails.encode(details));
+  /** A ApprovalRequired error (code approval_required). */
+  public ApprovalRequiredException(String message) {
+    super(message, "approval_required");
   }
 
-  ApprovalRequiredException(String message, String code, JsonNode details) {
+  /** A ApprovalRequired error (code approval_required) with its details. */
+  public ApprovalRequiredException(String message, ApprovalRequiredDetails details) {
+    super(message, "approval_required", Json.readMap(Json::asJson).apply(ApprovalRequiredDetails.encode(details)));
+  }
+
+  ApprovalRequiredException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public ApprovalRequiredDetails typedDetails() {
-    return ApprovalRequiredDetails.decode(details);
+    return ApprovalRequiredDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

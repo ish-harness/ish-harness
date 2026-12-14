@@ -7,17 +7,22 @@ import java.util.*;
 
 /** A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '&lt;name&gt;': &lt;message&gt;". */
 public final class HostCallbackFailedException extends IshException {
-  /** A HostCallbackFailed error (code host_callback_failed) with its details. */
-  public HostCallbackFailedException(String message, HostCallbackFailedDetails details) {
-    super(message, "host_callback_failed", HostCallbackFailedDetails.encode(details));
+  /** A HostCallbackFailed error (code host_callback_failed). */
+  public HostCallbackFailedException(String message) {
+    super(message, "host_callback_failed");
   }
 
-  HostCallbackFailedException(String message, String code, JsonNode details) {
+  /** A HostCallbackFailed error (code host_callback_failed) with its details. */
+  public HostCallbackFailedException(String message, HostCallbackFailedDetails details) {
+    super(message, "host_callback_failed", Json.readMap(Json::asJson).apply(HostCallbackFailedDetails.encode(details)));
+  }
+
+  HostCallbackFailedException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public HostCallbackFailedDetails typedDetails() {
-    return HostCallbackFailedDetails.decode(details);
+    return HostCallbackFailedDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

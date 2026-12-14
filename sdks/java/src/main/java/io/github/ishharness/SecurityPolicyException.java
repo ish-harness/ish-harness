@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it). */
 public final class SecurityPolicyException extends IshException {
-  /** A SecurityPolicy error (code security_policy_violation) with its details. */
-  public SecurityPolicyException(String message, SecurityPolicyDetails details) {
-    super(message, "security_policy_violation", SecurityPolicyDetails.encode(details));
+  /** A SecurityPolicy error (code security_policy_violation). */
+  public SecurityPolicyException(String message) {
+    super(message, "security_policy_violation");
   }
 
-  SecurityPolicyException(String message, String code, JsonNode details) {
+  /** A SecurityPolicy error (code security_policy_violation) with its details. */
+  public SecurityPolicyException(String message, SecurityPolicyDetails details) {
+    super(message, "security_policy_violation", Json.readMap(Json::asJson).apply(SecurityPolicyDetails.encode(details)));
+  }
+
+  SecurityPolicyException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public SecurityPolicyDetails typedDetails() {
-    return SecurityPolicyDetails.decode(details);
+    return SecurityPolicyDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

@@ -149,7 +149,7 @@ function raw(operation, payload) {
   }
   const envelope = parse_json(RAW_CALL(operation, json_text(payload ?? {})));
   if (at(envelope, "ok") === true) return at(envelope, "data");
-  throw new IshError(str(at(envelope, "error")), as_str(at(envelope, "code")) ?? undefined, at(envelope, "details") ?? undefined);
+  throw new IshError(str(at(envelope, "error")), as_str(at(envelope, "code")) ?? "", at(envelope, "details") ?? undefined);
 }
 
 // ---- the client and typed calls ---------------------------------------------------------------------------------
@@ -157,7 +157,7 @@ function raw(operation, payload) {
 let CLIENT = null;
 /** The one client of the runner. */
 function client() {
-  CLIENT ??= Client.open();
+  CLIENT ??= Client.open({});
   return CLIENT;
 }
 
@@ -175,7 +175,7 @@ class InvokeError extends Error {
     if (error instanceof IshError) {
       const details = as_object(error.details) && Object.keys(error.details).length === 0 ? null : error.details ?? null;
       const cause = error.cause === undefined || error.cause === null ? null : String(error.cause?.message ?? error.cause);
-      return new InvokeError(error.message, error.code ?? null, details, cause);
+      return new InvokeError(error.message, error.code || null, details, cause);
     }
     return new InvokeError(String(error?.message ?? error));
   }
@@ -183,7 +183,7 @@ class InvokeError extends Error {
 
 /** `Error::new(code, message)`: an SDK error raised by host code (a handler failure). */
 function sdk_error(code, message) {
-  return new IshError(message, code ?? undefined);
+  return new IshError(message, code ?? "");
 }
 
 /** The camelCase client method of an operation name ("a2a.endpoint.register" -> "a2aEndpointRegister"). */
@@ -2017,7 +2017,7 @@ async function http_server_socket_results(test_case) {
   const spec = at(test_case, "socket");
   const defaults_server = open_socket_server(["run"], null);
   // The settings Rust resolved when the server opened (its bind defaults).
-  const defaults = { host: defaults_server.host ?? null, port: defaults_server.port ?? null, max_body_bytes: defaults_server.maxBodyBytes ?? null };
+  const defaults = { host: defaults_server.opened.host ?? null, port: defaults_server.opened.port ?? null, max_body_bytes: defaults_server.opened.max_body_bytes ?? null };
   defaults_server.stop({});
   const server = open_socket_server(["run", "stream", "stream_next", "stream_close"], at(spec, "options"));
   const handle = server.handleId();
@@ -2587,7 +2587,7 @@ function uerrors_call(op, payload) {
 /** `host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details `{reason: "needs sign-off"}`. */
 async function uerrors_host_tool_approval() {
   const probe = uerrors_Probe_new(uerrors_tool_call_script("ship"), () => {
-    throw new ish.ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" }, undefined, "approval_required");
+    throw new ish.ApprovalRequiredError("Approval required: needs sign-off", { reason: "needs sign-off" });
   });
   let failure = null;
   let data = null;
@@ -2725,7 +2725,7 @@ async function uerrors_cancel_code() {
 async function uerrors_workflow_pending_raise() {
   const created = uerrors_call("persistence.create", { mode: "Memory" });
   const handle = str(at(created, "data", "handle"));
-  const workflow = ish.DurableWorkflow.borrow(client(), handle);
+  const workflow = ish.DurableWorkflow.borrow(client(), handle, {});
   const run_sequence = (workflow_id, raise) => {
     const request = {
       workflow_id, initial_state: { n: 0 },
@@ -5360,7 +5360,7 @@ async function run_case() {
         // WorkflowCallbackStepProbeState: its `calls` counter (see workflow_callback_step_probe).
         const state = { calls: 0 };
         const call_step = (req) => {
-            const workflow = ish.DurableWorkflow.borrow(client(), handle_text(req));
+            const workflow = ish.DurableWorkflow.borrow(client(), handle_text(req), {});
             try {
                 return workflow.runHostStep(clone(req), workflow_callback_step_probe(state), undefined) ?? null;
             } catch (error) {

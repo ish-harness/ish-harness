@@ -55,9 +55,9 @@ public final class Scratchpad implements AutoCloseable {
     });
   }
 
-  /** `node_id` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> nodeId() {
-    return Optional.ofNullable(created).map(created -> created.nodeId());
+  /** `node_id` of the creator's answer (known only to the class that created the handle). */
+  public String nodeId() {
+    return Optional.ofNullable(created).map(created -> created.nodeId()).orElseThrow(() -> IshException.library("node_id is known only to the class that created the handle"));
   }
 
   public void set(ScratchpadSetRequest request) {

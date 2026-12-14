@@ -7,17 +7,12 @@ import java.util.*;
 
 /** data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'. */
 public final class BlobNotFoundException extends IshException {
-  /** A BlobNotFound error (code blob_not_found) with its details. */
-  public BlobNotFoundException(String message, BlobNotFoundDetails details) {
-    super(message, "blob_not_found", BlobNotFoundDetails.encode(details));
+  /** A BlobNotFound error (code blob_not_found). */
+  public BlobNotFoundException(String message) {
+    super(message, "blob_not_found");
   }
 
-  BlobNotFoundException(String message, String code, JsonNode details) {
+  BlobNotFoundException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
-  }
-
-  /** The details of this error, typed; a member that is absent or of another type stays absent. */
-  public BlobNotFoundDetails typedDetails() {
-    return BlobNotFoundDetails.decode(details);
   }
 }

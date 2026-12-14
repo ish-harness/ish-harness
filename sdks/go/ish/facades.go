@@ -50,7 +50,7 @@ func (f *PersistenceStore) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-// DbPath is `db_path` of the creator's answer (absent for an attached or borrowed handle).
+// DbPath is `db_path` of the creator's answer (the zero value for an attached or borrowed handle).
 func (f *PersistenceStore) DbPath() *string {
 	if f.created == nil {
 		return nil
@@ -885,7 +885,7 @@ func (f *ContextStore) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-// StorageDirectory is `storage_dir` of the creator's answer (absent for an attached or borrowed handle).
+// StorageDirectory is `storage_dir` of the creator's answer (the zero value for an attached or borrowed handle).
 func (f *ContextStore) StorageDirectory() *string {
 	if f.created == nil {
 		return nil
@@ -2120,7 +2120,7 @@ func (f *Sandbox) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-// KernelIsolationBackend is `kernel_isolation_backend` of the creator's answer (absent for an attached or borrowed handle).
+// KernelIsolationBackend is `kernel_isolation_backend` of the creator's answer (the zero value for an attached or borrowed handle).
 func (f *Sandbox) KernelIsolationBackend() *string {
 	if f.created == nil {
 		return nil
@@ -2128,12 +2128,13 @@ func (f *Sandbox) KernelIsolationBackend() *string {
 	return f.created.KernelIsolationBackend
 }
 
-// RootDir is `root_dir` of the creator's answer (absent for an attached or borrowed handle).
-func (f *Sandbox) RootDir() *string {
+// RootDir is `root_dir` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *Sandbox) RootDir() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.RootDir)
+	return f.created.RootDir
 }
 
 // ReadFile runs `sandbox.read_file`.
@@ -3838,55 +3839,61 @@ func (f *ControlPlaneServer) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-// Url is `url` of the creator's answer (absent for an attached or borrowed handle).
-func (f *ControlPlaneServer) Url() *string {
+// Url is `url` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *ControlPlaneServer) Url() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.Url)
+	return f.created.Url
 }
 
-// Address is `address` of the creator's answer (absent for an attached or borrowed handle).
-func (f *ControlPlaneServer) Address() *string {
+// Address is `address` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *ControlPlaneServer) Address() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.Address)
+	return f.created.Address
 }
 
-// Host is `host` of the creator's answer (absent for an attached or borrowed handle).
-func (f *ControlPlaneServer) Host() *string {
+// Host is `host` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *ControlPlaneServer) Host() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.Host)
+	return f.created.Host
 }
 
-// Port is `port` of the creator's answer (absent for an attached or borrowed handle).
-func (f *ControlPlaneServer) Port() *int64 {
+// Port is `port` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *ControlPlaneServer) Port() int64 {
 	if f.created == nil {
-		return nil
+		var zero int64
+		return zero
 	}
-	return ptr(f.created.Port)
+	return f.created.Port
 }
 
-// DatabasePath is `database_path` of the creator's answer (absent for an attached or borrowed handle).
-func (f *ControlPlaneServer) DatabasePath() *string {
+// DatabasePath is `database_path` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *ControlPlaneServer) DatabasePath() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.DatabasePath)
+	return f.created.DatabasePath
 }
 
-// Workspace is `workspace` of the creator's answer (absent for an attached or borrowed handle).
-func (f *ControlPlaneServer) Workspace() *string {
+// Workspace is `workspace` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *ControlPlaneServer) Workspace() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.Workspace)
+	return f.created.Workspace
 }
 
-// AdminApiKey is `admin_api_key` of the creator's answer (absent for an attached or borrowed handle).
+// AdminApiKey is `admin_api_key` of the creator's answer (the zero value for an attached or borrowed handle).
 func (f *ControlPlaneServer) AdminApiKey() *string {
 	if f.created == nil {
 		return nil
@@ -5370,12 +5377,13 @@ func (f *Scratchpad) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-// NodeId is `node_id` of the creator's answer (absent for an attached or borrowed handle).
-func (f *Scratchpad) NodeId() *string {
+// NodeId is `node_id` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *Scratchpad) NodeId() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.NodeId)
+	return f.created.NodeId
 }
 
 // Set runs `scratchpad.set`.
@@ -5863,12 +5871,13 @@ func (f *EventBus) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-// TopicGrammar is `grammar` of the creator's answer (absent for an attached or borrowed handle).
-func (f *EventBus) TopicGrammar() *EventsCreateResponseGrammar {
+// TopicGrammar is `grammar` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *EventBus) TopicGrammar() EventsCreateResponseGrammar {
 	if f.created == nil {
-		return nil
+		var zero EventsCreateResponseGrammar
+		return zero
 	}
-	return ptr(f.created.Grammar)
+	return f.created.Grammar
 }
 
 // Publish runs `events.publish`.
@@ -6598,12 +6607,13 @@ func (f *AgentsMdMemory) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-// Path is `path` of the creator's answer (absent for an attached or borrowed handle).
-func (f *AgentsMdMemory) Path() *string {
+// Path is `path` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *AgentsMdMemory) Path() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.Path)
+	return f.created.Path
 }
 
 // Load runs `agents_md.load`.
@@ -7881,55 +7891,61 @@ func (f *OTelInterceptor) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-// Endpoint is `endpoint` of the creator's answer (absent for an attached or borrowed handle).
-func (f *OTelInterceptor) Endpoint() *string {
+// Endpoint is `endpoint` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *OTelInterceptor) Endpoint() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.Endpoint)
+	return f.created.Endpoint
 }
 
-// ServiceName is `service_name` of the creator's answer (absent for an attached or borrowed handle).
-func (f *OTelInterceptor) ServiceName() *string {
+// ServiceName is `service_name` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *OTelInterceptor) ServiceName() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.ServiceName)
+	return f.created.ServiceName
 }
 
-// TraceExportData is `trace_export_data` of the creator's answer (absent for an attached or borrowed handle).
-func (f *OTelInterceptor) TraceExportData() *string {
+// TraceExportData is `trace_export_data` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *OTelInterceptor) TraceExportData() string {
 	if f.created == nil {
-		return nil
+		var zero string
+		return zero
 	}
-	return ptr(f.created.TraceExportData)
+	return f.created.TraceExportData
 }
 
-// ExportToMemory is `export_to_memory` of the creator's answer (absent for an attached or borrowed handle).
-func (f *OTelInterceptor) ExportToMemory() *bool {
+// ExportToMemory is `export_to_memory` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *OTelInterceptor) ExportToMemory() bool {
 	if f.created == nil {
-		return nil
+		var zero bool
+		return zero
 	}
-	return ptr(f.created.ExportToMemory)
+	return f.created.ExportToMemory
 }
 
-// Disabled is `disabled` of the creator's answer (absent for an attached or borrowed handle).
-func (f *OTelInterceptor) Disabled() *bool {
+// Disabled is `disabled` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *OTelInterceptor) Disabled() bool {
 	if f.created == nil {
-		return nil
+		var zero bool
+		return zero
 	}
-	return ptr(f.created.Disabled)
+	return f.created.Disabled
 }
 
-// Genai is `genai` of the creator's answer (absent for an attached or borrowed handle).
-func (f *OTelInterceptor) Genai() *bool {
+// Genai is `genai` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *OTelInterceptor) Genai() bool {
 	if f.created == nil {
-		return nil
+		var zero bool
+		return zero
 	}
-	return ptr(f.created.Genai)
+	return f.created.Genai
 }
 
-// Preset is `preset` of the creator's answer (absent for an attached or borrowed handle).
+// Preset is `preset` of the creator's answer (the zero value for an attached or borrowed handle).
 func (f *OTelInterceptor) Preset() *string {
 	if f.created == nil {
 		return nil
@@ -8059,12 +8075,13 @@ func (f *McpClient) CloseAsync() *Future[struct{}] {
 	return spawn(func() (struct{}, error) { return struct{}{}, f.Close() })
 }
 
-// Transport is `transport` of the creator's answer (absent for an attached or borrowed handle).
-func (f *McpClient) Transport() *McpTransportStartResponseTransport {
+// Transport is `transport` of the creator's answer (the zero value for an attached or borrowed handle).
+func (f *McpClient) Transport() McpTransportStartResponseTransport {
 	if f.created == nil {
-		return nil
+		var zero McpTransportStartResponseTransport
+		return zero
 	}
-	return ptr(f.created.Transport)
+	return f.created.Transport
 }
 
 // The server's tools (tools/list, every page).

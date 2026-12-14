@@ -28,11 +28,11 @@ fn a_closed_client_fails_with_rusts_error() {
     c.close().unwrap();
     c.close().unwrap();
     let error = c.crypto_sha256(CryptoSha256Request::default()).unwrap_err();
-    assert_eq!(error.code(), Some("client_closed"));
+    assert_eq!(error.code(), "client_closed");
     assert_eq!(error.message(), "the ISH client is closed");
     assert_eq!(error.r#type(), "ClientClosedError");
-    assert!(ClientClosedError::from_error(&error).is_some());
-    assert!(BudgetExceededError::from_error(&error).is_none());
+    assert!(ClientClosedError::try_from(error.clone()).is_ok());
+    assert!(BudgetExceededError::try_from(error).is_err());
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn rust_refuses_a_missing_member_and_a_non_finite_number() {
     let error = c
         .agent_run(nan, AgentHandlers::default(), None)
         .unwrap_err();
-    assert_eq!(error.code(), Some("invalid_argument"));
+    assert_eq!(error.code(), "invalid_argument");
 }
 
 #[test]
@@ -57,7 +57,7 @@ fn a_facade_owns_its_handle_and_close_is_idempotent() {
     scratch.close().unwrap();
     scratch.close().unwrap();
     let error = scratch.handle_id().unwrap_err();
-    assert_eq!(error.code(), Some("handle_closed"));
+    assert_eq!(error.code(), "handle_closed");
     let _ = BTreeMap::<String, Json>::new();
 }
 
@@ -139,7 +139,7 @@ fn a_failing_host_tool_reports_its_own_message() {
                 name: Some("echo".into()),
                 ..Default::default()
             },
-            handler: ToolHandler::blocking(|_, _, _| Err(Error::new(None, "boom"))),
+            handler: ToolHandler::blocking(|_, _, _| Err(Error::new("boom", None, None, None))),
         }],
         model: Some(host_model(calls)),
         ..Default::default()
@@ -150,7 +150,7 @@ fn a_failing_host_tool_reports_its_own_message() {
         ..Default::default()
     };
     let error = c.agent_run(request, handlers, None).unwrap_err();
-    assert_eq!(error.code(), Some("host_callback_failed"));
+    assert_eq!(error.code(), "host_callback_failed");
     assert!(error.message().contains("boom"), "{}", error.message());
 }
 
@@ -216,11 +216,14 @@ fn an_error_is_its_code_class_with_typed_details() {
         },
     );
     let error: Error = budget.clone().into();
-    assert_eq!(error.code(), Some("budget_exceeded"));
+    assert_eq!(error.code(), "budget_exceeded");
     assert_eq!(error.r#type(), "BudgetExceededError");
-    let again = BudgetExceededError::from_error(&error).unwrap();
+    let again = BudgetExceededError::try_from(error).unwrap();
     assert_eq!(again.typed_details().total_tokens, Some(7));
     assert_eq!(again.message(), "Budget exceeded: tokens");
-    assert!(CancelledError::from_error(&error).is_none());
-    assert_eq!(Error::new(Some("nope"), "x").r#type(), "IshError");
+    assert!(CancelledError::try_from(again.0.clone()).is_err());
+    assert_eq!(
+        Error::new("x", Some("nope"), None, None).r#type(),
+        "IshError"
+    );
 }

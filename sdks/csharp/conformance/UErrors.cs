@@ -111,9 +111,9 @@ public static class UErrors
         var probe = new Probe(
             ToolCallScript("ship"),
             (_, _) => throw new IshException(
-                "approval_required",
                 "Approval required: needs sign-off",
-                Js.El(Js.Obj(("reason", "needs sign-off")))));
+                "approval_required",
+                new Dictionary<string, System.Text.Json.JsonElement> { ["reason"] = Js.El("needs sign-off") }));
         JsonNode? data = null;
         IshException? failure = null;
         try
@@ -124,7 +124,7 @@ public static class UErrors
         {
             failure = error;
         }
-        var caused = failure is not null && failure.Cause is not null;
+        var caused = failure is not null && failure.InnerException is not null;
         var envelope = Host.Envelope(() => failure is null ? data : throw failure);
         return Js.Obj(
             ("error_type", ErrorType(EnvelopeCode(envelope))),
@@ -262,7 +262,7 @@ public static class UErrors
                     if (cancel.IsCancellationRequested)
                     {
                         Volatile.Write(ref sawCancel, 1);
-                        throw new IshException("stream_cancelled", "operation cancelled");
+                        throw new IshException("operation cancelled", "stream_cancelled");
                     }
                     Thread.Sleep(TimeSpan.FromMilliseconds(10));
                 }

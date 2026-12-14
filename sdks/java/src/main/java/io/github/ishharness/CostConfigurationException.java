@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: invalid cost configuration. details: kind, message. */
 public final class CostConfigurationException extends IshException {
-  /** A CostConfiguration error (code cost_configuration) with its details. */
-  public CostConfigurationException(String message, CostConfigurationDetails details) {
-    super(message, "cost_configuration", CostConfigurationDetails.encode(details));
+  /** A CostConfiguration error (code cost_configuration). */
+  public CostConfigurationException(String message) {
+    super(message, "cost_configuration");
   }
 
-  CostConfigurationException(String message, String code, JsonNode details) {
+  /** A CostConfiguration error (code cost_configuration) with its details. */
+  public CostConfigurationException(String message, CostConfigurationDetails details) {
+    super(message, "cost_configuration", Json.readMap(Json::asJson).apply(CostConfigurationDetails.encode(details)));
+  }
+
+  CostConfigurationException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public CostConfigurationDetails typedDetails() {
-    return CostConfigurationDetails.decode(details);
+    return CostConfigurationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

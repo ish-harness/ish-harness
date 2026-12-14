@@ -120,9 +120,9 @@ public sealed class InvokeError : Exception
 
     public static InvokeError From(IshException error)
     {
-        var details = Js.FromEl(error.Details);
+        var details = Js.FromEl(Codec.ToElement(error.Details));
         if (details is null || (details is JsonObject o && o.Count == 0)) details = null;
-        return new InvokeError(error.Message, error.Code, details, error.Cause?.Message);
+        return new InvokeError(error.Message, error.Code.Length > 0 ? error.Code : null, details, error.InnerException?.Message);
     }
 }
 
@@ -139,7 +139,7 @@ public static class Host
     private static Client? _client;
 
     /// <summary>The one client of the runner.</summary>
-    public static Client SharedClient() => _client ??= Client.Open();
+    public static Client SharedClient() => _client ??= Client.Open(new ClientOptions());
 
     /// <summary>The SDK's typed request of a JSON value (serde_json::from_value); a mismatch is the coded invalid_argument error.</summary>
     public static T Typed<T>(JsonNode? value)
@@ -150,7 +150,7 @@ public static class Host
         }
         catch (IshException error) when (error.Code == "invalid_argument")
         {
-            throw new IshException(Dispatch.Unrepresentable, error.Message, error.Details, error);
+            throw new IshException(error.Message, Dispatch.Unrepresentable, error.Details, error);
         }
     }
 
@@ -204,8 +204,8 @@ public static class Host
         }
         catch (IshException error)
         {
-            var o = Js.Obj(("ok", false), ("error", error.Message), ("code", error.Code));
-            if (!(error.Details.ValueKind == JsonValueKind.Object && !error.Details.EnumerateObject().Any())) o["details"] = Js.FromEl(error.Details);
+            var o = Js.Obj(("ok", false), ("error", error.Message), ("code", error.Code.Length > 0 ? error.Code : null));
+            if (error.Details.Count > 0) o["details"] = Js.FromEl(Codec.ToElement(error.Details));
             return o;
         }
     }

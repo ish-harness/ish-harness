@@ -177,32 +177,30 @@ class Emitter(ClassesMixin):
             first = v["codes"][0]
             for code in v["codes"]:
                 arms.append(f"        [{lit(code)}] = (code, message, details, cause) => new {c}Exception(code, message, details, cause),\n")
-            props, init_props, members, typed = [], [], set(), []
+            init_props, members, typed = [], set(), []
             for dname, spec in v["details"].items():
                 ts = spec["type"] if isinstance(spec["type"], list) else [spec["type"]]
                 ts = [x for x in ts if x != "null"]
                 single = len(ts) == 1
                 ty = DETAIL_KINDS[ts[0]] if single else "JsonElement"
                 reader = DETAIL_READERS[ts[0]] if single else "DetailJson"
-                record_name = pascal(dname)
-                name = record_name
-                if name in EXCEPTION_MEMBERS or name == f"{c}Exception" or name in members:
-                    name = "Detail" + name
+                name = pascal(dname)
+                if name in members:
+                    raise SystemExit(f"{c} details has two members named {name}")
                 members.add(name)
-                typed.append(f"{record_name} = {name}")
-                props.append(f"    /// <summary>The error's details.{dname} member (absent or of another type: null).</summary>\n    public {ty}? {name} => {reader}({lit(dname)});\n\n")
-                init_props.append(f'    /// <summary>The details.{dname} member.</summary>\n    [JsonPropertyName({lit(dname)})]\n    public {ty}? {record_name} {{ get; init; }}\n\n')
+                typed.append(f"{name} = {reader}({lit(dname)})")
+                init_props.append(f'    /// <summary>The details.{dname} member.</summary>\n    [JsonPropertyName({lit(dname)})]\n    public {ty}? {name} {{ get; init; }}\n\n')
             if v["details"]:
                 details_records.append(f"/// <summary>The details members of an {c} error.</summary>\npublic sealed record {c}Details\n{{\n" + "".join(init_props).rstrip("\n") + "\n}\n\n")
-                ctor = (f"    /// <summary>An {c} error (code {first}) with typed details; details that are not an object are carried as {{\"value\": ...}}.</summary>\n"
-                        f"    public {c}Exception(string message, {c}Details? details = null, Exception? cause = null)\n        : base({lit(first)}, message, details is null ? null : Codec.ToElement(details), cause)\n    {{\n    }}\n\n")
+                ctor = (f"    /// <summary>An {c} error (code {first}) with typed details.</summary>\n"
+                        f"    public {c}Exception(string message, {c}Details? details = null)\n        : base(message, {lit(first)}, details is null ? null : Codec.ToObject(details))\n    {{\n    }}\n\n")
+                accessor = (f"    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>\n    public {c}Details TypedDetails() => new() {{ {', '.join(typed)} }};\n\n")
             else:
-                ctor = (f"    /// <summary>An {c} error (code {first}).</summary>\n    public {c}Exception(string message, Exception? cause = null)\n        : base({lit(first)}, message, null, cause)\n    {{\n    }}\n\n")
-            accessor = (f"    /// <summary>The typed details; an absent or mistyped member reads as null.</summary>\n    public {c}Details TypedDetails() => new() {{ {', '.join(typed)} }};\n\n"
-                        if v["details"] else "")
+                ctor = (f"    /// <summary>An {c} error (code {first}).</summary>\n    public {c}Exception(string message)\n        : base(message, {lit(first)})\n    {{\n    }}\n\n")
+                accessor = ""
             exceptions.append(doc(v["doc"]) + f"public sealed class {c}Exception : IshException\n{{\n{ctor}"
                               f"    internal {c}Exception(string code, string message, JsonElement details, Exception? cause)\n        : base(code, message, details, cause)\n    {{\n    }}\n\n"
-                              + ("".join(props) + accessor).rstrip("\n") + "\n}\n\n")
+                              + accessor.rstrip("\n") + "\n}\n\n")
         return BANNER + tpl((HERE / "csharp" / "Errors.cs").read_text(encoding="utf-8"), arms="".join(arms), classes="".join(details_records) + "".join(exceptions).rstrip("\n") + "\n")
 
     # ---- handlers ----
@@ -227,7 +225,7 @@ class Emitter(ClassesMixin):
                 done = 'Task.FromResult("null")'
             else:
                 run_ty, fn_ty, async_ty = f"Func<{types}, Task<{ret}>>", f"Func<{types}, {ret}>", f"Func<{types}, Task<{ret}>>"
-                blocking = f"({args}) =>\n            {{\n                try\n                {{\n                    return Task.FromResult(f({args}));\n                }}\n                catch (Exception error)\n                {{\n                    return Task.FromException<{ret}>(error);\n                }}\n            }}"
+                blocking = f"({args}) =>\n            {{\n                try\n                {{\n                    return Task.FromResult(run({args}));\n                }}\n                catch (Exception error)\n                {{\n                    return Task.FromException<{ret}>(error);\n                }}\n            }}"
                 finish = f"    private static async Task<string> Finish(Task<{ret}> task) => Codec.Encode(await task.ConfigureAwait(false));\n"
                 done = "Task.FromResult(Codec.Encode(task.Result))"
             task_ty = "Task" if ret is None else f"Task<{ret}>"
@@ -245,8 +243,8 @@ class Emitter(ClassesMixin):
             else:
                 route = f"(name, args, cancel, id) => handler.Work(Codec.Decode<{self.cs(h['params'][0]['type'])}>(args), cancel)"
             out.append(doc(h["doc"]) + f"public sealed class {n}\n{{\n    private readonly {run_ty} _run;\n\n    private {n}({run_ty} run)\n    {{\n        _run = run;\n    }}\n\n"
-                       f"    /// <summary>A handler that runs to completion on the calling worker.</summary>\n    public static {n} Blocking({fn_ty} f) =>\n        new({blocking});\n\n"
-                       f"    /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>\n    public static {n} Asynchronous({async_ty} f) => new(f);\n\n"
+                       f"    /// <summary>A handler that runs to completion on the calling worker.</summary>\n    public static {n} Blocking({fn_ty} run) =>\n        new({blocking});\n\n"
+                       f"    /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>\n    public static {n} Asynchronous({async_ty} run) => new(run);\n\n"
                        f"{work}\n{finish}\n"
                        f"    internal Route AsRoute()\n    {{\n        var handler = this;\n        return {route};\n    }}\n")
             if kind == "tool":

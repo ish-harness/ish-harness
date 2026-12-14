@@ -22,8 +22,8 @@ test("a persistence connector is opened with the host's storage handler and clos
 test("a fleet and an HTTP server are opened from the client and keep their open answer", () => {
   const client = open();
   const server = client.openHttpServer({}, { run: ish.ToolHandler.blocking(() => "ok") });
-  assert.equal(typeof server.host, "string");
-  assert.equal(server.address().listening, false);
+  assert.equal(typeof server.opened.host, "string");
+  assert.equal(server.address({}).listening, false);
   server.close();
   client.close();
 });

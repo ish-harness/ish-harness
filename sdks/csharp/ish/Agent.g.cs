@@ -142,7 +142,7 @@ public sealed partial class Client
         request = request with { Subagents = handlers.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList() };
         var session = new Session(null, ToolHandler.Table(handlers), true, "__ish_fleet_closed");
         var response = Runtime.Opened<AsyncJobsOpenFleetResponse>(Runtime.OpenRetained("ish_ffi_async_jobs_open_fleet_completion", Codec.Encode(request), session), session);
-        return new AsyncDelegationFleet(this, new HandleCell(response.Handle, true, "AsyncDelegationFleet"));
+        return new AsyncDelegationFleet(this, new HandleCell(response.Handle, true, "AsyncDelegationFleet"), response);
     }
 
     /// <summary>The async form of `OpenAsyncFleet`.</summary>
@@ -160,7 +160,7 @@ public sealed partial class Client
         request = request with { Handlers = handlers.Keys.Where(k => Array.IndexOf(new[] { "stream_next", "stream_close" }, k) < 0).OrderBy(k => k, StringComparer.Ordinal).Select(k => new HttpServerOpenRequestHandlersItem(k)).ToList() };
         var session = new Session(null, ToolHandler.Table(handlers), true, "__ish_http_server_closed");
         var response = Runtime.Opened<HttpServerOpenResponse>(Runtime.OpenRetained("ish_ffi_http_server_open_completion", Codec.Encode(request), session), session);
-        return new AgentHttpServer(this, new HandleCell(response.Handle, true, "AgentHttpServer"));
+        return new AgentHttpServer(this, new HandleCell(response.Handle, true, "AgentHttpServer"), response);
     }
 
     /// <summary>The async form of `OpenHttpServer`.</summary>
@@ -303,11 +303,15 @@ public sealed class AsyncDelegationFleet : IDisposable, IAsyncDisposable
     private readonly Client _client;
     private readonly HandleCell _handle;
 
-    internal AsyncDelegationFleet(Client client, HandleCell handle)
+    internal AsyncDelegationFleet(Client client, HandleCell handle, AsyncJobsOpenFleetResponse opened)
     {
         _client = client;
         _handle = handle;
+        Opened = opened;
     }
+
+    /// <summary>The typed answer of the open call, as Rust answered it.</summary>
+    public AsyncJobsOpenFleetResponse Opened { get; }
 
     /// <summary>The handle of the opened object.</summary>
     public string HandleId() => _handle.Id();
@@ -428,11 +432,15 @@ public sealed class AgentHttpServer : IDisposable, IAsyncDisposable
     private readonly Client _client;
     private readonly HandleCell _handle;
 
-    internal AgentHttpServer(Client client, HandleCell handle)
+    internal AgentHttpServer(Client client, HandleCell handle, HttpServerOpenResponse opened)
     {
         _client = client;
         _handle = handle;
+        Opened = opened;
     }
+
+    /// <summary>The typed answer of the open call, as Rust answered it.</summary>
+    public HttpServerOpenResponse Opened { get; }
 
     /// <summary>The handle of the opened object.</summary>
     public string HandleId() => _handle.Id();

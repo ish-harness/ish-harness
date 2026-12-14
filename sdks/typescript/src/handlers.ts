@@ -240,15 +240,15 @@ export interface HostSubagent {
 }
 
 /** The handlers of one agent run or stream. Rust decides everything else (tool dispatch, host subagents, persistence hooks); the SDK only serves the names it was given and reports them as host facts to agent.request.compose. */
-export class AgentHandlers {
+export interface AgentHandlers {
   /** Host tools: each HostTool pairs the tool's descriptor (name, description, parameters, ... : Rust refuses a missing or blank name) with its handler. The model-facing callback name is the descriptor's name. */
-  tools: HostTool[] = [];
+  tools: HostTool[];
   /** Agent-callable workflows: each HostWorkflow pairs the workflow's descriptor (the same shape as a tool's) with the handler that runs it. Rust makes it a model tool of entity type workflow (the request's workflows member), reports its calls as workflow events and serves it by the descriptor's name. */
-  workflows: HostWorkflow[] = [];
+  workflows: HostWorkflow[];
   /** Host subagents: each HostSubagent pairs the descriptor (name, description, return_direct, requires_approval) with its handler. The name is whatever the descriptor says, identically in every language; Rust decides its fallback ('subagent'), its refusals (a duplicate name) and the handler table order (agent.request.compose primitive_order). No SDK ever requires, derives or defaults a name. */
-  hostSubagents: HostSubagent[] = [];
+  hostSubagents: HostSubagent[];
   /** Host persistence hooks by hook name (host-callbacks.json callbacks.host_persistence): the names given are reported to agent.request.compose, which orders and validates them. */
-  hostPersistence: { [name: string]: ToolHandler } = {};
+  hostPersistence: { [name: string]: ToolHandler };
   /** Receives every stream event. */
   stream?: StreamHandler;
   /** Lifecycle hook. */
@@ -261,10 +261,5 @@ export class AgentHandlers {
   policyDecision?: PolicyDecisionHandler;
   /** Stages of staged host tools (prepare, normalize, before, invoke, after, discard, finish). */
   toolStages?: ToolHandler;
-
-  /** The handlers given; the lists and the persistence table are empty when absent. */
-  constructor(init: Partial<AgentHandlers> = {}) {
-    Object.assign(this, init);
-  }
 }
 

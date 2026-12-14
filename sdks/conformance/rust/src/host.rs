@@ -37,10 +37,9 @@ impl InvokeError {
     pub fn from_error(error: &Error) -> Self {
         Self {
             message: error.message().to_string(),
-            code: error.code().map(str::to_string),
-            details: Some(error.details().clone()).filter(|details| {
-                !details.is_null() && details.as_object().map_or(true, |o| !o.is_empty())
-            }),
+            code: Some(error.code().to_string()).filter(|code| !code.is_empty()),
+            details: Some(Value::Object(error.details().clone()))
+                .filter(|details| details.as_object().map_or(true, |o| !o.is_empty())),
             cause: error.cause().map(|cause| cause.message().to_string()),
         }
     }
@@ -53,11 +52,12 @@ impl From<Error> for InvokeError {
 }
 
 pub fn typed<T: DeserializeOwned>(value: Value) -> Result<T, Error> {
-    serde_json::from_value(value).map_err(|e| Error::new(Some("invalid_argument"), e.to_string()))
+    serde_json::from_value(value)
+        .map_err(|e| Error::new(e.to_string(), Some("invalid_argument"), None, None))
 }
 
 pub fn to_json<T: Serialize>(value: T) -> Result<Value, Error> {
-    serde_json::to_value(value).map_err(|e| Error::new(None, e.to_string()))
+    serde_json::to_value(value).map_err(|e| Error::new(e.to_string(), None, None, None))
 }
 
 /// The typed call of one operation: the payload becomes the SDK's request type, the typed response comes back as JSON.
@@ -71,7 +71,7 @@ pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
         operation
     };
     match crate::dispatch::call(client(), operation, payload.clone()) {
-        Some(Err(error)) if error.code() == Some(crate::dispatch::UNREPRESENTABLE) => {
+        Some(Err(error)) if error.code() == crate::dispatch::UNREPRESENTABLE => {
             raw(operation, &payload)
         }
         Some(answer) => answer,
@@ -86,15 +86,16 @@ pub fn call(operation: &str, payload: Value) -> Result<Value, Error> {
 pub fn raw(operation: &str, payload: &Value) -> Result<Value, Error> {
     let answer = ish_core::ffi::ish_invoke_json(operation, &payload.to_string());
     let envelope: Value =
-        serde_json::from_str(&answer).map_err(|e| Error::new(None, e.to_string()))?;
+        serde_json::from_str(&answer).map_err(|e| Error::new(e.to_string(), None, None, None))?;
     if envelope["ok"].as_bool() == Some(true) {
         return Ok(envelope.get("data").cloned().unwrap_or(Value::Null));
     }
     let message = envelope["error"].as_str().unwrap_or_default();
-    Err(Error::with_details(
-        envelope["code"].as_str(),
+    Err(Error::new(
         message,
-        envelope.get("details").cloned().unwrap_or(Value::Null),
+        envelope["code"].as_str(),
+        envelope.get("details").and_then(Value::as_object).cloned(),
+        None,
     ))
 }
 
@@ -107,9 +108,9 @@ pub fn envelope(result: Result<Value, Error>) -> Value {
     match result {
         Ok(data) => json!({"ok": true, "data": data}),
         Err(error) => {
-            let mut out = json!({"ok": false, "error": error.message(), "code": error.code()});
-            if !error.details().as_object().is_some_and(|d| d.is_empty()) {
-                out["details"] = error.details().clone();
+            let mut out = json!({"ok": false, "error": error.message(), "code": Some(error.code()).filter(|code| !code.is_empty())});
+            if !error.details().is_empty() {
+                out["details"] = Value::Object(error.details().clone());
             }
             out
         }
@@ -307,8 +308,8 @@ impl MemoryConnector {
     pub fn handler(&self) -> StorageHandler {
         let this = self.clone();
         StorageHandler::blocking(move |request, _cancel| {
-            let request =
-                serde_json::to_value(&request).map_err(|e| Error::new(None, e.to_string()))?;
+            let request = serde_json::to_value(&request)
+                .map_err(|e| Error::new(e.to_string(), None, None, None))?;
             this.serve(&request)
         })
     }
@@ -369,8 +370,10 @@ impl MemoryConnector {
                     .is_some(),
             )),
             other => Err(Error::new(
-                None,
                 format!("unsupported storage operation {other}"),
+                None,
+                None,
+                None,
             )),
         }
     }

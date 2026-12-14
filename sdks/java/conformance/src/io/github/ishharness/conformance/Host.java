@@ -49,10 +49,10 @@ public final class Host {
     }
 
     public static InvokeError from(IshException error) {
-      JsonNode details = error.details;
+      JsonNode details = detailsNode(error);
       boolean empty = details == null || details.isNull() || (details.isObject() && details.isEmpty());
       Throwable cause = error.getCause();
-      return new InvokeError(error.getMessage(), error.code.orElse(null), empty ? null : details, cause == null ? null : cause.getMessage());
+      return new InvokeError(error.getMessage(), emptyToNull(error.code), empty ? null : details, cause == null ? null : cause.getMessage());
     }
   }
 
@@ -62,6 +62,18 @@ public final class Host {
   }
 
   /** An SDK value as JSON. */
+  /** The details of an error as a JSON object. */
+  public static JsonNode detailsNode(IshException error) {
+    ObjectNode out = F.objectNode();
+    error.details.forEach(out::set);
+    return out;
+  }
+
+  /** The code of an error as the runner reports it: no code is null. */
+  public static String emptyToNull(String code) {
+    return code == null || code.isEmpty() ? null : code;
+  }
+
   public static JsonNode toJson(Object value) {
     return Dispatch.toJson(value);
   }
@@ -73,7 +85,7 @@ public final class Host {
     try {
       answer = Dispatch.call(client(), name, payload);
     } catch (IshException error) {
-      if (error.code.filter(Dispatch.UNREPRESENTABLE::equals).isPresent()) {
+      if (Dispatch.UNREPRESENTABLE.equals(error.code)) {
         return raw(name, payload);
       }
       throw error;
@@ -113,9 +125,9 @@ public final class Host {
     } catch (IshException error) {
       out.put("ok", false);
       out.put("error", error.getMessage());
-      out.set("code", error.code.<JsonNode>map(F::textNode).orElse(F.nullNode()));
-      if (!(error.details.isObject() && error.details.isEmpty())) {
-        out.set("details", error.details);
+      out.set("code", (error.code.isEmpty() ? F.nullNode() : F.textNode(error.code)));
+      if (!error.details.isEmpty()) {
+        out.set("details", detailsNode(error));
       }
     }
     return out;
@@ -347,7 +359,7 @@ public final class Host {
         case "delete":
           return F.booleanNode(rows.remove(slot(collection, key)) != null);
         default:
-          throw new IshException("unsupported storage operation " + operation, Optional.empty(), F.objectNode());
+          throw new IshException("unsupported storage operation " + operation, "", java.util.Map.of());
       }
     }
   }

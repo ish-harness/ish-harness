@@ -26,14 +26,14 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Opens a client: loads the native library (or checks the one the process already loaded).</summary>
-    public static Client Open(ClientOptions? options = null)
+    public static Client Open(ClientOptions options)
     {
-        Library.Load(options?.NativeLibrary);
+        Library.Load(options.NativeLibrary);
         return new Client();
     }
 
     /// <summary>The async form of `Open`.</summary>
-    public static Task<Client> OpenAsync(ClientOptions? options = null) => Task.Run(() => Open(options));
+    public static Task<Client> OpenAsync(ClientOptions options) => Task.Run(() => Open(options));
 
     /// <summary>Closes the client; every later call fails with Rust's `client_closed` error. Idempotent.</summary>
     public void Close() => Interlocked.Exchange(ref _closed, 1);
@@ -1447,6 +1447,34 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     public Task<EventsAgentToolsResponse> EventsAgentToolsAsync(EventsAgentToolsRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<EventsAgentToolsResponse>("events.agent_tools", request, cancellationToken);
 
+    public EventsCallbackFailureResponse EventsCallbackFailure(EventsCallbackFailureRequest request, CancellationToken cancellationToken = default) =>
+        Call<EventsCallbackFailureResponse>("events.callback.failure", request, cancellationToken);
+
+    /// <summary>The async form of `EventsCallbackFailure`.</summary>
+    public Task<EventsCallbackFailureResponse> EventsCallbackFailureAsync(EventsCallbackFailureRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EventsCallbackFailureResponse>("events.callback.failure", request, cancellationToken);
+
+    public EventsCallbackPlanResponse EventsCallbackPlan(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default) =>
+        Call<EventsCallbackPlanResponse>("events.callback.plan", request, cancellationToken);
+
+    /// <summary>The async form of `EventsCallbackPlan`.</summary>
+    public Task<EventsCallbackPlanResponse> EventsCallbackPlanAsync(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EventsCallbackPlanResponse>("events.callback.plan", request, cancellationToken);
+
+    public EventsCallbackRegisterResponse EventsCallbackRegister(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default) =>
+        Call<EventsCallbackRegisterResponse>("events.callback.register", request, cancellationToken);
+
+    /// <summary>The async form of `EventsCallbackRegister`.</summary>
+    public Task<EventsCallbackRegisterResponse> EventsCallbackRegisterAsync(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EventsCallbackRegisterResponse>("events.callback.register", request, cancellationToken);
+
+    public EventsCallbackUnregisterResponse EventsCallbackUnregister(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default) =>
+        Call<EventsCallbackUnregisterResponse>("events.callback.unregister", request, cancellationToken);
+
+    /// <summary>The async form of `EventsCallbackUnregister`.</summary>
+    public Task<EventsCallbackUnregisterResponse> EventsCallbackUnregisterAsync(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EventsCallbackUnregisterResponse>("events.callback.unregister", request, cancellationToken);
+
     /// <summary>ISH events.clear_failures request/response</summary>
     public EventsClearFailuresResponse EventsClearFailures(EventsClearFailuresRequest request, CancellationToken cancellationToken = default) =>
         Call<EventsClearFailuresResponse>("events.clear_failures", request, cancellationToken);
@@ -1603,6 +1631,14 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     /// <summary>The async form of `EventsPublishBatch`.</summary>
     public Task<EventsPublishBatchResponse> EventsPublishBatchAsync(EventsPublishBatchRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<EventsPublishBatchResponse>("events.publish_batch", request, cancellationToken);
+
+    /// <summary>ISH events.record_failure request/response</summary>
+    public EventsRecordFailureResponse EventsRecordFailure(EventsRecordFailureRequest request, CancellationToken cancellationToken = default) =>
+        Call<EventsRecordFailureResponse>("events.record_failure", request, cancellationToken);
+
+    /// <summary>The async form of `EventsRecordFailure`.</summary>
+    public Task<EventsRecordFailureResponse> EventsRecordFailureAsync(EventsRecordFailureRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<EventsRecordFailureResponse>("events.record_failure", request, cancellationToken);
 
     public EventsSubscribeResponse EventsSubscribe(EventsSubscribeRequest request, CancellationToken cancellationToken = default) =>
         Call<EventsSubscribeResponse>("events.subscribe", request, cancellationToken);
@@ -2314,6 +2350,27 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     public Task<PersistenceSessionSaveMessageResponse> PersistenceSessionSaveMessageAsync(PersistenceSessionSaveMessageRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<PersistenceSessionSaveMessageResponse>("persistence.session.save_message", request, cancellationToken);
 
+    public PersistenceSideEffectFinishResponse PersistenceSideEffectFinish(PersistenceSideEffectFinishRequest request, CancellationToken cancellationToken = default) =>
+        Call<PersistenceSideEffectFinishResponse>("persistence.side_effect.finish", request, cancellationToken);
+
+    /// <summary>The async form of `PersistenceSideEffectFinish`.</summary>
+    public Task<PersistenceSideEffectFinishResponse> PersistenceSideEffectFinishAsync(PersistenceSideEffectFinishRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PersistenceSideEffectFinishResponse>("persistence.side_effect.finish", request, cancellationToken);
+
+    public PersistenceSideEffectPrepareResponse PersistenceSideEffectPrepare(PersistenceSideEffectPrepareRequest request, CancellationToken cancellationToken = default) =>
+        Call<PersistenceSideEffectPrepareResponse>("persistence.side_effect.prepare", request, cancellationToken);
+
+    /// <summary>The async form of `PersistenceSideEffectPrepare`.</summary>
+    public Task<PersistenceSideEffectPrepareResponse> PersistenceSideEffectPrepareAsync(PersistenceSideEffectPrepareRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PersistenceSideEffectPrepareResponse>("persistence.side_effect.prepare", request, cancellationToken);
+
+    public PersistenceSideEffectResolveStatusResponse PersistenceSideEffectResolveStatus(PersistenceSideEffectResolveStatusRequest request, CancellationToken cancellationToken = default) =>
+        Call<PersistenceSideEffectResolveStatusResponse>("persistence.side_effect.resolve_status", request, cancellationToken);
+
+    /// <summary>The async form of `PersistenceSideEffectResolveStatus`.</summary>
+    public Task<PersistenceSideEffectResolveStatusResponse> PersistenceSideEffectResolveStatusAsync(PersistenceSideEffectResolveStatusRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<PersistenceSideEffectResolveStatusResponse>("persistence.side_effect.resolve_status", request, cancellationToken);
+
     public PersistenceSnapshotClaimResumeResponse PersistenceSnapshotClaimResume(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default) =>
         Call<PersistenceSnapshotClaimResumeResponse>("persistence.snapshot.claim_resume", request, cancellationToken);
 
@@ -2756,6 +2813,13 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     public Task<ScratchpadMergeResponse> ScratchpadMergeAsync(ScratchpadMergeRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<ScratchpadMergeResponse>("scratchpad.merge", request, cancellationToken);
 
+    public ScratchpadNormalizeEntriesResponse ScratchpadNormalizeEntries(ScratchpadNormalizeEntriesRequest request, CancellationToken cancellationToken = default) =>
+        Call<ScratchpadNormalizeEntriesResponse>("scratchpad.normalize_entries", request, cancellationToken);
+
+    /// <summary>The async form of `ScratchpadNormalizeEntries`.</summary>
+    public Task<ScratchpadNormalizeEntriesResponse> ScratchpadNormalizeEntriesAsync(ScratchpadNormalizeEntriesRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<ScratchpadNormalizeEntriesResponse>("scratchpad.normalize_entries", request, cancellationToken);
+
     public ScratchpadSetResponse ScratchpadSet(ScratchpadSetRequest request, CancellationToken cancellationToken = default) =>
         Call<ScratchpadSetResponse>("scratchpad.set", request, cancellationToken);
 
@@ -3125,6 +3189,13 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     public Task<SubagentGuardCheckResponse> SubagentGuardCheckAsync(SubagentGuardCheckRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SubagentGuardCheckResponse>("subagent.guard.check", request, cancellationToken);
 
+    public SubagentTaskFormatReportResponse SubagentTaskFormatReport(SubagentTaskFormatReportRequest request, CancellationToken cancellationToken = default) =>
+        Call<SubagentTaskFormatReportResponse>("subagent.task.format_report", request, cancellationToken);
+
+    /// <summary>The async form of `SubagentTaskFormatReport`.</summary>
+    public Task<SubagentTaskFormatReportResponse> SubagentTaskFormatReportAsync(SubagentTaskFormatReportRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SubagentTaskFormatReportResponse>("subagent.task.format_report", request, cancellationToken);
+
     public SubagentTaskNormalizeResponse SubagentTaskNormalize(SubagentTaskNormalizeRequest request, CancellationToken cancellationToken = default) =>
         Call<SubagentTaskNormalizeResponse>("subagent.task.normalize", request, cancellationToken);
 
@@ -3145,6 +3216,20 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     /// <summary>The async form of `SubagentTaskSchema`.</summary>
     public Task<SubagentTaskSchemaResponse> SubagentTaskSchemaAsync(SubagentTaskSchemaRequest request, CancellationToken cancellationToken = default) =>
         CallAsync<SubagentTaskSchemaResponse>("subagent.task.schema", request, cancellationToken);
+
+    public SubagentTaskVirtualizationPlanResponse SubagentTaskVirtualizationPlan(SubagentTaskVirtualizationPlanRequest request, CancellationToken cancellationToken = default) =>
+        Call<SubagentTaskVirtualizationPlanResponse>("subagent.task.virtualization_plan", request, cancellationToken);
+
+    /// <summary>The async form of `SubagentTaskVirtualizationPlan`.</summary>
+    public Task<SubagentTaskVirtualizationPlanResponse> SubagentTaskVirtualizationPlanAsync(SubagentTaskVirtualizationPlanRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SubagentTaskVirtualizationPlanResponse>("subagent.task.virtualization_plan", request, cancellationToken);
+
+    public SubagentTaskVirtualizedReferenceResponse SubagentTaskVirtualizedReference(SubagentTaskVirtualizedReferenceRequest request, CancellationToken cancellationToken = default) =>
+        Call<SubagentTaskVirtualizedReferenceResponse>("subagent.task.virtualized_reference", request, cancellationToken);
+
+    /// <summary>The async form of `SubagentTaskVirtualizedReference`.</summary>
+    public Task<SubagentTaskVirtualizedReferenceResponse> SubagentTaskVirtualizedReferenceAsync(SubagentTaskVirtualizedReferenceRequest request, CancellationToken cancellationToken = default) =>
+        CallAsync<SubagentTaskVirtualizedReferenceResponse>("subagent.task.virtualized_reference", request, cancellationToken);
 
     public ToolAcceptsSecretPathResponse ToolAcceptsSecretPath(ToolAcceptsSecretPathRequest request, CancellationToken cancellationToken = default) =>
         Call<ToolAcceptsSecretPathResponse>("tool.accepts_secret_path", request, cancellationToken);

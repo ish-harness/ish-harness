@@ -7,17 +7,12 @@ import java.util.*;
 
 /** MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the &lt;n&gt;-page limit'. */
 public final class McpCatalogException extends IshException {
-  /** A McpCatalog error (code catalog_page_limit) with its details. */
-  public McpCatalogException(String message, McpCatalogDetails details) {
-    super(message, "catalog_page_limit", McpCatalogDetails.encode(details));
+  /** A McpCatalog error (code catalog_page_limit). */
+  public McpCatalogException(String message) {
+    super(message, "catalog_page_limit");
   }
 
-  McpCatalogException(String message, String code, JsonNode details) {
+  McpCatalogException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
-  }
-
-  /** The details of this error, typed; a member that is absent or of another type stays absent. */
-  public McpCatalogDetails typedDetails() {
-    return McpCatalogDetails.decode(details);
   }
 }

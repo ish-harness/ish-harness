@@ -78,7 +78,7 @@ func (p *c_stepProbe) handler() gen.ToolHandler {
 		defer p.mu.Unlock()
 		p.calls++
 		if !p.answers {
-			return nil, gen.NewError("", "boom")
+			return nil, gen.NewError("boom", "", nil, nil)
 		}
 		return p.output, nil
 	})
@@ -99,13 +99,13 @@ func c_facadeEntry(client *IshClient, graph bool, request map[string]any, probe 
 	if graph {
 		typedRequest, err := viaJSON[gen.WorkflowGraphRunRequest](request)
 		if err != nil {
-			return nil, gen.NewError("invalid_argument", err.Error())
+			return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
 		}
 		return c_map(workflow.RunGraph(ctx, typedRequest, map[string]gen.ToolHandler{}, &handler))
 	}
 	typedRequest, err := viaJSON[gen.WorkflowCallbackStepRunRequest](request)
 	if err != nil {
-		return nil, gen.NewError("invalid_argument", err.Error())
+		return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
 	}
 	return c_map(workflow.RunHostStep(ctx, typedRequest, handler))
 }
@@ -162,7 +162,7 @@ func c_sideEffectEntry(client *IshClient, request map[string]any, probe *c_sideE
 	}
 	typedRequest, err := viaJSON[gen.TransactionalSideEffectRunRequest](request)
 	if err != nil {
-		return nil, gen.NewError("invalid_argument", err.Error())
+		return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
 	}
 	out, err := effect.Execute(context.Background(), typedRequest, tool, statusLookup)
 	if err != nil {
@@ -215,13 +215,13 @@ func c_invokeWithEngine(policy *gen.DataPlanePolicy, op string, payload map[stri
 	case "data_policy.engine.check":
 		request, err := viaJSON[gen.DataPolicyEngineCheckRequest](payload)
 		if err != nil {
-			return nil, gen.NewError("invalid_argument", err.Error())
+			return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
 		}
 		return c_map(policy.CheckWithEngine(ctx, request, handler))
 	case "data_policy.engine.sanitize":
 		request, err := viaJSON[gen.DataPolicyEngineSanitizeRequest](payload)
 		if err != nil {
-			return nil, gen.NewError("invalid_argument", err.Error())
+			return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
 		}
 		sanitized, err := policy.SanitizeWithEngine(ctx, request, handler)
 		if err != nil {
@@ -231,11 +231,11 @@ func c_invokeWithEngine(policy *gen.DataPlanePolicy, op string, payload map[stri
 	case "data_policy.engine.unmask":
 		request, err := viaJSON[gen.DataPolicyEngineUnmaskRequest](payload)
 		if err != nil {
-			return nil, gen.NewError("invalid_argument", err.Error())
+			return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
 		}
 		return c_map(policy.UnmaskWithEngine(ctx, request, handler))
 	}
-	return nil, gen.NewError("", "not a policy engine operation: "+op)
+	return nil, gen.NewError("not a policy engine operation: "+op, "", nil, nil)
 }
 
 // c_field is a member path of a JSON value (nil when absent).
@@ -260,11 +260,11 @@ func c_pluck(rows any, key string) []any {
 func c_invokeAny(client *IshClient, op string, payload map[string]any) (any, error) {
 	call, ok := typedCalls[op]
 	if !ok {
-		return nil, gen.NewError("invalid_argument", "the SDK has no client method for operation "+op)
+		return nil, gen.NewError("the SDK has no client method for operation "+op, "invalid_argument", nil, nil)
 	}
 	raw, err := encodeJSON(payload)
 	if err != nil {
-		return nil, gen.NewError("invalid_argument", err.Error())
+		return nil, gen.NewError(err.Error(), "invalid_argument", nil, nil)
 	}
 	response, err := call(client.c, []byte(raw))
 	if err != nil {

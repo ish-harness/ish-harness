@@ -150,7 +150,7 @@ public final class UErrors {
   /** `host_tool_approval`: a host tool raises the SDK's ApprovalRequired error with details `{reason: "needs sign-off"}`. */
   public static JsonNode hostToolApproval() {
     Probe probe = new Probe(toolCallScript("ship"), (arguments, cancel) -> {
-      throw new IshException("Approval required: needs sign-off", Optional.of("approval_required"), obj().put("reason", "needs sign-off"));
+      throw new IshException("Approval required: needs sign-off", "approval_required", java.util.Map.of("reason", Host.F.textNode("needs sign-off")));
     });
     IshException[] failure = {null};
     ObjectNode envelope = Host.envelope(() -> {
@@ -252,13 +252,13 @@ public final class UErrors {
     try {
       early.next();
     } catch (IshException failure) {
-      nextAfterClose = failure.code.orElse(null);
+      nextAfterClose = Host.emptyToNull(failure.code);
     }
     String resultAfterClose = null;
     try {
       early.result();
     } catch (IshException failure) {
-      resultAfterClose = failure.code.orElse(null);
+      resultAfterClose = Host.emptyToNull(failure.code);
     }
     ObjectNode out = obj();
     out.put("model_calls_before_first_pull", modelCallsBeforeFirstPull);
@@ -280,7 +280,7 @@ public final class UErrors {
       for (int i = 0; i < 1000; i++) {
         if (cancel != null && cancel.isCancelled()) {
           sawCancel.set(true);
-          throw new IshException("operation cancelled", Optional.of("stream_cancelled"), obj());
+          throw new IshException("operation cancelled", "stream_cancelled", java.util.Map.of());
         }
         Thread.sleep(10);
       }

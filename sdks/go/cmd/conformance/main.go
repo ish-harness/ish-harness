@@ -892,6 +892,49 @@ func runCase() (_ map[string]any, closeErr error) {
 		}
 	}()
 
+	if kind == "http_server_host_decisions" {
+		// Rust owns the HTTP server decisions hosts used to make: bind defaults and the stable error codes.
+		bind, err := invoke(client, "server.validate_bind", map[string]any{"host": "0.0.0.0", "has_auth_token": true, "port": 0, "max_body_bytes": 0,
+			"webhook_url": "", "public_base_url": "", "handler_timeout_ms": 1500})
+		if err != nil {
+			return nil, err
+		}
+		bindDefaults, err := invoke(client, "server.validate_bind", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		_, negativeTimeout := invoke(client, "server.validate_bind", map[string]any{"handler_timeout_ms": -1})
+		var missingTool any
+		if _, err := rawProbe(client, "agent.run", map[string]any{"user_prompt": "x", "tools": []any{map[string]any{"name": "lookup"}}, "registered_tools": []any{}}); err != nil {
+			missingTool = map[string]any{"code": errorCode(err), "error": err.Error()}
+		}
+		mcpServer, err := gen.CreateMcpServer(client.c, gen.McpServerCreateRequest{ServerName: ref(""), ServerVersion: ref("")})
+		if err != nil {
+			return nil, err
+		}
+		mcpInfo, err := mcpServer.Handle(context.Background(), gen.McpServerHandleRequest{Request: map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize",
+			"params": map[string]any{"protocolVersion": "2024-11-05"}}}, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := mcpServer.Close(); err != nil {
+			return nil, err
+		}
+		abi, err := invoke(client, "abi.schema", map[string]any{})
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{
+			"content": nil, "stream_summary": nil, "error": false, "events": []any{}, "tool_arguments": []any{}, "tool_calls": 0,
+			"http_server_policy_results": map[string]any{
+				"bind_resolved": bind, "bind_defaults": bindDefaults, "bind_negative_handler_timeout_rejected": negativeTimeout != nil,
+				"missing_tool_code":    missingTool,
+				"mcp_default_identity": a_get(*mcpInfo.Response, "result", "serverInfo", "name"),
+			},
+			"abi": abi,
+		}, nil
+	}
+
 	if kind == "duplicate_tool_names" {
 		provider := asString(testCase["provider"])
 		if provider == "" {

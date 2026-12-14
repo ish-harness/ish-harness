@@ -89,9 +89,8 @@ unsafe fn take(text: *mut c_char) -> Option<String> {
 
 /// The answer of a native call: `{"ok": true, "data"}` is the data, anything else the typed error of its code.
 pub(crate) fn open_envelope(text: Option<String>) -> Result<Json, Error> {
-    let text = text.ok_or_else(|| Error::new(None, "native call returned NULL"))?;
-    let envelope: Json =
-        serde_json::from_str(&text).map_err(|e| Error::new(None, e.to_string()))?;
+    let text = text.ok_or_else(|| Error::library("native call returned NULL"))?;
+    let envelope: Json = serde_json::from_str(&text).map_err(|e| Error::library(e.to_string()))?;
     if envelope["ok"].as_bool() == Some(true) {
         return Ok(envelope.get("data").cloned().unwrap_or(Json::Null));
     }
@@ -118,7 +117,7 @@ pub(crate) async fn blocking<T: Send + 'static>(
 ) -> Result<T, Error> {
     tokio::task::spawn_blocking(work)
         .await
-        .map_err(|e| Error::new(None, e.to_string()))
+        .map_err(|e| Error::library(e.to_string()))
         .and_then(|result| result)
 }
 
@@ -130,7 +129,7 @@ pub(crate) fn require(subject: &str, state: &str, name: Option<&str>) -> Error {
     }
     match native_call("host.state.require", &payload.to_string()) {
         Err(error) => error,
-        Ok(_) => Error::new(None, format!("{subject} is {state}")),
+        Ok(_) => Error::library(format!("{subject} is {state}")),
     }
 }
 
@@ -256,9 +255,9 @@ unsafe fn closed_notice(session: &Session, name: &str, user_data: *mut c_void) {
 
 fn report(error: &Error) -> String {
     let mut report = serde_json::json!({"type": error.r#type(), "message": error.message()});
-    if let Some(code) = error.code() {
-        report["code"] = Json::String(code.to_string());
-        report["details"] = error.details().clone();
+    if !error.code().is_empty() {
+        report["code"] = Json::String(error.code().to_string());
+        report["details"] = Json::Object(error.details().clone());
     }
     report.to_string()
 }
@@ -406,10 +405,9 @@ pub(crate) fn spawn_entry(
     };
     (status == 0).then_some(rx).ok_or_else(|| {
         unsafe { Arc::decrement_strong_count(user_data as *const Session) };
-        Error::new(
-            None,
-            format!("ish_ffi_spawn_completion failed with status {status}"),
-        )
+        Error::library(format!(
+            "ish_ffi_spawn_completion failed with status {status}"
+        ))
     })
 }
 
@@ -426,7 +424,7 @@ pub(crate) fn run_entry(
     let rx = spawn_entry(entry, payload, &session, &token, timeout_ms, mask)?;
     let envelope = rx
         .recv()
-        .map_err(|_| Error::new(None, "the call ended without an answer"))?;
+        .map_err(|_| Error::library("the call ended without an answer"))?;
     open_envelope(Some(envelope)).map_err(|error| error.with_cause(&session))
 }
 

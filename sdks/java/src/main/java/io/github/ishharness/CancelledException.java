@@ -7,17 +7,12 @@ import java.util.*;
 
 /** The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'. */
 public final class CancelledException extends IshException {
-  /** A Cancelled error (code stream_cancelled) with its details. */
-  public CancelledException(String message, CancelledDetails details) {
-    super(message, "stream_cancelled", CancelledDetails.encode(details));
+  /** A Cancelled error (code stream_cancelled). */
+  public CancelledException(String message) {
+    super(message, "stream_cancelled");
   }
 
-  CancelledException(String message, String code, JsonNode details) {
+  CancelledException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
-  }
-
-  /** The details of this error, typed; a member that is absent or of another type stays absent. */
-  public CancelledDetails typedDetails() {
-    return CancelledDetails.decode(details);
   }
 }

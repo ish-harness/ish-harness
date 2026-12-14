@@ -55,9 +55,9 @@ public final class McpClient implements AutoCloseable {
     });
   }
 
-  /** `transport` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<McpTransportStartResponseTransport> transport() {
-    return Optional.ofNullable(created).map(created -> created.transport());
+  /** `transport` of the creator's answer (known only to the class that created the handle). */
+  public McpTransportStartResponseTransport transport() {
+    return Optional.ofNullable(created).map(created -> created.transport()).orElseThrow(() -> IshException.library("transport is known only to the class that created the handle"));
   }
 
   /** The server's tools (tools/list, every page). */

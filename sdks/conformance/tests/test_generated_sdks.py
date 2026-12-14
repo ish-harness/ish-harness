@@ -1,4 +1,4 @@
-"""The generated Go, C# and Java SDKs are covered by generated_sdks.verify() in place of the hand-written-SDK gates."""
+"""All six SDKs are generated; generated_sdks.verify() proves it (banners, no hand-written code, the operation set of the Rust manifest)."""
 
 from __future__ import annotations
 
@@ -18,13 +18,12 @@ def test_generated_sdks_pass() -> None:
     assert generated_sdks.verify() == []
 
 
-def test_a_missing_operation_in_a_generated_table_is_reported(tmp_path: Path, monkeypatch) -> None:
-    table = tmp_path / "ops_const_gen.go"
-    original = generated_sdks.OP_TABLES["go"].read_text(encoding="utf-8")
-    table.write_text(original.replace('"a2a.clear"', '"a2a.not_an_operation"'), encoding="utf-8")
-    monkeypatch.setitem(generated_sdks.OP_TABLES, "go", table)
-    problems = generated_sdks.verify()
-    assert any("go: operation table differs from the Rust manifest" in problem and "a2a.clear" in problem for problem in problems)
+def test_an_operation_outside_the_manifest_is_reported(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "ops.go").write_text('package ish\n\nvar x = "a2a.not_an_operation"\n', encoding="utf-8")
+    monkeypatch.setitem(generated_sdks.SOURCES, "go", (str(tmp_path), "*.go"))
+    problems = generated_sdks.operation_problems()
+    assert any("go: spells operation 'a2a.not_an_operation', which is not in the Rust manifest" in problem for problem in problems)
+    assert any("go: operation 'a2a.clear' is in the manifest, is not internal and is not spelled by the SDK" in problem for problem in problems)
 
 
 def test_an_unbannered_generated_file_is_reported(tmp_path: Path, monkeypatch) -> None:

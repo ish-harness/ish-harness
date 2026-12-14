@@ -1012,7 +1012,7 @@ type AgentStreamAdvanceRequest struct {
 
 type AgentStreamAdvanceResponse struct {
 	// A stream event, as Rust emits it.
-	Event map[string]any `json:"event"`
+	Event *map[string]any `json:"event"`
 	// The demand still outstanding after this pull; present only when the request set demanded.
 	Pending *int64 `json:"pending,omitzero"`
 }
@@ -1093,7 +1093,7 @@ type AgentStreamResultRequest struct {
 
 type AgentStreamResultResponse struct {
 	// The run's result (the agent.run response), or null.
-	Result map[string]any `json:"result"`
+	Result *map[string]any `json:"result"`
 }
 
 // The host reports whether a host subagent has an execute handler and whether it has an agent instance; Rust decides: one with neither fails with code invalid_argument and the message 'a subagent needs an execute handler or an agent instance', the same in every SDK.
@@ -1483,7 +1483,7 @@ type ApprovalResumeSaveProgressResponse struct {
 	Saved    bool   `json:"saved"`
 	Revision *int64 `json:"revision"`
 	// The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
-	Snapshot map[string]any `json:"snapshot"`
+	Snapshot *map[string]any `json:"snapshot"`
 }
 
 type ApprovalResumeSessionBeginRequest struct {
@@ -1560,7 +1560,7 @@ type ApprovalResumeSessionSaveProgressResponse struct {
 	Saved    bool   `json:"saved"`
 	Revision *int64 `json:"revision"`
 	// The canonical persisted approval snapshot after a successful compare-and-swap; null when the save was rejected.
-	Snapshot map[string]any `json:"snapshot"`
+	Snapshot *map[string]any `json:"snapshot"`
 }
 
 // approval.resume.settle for the session's snapshot and claim token. A settled claim (and one a failed re-approval finished uncertain) leaves the session finished.
@@ -2095,7 +2095,7 @@ type AsyncJobsCallbackResultRequest struct {
 type AsyncJobsCallbackResultResponse struct {
 	Updated bool                                  `json:"updated"`
 	Status  AsyncJobsCallbackResultResponseStatus `json:"status"`
-	Job     map[string]any                        `json:"job"`
+	Job     *map[string]any                       `json:"job"`
 }
 
 // AsyncJobsCallbackResultResponseStatus is an open string-backed value: any string is carried to Rust, which validates it.
@@ -2203,7 +2203,7 @@ type AsyncJobsClaimRequest struct {
 }
 
 type AsyncJobsClaimResponse struct {
-	Job map[string]any `json:"job"`
+	Job *map[string]any `json:"job"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -4620,8 +4620,8 @@ func (v *DataObjectGetRequest) UnmarshalJSON(raw []byte) error {
 }
 
 type DataObjectGetResponse struct {
-	Bytes []int64 `json:"bytes"`
-	Text  *string `json:"text"`
+	Bytes *[]int64 `json:"bytes"`
+	Text  *string  `json:"text"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -6025,7 +6025,7 @@ type EventsDurableMailboxPopRequest struct {
 }
 
 type EventsDurableMailboxPopResponse struct {
-	Message map[string]any `json:"message"`
+	Message *map[string]any `json:"message"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -7453,7 +7453,7 @@ type McpServerHandleRequest struct {
 
 type McpServerHandleResponse struct {
 	// The JSON-RPC response to write, or null when the message needs none (a notification).
-	Response map[string]any `json:"response"`
+	Response *map[string]any `json:"response"`
 }
 
 type McpServerRegisterRequest struct {
@@ -8279,7 +8279,7 @@ type ModelDecideResponseAnswersItem struct {
 	Answer     any      `json:"answer"`
 	Confidence *float64 `json:"confidence"`
 	// Map of option to probability.
-	Probabilities map[string]any `json:"probabilities"`
+	Probabilities *map[string]any `json:"probabilities"`
 	// Extra holds the members this SDK version does not know, as given.
 	Extra map[string]any `json:"-"`
 }
@@ -8946,7 +8946,7 @@ type PermissionsExplainFileToolRequest struct {
 
 type PermissionsExplainFileToolResponse struct {
 	// The shared permission decision, or null when the tool has no built-in file-operation mapping.
-	Decision map[string]any `json:"decision"`
+	Decision *map[string]any `json:"decision"`
 }
 
 // The host reports the kind of a persistence argument it was given; Rust decides whether that argument accepts it and words the error (code invalid_argument), the same in every SDK. resolve: null, a path string or a Rust store; store: a Rust store is required; persistence_handle: null, a handle string or a Rust store; host_persistence: anything but a Rust store.
@@ -9642,8 +9642,8 @@ type PersistenceSnapshotGetRequest struct {
 }
 
 type PersistenceSnapshotGetResponse struct {
-	Payload  map[string]any `json:"payload"`
-	Revision *int64         `json:"revision"`
+	Payload  *map[string]any `json:"payload"`
+	Revision *int64          `json:"revision"`
 	// The stored payload text verbatim (null when the snapshot is absent)
 	PayloadText *string `json:"payload_text,omitzero"`
 }
@@ -10246,7 +10246,7 @@ type RunnerCheckpointGetRequest struct {
 }
 
 type RunnerCheckpointGetResponse struct {
-	Checkpoint map[string]any `json:"checkpoint"`
+	Checkpoint *map[string]any `json:"checkpoint"`
 }
 
 type RunnerCheckpointReconcileRequest struct {
@@ -10258,7 +10258,7 @@ type RunnerCheckpointReconcileRequest struct {
 }
 
 type RunnerCheckpointReconcileResponse struct {
-	Checkpoint map[string]any `json:"checkpoint"`
+	Checkpoint *map[string]any `json:"checkpoint"`
 }
 
 type RunnerCheckpointValidateControlsRequest struct {
@@ -12898,9 +12898,9 @@ const (
 )
 
 type ToolSchemaFromSignatureResponse struct {
-	Name             *string        `json:"name"`
-	Description      *string        `json:"description"`
-	ParametersSchema map[string]any `json:"parameters_schema"`
+	Name             *string         `json:"name"`
+	Description      *string         `json:"description"`
+	ParametersSchema *map[string]any `json:"parameters_schema"`
 }
 
 type TraceContextChildRequest struct {

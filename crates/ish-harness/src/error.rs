@@ -76,9 +76,9 @@ const CODES: &[(&str, &str)] = &[
 /// The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object).
 #[derive(Debug, Clone)]
 pub struct Error {
-    code: Option<String>,
+    code: String,
     message: String,
-    details: Json,
+    details: serde_json::Map<String, Json>,
     cause: Option<Arc<Error>>,
 }
 
@@ -149,30 +149,35 @@ pub struct ApprovalRequiredDetails {
     pub state: Option<Json>,
 }
 
+impl TryFrom<Error> for ApprovalRequiredError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<ApprovalRequiredError, Error> {
+        if e.r#type() == "ApprovalRequiredError" {
+            Ok(ApprovalRequiredError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl ApprovalRequiredError {
     /// An ApprovalRequired error (code approval_required) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: ApprovalRequiredDetails,
     ) -> ApprovalRequiredError {
-        ApprovalRequiredError(Error::with_details(
-            Some("approval_required"),
+        ApprovalRequiredError(Error::build(
             message,
+            "approval_required",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<ApprovalRequiredError> {
-        (error.r#type() == "ApprovalRequiredError").then(|| ApprovalRequiredError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["approval_required"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> ApprovalRequiredDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -219,27 +224,32 @@ pub struct BudgetExceededDetails {
     pub total_cost_usd: Option<Float>,
 }
 
+impl TryFrom<Error> for BudgetExceededError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<BudgetExceededError, Error> {
+        if e.r#type() == "BudgetExceededError" {
+            Ok(BudgetExceededError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl BudgetExceededError {
     /// An BudgetExceeded error (code budget_exceeded) with typed details.
     pub fn new(message: impl Into<String>, details: BudgetExceededDetails) -> BudgetExceededError {
-        BudgetExceededError(Error::with_details(
-            Some("budget_exceeded"),
+        BudgetExceededError(Error::build(
             message,
+            "budget_exceeded",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<BudgetExceededError> {
-        (error.r#type() == "BudgetExceededError").then(|| BudgetExceededError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["budget_exceeded"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> BudgetExceededDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -286,31 +296,35 @@ pub struct GuardrailViolationDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for GuardrailViolationError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<GuardrailViolationError, Error> {
+        if e.r#type() == "GuardrailViolationError" {
+            Ok(GuardrailViolationError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl GuardrailViolationError {
     /// An GuardrailViolation error (code guardrail_violation) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: GuardrailViolationDetails,
     ) -> GuardrailViolationError {
-        GuardrailViolationError(Error::with_details(
-            Some("guardrail_violation"),
+        GuardrailViolationError(Error::build(
             message,
+            "guardrail_violation",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<GuardrailViolationError> {
-        (error.r#type() == "GuardrailViolationError")
-            .then(|| GuardrailViolationError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["guardrail_violation"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> GuardrailViolationDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -353,31 +367,35 @@ pub struct GuardrailConfigurationDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for GuardrailConfigurationError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<GuardrailConfigurationError, Error> {
+        if e.r#type() == "GuardrailConfigurationError" {
+            Ok(GuardrailConfigurationError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl GuardrailConfigurationError {
     /// An GuardrailConfiguration error (code guardrail_configuration) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: GuardrailConfigurationDetails,
     ) -> GuardrailConfigurationError {
-        GuardrailConfigurationError(Error::with_details(
-            Some("guardrail_configuration"),
+        GuardrailConfigurationError(Error::build(
             message,
+            "guardrail_configuration",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<GuardrailConfigurationError> {
-        (error.r#type() == "GuardrailConfigurationError")
-            .then(|| GuardrailConfigurationError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["guardrail_configuration"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> GuardrailConfigurationDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -420,30 +438,35 @@ pub struct CostConfigurationDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for CostConfigurationError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<CostConfigurationError, Error> {
+        if e.r#type() == "CostConfigurationError" {
+            Ok(CostConfigurationError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl CostConfigurationError {
     /// An CostConfiguration error (code cost_configuration) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: CostConfigurationDetails,
     ) -> CostConfigurationError {
-        CostConfigurationError(Error::with_details(
-            Some("cost_configuration"),
+        CostConfigurationError(Error::build(
             message,
+            "cost_configuration",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<CostConfigurationError> {
-        (error.r#type() == "CostConfigurationError").then(|| CostConfigurationError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["cost_configuration"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> CostConfigurationDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -486,31 +509,35 @@ pub struct StructuredOutputConfigurationDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for StructuredOutputConfigurationError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<StructuredOutputConfigurationError, Error> {
+        if e.r#type() == "StructuredOutputConfigurationError" {
+            Ok(StructuredOutputConfigurationError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl StructuredOutputConfigurationError {
     /// An StructuredOutputConfiguration error (code structured_output_configuration) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: StructuredOutputConfigurationDetails,
     ) -> StructuredOutputConfigurationError {
-        StructuredOutputConfigurationError(Error::with_details(
-            Some("structured_output_configuration"),
+        StructuredOutputConfigurationError(Error::build(
             message,
+            "structured_output_configuration",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<StructuredOutputConfigurationError> {
-        (error.r#type() == "StructuredOutputConfigurationError")
-            .then(|| StructuredOutputConfigurationError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["structured_output_configuration"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> StructuredOutputConfigurationDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -553,31 +580,35 @@ pub struct SessionPersistenceDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for SessionPersistenceError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<SessionPersistenceError, Error> {
+        if e.r#type() == "SessionPersistenceError" {
+            Ok(SessionPersistenceError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl SessionPersistenceError {
     /// An SessionPersistence error (code session_history) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: SessionPersistenceDetails,
     ) -> SessionPersistenceError {
-        SessionPersistenceError(Error::with_details(
-            Some("session_history"),
+        SessionPersistenceError(Error::build(
             message,
+            "session_history",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<SessionPersistenceError> {
-        (error.r#type() == "SessionPersistenceError")
-            .then(|| SessionPersistenceError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["session_history"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> SessionPersistenceDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -620,27 +651,32 @@ pub struct TraceDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for TraceError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<TraceError, Error> {
+        if e.r#type() == "TraceError" {
+            Ok(TraceError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl TraceError {
     /// An Trace error (code trace_error) with typed details.
     pub fn new(message: impl Into<String>, details: TraceDetails) -> TraceError {
-        TraceError(Error::with_details(
-            Some("trace_error"),
+        TraceError(Error::build(
             message,
+            "trace_error",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<TraceError> {
-        (error.r#type() == "TraceError").then(|| TraceError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["trace_error"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> TraceDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -683,27 +719,32 @@ pub struct ToolExecutionDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for ToolExecutionError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<ToolExecutionError, Error> {
+        if e.r#type() == "ToolExecutionError" {
+            Ok(ToolExecutionError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl ToolExecutionError {
     /// An ToolExecution error (code tool_execution) with typed details.
     pub fn new(message: impl Into<String>, details: ToolExecutionDetails) -> ToolExecutionError {
-        ToolExecutionError(Error::with_details(
-            Some("tool_execution"),
+        ToolExecutionError(Error::build(
             message,
+            "tool_execution",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<ToolExecutionError> {
-        (error.r#type() == "ToolExecutionError").then(|| ToolExecutionError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["tool_execution"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> ToolExecutionDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -754,27 +795,32 @@ pub struct ToolDispatchDetails {
     pub limit: Option<i64>,
 }
 
+impl TryFrom<Error> for ToolDispatchError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<ToolDispatchError, Error> {
+        if e.r#type() == "ToolDispatchError" {
+            Ok(ToolDispatchError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl ToolDispatchError {
     /// An ToolDispatch error (code tool_dispatch_error) with typed details.
     pub fn new(message: impl Into<String>, details: ToolDispatchDetails) -> ToolDispatchError {
-        ToolDispatchError(Error::with_details(
-            Some("tool_dispatch_error"),
+        ToolDispatchError(Error::build(
             message,
+            "tool_dispatch_error",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<ToolDispatchError> {
-        (error.r#type() == "ToolDispatchError").then(|| ToolDispatchError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["tool_dispatch_error"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> ToolDispatchDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -819,27 +865,32 @@ pub struct ModelUsageDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for ModelUsageError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<ModelUsageError, Error> {
+        if e.r#type() == "ModelUsageError" {
+            Ok(ModelUsageError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl ModelUsageError {
     /// An ModelUsage error (code model_usage_error) with typed details.
     pub fn new(message: impl Into<String>, details: ModelUsageDetails) -> ModelUsageError {
-        ModelUsageError(Error::with_details(
-            Some("model_usage_error"),
+        ModelUsageError(Error::build(
             message,
+            "model_usage_error",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<ModelUsageError> {
-        (error.r#type() == "ModelUsageError").then(|| ModelUsageError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["model_usage_error"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> ModelUsageDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -882,27 +933,32 @@ pub struct ModelFailureDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for ModelFailureError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<ModelFailureError, Error> {
+        if e.r#type() == "ModelFailureError" {
+            Ok(ModelFailureError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl ModelFailureError {
     /// An ModelFailure error (code model_failure) with typed details.
     pub fn new(message: impl Into<String>, details: ModelFailureDetails) -> ModelFailureError {
-        ModelFailureError(Error::with_details(
-            Some("model_failure"),
+        ModelFailureError(Error::build(
             message,
+            "model_failure",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<ModelFailureError> {
-        (error.r#type() == "ModelFailureError").then(|| ModelFailureError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["model_failure"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> ModelFailureDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -947,27 +1003,32 @@ pub struct CheckpointDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for CheckpointError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<CheckpointError, Error> {
+        if e.r#type() == "CheckpointError" {
+            Ok(CheckpointError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl CheckpointError {
     /// An Checkpoint error (code checkpoint_error) with typed details.
     pub fn new(message: impl Into<String>, details: CheckpointDetails) -> CheckpointError {
-        CheckpointError(Error::with_details(
-            Some("checkpoint_error"),
+        CheckpointError(Error::build(
             message,
+            "checkpoint_error",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<CheckpointError> {
-        (error.r#type() == "CheckpointError").then(|| CheckpointError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["checkpoint_error"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> CheckpointDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1012,31 +1073,35 @@ pub struct RecursionDepthExceededDetails {
     pub chain: Option<Vec<Json>>,
 }
 
+impl TryFrom<Error> for RecursionDepthExceededError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<RecursionDepthExceededError, Error> {
+        if e.r#type() == "RecursionDepthExceededError" {
+            Ok(RecursionDepthExceededError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl RecursionDepthExceededError {
     /// An RecursionDepthExceeded error (code subagent_depth_exceeded) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: RecursionDepthExceededDetails,
     ) -> RecursionDepthExceededError {
-        RecursionDepthExceededError(Error::with_details(
-            Some("subagent_depth_exceeded"),
+        RecursionDepthExceededError(Error::build(
             message,
+            "subagent_depth_exceeded",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<RecursionDepthExceededError> {
-        (error.r#type() == "RecursionDepthExceededError")
-            .then(|| RecursionDepthExceededError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["subagent_depth_exceeded"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> RecursionDepthExceededDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1083,31 +1148,35 @@ pub struct CircularDelegationDetails {
     pub target_agent: Option<String>,
 }
 
+impl TryFrom<Error> for CircularDelegationError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<CircularDelegationError, Error> {
+        if e.r#type() == "CircularDelegationError" {
+            Ok(CircularDelegationError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl CircularDelegationError {
     /// An CircularDelegation error (code subagent_cycle) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: CircularDelegationDetails,
     ) -> CircularDelegationError {
-        CircularDelegationError(Error::with_details(
-            Some("subagent_cycle"),
+        CircularDelegationError(Error::build(
             message,
+            "subagent_cycle",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<CircularDelegationError> {
-        (error.r#type() == "CircularDelegationError")
-            .then(|| CircularDelegationError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["subagent_cycle"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> CircularDelegationDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1152,30 +1221,35 @@ pub struct InvalidDelegationDetails {
     pub chain: Option<Vec<Json>>,
 }
 
+impl TryFrom<Error> for InvalidDelegationError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<InvalidDelegationError, Error> {
+        if e.r#type() == "InvalidDelegationError" {
+            Ok(InvalidDelegationError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl InvalidDelegationError {
     /// An InvalidDelegation error (code invalid_delegation) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: InvalidDelegationDetails,
     ) -> InvalidDelegationError {
-        InvalidDelegationError(Error::with_details(
-            Some("invalid_delegation"),
+        InvalidDelegationError(Error::build(
             message,
+            "invalid_delegation",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<InvalidDelegationError> {
-        (error.r#type() == "InvalidDelegationError").then(|| InvalidDelegationError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["invalid_delegation"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> InvalidDelegationDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1230,32 +1304,35 @@ pub struct DataPlanePolicyViolationDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for DataPlanePolicyViolationError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<DataPlanePolicyViolationError, Error> {
+        if e.r#type() == "DataPlanePolicyViolationError" {
+            Ok(DataPlanePolicyViolationError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl DataPlanePolicyViolationError {
     /// An DataPlanePolicyViolation error (code host_handle_access_denied) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: DataPlanePolicyViolationDetails,
     ) -> DataPlanePolicyViolationError {
-        DataPlanePolicyViolationError(Error::with_details(
-            Some("host_handle_access_denied"),
+        DataPlanePolicyViolationError(Error::build(
             message,
+            "host_handle_access_denied",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<DataPlanePolicyViolationError> {
-        (error.r#type() == "DataPlanePolicyViolationError")
-            .then(|| DataPlanePolicyViolationError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] =
-        &["host_handle_access_denied", "data_plane_policy_violation"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> DataPlanePolicyViolationDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1306,27 +1383,32 @@ pub struct MissingHandleDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for MissingHandleError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<MissingHandleError, Error> {
+        if e.r#type() == "MissingHandleError" {
+            Ok(MissingHandleError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl MissingHandleError {
     /// An MissingHandle error (code source_register_missing) with typed details.
     pub fn new(message: impl Into<String>, details: MissingHandleDetails) -> MissingHandleError {
-        MissingHandleError(Error::with_details(
-            Some("source_register_missing"),
+        MissingHandleError(Error::build(
             message,
+            "source_register_missing",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<MissingHandleError> {
-        (error.r#type() == "MissingHandleError").then(|| MissingHandleError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["source_register_missing", "missing_handle"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> MissingHandleDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1377,31 +1459,32 @@ pub struct AmbiguityDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for AmbiguityError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<AmbiguityError, Error> {
+        if e.r#type() == "AmbiguityError" {
+            Ok(AmbiguityError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl AmbiguityError {
     /// An Ambiguity error (code source_register_ambiguous_local) with typed details.
     pub fn new(message: impl Into<String>, details: AmbiguityDetails) -> AmbiguityError {
-        AmbiguityError(Error::with_details(
-            Some("source_register_ambiguous_local"),
+        AmbiguityError(Error::build(
             message,
+            "source_register_ambiguous_local",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<AmbiguityError> {
-        (error.r#type() == "AmbiguityError").then(|| AmbiguityError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &[
-        "source_register_ambiguous_local",
-        "source_register_ambiguous_inherited",
-        "ambiguity",
-    ];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> AmbiguityDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1446,30 +1529,35 @@ pub struct DataPlanePolicyDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for DataPlanePolicyError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<DataPlanePolicyError, Error> {
+        if e.r#type() == "DataPlanePolicyError" {
+            Ok(DataPlanePolicyError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl DataPlanePolicyError {
     /// An DataPlanePolicy error (code source_register_policy_error) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: DataPlanePolicyDetails,
     ) -> DataPlanePolicyError {
-        DataPlanePolicyError(Error::with_details(
-            Some("source_register_policy_error"),
+        DataPlanePolicyError(Error::build(
             message,
+            "source_register_policy_error",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<DataPlanePolicyError> {
-        (error.r#type() == "DataPlanePolicyError").then(|| DataPlanePolicyError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["source_register_policy_error"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> DataPlanePolicyDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1518,27 +1606,32 @@ pub struct SecurityPolicyDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for SecurityPolicyError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<SecurityPolicyError, Error> {
+        if e.r#type() == "SecurityPolicyError" {
+            Ok(SecurityPolicyError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl SecurityPolicyError {
     /// An SecurityPolicy error (code security_policy_violation) with typed details.
     pub fn new(message: impl Into<String>, details: SecurityPolicyDetails) -> SecurityPolicyError {
-        SecurityPolicyError(Error::with_details(
-            Some("security_policy_violation"),
+        SecurityPolicyError(Error::build(
             message,
+            "security_policy_violation",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<SecurityPolicyError> {
-        (error.r#type() == "SecurityPolicyError").then(|| SecurityPolicyError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["security_policy_violation"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> SecurityPolicyDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1572,19 +1665,24 @@ impl From<CancelledError> for Error {
     }
 }
 
+impl TryFrom<Error> for CancelledError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<CancelledError, Error> {
+        if e.r#type() == "CancelledError" {
+            Ok(CancelledError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl CancelledError {
     /// An Cancelled error (code stream_cancelled).
     pub fn new(message: impl Into<String>) -> CancelledError {
-        CancelledError(Error::new(Some("stream_cancelled"), message))
+        CancelledError(Error::build(message, "stream_cancelled", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<CancelledError> {
-        (error.r#type() == "CancelledError").then(|| CancelledError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["stream_cancelled"];
 }
 
 #[doc = "A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'."]
@@ -1617,19 +1715,24 @@ impl From<HandlerTimeoutError> for Error {
     }
 }
 
+impl TryFrom<Error> for HandlerTimeoutError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<HandlerTimeoutError, Error> {
+        if e.r#type() == "HandlerTimeoutError" {
+            Ok(HandlerTimeoutError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl HandlerTimeoutError {
     /// An HandlerTimeout error (code handler_timeout).
     pub fn new(message: impl Into<String>) -> HandlerTimeoutError {
-        HandlerTimeoutError(Error::new(Some("handler_timeout"), message))
+        HandlerTimeoutError(Error::build(message, "handler_timeout", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<HandlerTimeoutError> {
-        (error.r#type() == "HandlerTimeoutError").then(|| HandlerTimeoutError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["handler_timeout"];
 }
 
 #[doc = "A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers."]
@@ -1662,20 +1765,28 @@ impl From<AsyncHandlerInSyncCallError> for Error {
     }
 }
 
+impl TryFrom<Error> for AsyncHandlerInSyncCallError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<AsyncHandlerInSyncCallError, Error> {
+        if e.r#type() == "AsyncHandlerInSyncCallError" {
+            Ok(AsyncHandlerInSyncCallError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl AsyncHandlerInSyncCallError {
     /// An AsyncHandlerInSyncCall error (code async_handler_in_sync_call).
     pub fn new(message: impl Into<String>) -> AsyncHandlerInSyncCallError {
-        AsyncHandlerInSyncCallError(Error::new(Some("async_handler_in_sync_call"), message))
+        AsyncHandlerInSyncCallError(Error::build(
+            message,
+            "async_handler_in_sync_call",
+            Json::Null,
+        ))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<AsyncHandlerInSyncCallError> {
-        (error.r#type() == "AsyncHandlerInSyncCallError")
-            .then(|| AsyncHandlerInSyncCallError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["async_handler_in_sync_call"];
 }
 
 #[doc = "The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: <message>'; the run was cancelled because of it."]
@@ -1708,20 +1819,24 @@ impl From<StreamHandlerFailedError> for Error {
     }
 }
 
+impl TryFrom<Error> for StreamHandlerFailedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<StreamHandlerFailedError, Error> {
+        if e.r#type() == "StreamHandlerFailedError" {
+            Ok(StreamHandlerFailedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl StreamHandlerFailedError {
     /// An StreamHandlerFailed error (code stream_handler_failed).
     pub fn new(message: impl Into<String>) -> StreamHandlerFailedError {
-        StreamHandlerFailedError(Error::new(Some("stream_handler_failed"), message))
+        StreamHandlerFailedError(Error::build(message, "stream_handler_failed", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<StreamHandlerFailedError> {
-        (error.r#type() == "StreamHandlerFailedError")
-            .then(|| StreamHandlerFailedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["stream_handler_failed"];
 }
 
 #[doc = "A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {\"type\",\"message\",\"code\"?,\"details\"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors \"raise\" a host tool failure ends the run with this code and the text \"Error executing tool '<name>': <message>\"."]
@@ -1761,31 +1876,35 @@ pub struct HostCallbackFailedDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for HostCallbackFailedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<HostCallbackFailedError, Error> {
+        if e.r#type() == "HostCallbackFailedError" {
+            Ok(HostCallbackFailedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl HostCallbackFailedError {
     /// An HostCallbackFailed error (code host_callback_failed) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: HostCallbackFailedDetails,
     ) -> HostCallbackFailedError {
-        HostCallbackFailedError(Error::with_details(
-            Some("host_callback_failed"),
+        HostCallbackFailedError(Error::build(
             message,
+            "host_callback_failed",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<HostCallbackFailedError> {
-        (error.r#type() == "HostCallbackFailedError")
-            .then(|| HostCallbackFailedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["host_callback_failed"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> HostCallbackFailedDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -1819,20 +1938,28 @@ impl From<HostCallbackNotRegisteredError> for Error {
     }
 }
 
+impl TryFrom<Error> for HostCallbackNotRegisteredError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<HostCallbackNotRegisteredError, Error> {
+        if e.r#type() == "HostCallbackNotRegisteredError" {
+            Ok(HostCallbackNotRegisteredError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl HostCallbackNotRegisteredError {
     /// An HostCallbackNotRegistered error (code host_callback_not_registered).
     pub fn new(message: impl Into<String>) -> HostCallbackNotRegisteredError {
-        HostCallbackNotRegisteredError(Error::new(Some("host_callback_not_registered"), message))
+        HostCallbackNotRegisteredError(Error::build(
+            message,
+            "host_callback_not_registered",
+            Json::Null,
+        ))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<HostCallbackNotRegisteredError> {
-        (error.r#type() == "HostCallbackNotRegisteredError")
-            .then(|| HostCallbackNotRegisteredError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["host_callback_not_registered"];
 }
 
 #[doc = "A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK."]
@@ -1865,19 +1992,24 @@ impl From<ClientClosedError> for Error {
     }
 }
 
+impl TryFrom<Error> for ClientClosedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<ClientClosedError, Error> {
+        if e.r#type() == "ClientClosedError" {
+            Ok(ClientClosedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl ClientClosedError {
     /// An ClientClosed error (code client_closed).
     pub fn new(message: impl Into<String>) -> ClientClosedError {
-        ClientClosedError(Error::new(Some("client_closed"), message))
+        ClientClosedError(Error::build(message, "client_closed", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<ClientClosedError> {
-        (error.r#type() == "ClientClosedError").then(|| ClientClosedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["client_closed"];
 }
 
 #[doc = "A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed)."]
@@ -1910,19 +2042,24 @@ impl From<RunnerClosedError> for Error {
     }
 }
 
+impl TryFrom<Error> for RunnerClosedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<RunnerClosedError, Error> {
+        if e.r#type() == "RunnerClosedError" {
+            Ok(RunnerClosedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl RunnerClosedError {
     /// An RunnerClosed error (code runner_closed).
     pub fn new(message: impl Into<String>) -> RunnerClosedError {
-        RunnerClosedError(Error::new(Some("runner_closed"), message))
+        RunnerClosedError(Error::build(message, "runner_closed", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<RunnerClosedError> {
-        (error.r#type() == "RunnerClosedError").then(|| RunnerClosedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["runner_closed"];
 }
 
 #[doc = "A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed)."]
@@ -1955,19 +2092,24 @@ impl From<StreamClosedError> for Error {
     }
 }
 
+impl TryFrom<Error> for StreamClosedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<StreamClosedError, Error> {
+        if e.r#type() == "StreamClosedError" {
+            Ok(StreamClosedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl StreamClosedError {
     /// An StreamClosed error (code stream_closed).
     pub fn new(message: impl Into<String>) -> StreamClosedError {
-        StreamClosedError(Error::new(Some("stream_closed"), message))
+        StreamClosedError(Error::build(message, "stream_closed", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<StreamClosedError> {
-        (error.r#type() == "StreamClosedError").then(|| StreamClosedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["stream_closed"];
 }
 
 #[doc = "The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request <request_id>'. Raised through host.state.require (subject http_stream, state missing)."]
@@ -2000,19 +2142,24 @@ impl From<StreamNotOpenError> for Error {
     }
 }
 
+impl TryFrom<Error> for StreamNotOpenError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<StreamNotOpenError, Error> {
+        if e.r#type() == "StreamNotOpenError" {
+            Ok(StreamNotOpenError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl StreamNotOpenError {
     /// An StreamNotOpen error (code stream_not_open).
     pub fn new(message: impl Into<String>) -> StreamNotOpenError {
-        StreamNotOpenError(Error::new(Some("stream_not_open"), message))
+        StreamNotOpenError(Error::build(message, "stream_not_open", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<StreamNotOpenError> {
-        (error.r#type() == "StreamNotOpenError").then(|| StreamNotOpenError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["stream_not_open"];
 }
 
 #[doc = "A call was made on a facade object whose handle the host closed. The error text is '<name> is closed'. Raised through host.state.require (subject handle, state closed, name the object's name)."]
@@ -2045,19 +2192,24 @@ impl From<HandleClosedError> for Error {
     }
 }
 
+impl TryFrom<Error> for HandleClosedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<HandleClosedError, Error> {
+        if e.r#type() == "HandleClosedError" {
+            Ok(HandleClosedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl HandleClosedError {
     /// An HandleClosed error (code handle_closed).
     pub fn new(message: impl Into<String>) -> HandleClosedError {
-        HandleClosedError(Error::new(Some("handle_closed"), message))
+        HandleClosedError(Error::build(message, "handle_closed", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<HandleClosedError> {
-        (error.r#type() == "HandleClosedError").then(|| HandleClosedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["handle_closed"];
 }
 
 #[doc = "A StatusLookup side effect needs the __ish_status_lookup callback and none was registered."]
@@ -2090,20 +2242,28 @@ impl From<StatusLookupNotProvidedError> for Error {
     }
 }
 
+impl TryFrom<Error> for StatusLookupNotProvidedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<StatusLookupNotProvidedError, Error> {
+        if e.r#type() == "StatusLookupNotProvidedError" {
+            Ok(StatusLookupNotProvidedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl StatusLookupNotProvidedError {
     /// An StatusLookupNotProvided error (code status_lookup_not_provided).
     pub fn new(message: impl Into<String>) -> StatusLookupNotProvidedError {
-        StatusLookupNotProvidedError(Error::new(Some("status_lookup_not_provided"), message))
+        StatusLookupNotProvidedError(Error::build(
+            message,
+            "status_lookup_not_provided",
+            Json::Null,
+        ))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<StatusLookupNotProvidedError> {
-        (error.r#type() == "StatusLookupNotProvidedError")
-            .then(|| StatusLookupNotProvidedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["status_lookup_not_provided"];
 }
 
 #[doc = "MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the <n>-page limit'."]
@@ -2136,19 +2296,24 @@ impl From<McpCatalogError> for Error {
     }
 }
 
+impl TryFrom<Error> for McpCatalogError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<McpCatalogError, Error> {
+        if e.r#type() == "McpCatalogError" {
+            Ok(McpCatalogError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl McpCatalogError {
     /// An McpCatalog error (code catalog_page_limit).
     pub fn new(message: impl Into<String>) -> McpCatalogError {
-        McpCatalogError(Error::new(Some("catalog_page_limit"), message))
+        McpCatalogError(Error::build(message, "catalog_page_limit", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<McpCatalogError> {
-        (error.r#type() == "McpCatalogError").then(|| McpCatalogError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["catalog_page_limit", "catalog_cursor_repeated"];
 }
 
 #[doc = "agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message."]
@@ -2190,31 +2355,35 @@ pub struct LifecycleHookFailedDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for LifecycleHookFailedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<LifecycleHookFailedError, Error> {
+        if e.r#type() == "LifecycleHookFailedError" {
+            Ok(LifecycleHookFailedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl LifecycleHookFailedError {
     /// An LifecycleHookFailed error (code lifecycle_hook_failed) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: LifecycleHookFailedDetails,
     ) -> LifecycleHookFailedError {
-        LifecycleHookFailedError(Error::with_details(
-            Some("lifecycle_hook_failed"),
+        LifecycleHookFailedError(Error::build(
             message,
+            "lifecycle_hook_failed",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<LifecycleHookFailedError> {
-        (error.r#type() == "LifecycleHookFailedError")
-            .then(|| LifecycleHookFailedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["lifecycle_hook_failed"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> LifecycleHookFailedDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -2248,23 +2417,28 @@ impl From<ManualReconciliationRequiredError> for Error {
     }
 }
 
+impl TryFrom<Error> for ManualReconciliationRequiredError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<ManualReconciliationRequiredError, Error> {
+        if e.r#type() == "ManualReconciliationRequiredError" {
+            Ok(ManualReconciliationRequiredError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl ManualReconciliationRequiredError {
     /// An ManualReconciliationRequired error (code manual_reconciliation_required).
     pub fn new(message: impl Into<String>) -> ManualReconciliationRequiredError {
-        ManualReconciliationRequiredError(Error::new(
-            Some("manual_reconciliation_required"),
+        ManualReconciliationRequiredError(Error::build(
             message,
+            "manual_reconciliation_required",
+            Json::Null,
         ))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<ManualReconciliationRequiredError> {
-        (error.r#type() == "ManualReconciliationRequiredError")
-            .then(|| ManualReconciliationRequiredError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["manual_reconciliation_required"];
 }
 
 #[doc = "A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'."]
@@ -2297,19 +2471,24 @@ impl From<InvalidArgumentError> for Error {
     }
 }
 
+impl TryFrom<Error> for InvalidArgumentError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<InvalidArgumentError, Error> {
+        if e.r#type() == "InvalidArgumentError" {
+            Ok(InvalidArgumentError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl InvalidArgumentError {
     /// An InvalidArgument error (code invalid_argument).
     pub fn new(message: impl Into<String>) -> InvalidArgumentError {
-        InvalidArgumentError(Error::new(Some("invalid_argument"), message))
+        InvalidArgumentError(Error::build(message, "invalid_argument", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<InvalidArgumentError> {
-        (error.r#type() == "InvalidArgumentError").then(|| InvalidArgumentError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["invalid_argument"];
 }
 
 #[doc = "A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message."]
@@ -2349,27 +2528,32 @@ pub struct InvalidTypeDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for InvalidTypeError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<InvalidTypeError, Error> {
+        if e.r#type() == "InvalidTypeError" {
+            Ok(InvalidTypeError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl InvalidTypeError {
     /// An InvalidType error (code invalid_type) with typed details.
     pub fn new(message: impl Into<String>, details: InvalidTypeDetails) -> InvalidTypeError {
-        InvalidTypeError(Error::with_details(
-            Some("invalid_type"),
+        InvalidTypeError(Error::build(
             message,
+            "invalid_type",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<InvalidTypeError> {
-        (error.r#type() == "InvalidTypeError").then(|| InvalidTypeError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["invalid_type"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> InvalidTypeDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -2403,19 +2587,24 @@ impl From<RevisionConflictError> for Error {
     }
 }
 
+impl TryFrom<Error> for RevisionConflictError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<RevisionConflictError, Error> {
+        if e.r#type() == "RevisionConflictError" {
+            Ok(RevisionConflictError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl RevisionConflictError {
     /// An RevisionConflict error (code revision_conflict).
     pub fn new(message: impl Into<String>) -> RevisionConflictError {
-        RevisionConflictError(Error::new(Some("revision_conflict"), message))
+        RevisionConflictError(Error::build(message, "revision_conflict", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<RevisionConflictError> {
-        (error.r#type() == "RevisionConflictError").then(|| RevisionConflictError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["revision_conflict"];
 }
 
 #[doc = "data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'."]
@@ -2448,19 +2637,24 @@ impl From<BlobNotFoundError> for Error {
     }
 }
 
+impl TryFrom<Error> for BlobNotFoundError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<BlobNotFoundError, Error> {
+        if e.r#type() == "BlobNotFoundError" {
+            Ok(BlobNotFoundError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl BlobNotFoundError {
     /// An BlobNotFound error (code blob_not_found).
     pub fn new(message: impl Into<String>) -> BlobNotFoundError {
-        BlobNotFoundError(Error::new(Some("blob_not_found"), message))
+        BlobNotFoundError(Error::build(message, "blob_not_found", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<BlobNotFoundError> {
-        (error.r#type() == "BlobNotFoundError").then(|| BlobNotFoundError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["blob_not_found"];
 }
 
 #[doc = "context.read_formatted, context.search_formatted: the context store has no such key. The error text is \"Key '<key>' not found in context store\"; details.message is \"Key '<key>' not found.\"."]
@@ -2500,31 +2694,35 @@ pub struct ContextKeyNotFoundDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for ContextKeyNotFoundError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<ContextKeyNotFoundError, Error> {
+        if e.r#type() == "ContextKeyNotFoundError" {
+            Ok(ContextKeyNotFoundError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl ContextKeyNotFoundError {
     /// An ContextKeyNotFound error (code context_key_not_found) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: ContextKeyNotFoundDetails,
     ) -> ContextKeyNotFoundError {
-        ContextKeyNotFoundError(Error::with_details(
-            Some("context_key_not_found"),
+        ContextKeyNotFoundError(Error::build(
             message,
+            "context_key_not_found",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<ContextKeyNotFoundError> {
-        (error.r#type() == "ContextKeyNotFoundError")
-            .then(|| ContextKeyNotFoundError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["context_key_not_found"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> ContextKeyNotFoundDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -2565,27 +2763,32 @@ pub struct FileNotFoundDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for FileNotFoundError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<FileNotFoundError, Error> {
+        if e.r#type() == "FileNotFoundError" {
+            Ok(FileNotFoundError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl FileNotFoundError {
     /// An FileNotFound error (code file_not_found) with typed details.
     pub fn new(message: impl Into<String>, details: FileNotFoundDetails) -> FileNotFoundError {
-        FileNotFoundError(Error::with_details(
-            Some("file_not_found"),
+        FileNotFoundError(Error::build(
             message,
+            "file_not_found",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<FileNotFoundError> {
-        (error.r#type() == "FileNotFoundError").then(|| FileNotFoundError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["file_not_found"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> FileNotFoundDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -2626,30 +2829,35 @@ pub struct PermissionDeniedDetails {
     pub message: Option<String>,
 }
 
+impl TryFrom<Error> for PermissionDeniedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<PermissionDeniedError, Error> {
+        if e.r#type() == "PermissionDeniedError" {
+            Ok(PermissionDeniedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl PermissionDeniedError {
     /// An PermissionDenied error (code permission_denied) with typed details.
     pub fn new(
         message: impl Into<String>,
         details: PermissionDeniedDetails,
     ) -> PermissionDeniedError {
-        PermissionDeniedError(Error::with_details(
-            Some("permission_denied"),
+        PermissionDeniedError(Error::build(
             message,
+            "permission_denied",
             serde_json::to_value(details).unwrap_or(Json::Null),
         ))
     }
 
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<PermissionDeniedError> {
-        (error.r#type() == "PermissionDeniedError").then(|| PermissionDeniedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["permission_denied"];
-
     /// The typed details; absent or mistyped members read as None.
     pub fn typed_details(&self) -> PermissionDeniedDetails {
-        serde_json::from_value(self.0.details.clone()).unwrap_or_default()
+        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()
     }
 }
 
@@ -2683,19 +2891,24 @@ impl From<UnimplementedError> for Error {
     }
 }
 
+impl TryFrom<Error> for UnimplementedError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<UnimplementedError, Error> {
+        if e.r#type() == "UnimplementedError" {
+            Ok(UnimplementedError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl UnimplementedError {
     /// An Unimplemented error (code not_implemented).
     pub fn new(message: impl Into<String>) -> UnimplementedError {
-        UnimplementedError(Error::new(Some("not_implemented"), message))
+        UnimplementedError(Error::build(message, "not_implemented", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<UnimplementedError> {
-        (error.r#type() == "UnimplementedError").then(|| UnimplementedError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["not_implemented"];
 }
 
 #[doc = "The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature."]
@@ -2728,49 +2941,64 @@ impl From<FeatureDisabledError> for Error {
     }
 }
 
+impl TryFrom<Error> for FeatureDisabledError {
+    type Error = Error;
+
+    /// The error as this class; the error itself when its code belongs to another class.
+    fn try_from(e: Error) -> Result<FeatureDisabledError, Error> {
+        if e.r#type() == "FeatureDisabledError" {
+            Ok(FeatureDisabledError(e))
+        } else {
+            Err(e)
+        }
+    }
+}
+
 impl FeatureDisabledError {
     /// An FeatureDisabled error (code feature_disabled).
     pub fn new(message: impl Into<String>) -> FeatureDisabledError {
-        FeatureDisabledError(Error::new(Some("feature_disabled"), message))
+        FeatureDisabledError(Error::build(message, "feature_disabled", Json::Null))
     }
-
-    /// The error as this class; None when its code belongs to another class.
-    pub fn from_error(error: &Error) -> Option<FeatureDisabledError> {
-        (error.r#type() == "FeatureDisabledError").then(|| FeatureDisabledError(error.clone()))
-    }
-
-    /// The stable codes of this class.
-    pub const CODES: &'static [&'static str] = &["feature_disabled"];
 }
 
 impl Error {
-    /// An error with a code (or none) and a message.
-    pub fn new(code: Option<&str>, message: impl Into<String>) -> Error {
-        Error::with_details(code, message, Json::Object(Default::default()))
-    }
-
-    /// An error with details; details that are not an object are carried as {"value": <it>}.
-    pub fn with_details(code: Option<&str>, message: impl Into<String>, details: Json) -> Error {
-        let details = match details {
-            Json::Object(_) => details,
-            Json::Null => Json::Object(Default::default()),
-            other => serde_json::json!({"value": other}),
-        };
+    /// An error: Rust's message, its stable code, the details object (empty when absent) and the host error that caused it.
+    pub fn new(
+        message: impl Into<String>,
+        code: Option<&str>,
+        details: Option<serde_json::Map<String, Json>>,
+        cause: Option<Error>,
+    ) -> Error {
         Error {
-            code: code.map(str::to_string),
+            code: code.unwrap_or_default().to_string(),
             message: message.into(),
-            details,
-            cause: None,
+            details: details.unwrap_or_default(),
+            cause: cause.map(Arc::new),
         }
     }
 
-    pub(crate) fn invalid_argument(message: impl Into<String>) -> Error {
-        Error::new(Some("invalid_argument"), message)
+    /// An error with details; details that are not an object are carried as {"value": <it>}.
+    pub(crate) fn build(message: impl Into<String>, code: &str, details: Json) -> Error {
+        let details = match details {
+            Json::Object(map) => map,
+            Json::Null => Default::default(),
+            other => serde_json::Map::from_iter([("value".to_string(), other)]),
+        };
+        Error::new(message, Some(code), Some(details), None)
     }
 
-    /// The stable machine code, when Rust sent one.
-    pub fn code(&self) -> Option<&str> {
-        self.code.as_deref()
+    /// An error the SDK itself raised: it has no code.
+    pub(crate) fn library(message: impl Into<String>) -> Error {
+        Error::new(message, None, None, None)
+    }
+
+    pub(crate) fn invalid_argument(message: impl Into<String>) -> Error {
+        Error::new(message, Some("invalid_argument"), None, None)
+    }
+
+    /// The stable machine code Rust sent; empty when it sent none.
+    pub fn code(&self) -> &str {
+        &self.code
     }
 
     /// Rust's message, verbatim.
@@ -2779,7 +3007,7 @@ impl Error {
     }
 
     /// The details object ({} when Rust sent none).
-    pub fn details(&self) -> &Json {
+    pub fn details(&self) -> &serde_json::Map<String, Json> {
         &self.details
     }
 
@@ -2790,24 +3018,23 @@ impl Error {
 
     /// The class name of the error's code (`<Type>Error`); `IshError` for an unknown or absent code.
     pub fn r#type(&self) -> &'static str {
-        let code = self.code.as_deref();
         CODES
             .iter()
-            .find(|row| Some(row.0) == code)
+            .find(|row| row.0 == self.code)
             .map_or("IshError", |row| row.1)
     }
 
     pub(crate) fn from_envelope(envelope: &Json) -> Error {
         let message = envelope["error"].as_str().unwrap_or("native call failed");
-        let mut error = Error::new(envelope["code"].as_str(), message);
-        if envelope["details"].is_object() {
-            error.details = envelope["details"].clone();
+        let mut error = Error::build(message, envelope["code"].as_str().unwrap_or(""), Json::Null);
+        if let Some(details) = envelope["details"].as_object() {
+            error.details = details.clone();
         }
         error
     }
 
     pub(crate) fn with_cause(mut self, session: &Session) -> Error {
-        if let Some(id) = self.details["callback_id"].as_u64() {
+        if let Some(id) = self.details.get("callback_id").and_then(Json::as_u64) {
             self.cause = session.failure(id).map(Arc::new);
         }
         self

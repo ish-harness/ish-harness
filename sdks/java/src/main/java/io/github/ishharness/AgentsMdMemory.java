@@ -55,9 +55,9 @@ public final class AgentsMdMemory implements AutoCloseable {
     });
   }
 
-  /** `path` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> path() {
-    return Optional.ofNullable(created).map(created -> created.path());
+  /** `path` of the creator's answer (known only to the class that created the handle). */
+  public String path() {
+    return Optional.ofNullable(created).map(created -> created.path()).orElseThrow(() -> IshException.library("path is known only to the class that created the handle"));
   }
 
   public AgentsMdLoadResponse load(AgentsMdLoadRequest request) {

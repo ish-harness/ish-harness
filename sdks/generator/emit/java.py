@@ -158,7 +158,7 @@ class Emitter(ClassesMixin):
         if t.get("string_shorthand"):
             f = next(x for x in t["fields"] if x["key"] == t["string_shorthand"])
             body.append(f"  /** The value naming only its `{f['key']}` (the schema's string shorthand): Rust resolves the rest. */\n"
-                        f"  public static {n} from{pascal(f['name'])}({self.jty(f['type'])} {ident(f['name'])}) {{\n    return builder().{ident(f['name'])}({ident(f['name'])}).build();\n  }}\n\n")
+                        f"  public static {n} from{pascal(f['name'])}({self.jty(f['type'])} value) {{\n    return builder().{ident(f['name'])}(value).build();\n  }}\n\n")
         # toBuilder
         chain = "".join(f".{name}({name}{'.orElse(null)' if opt else ''})" for _, name, opt, _ in comps)
         body.append(f"  /** A builder holding this value's members. */\n  public Builder toBuilder() {{\n    return new Builder(){chain};\n  }}\n\n")
@@ -209,33 +209,33 @@ class Emitter(ClassesMixin):
             HEAD + TYPE_IMPORTS + "import com.fasterxml.jackson.databind.node.NullNode;\n\n" +
             javadoc("The one error of the SDK: Rust's message verbatim (the exception message), its stable code, its details (a JSON object, empty when Rust sent none) and, when a host callback failed, the host's own exception as the cause. One subclass per error type of the catalogue (error-codes.json).") +
             "public class IshException extends RuntimeException {\n"
-            "  /** How the class of a code is built from an error answer. */\n  @FunctionalInterface\n  interface Maker {\n    IshException make(String message, String code, JsonNode details);\n  }\n\n"
+            "  /** How the class of a code is built from an error answer. */\n  @FunctionalInterface\n  interface Maker {\n    IshException make(String message, String code, Map<String, JsonNode> details);\n  }\n\n"
             f"  private static final Map<String, Maker> MAKERS = Map.ofEntries(\n      {rows});\n\n"
-            "  /** The message of the error (Rust's text verbatim). */\n  public String message() {\n    return getMessage();\n  }\n\n"
-            "  /** The host exception that caused this error, when a host callback failed. */\n  public Optional<Throwable> cause() {\n    return Optional.ofNullable(getCause());\n  }\n\n"
             "  /** The class name of the error: `<Type>Exception`, `IshException` for an unknown or absent code. */\n  public String type() {\n    return getClass().getSimpleName();\n  }\n\n"
-            "  /** The stable machine code, when Rust sent one. */\n  public final Optional<String> code;\n"
-            "  /** The details object (an empty object when Rust sent none). */\n  public final JsonNode details;\n\n"
-            "  /** An error with a message, a code (or none) and details. */\n"
-            "  public IshException(String message, Optional<String> code, JsonNode details) {\n    super(message);\n    this.code = code;\n    this.details = details;\n  }\n\n"
+            "  /** The stable machine code (empty for an error that does not come from Rust). */\n  public final String code;\n"
+            "  /** The details object (an empty object when Rust sent none). */\n  public final Map<String, JsonNode> details;\n\n"
+            "  /** An error with a message and no code (the code is empty). */\n  public IshException(String message) {\n    this(message, \"\", Map.of(), null);\n  }\n\n"
+            "  /** An error with a message and a code. */\n  public IshException(String message, String code) {\n    this(message, code, Map.of(), null);\n  }\n\n"
+            "  /** An error with a message, a code and details. */\n  public IshException(String message, String code, Map<String, JsonNode> details) {\n    this(message, code, details, null);\n  }\n\n"
+            "  /** An error with a message, a code, details and the host error that caused it. */\n"
+            "  public IshException(String message, String code, Map<String, JsonNode> details, Throwable cause) {\n    super(message);\n    Optional.ofNullable(cause).ifPresent(this::initCause);\n    this.code = code;\n    this.details = Optional.ofNullable(details).orElseGet(Map::of);\n  }\n\n"
             "  /** The typed error of an error answer: the class of its code, Rust's message verbatim. */\n"
             "  static IshException fromEnvelope(JsonNode envelope) {\n"
             "    String message = envelope.path(\"error\").asText(\"native call failed\");\n"
-            "    JsonNode details = Optional.ofNullable(envelope.get(\"details\")).filter(JsonNode::isObject).orElseGet(Json::object);\n"
+            "    Map<String, JsonNode> details = Optional.ofNullable(envelope.get(\"details\")).filter(JsonNode::isObject).map(Json.readMap(Json::asJson)).orElseGet(Map::of);\n"
             "    return Json.field(envelope, \"code\").filter(JsonNode::isTextual).map(JsonNode::asText)\n"
             "        .map(code -> MAKERS.getOrDefault(code, IshException::new).make(message, code, details))\n"
-            "        .orElseGet(() -> new IshException(message, Optional.empty(), details));\n  }\n\n"
-            "  IshException(String message, String code, JsonNode details) {\n    this(message, Optional.of(code), details);\n  }\n\n"
+            "        .orElseGet(() -> new IshException(message, \"\", details));\n  }\n\n"
             "  /** A value the codec cannot encode or decode: the catalogue's invalid_argument error with the reason as its details. */\n"
             "  static IshException invalid(String reason) {\n    ObjectNode envelope = Json.object();\n    ObjectNode details = Json.object();\n    details.put(\"reason\", reason);\n"
             "    envelope.put(\"error\", reason);\n    envelope.put(\"code\", \"invalid_argument\");\n    envelope.set(\"details\", details);\n    return fromEnvelope(envelope);\n  }\n\n"
-            "  /** An error that does not come from Rust (the library cannot be loaded, an ABI mismatch): no code. */\n"
+            "  /** An error that does not come from Rust (the library cannot be loaded, an ABI mismatch): the empty code. */\n"
             "  static IshException library(String message) {\n    return fromEnvelope(Json.failure(message));\n  }\n\n"
             "  /** The failure report ish_ffi_callback_fail takes: the class name and message, and a typed ISH error's code and details. */\n"
             "  static JsonNode report(Throwable error) {\n    ObjectNode report = Json.object();\n    report.put(\"type\", error.getClass().getSimpleName());\n"
             "    report.put(\"message\", Objects.toString(error.getMessage(), \"\"));\n"
-            "    Optional.of(error).filter(IshException.class::isInstance).map(IshException.class::cast).ifPresent(typed -> typed.code.ifPresent(code -> {\n"
-            "      report.put(\"code\", code);\n      report.set(\"details\", typed.details);\n    }));\n    return report;\n  }\n}\n")
+            "    Optional.of(error).filter(IshException.class::isInstance).map(IshException.class::cast).ifPresent(typed -> Optional.of(typed.code).filter(code -> !code.isEmpty()).ifPresent(code -> {\n"
+            "      report.put(\"code\", code);\n      report.set(\"details\", Json.mapOf(Json::same).apply(typed.details));\n    }));\n    return report;\n  }\n}\n")
         kinds = {"string": ("String", "Json::asString", "Json::str"), "integer": ("Long", "Json::asLong", "Json::integer"), "number": ("Double", "Json::asDouble", "Json::real"),
                  "boolean": ("Boolean", "Json::asBool", "Json::bool"), "object": ("Map<String, JsonNode>", "Json.readMap(Json::asJson)", "Json.mapOf(Json::same)"),
                  "array": ("List<JsonNode>", "Json.readList(Json::asJson)", "Json.listOf(Json::same)")}
@@ -254,18 +254,21 @@ class Emitter(ClassesMixin):
             build = ", ".join(f"Optional.ofNullable({name})" for name, _, _, _, _, _ in comps)
             puts = "".join(f"    Json.putOpt(object, {lit(key)}, value.{name}(), {enc});\n" for name, key, _, _, enc, _ in comps)
             reads = ",\n        ".join(f"Json.opt(node, {lit(key)}, {dec})" for _, key, _, dec, _, _ in comps)
-            files[f"{d}.java"] = (
-                HEAD + TYPE_IMPORTS + javadoc(f"The details members of a {cls} error: each is present when Rust sent it and it has its type.") + f"public record {d}({header}) {{\n"
-                "  /** A builder with every member unset. */\n  public static Builder builder() {\n    return new Builder();\n  }\n\n"
-                f"  /** Builds {d}: every member unset until given. */\n  public static final class Builder {{\n{fields}\n    private Builder() {{}}\n\n{setters}"
-                f"    /** The value. */\n    public {d} build() {{\n      return new {d}({build});\n    }}\n  }}\n\n"
-                f"  static JsonNode encode({d} value) {{\n    ObjectNode object = Json.object();\n{puts}    return object;\n  }}\n\n"
-                f"  static {d} decode(JsonNode node) {{\n    return new {d}(\n        {reads});\n  }}\n}}\n")
+            if comps:
+                files[f"{d}.java"] = (
+                    HEAD + TYPE_IMPORTS + javadoc(f"The details members of a {cls} error: each is present when Rust sent it and it has its type.") + f"public record {d}({header}) {{\n"
+                    "  /** A builder with every member unset. */\n  public static Builder builder() {\n    return new Builder();\n  }\n\n"
+                    f"  /** Builds {d}: every member unset until given. */\n  public static final class Builder {{\n{fields}\n    private Builder() {{}}\n\n{setters}"
+                    f"    /** The value. */\n    public {d} build() {{\n      return new {d}({build});\n    }}\n  }}\n\n"
+                    f"  static JsonNode encode({d} value) {{\n    ObjectNode object = Json.object();\n{puts}    return object;\n  }}\n\n"
+                    f"  static {d} decode(JsonNode node) {{\n    return new {d}(\n        {reads});\n  }}\n}}\n")
             files[f"{n}.java"] = (
                 HEAD + TYPE_IMPORTS + javadoc(v["doc"]) + f"public final class {n} extends IshException {{\n"
-                f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, {d} details) {{\n    super(message, {lit(v['codes'][0])}, {d}.encode(details));\n  }}\n\n"
-                f"  {n}(String message, String code, JsonNode details) {{\n    super(message, code, details);\n  }}\n\n"
-                f"  /** The details of this error, typed; a member that is absent or of another type stays absent. */\n  public {d} typedDetails() {{\n    return {d}.decode(details);\n  }}\n}}\n")
+                f"  /** A {cls} error (code {v['codes'][0]}). */\n  public {n}(String message) {{\n    super(message, {lit(v['codes'][0])});\n  }}\n\n"
+                + (f"  /** A {cls} error (code {v['codes'][0]}) with its details. */\n  public {n}(String message, {d} details) {{\n    super(message, {lit(v['codes'][0])}, Json.readMap(Json::asJson).apply({d}.encode(details)));\n  }}\n\n" if comps else "")
+                + f"  {n}(String message, String code, Map<String, JsonNode> details) {{\n    super(message, code, details);\n  }}\n"
+                + (f"\n  /** The details of this error, typed; a member that is absent or of another type stays absent. */\n  public {d} typedDetails() {{\n    return {d}.decode(Json.mapOf(Json::same).apply(details));\n  }}\n" if comps else "")
+                + "}\n")
         return files
 
     # ---- handlers ----
@@ -381,7 +384,7 @@ def dispatch_java(description: dict) -> str:
             "  /** An SDK value as JSON. */\n  public static JsonNode toJson(Object value) {\n    return ENCODERS.get(value.getClass()).apply(value);\n  }\n\n"
             "  /** The code of the error a payload gets when the SDK's typed request cannot hold it (a value of another JSON type than the member declares): the runner then sends the payload to Rust unchanged, so that Rust's own refusal is observed. */\n"
             "  public static final String UNREPRESENTABLE = \"runner_unrepresentable\";\n\n"
-            "  private static <T> T representable(Function<JsonNode, T> decoder, JsonNode payload) {\n    try {\n      return decoder.apply(payload);\n    } catch (IshException error) {\n      throw new IshException(error.getMessage(), Optional.of(UNREPRESENTABLE), error.details);\n    }\n  }\n\n"
+            "  private static <T> T representable(Function<JsonNode, T> decoder, JsonNode payload) {\n    try {\n      return decoder.apply(payload);\n    } catch (IshException error) {\n      throw new IshException(error.getMessage(), UNREPRESENTABLE, error.details);\n    }\n  }\n\n"
             "  /** One operation sent to the Rust core as the JSON it was given: Rust's own answer, or its own refusal. */\n"
             "  public static JsonNode raw(Client client, String operation, JsonNode payload) {\n    return client.callValue(operation, payload);\n  }\n\n"
             "  /** The answer of the typed client method of `operation`; empty when the SDK has no client method for it. */\n"

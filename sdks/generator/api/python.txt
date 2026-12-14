@@ -259,6 +259,10 @@ ish.client: async def Client.eval_run_save_claimed_async(self, request: EvalRunS
 ish.client: async def Client.eval_suite_async(self, request: EvalSuiteRequest) -> EvalSuiteResponse
 ish.client: async def Client.eval_validate_cases_async(self, request: EvalValidateCasesRequest) -> EvalValidateCasesResponse
 ish.client: async def Client.events_agent_tools_async(self, request: EventsAgentToolsRequest) -> EventsAgentToolsResponse
+ish.client: async def Client.events_callback_failure_async(self, request: EventsCallbackFailureRequest) -> EventsCallbackFailureResponse
+ish.client: async def Client.events_callback_plan_async(self, request: EventsCallbackPlanRequest) -> EventsCallbackPlanResponse
+ish.client: async def Client.events_callback_register_async(self, request: EventsCallbackRegisterRequest) -> EventsCallbackRegisterResponse
+ish.client: async def Client.events_callback_unregister_async(self, request: EventsCallbackUnregisterRequest) -> EventsCallbackUnregisterResponse
 ish.client: async def Client.events_clear_failures_async(self, request: EventsClearFailuresRequest) -> EventsClearFailuresResponse
 ish.client: async def Client.events_clear_history_async(self, request: EventsClearHistoryRequest) -> EventsClearHistoryResponse
 ish.client: async def Client.events_create_async(self, request: EventsCreateRequest) -> EventsCreateResponse
@@ -281,6 +285,7 @@ ish.client: async def Client.events_matches_topic_async(self, request: EventsMat
 ish.client: async def Client.events_poll_async(self, request: EventsPollRequest) -> EventsPollResponse
 ish.client: async def Client.events_publish_async(self, request: EventsPublishRequest) -> EventsPublishResponse
 ish.client: async def Client.events_publish_batch_async(self, request: EventsPublishBatchRequest) -> EventsPublishBatchResponse
+ish.client: async def Client.events_record_failure_async(self, request: EventsRecordFailureRequest) -> EventsRecordFailureResponse
 ish.client: async def Client.events_subscribe_async(self, request: EventsSubscribeRequest) -> EventsSubscribeResponse
 ish.client: async def Client.events_tool_action_async(self, request: EventsToolActionRequest) -> EventsToolActionResponse
 ish.client: async def Client.events_unsubscribe_async(self, request: EventsUnsubscribeRequest) -> EventsUnsubscribeResponse
@@ -382,6 +387,9 @@ ish.client: async def Client.persistence_resolve_async(self, request: Persistenc
 ish.client: async def Client.persistence_ring_buffer_stats_async(self, request: PersistenceRingBufferStatsRequest) -> PersistenceRingBufferStatsResponse
 ish.client: async def Client.persistence_session_get_messages_async(self, request: PersistenceSessionGetMessagesRequest) -> PersistenceSessionGetMessagesResponse
 ish.client: async def Client.persistence_session_save_message_async(self, request: PersistenceSessionSaveMessageRequest) -> PersistenceSessionSaveMessageResponse
+ish.client: async def Client.persistence_side_effect_finish_async(self, request: PersistenceSideEffectFinishRequest) -> PersistenceSideEffectFinishResponse
+ish.client: async def Client.persistence_side_effect_prepare_async(self, request: PersistenceSideEffectPrepareRequest) -> PersistenceSideEffectPrepareResponse
+ish.client: async def Client.persistence_side_effect_resolve_status_async(self, request: PersistenceSideEffectResolveStatusRequest) -> PersistenceSideEffectResolveStatusResponse
 ish.client: async def Client.persistence_snapshot_claim_resume_async(self, request: PersistenceSnapshotClaimResumeRequest) -> PersistenceSnapshotClaimResumeResponse
 ish.client: async def Client.persistence_snapshot_finish_resume_async(self, request: PersistenceSnapshotFinishResumeRequest) -> PersistenceSnapshotFinishResumeResponse
 ish.client: async def Client.persistence_snapshot_get_async(self, request: PersistenceSnapshotGetRequest) -> PersistenceSnapshotGetResponse
@@ -445,6 +453,7 @@ ish.client: async def Client.scratchpad_create_async(self, request: ScratchpadCr
 ish.client: async def Client.scratchpad_export_async(self, request: ScratchpadExportRequest) -> ScratchpadExportResponse
 ish.client: async def Client.scratchpad_get_async(self, request: ScratchpadGetRequest) -> ScratchpadGetResponse
 ish.client: async def Client.scratchpad_merge_async(self, request: ScratchpadMergeRequest) -> ScratchpadMergeResponse
+ish.client: async def Client.scratchpad_normalize_entries_async(self, request: ScratchpadNormalizeEntriesRequest) -> ScratchpadNormalizeEntriesResponse
 ish.client: async def Client.scratchpad_set_async(self, request: ScratchpadSetRequest) -> ScratchpadSetResponse
 ish.client: async def Client.security_check_domain_async(self, request: SecurityCheckDomainRequest) -> SecurityCheckDomainResponse
 ish.client: async def Client.security_find_forged_secret_async(self, request: SecurityFindForgedSecretRequest) -> SecurityFindForgedSecretResponse
@@ -497,9 +506,12 @@ ish.client: async def Client.storage_callback_plan_async(self, request: StorageC
 ish.client: async def Client.stream_demand_validate_async(self, request: StreamDemandValidateRequest) -> StreamDemandValidateResponse
 ish.client: async def Client.subagent_definition_normalize_async(self, request: SubagentDefinitionNormalizeRequest) -> SubagentDefinitionNormalizeResponse
 ish.client: async def Client.subagent_guard_check_async(self, request: SubagentGuardCheckRequest) -> SubagentGuardCheckResponse
+ish.client: async def Client.subagent_task_format_report_async(self, request: SubagentTaskFormatReportRequest) -> SubagentTaskFormatReportResponse
 ish.client: async def Client.subagent_task_normalize_async(self, request: SubagentTaskNormalizeRequest) -> SubagentTaskNormalizeResponse
 ish.client: async def Client.subagent_task_prepare_async(self, request: SubagentTaskPrepareRequest) -> SubagentTaskPrepareResponse
 ish.client: async def Client.subagent_task_schema_async(self, request: SubagentTaskSchemaRequest) -> SubagentTaskSchemaResponse
+ish.client: async def Client.subagent_task_virtualization_plan_async(self, request: SubagentTaskVirtualizationPlanRequest) -> SubagentTaskVirtualizationPlanResponse
+ish.client: async def Client.subagent_task_virtualized_reference_async(self, request: SubagentTaskVirtualizedReferenceRequest) -> SubagentTaskVirtualizedReferenceResponse
 ish.client: async def Client.tool_accepts_secret_path_async(self, request: ToolAcceptsSecretPathRequest) -> ToolAcceptsSecretPathResponse
 ish.client: async def Client.tool_execution_metadata_normalize_async(self, request: ToolExecutionMetadataNormalizeRequest) -> ToolExecutionMetadataNormalizeResponse
 ish.client: async def Client.tool_from_descriptors_async(self, request: ToolFromDescriptorsRequest) -> ToolFromDescriptorsResponse
@@ -734,6 +746,10 @@ ish.client: def Client.eval_run_save_claimed(self, request: EvalRunSaveClaimedRe
 ish.client: def Client.eval_suite(self, request: EvalSuiteRequest) -> EvalSuiteResponse
 ish.client: def Client.eval_validate_cases(self, request: EvalValidateCasesRequest) -> EvalValidateCasesResponse
 ish.client: def Client.events_agent_tools(self, request: EventsAgentToolsRequest) -> EventsAgentToolsResponse
+ish.client: def Client.events_callback_failure(self, request: EventsCallbackFailureRequest) -> EventsCallbackFailureResponse
+ish.client: def Client.events_callback_plan(self, request: EventsCallbackPlanRequest) -> EventsCallbackPlanResponse
+ish.client: def Client.events_callback_register(self, request: EventsCallbackRegisterRequest) -> EventsCallbackRegisterResponse
+ish.client: def Client.events_callback_unregister(self, request: EventsCallbackUnregisterRequest) -> EventsCallbackUnregisterResponse
 ish.client: def Client.events_clear_failures(self, request: EventsClearFailuresRequest) -> EventsClearFailuresResponse
 ish.client: def Client.events_clear_history(self, request: EventsClearHistoryRequest) -> EventsClearHistoryResponse
 ish.client: def Client.events_create(self, request: EventsCreateRequest) -> EventsCreateResponse
@@ -756,6 +772,7 @@ ish.client: def Client.events_matches_topic(self, request: EventsMatchesTopicReq
 ish.client: def Client.events_poll(self, request: EventsPollRequest) -> EventsPollResponse
 ish.client: def Client.events_publish(self, request: EventsPublishRequest) -> EventsPublishResponse
 ish.client: def Client.events_publish_batch(self, request: EventsPublishBatchRequest) -> EventsPublishBatchResponse
+ish.client: def Client.events_record_failure(self, request: EventsRecordFailureRequest) -> EventsRecordFailureResponse
 ish.client: def Client.events_subscribe(self, request: EventsSubscribeRequest) -> EventsSubscribeResponse
 ish.client: def Client.events_tool_action(self, request: EventsToolActionRequest) -> EventsToolActionResponse
 ish.client: def Client.events_unsubscribe(self, request: EventsUnsubscribeRequest) -> EventsUnsubscribeResponse
@@ -858,6 +875,9 @@ ish.client: def Client.persistence_resolve(self, request: PersistenceResolveRequ
 ish.client: def Client.persistence_ring_buffer_stats(self, request: PersistenceRingBufferStatsRequest) -> PersistenceRingBufferStatsResponse
 ish.client: def Client.persistence_session_get_messages(self, request: PersistenceSessionGetMessagesRequest) -> PersistenceSessionGetMessagesResponse
 ish.client: def Client.persistence_session_save_message(self, request: PersistenceSessionSaveMessageRequest) -> PersistenceSessionSaveMessageResponse
+ish.client: def Client.persistence_side_effect_finish(self, request: PersistenceSideEffectFinishRequest) -> PersistenceSideEffectFinishResponse
+ish.client: def Client.persistence_side_effect_prepare(self, request: PersistenceSideEffectPrepareRequest) -> PersistenceSideEffectPrepareResponse
+ish.client: def Client.persistence_side_effect_resolve_status(self, request: PersistenceSideEffectResolveStatusRequest) -> PersistenceSideEffectResolveStatusResponse
 ish.client: def Client.persistence_snapshot_claim_resume(self, request: PersistenceSnapshotClaimResumeRequest) -> PersistenceSnapshotClaimResumeResponse
 ish.client: def Client.persistence_snapshot_finish_resume(self, request: PersistenceSnapshotFinishResumeRequest) -> PersistenceSnapshotFinishResumeResponse
 ish.client: def Client.persistence_snapshot_get(self, request: PersistenceSnapshotGetRequest) -> PersistenceSnapshotGetResponse
@@ -921,6 +941,7 @@ ish.client: def Client.scratchpad_create(self, request: ScratchpadCreateRequest)
 ish.client: def Client.scratchpad_export(self, request: ScratchpadExportRequest) -> ScratchpadExportResponse
 ish.client: def Client.scratchpad_get(self, request: ScratchpadGetRequest) -> ScratchpadGetResponse
 ish.client: def Client.scratchpad_merge(self, request: ScratchpadMergeRequest) -> ScratchpadMergeResponse
+ish.client: def Client.scratchpad_normalize_entries(self, request: ScratchpadNormalizeEntriesRequest) -> ScratchpadNormalizeEntriesResponse
 ish.client: def Client.scratchpad_set(self, request: ScratchpadSetRequest) -> ScratchpadSetResponse
 ish.client: def Client.security_check_domain(self, request: SecurityCheckDomainRequest) -> SecurityCheckDomainResponse
 ish.client: def Client.security_find_forged_secret(self, request: SecurityFindForgedSecretRequest) -> SecurityFindForgedSecretResponse
@@ -973,9 +994,12 @@ ish.client: def Client.storage_callback_plan(self, request: StorageCallbackPlanR
 ish.client: def Client.stream_demand_validate(self, request: StreamDemandValidateRequest) -> StreamDemandValidateResponse
 ish.client: def Client.subagent_definition_normalize(self, request: SubagentDefinitionNormalizeRequest) -> SubagentDefinitionNormalizeResponse
 ish.client: def Client.subagent_guard_check(self, request: SubagentGuardCheckRequest) -> SubagentGuardCheckResponse
+ish.client: def Client.subagent_task_format_report(self, request: SubagentTaskFormatReportRequest) -> SubagentTaskFormatReportResponse
 ish.client: def Client.subagent_task_normalize(self, request: SubagentTaskNormalizeRequest) -> SubagentTaskNormalizeResponse
 ish.client: def Client.subagent_task_prepare(self, request: SubagentTaskPrepareRequest) -> SubagentTaskPrepareResponse
 ish.client: def Client.subagent_task_schema(self, request: SubagentTaskSchemaRequest) -> SubagentTaskSchemaResponse
+ish.client: def Client.subagent_task_virtualization_plan(self, request: SubagentTaskVirtualizationPlanRequest) -> SubagentTaskVirtualizationPlanResponse
+ish.client: def Client.subagent_task_virtualized_reference(self, request: SubagentTaskVirtualizedReferenceRequest) -> SubagentTaskVirtualizedReferenceResponse
 ish.client: def Client.tool_accepts_secret_path(self, request: ToolAcceptsSecretPathRequest) -> ToolAcceptsSecretPathResponse
 ish.client: def Client.tool_execution_metadata_normalize(self, request: ToolExecutionMetadataNormalizeRequest) -> ToolExecutionMetadataNormalizeResponse
 ish.client: def Client.tool_from_descriptors(self, request: ToolFromDescriptorsRequest) -> ToolFromDescriptorsResponse
@@ -1014,7 +1038,6 @@ ish.client: def Client.workflow_step_decision(self, request: WorkflowStepDecisio
 ish.client: def Client.workflow_step_input_matches(self, request: WorkflowStepInputMatchesRequest) -> WorkflowStepInputMatchesResponse
 ish.client: def Client.workflow_step_key(self, request: WorkflowStepKeyRequest) -> WorkflowStepKeyResponse
 ish.client: field ClientOptions.native_library: str | None = None
-ish.errors: @classmethod def IshError.from_envelope(cls, envelope: dict[str, Any], cause: BaseException | None=None) -> IshError
 ish.errors: @dataclass(kw_only=True) class AmbiguityDetails()
 ish.errors: @dataclass(kw_only=True) class ApprovalRequiredDetails()
 ish.errors: @dataclass(kw_only=True) class BudgetExceededDetails()
@@ -1042,74 +1065,7 @@ ish.errors: @dataclass(kw_only=True) class StructuredOutputConfigurationDetails(
 ish.errors: @dataclass(kw_only=True) class ToolDispatchDetails()
 ish.errors: @dataclass(kw_only=True) class ToolExecutionDetails()
 ish.errors: @dataclass(kw_only=True) class TraceDetails()
-ish.errors: @property def AmbiguityError.error_class(self) -> str | None
-ish.errors: @property def AmbiguityError.kind(self) -> str | None
-ish.errors: @property def AmbiguityError.reference(self) -> str | None
-ish.errors: @property def AmbiguityError.resolution(self) -> str | None
-ish.errors: @property def AmbiguityError.sources(self) -> list[Any] | None
-ish.errors: @property def ApprovalRequiredError.action(self) -> dict[str, Any] | None
-ish.errors: @property def ApprovalRequiredError.history(self) -> list[Any] | None
-ish.errors: @property def ApprovalRequiredError.inherited_source_data(self) -> dict[str, Any] | None
-ish.errors: @property def ApprovalRequiredError.kind(self) -> str | None
-ish.errors: @property def ApprovalRequiredError.reason(self) -> str | None
-ish.errors: @property def ApprovalRequiredError.snapshot_id(self) -> str | None
-ish.errors: @property def ApprovalRequiredError.source_data(self) -> dict[str, Any] | None
-ish.errors: @property def ApprovalRequiredError.state(self) -> Any | None
-ish.errors: @property def ApprovalRequiredError.step_name(self) -> str | None
-ish.errors: @property def BudgetExceededError.kind(self) -> str | None
-ish.errors: @property def BudgetExceededError.reason(self) -> str | None
-ish.errors: @property def BudgetExceededError.total_cost_usd(self) -> float | None
-ish.errors: @property def BudgetExceededError.total_tokens(self) -> int | None
-ish.errors: @property def CheckpointError.kind(self) -> str | None
-ish.errors: @property def CheckpointError.reason(self) -> str | None
-ish.errors: @property def CircularDelegationError.chain(self) -> list[Any] | None
-ish.errors: @property def CircularDelegationError.depth(self) -> int | None
-ish.errors: @property def CircularDelegationError.max_depth(self) -> int | None
-ish.errors: @property def CircularDelegationError.target_agent(self) -> str | None
-ish.errors: @property def CostConfigurationError.kind(self) -> str | None
-ish.errors: @property def DataPlanePolicyError.kind(self) -> str | None
-ish.errors: @property def DataPlanePolicyError.resolution(self) -> str | None
-ish.errors: @property def DataPlanePolicyViolationError.access(self) -> str | None
-ish.errors: @property def DataPlanePolicyViolationError.calling_agent(self) -> str | None
-ish.errors: @property def DataPlanePolicyViolationError.error_class(self) -> str | None
-ish.errors: @property def DataPlanePolicyViolationError.handle(self) -> str | None
-ish.errors: @property def DataPlanePolicyViolationError.kind(self) -> str | None
-ish.errors: @property def DataPlanePolicyViolationError.resource(self) -> str | None
-ish.errors: @property def DataPlanePolicyViolationError.target_tool(self) -> str | None
-ish.errors: @property def GuardrailConfigurationError.kind(self) -> str | None
-ish.errors: @property def GuardrailViolationError.kind(self) -> str | None
-ish.errors: @property def GuardrailViolationError.stage(self) -> str | None
-ish.errors: @property def GuardrailViolationError.violation_type(self) -> str | None
-ish.errors: @property def InvalidDelegationError.chain(self) -> list[Any] | None
-ish.errors: @property def InvalidDelegationError.depth(self) -> int | None
-ish.errors: @property def InvalidDelegationError.max_depth(self) -> int | None
 ish.errors: @property def IshError.type(self) -> str
-ish.errors: @property def LifecycleHookFailedError.kind(self) -> str | None
-ish.errors: @property def MissingHandleError.error_class(self) -> str | None
-ish.errors: @property def MissingHandleError.kind(self) -> str | None
-ish.errors: @property def MissingHandleError.reference(self) -> str | None
-ish.errors: @property def MissingHandleError.resolution(self) -> str | None
-ish.errors: @property def MissingHandleError.target_tool(self) -> str | None
-ish.errors: @property def ModelFailureError.kind(self) -> str | None
-ish.errors: @property def ModelUsageError.kind(self) -> str | None
-ish.errors: @property def ModelUsageError.reason(self) -> str | None
-ish.errors: @property def RecursionDepthExceededError.chain(self) -> list[Any] | None
-ish.errors: @property def RecursionDepthExceededError.depth(self) -> int | None
-ish.errors: @property def RecursionDepthExceededError.max_depth(self) -> int | None
-ish.errors: @property def SecurityPolicyError.argument_path(self) -> str | None
-ish.errors: @property def SecurityPolicyError.kind(self) -> str | None
-ish.errors: @property def SecurityPolicyError.marker(self) -> str | None
-ish.errors: @property def SecurityPolicyError.target_tool(self) -> str | None
-ish.errors: @property def SessionPersistenceError.kind(self) -> str | None
-ish.errors: @property def StructuredOutputConfigurationError.kind(self) -> str | None
-ish.errors: @property def ToolDispatchError.call_count(self) -> int | None
-ish.errors: @property def ToolDispatchError.kind(self) -> str | None
-ish.errors: @property def ToolDispatchError.limit(self) -> int | None
-ish.errors: @property def ToolDispatchError.parameter_name(self) -> str | None
-ish.errors: @property def ToolDispatchError.reason(self) -> str | None
-ish.errors: @property def ToolDispatchError.tool_name(self) -> str | None
-ish.errors: @property def ToolExecutionError.kind(self) -> str | None
-ish.errors: @property def TraceError.kind(self) -> str | None
 ish.errors: __all__ AmbiguityDetails
 ish.errors: __all__ AmbiguityError
 ish.errors: __all__ ApprovalRequiredDetails
@@ -1229,41 +1185,85 @@ ish.errors: class ToolDispatchError(IshError)
 ish.errors: class ToolExecutionError(IshError)
 ish.errors: class TraceError(IshError)
 ish.errors: class UnimplementedError(IshError)
+ish.errors: def AmbiguityError.__init__(self, message: str, details: AmbiguityDetails | None=None) -> None
 ish.errors: def AmbiguityError.typed_details(self) -> AmbiguityDetails
+ish.errors: def ApprovalRequiredError.__init__(self, message: str, details: ApprovalRequiredDetails | None=None) -> None
 ish.errors: def ApprovalRequiredError.typed_details(self) -> ApprovalRequiredDetails
+ish.errors: def AsyncHandlerInSyncCallError.__init__(self, message: str) -> None
+ish.errors: def BlobNotFoundError.__init__(self, message: str) -> None
+ish.errors: def BudgetExceededError.__init__(self, message: str, details: BudgetExceededDetails | None=None) -> None
 ish.errors: def BudgetExceededError.typed_details(self) -> BudgetExceededDetails
+ish.errors: def CancelledError.__init__(self, message: str) -> None
+ish.errors: def CheckpointError.__init__(self, message: str, details: CheckpointDetails | None=None) -> None
 ish.errors: def CheckpointError.typed_details(self) -> CheckpointDetails
+ish.errors: def CircularDelegationError.__init__(self, message: str, details: CircularDelegationDetails | None=None) -> None
 ish.errors: def CircularDelegationError.typed_details(self) -> CircularDelegationDetails
+ish.errors: def ClientClosedError.__init__(self, message: str) -> None
+ish.errors: def ContextKeyNotFoundError.__init__(self, message: str, details: ContextKeyNotFoundDetails | None=None) -> None
 ish.errors: def ContextKeyNotFoundError.typed_details(self) -> ContextKeyNotFoundDetails
+ish.errors: def CostConfigurationError.__init__(self, message: str, details: CostConfigurationDetails | None=None) -> None
 ish.errors: def CostConfigurationError.typed_details(self) -> CostConfigurationDetails
+ish.errors: def DataPlanePolicyError.__init__(self, message: str, details: DataPlanePolicyDetails | None=None) -> None
 ish.errors: def DataPlanePolicyError.typed_details(self) -> DataPlanePolicyDetails
+ish.errors: def DataPlanePolicyViolationError.__init__(self, message: str, details: DataPlanePolicyViolationDetails | None=None) -> None
 ish.errors: def DataPlanePolicyViolationError.typed_details(self) -> DataPlanePolicyViolationDetails
+ish.errors: def FeatureDisabledError.__init__(self, message: str) -> None
+ish.errors: def FileNotFoundError.__init__(self, message: str, details: FileNotFoundDetails | None=None) -> None
 ish.errors: def FileNotFoundError.typed_details(self) -> FileNotFoundDetails
+ish.errors: def GuardrailConfigurationError.__init__(self, message: str, details: GuardrailConfigurationDetails | None=None) -> None
 ish.errors: def GuardrailConfigurationError.typed_details(self) -> GuardrailConfigurationDetails
+ish.errors: def GuardrailViolationError.__init__(self, message: str, details: GuardrailViolationDetails | None=None) -> None
 ish.errors: def GuardrailViolationError.typed_details(self) -> GuardrailViolationDetails
+ish.errors: def HandleClosedError.__init__(self, message: str) -> None
+ish.errors: def HandlerTimeoutError.__init__(self, message: str) -> None
+ish.errors: def HostCallbackFailedError.__init__(self, message: str, details: HostCallbackFailedDetails | None=None) -> None
 ish.errors: def HostCallbackFailedError.typed_details(self) -> HostCallbackFailedDetails
+ish.errors: def HostCallbackNotRegisteredError.__init__(self, message: str) -> None
+ish.errors: def InvalidArgumentError.__init__(self, message: str) -> None
+ish.errors: def InvalidDelegationError.__init__(self, message: str, details: InvalidDelegationDetails | None=None) -> None
 ish.errors: def InvalidDelegationError.typed_details(self) -> InvalidDelegationDetails
+ish.errors: def InvalidTypeError.__init__(self, message: str, details: InvalidTypeDetails | None=None) -> None
 ish.errors: def InvalidTypeError.typed_details(self) -> InvalidTypeDetails
-ish.errors: def IshError.__init__(self, message: str, code: str | None=None, details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None
+ish.errors: def IshError.__init__(self, message: str, code: str='', details: dict[str, Any] | None=None, cause: BaseException | None=None) -> None
+ish.errors: def LifecycleHookFailedError.__init__(self, message: str, details: LifecycleHookFailedDetails | None=None) -> None
 ish.errors: def LifecycleHookFailedError.typed_details(self) -> LifecycleHookFailedDetails
+ish.errors: def ManualReconciliationRequiredError.__init__(self, message: str) -> None
+ish.errors: def McpCatalogError.__init__(self, message: str) -> None
+ish.errors: def MissingHandleError.__init__(self, message: str, details: MissingHandleDetails | None=None) -> None
 ish.errors: def MissingHandleError.typed_details(self) -> MissingHandleDetails
+ish.errors: def ModelFailureError.__init__(self, message: str, details: ModelFailureDetails | None=None) -> None
 ish.errors: def ModelFailureError.typed_details(self) -> ModelFailureDetails
+ish.errors: def ModelUsageError.__init__(self, message: str, details: ModelUsageDetails | None=None) -> None
 ish.errors: def ModelUsageError.typed_details(self) -> ModelUsageDetails
+ish.errors: def PermissionDeniedError.__init__(self, message: str, details: PermissionDeniedDetails | None=None) -> None
 ish.errors: def PermissionDeniedError.typed_details(self) -> PermissionDeniedDetails
+ish.errors: def RecursionDepthExceededError.__init__(self, message: str, details: RecursionDepthExceededDetails | None=None) -> None
 ish.errors: def RecursionDepthExceededError.typed_details(self) -> RecursionDepthExceededDetails
+ish.errors: def RevisionConflictError.__init__(self, message: str) -> None
+ish.errors: def RunnerClosedError.__init__(self, message: str) -> None
+ish.errors: def SecurityPolicyError.__init__(self, message: str, details: SecurityPolicyDetails | None=None) -> None
 ish.errors: def SecurityPolicyError.typed_details(self) -> SecurityPolicyDetails
+ish.errors: def SessionPersistenceError.__init__(self, message: str, details: SessionPersistenceDetails | None=None) -> None
 ish.errors: def SessionPersistenceError.typed_details(self) -> SessionPersistenceDetails
+ish.errors: def StatusLookupNotProvidedError.__init__(self, message: str) -> None
+ish.errors: def StreamClosedError.__init__(self, message: str) -> None
+ish.errors: def StreamHandlerFailedError.__init__(self, message: str) -> None
+ish.errors: def StreamNotOpenError.__init__(self, message: str) -> None
+ish.errors: def StructuredOutputConfigurationError.__init__(self, message: str, details: StructuredOutputConfigurationDetails | None=None) -> None
 ish.errors: def StructuredOutputConfigurationError.typed_details(self) -> StructuredOutputConfigurationDetails
+ish.errors: def ToolDispatchError.__init__(self, message: str, details: ToolDispatchDetails | None=None) -> None
 ish.errors: def ToolDispatchError.typed_details(self) -> ToolDispatchDetails
+ish.errors: def ToolExecutionError.__init__(self, message: str, details: ToolExecutionDetails | None=None) -> None
 ish.errors: def ToolExecutionError.typed_details(self) -> ToolExecutionDetails
+ish.errors: def TraceError.__init__(self, message: str, details: TraceDetails | None=None) -> None
 ish.errors: def TraceError.typed_details(self) -> TraceDetails
+ish.errors: def UnimplementedError.__init__(self, message: str) -> None
 ish.errors: field AmbiguityDetails.error_class: str | None = None
 ish.errors: field AmbiguityDetails.kind: str | None = None
 ish.errors: field AmbiguityDetails.message: str | None = None
 ish.errors: field AmbiguityDetails.reference: str | None = None
 ish.errors: field AmbiguityDetails.resolution: str | None = None
 ish.errors: field AmbiguityDetails.sources: list[Any] | None = None
-ish.errors: field AmbiguityError.codes: ClassVar[tuple[str, ...]] = ('source_register_ambiguous_local', 'source_register_ambiguous_inherited', 'ambiguity')
 ish.errors: field ApprovalRequiredDetails.action: dict[str, Any] | None = None
 ish.errors: field ApprovalRequiredDetails.history: list[Any] | None = None
 ish.errors: field ApprovalRequiredDetails.inherited_source_data: dict[str, Any] | None = None
@@ -1273,34 +1273,23 @@ ish.errors: field ApprovalRequiredDetails.snapshot_id: str | None = None
 ish.errors: field ApprovalRequiredDetails.source_data: dict[str, Any] | None = None
 ish.errors: field ApprovalRequiredDetails.state: Any | None = None
 ish.errors: field ApprovalRequiredDetails.step_name: str | None = None
-ish.errors: field ApprovalRequiredError.codes: ClassVar[tuple[str, ...]] = ('approval_required',)
-ish.errors: field AsyncHandlerInSyncCallError.codes: ClassVar[tuple[str, ...]] = ('async_handler_in_sync_call',)
-ish.errors: field BlobNotFoundError.codes: ClassVar[tuple[str, ...]] = ('blob_not_found',)
 ish.errors: field BudgetExceededDetails.kind: str | None = None
 ish.errors: field BudgetExceededDetails.reason: str | None = None
 ish.errors: field BudgetExceededDetails.total_cost_usd: float | None = None
 ish.errors: field BudgetExceededDetails.total_tokens: int | None = None
-ish.errors: field BudgetExceededError.codes: ClassVar[tuple[str, ...]] = ('budget_exceeded',)
-ish.errors: field CancelledError.codes: ClassVar[tuple[str, ...]] = ('stream_cancelled',)
 ish.errors: field CheckpointDetails.kind: str | None = None
 ish.errors: field CheckpointDetails.message: str | None = None
 ish.errors: field CheckpointDetails.reason: str | None = None
-ish.errors: field CheckpointError.codes: ClassVar[tuple[str, ...]] = ('checkpoint_error',)
 ish.errors: field CircularDelegationDetails.chain: list[Any] | None = None
 ish.errors: field CircularDelegationDetails.depth: int | None = None
 ish.errors: field CircularDelegationDetails.max_depth: int | None = None
 ish.errors: field CircularDelegationDetails.target_agent: str | None = None
-ish.errors: field CircularDelegationError.codes: ClassVar[tuple[str, ...]] = ('subagent_cycle',)
-ish.errors: field ClientClosedError.codes: ClassVar[tuple[str, ...]] = ('client_closed',)
 ish.errors: field ContextKeyNotFoundDetails.message: str | None = None
-ish.errors: field ContextKeyNotFoundError.codes: ClassVar[tuple[str, ...]] = ('context_key_not_found',)
 ish.errors: field CostConfigurationDetails.kind: str | None = None
 ish.errors: field CostConfigurationDetails.message: str | None = None
-ish.errors: field CostConfigurationError.codes: ClassVar[tuple[str, ...]] = ('cost_configuration',)
 ish.errors: field DataPlanePolicyDetails.kind: str | None = None
 ish.errors: field DataPlanePolicyDetails.message: str | None = None
 ish.errors: field DataPlanePolicyDetails.resolution: str | None = None
-ish.errors: field DataPlanePolicyError.codes: ClassVar[tuple[str, ...]] = ('source_register_policy_error',)
 ish.errors: field DataPlanePolicyViolationDetails.access: str | None = None
 ish.errors: field DataPlanePolicyViolationDetails.calling_agent: str | None = None
 ish.errors: field DataPlanePolicyViolationDetails.error_class: str | None = None
@@ -1309,92 +1298,58 @@ ish.errors: field DataPlanePolicyViolationDetails.kind: str | None = None
 ish.errors: field DataPlanePolicyViolationDetails.message: str | None = None
 ish.errors: field DataPlanePolicyViolationDetails.resource: str | None = None
 ish.errors: field DataPlanePolicyViolationDetails.target_tool: str | None = None
-ish.errors: field DataPlanePolicyViolationError.codes: ClassVar[tuple[str, ...]] = ('host_handle_access_denied', 'data_plane_policy_violation')
-ish.errors: field FeatureDisabledError.codes: ClassVar[tuple[str, ...]] = ('feature_disabled',)
 ish.errors: field FileNotFoundDetails.message: str | None = None
-ish.errors: field FileNotFoundError.codes: ClassVar[tuple[str, ...]] = ('file_not_found',)
 ish.errors: field GuardrailConfigurationDetails.kind: str | None = None
 ish.errors: field GuardrailConfigurationDetails.message: str | None = None
-ish.errors: field GuardrailConfigurationError.codes: ClassVar[tuple[str, ...]] = ('guardrail_configuration',)
 ish.errors: field GuardrailViolationDetails.kind: str | None = None
 ish.errors: field GuardrailViolationDetails.message: str | None = None
 ish.errors: field GuardrailViolationDetails.stage: str | None = None
 ish.errors: field GuardrailViolationDetails.violation_type: str | None = None
-ish.errors: field GuardrailViolationError.codes: ClassVar[tuple[str, ...]] = ('guardrail_violation',)
-ish.errors: field HandleClosedError.codes: ClassVar[tuple[str, ...]] = ('handle_closed',)
-ish.errors: field HandlerTimeoutError.codes: ClassVar[tuple[str, ...]] = ('handler_timeout',)
 ish.errors: field HostCallbackFailedDetails.message: str | None = None
-ish.errors: field HostCallbackFailedError.codes: ClassVar[tuple[str, ...]] = ('host_callback_failed',)
-ish.errors: field HostCallbackNotRegisteredError.codes: ClassVar[tuple[str, ...]] = ('host_callback_not_registered',)
-ish.errors: field InvalidArgumentError.codes: ClassVar[tuple[str, ...]] = ('invalid_argument',)
 ish.errors: field InvalidDelegationDetails.chain: list[Any] | None = None
 ish.errors: field InvalidDelegationDetails.depth: int | None = None
 ish.errors: field InvalidDelegationDetails.max_depth: int | None = None
-ish.errors: field InvalidDelegationError.codes: ClassVar[tuple[str, ...]] = ('invalid_delegation',)
 ish.errors: field InvalidTypeDetails.message: str | None = None
-ish.errors: field InvalidTypeError.codes: ClassVar[tuple[str, ...]] = ('invalid_type',)
 ish.errors: field IshError.cause: BaseException | None
-ish.errors: field IshError.code: str | None
-ish.errors: field IshError.codes: ClassVar[tuple[str, ...]] = ()
+ish.errors: field IshError.code: str
 ish.errors: field IshError.details: dict[str, Any]
 ish.errors: field IshError.message: str
 ish.errors: field LifecycleHookFailedDetails.kind: str | None = None
 ish.errors: field LifecycleHookFailedDetails.message: str | None = None
-ish.errors: field LifecycleHookFailedError.codes: ClassVar[tuple[str, ...]] = ('lifecycle_hook_failed',)
-ish.errors: field ManualReconciliationRequiredError.codes: ClassVar[tuple[str, ...]] = ('manual_reconciliation_required',)
-ish.errors: field McpCatalogError.codes: ClassVar[tuple[str, ...]] = ('catalog_page_limit', 'catalog_cursor_repeated')
 ish.errors: field MissingHandleDetails.error_class: str | None = None
 ish.errors: field MissingHandleDetails.kind: str | None = None
 ish.errors: field MissingHandleDetails.message: str | None = None
 ish.errors: field MissingHandleDetails.reference: str | None = None
 ish.errors: field MissingHandleDetails.resolution: str | None = None
 ish.errors: field MissingHandleDetails.target_tool: str | None = None
-ish.errors: field MissingHandleError.codes: ClassVar[tuple[str, ...]] = ('source_register_missing', 'missing_handle')
 ish.errors: field ModelFailureDetails.kind: str | None = None
 ish.errors: field ModelFailureDetails.message: str | None = None
-ish.errors: field ModelFailureError.codes: ClassVar[tuple[str, ...]] = ('model_failure',)
 ish.errors: field ModelUsageDetails.kind: str | None = None
 ish.errors: field ModelUsageDetails.message: str | None = None
 ish.errors: field ModelUsageDetails.reason: str | None = None
-ish.errors: field ModelUsageError.codes: ClassVar[tuple[str, ...]] = ('model_usage_error',)
 ish.errors: field PermissionDeniedDetails.message: str | None = None
-ish.errors: field PermissionDeniedError.codes: ClassVar[tuple[str, ...]] = ('permission_denied',)
 ish.errors: field RecursionDepthExceededDetails.chain: list[Any] | None = None
 ish.errors: field RecursionDepthExceededDetails.depth: int | None = None
 ish.errors: field RecursionDepthExceededDetails.max_depth: int | None = None
-ish.errors: field RecursionDepthExceededError.codes: ClassVar[tuple[str, ...]] = ('subagent_depth_exceeded',)
-ish.errors: field RevisionConflictError.codes: ClassVar[tuple[str, ...]] = ('revision_conflict',)
-ish.errors: field RunnerClosedError.codes: ClassVar[tuple[str, ...]] = ('runner_closed',)
 ish.errors: field SecurityPolicyDetails.argument_path: str | None = None
 ish.errors: field SecurityPolicyDetails.kind: str | None = None
 ish.errors: field SecurityPolicyDetails.marker: str | None = None
 ish.errors: field SecurityPolicyDetails.message: str | None = None
 ish.errors: field SecurityPolicyDetails.target_tool: str | None = None
-ish.errors: field SecurityPolicyError.codes: ClassVar[tuple[str, ...]] = ('security_policy_violation',)
 ish.errors: field SessionPersistenceDetails.kind: str | None = None
 ish.errors: field SessionPersistenceDetails.message: str | None = None
-ish.errors: field SessionPersistenceError.codes: ClassVar[tuple[str, ...]] = ('session_history',)
-ish.errors: field StatusLookupNotProvidedError.codes: ClassVar[tuple[str, ...]] = ('status_lookup_not_provided',)
-ish.errors: field StreamClosedError.codes: ClassVar[tuple[str, ...]] = ('stream_closed',)
-ish.errors: field StreamHandlerFailedError.codes: ClassVar[tuple[str, ...]] = ('stream_handler_failed',)
-ish.errors: field StreamNotOpenError.codes: ClassVar[tuple[str, ...]] = ('stream_not_open',)
 ish.errors: field StructuredOutputConfigurationDetails.kind: str | None = None
 ish.errors: field StructuredOutputConfigurationDetails.message: str | None = None
-ish.errors: field StructuredOutputConfigurationError.codes: ClassVar[tuple[str, ...]] = ('structured_output_configuration',)
 ish.errors: field ToolDispatchDetails.call_count: int | None = None
 ish.errors: field ToolDispatchDetails.kind: str | None = None
 ish.errors: field ToolDispatchDetails.limit: int | None = None
 ish.errors: field ToolDispatchDetails.parameter_name: str | None = None
 ish.errors: field ToolDispatchDetails.reason: str | None = None
 ish.errors: field ToolDispatchDetails.tool_name: str | None = None
-ish.errors: field ToolDispatchError.codes: ClassVar[tuple[str, ...]] = ('tool_dispatch_error',)
 ish.errors: field ToolExecutionDetails.kind: str | None = None
 ish.errors: field ToolExecutionDetails.message: str | None = None
-ish.errors: field ToolExecutionError.codes: ClassVar[tuple[str, ...]] = ('tool_execution',)
 ish.errors: field TraceDetails.kind: str | None = None
 ish.errors: field TraceDetails.message: str | None = None
-ish.errors: field TraceError.codes: ClassVar[tuple[str, ...]] = ('trace_error',)
-ish.errors: field UnimplementedError.codes: ClassVar[tuple[str, ...]] = ('not_implemented',)
 ish.facades: @classmethod async def A2ARouter.create_async(cls, client: Client, request: A2aCreateRequest) -> A2ARouter
 ish.facades: @classmethod async def ACPServer.create_async(cls, client: Client, request: AcpCreateRequest) -> ACPServer
 ish.facades: @classmethod async def AGUIStream.create_async(cls, client: Client, request: AguiStreamCreateRequest) -> AGUIStream
@@ -1434,7 +1389,6 @@ ish.facades: @classmethod def A2ARouter.attach(cls, client: Client, handle: str)
 ish.facades: @classmethod def A2ARouter.create(cls, client: Client, request: A2aCreateRequest) -> A2ARouter
 ish.facades: @classmethod def ACPServer.attach(cls, client: Client, handle: str) -> ACPServer
 ish.facades: @classmethod def ACPServer.create(cls, client: Client, request: AcpCreateRequest) -> ACPServer
-ish.facades: @classmethod def AGUIEvent.borrow(cls, client: Client, options: AGUIEventOptions) -> AGUIEvent
 ish.facades: @classmethod def AGUIStream.attach(cls, client: Client, handle: str) -> AGUIStream
 ish.facades: @classmethod def AGUIStream.create(cls, client: Client, request: AguiStreamCreateRequest) -> AGUIStream
 ish.facades: @classmethod def AgentsMdMemory.attach(cls, client: Client, handle: str) -> AgentsMdMemory
@@ -1449,9 +1403,6 @@ ish.facades: @classmethod def BlobTable.attach(cls, client: Client, handle: str)
 ish.facades: @classmethod def BlobTable.create(cls, client: Client, request: DataBlobCreateRequest) -> BlobTable
 ish.facades: @classmethod def BoundedMailbox.attach(cls, client: Client, handle: str) -> BoundedMailbox
 ish.facades: @classmethod def BoundedMailbox.create(cls, client: Client, request: EventsMailboxCreateRequest) -> BoundedMailbox
-ish.facades: @classmethod def CodeEvaluator.borrow(cls, client: Client) -> CodeEvaluator
-ish.facades: @classmethod def ContextCompactor.borrow(cls, client: Client) -> ContextCompactor
-ish.facades: @classmethod def ContextOffloader.borrow(cls, client: Client) -> ContextOffloader
 ish.facades: @classmethod def ContextStore.attach(cls, client: Client, handle: str) -> ContextStore
 ish.facades: @classmethod def ContextStore.create(cls, client: Client, request: ContextCreateRequest) -> ContextStore
 ish.facades: @classmethod def ControlPlaneServer.attach(cls, client: Client, handle: str) -> ControlPlaneServer
@@ -1460,19 +1411,16 @@ ish.facades: @classmethod def CycleDetector.attach(cls, client: Client, handle: 
 ish.facades: @classmethod def CycleDetector.create(cls, client: Client, request: CycleDetectorCreateRequest) -> CycleDetector
 ish.facades: @classmethod def DataPlanePolicy.attach(cls, client: Client, handle: str) -> DataPlanePolicy
 ish.facades: @classmethod def DataPlanePolicy.create(cls, client: Client, request: DataPolicyCreateRequest) -> DataPlanePolicy
-ish.facades: @classmethod def DecisionsClient.borrow(cls, client: Client, options: DecisionsClientOptions) -> DecisionsClient
 ish.facades: @classmethod def DocumentIndex.attach(cls, client: Client, handle: str) -> DocumentIndex
 ish.facades: @classmethod def DocumentIndex.create(cls, client: Client, request: DocumentIndexCreateRequest) -> DocumentIndex
 ish.facades: @classmethod def DurableMailbox.attach(cls, client: Client, handle: str) -> DurableMailbox
 ish.facades: @classmethod def DurableMailbox.create(cls, client: Client, request: EventsDurableMailboxOpenRequest) -> DurableMailbox
 ish.facades: @classmethod def DurableWorkflow.borrow(cls, client: Client, handle: str, options: DurableWorkflowOptions) -> DurableWorkflow
 ish.facades: @classmethod def DurableWorkflow.create(cls, client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions) -> DurableWorkflow
-ish.facades: @classmethod def EvaluationClient.borrow(cls, client: Client) -> EvaluationClient
 ish.facades: @classmethod def EventBus.attach(cls, client: Client, handle: str) -> EventBus
 ish.facades: @classmethod def EventBus.create(cls, client: Client, request: EventsCreateRequest) -> EventBus
 ish.facades: @classmethod def GuardrailChecker.attach(cls, client: Client, handle: str) -> GuardrailChecker
 ish.facades: @classmethod def GuardrailChecker.create(cls, client: Client, request: GuardrailCreateRequest) -> GuardrailChecker
-ish.facades: @classmethod def HttpServerPolicy.borrow(cls, client: Client) -> HttpServerPolicy
 ish.facades: @classmethod def McpClient.attach(cls, client: Client, handle: str) -> McpClient
 ish.facades: @classmethod def McpClient.create(cls, client: Client, request: McpTransportStartRequest) -> McpClient
 ish.facades: @classmethod def McpServer.attach(cls, client: Client, handle: str) -> McpServer
@@ -1483,7 +1431,6 @@ ish.facades: @classmethod def MemoryStore.attach(cls, client: Client, handle: st
 ish.facades: @classmethod def MemoryStore.create(cls, client: Client, request: MemoryCreateRequest) -> MemoryStore
 ish.facades: @classmethod def MetricsInterceptor.attach(cls, client: Client, handle: str) -> MetricsInterceptor
 ish.facades: @classmethod def MetricsInterceptor.create(cls, client: Client, request: MetricsCreateRequest) -> MetricsInterceptor
-ish.facades: @classmethod def ModelProviders.borrow(cls, client: Client) -> ModelProviders
 ish.facades: @classmethod def OTelInterceptor.attach(cls, client: Client, handle: str) -> OTelInterceptor
 ish.facades: @classmethod def OTelInterceptor.create(cls, client: Client, request: OtelExporterCreateRequest) -> OTelInterceptor
 ish.facades: @classmethod def ObjectTable.attach(cls, client: Client, handle: str) -> ObjectTable
@@ -1495,9 +1442,6 @@ ish.facades: @classmethod def PersistenceStore.create(cls, client: Client, reque
 ish.facades: @classmethod def Plan.attach(cls, client: Client, handle: str) -> Plan
 ish.facades: @classmethod def Plan.create(cls, client: Client, request: PlanCreateRequest) -> Plan
 ish.facades: @classmethod def ProgressiveContext.borrow(cls, client: Client, handle: str, options: ProgressiveContextOptions) -> ProgressiveContext
-ish.facades: @classmethod def PromptAssembler.borrow(cls, client: Client) -> PromptAssembler
-ish.facades: @classmethod def PromptCache.borrow(cls, client: Client) -> PromptCache
-ish.facades: @classmethod def RemoteAgent.borrow(cls, client: Client, options: RemoteAgentOptions) -> RemoteAgent
 ish.facades: @classmethod def RunnerCheckpointStore.borrow(cls, client: Client, handle: str) -> RunnerCheckpointStore
 ish.facades: @classmethod def RunnerCheckpointStore.create(cls, client: Client, request: PersistenceCreateRequest) -> RunnerCheckpointStore
 ish.facades: @classmethod def RunnerRegisters.attach(cls, client: Client, handle: str) -> RunnerRegisters
@@ -1508,13 +1452,9 @@ ish.facades: @classmethod def Scratchpad.attach(cls, client: Client, handle: str
 ish.facades: @classmethod def Scratchpad.create(cls, client: Client, request: ScratchpadCreateRequest) -> Scratchpad
 ish.facades: @classmethod def SecretMasker.attach(cls, client: Client, handle: str) -> SecretMasker
 ish.facades: @classmethod def SecretMasker.create(cls, client: Client, request: SecurityMaskerCreateRequest) -> SecretMasker
-ish.facades: @classmethod def SecurityClient.borrow(cls, client: Client) -> SecurityClient
 ish.facades: @classmethod def SkillCatalog.attach(cls, client: Client, handle: str) -> SkillCatalog
 ish.facades: @classmethod def SkillCatalog.create(cls, client: Client, request: SkillsCreateRequest) -> SkillCatalog
-ish.facades: @classmethod def SubagentSupport.borrow(cls, client: Client) -> SubagentSupport
-ish.facades: @classmethod def ToolDefinitions.borrow(cls, client: Client) -> ToolDefinitions
 ish.facades: @classmethod def TransactionalSideEffect.borrow(cls, client: Client, handle: str) -> TransactionalSideEffect
-ish.facades: @classmethod def WebTools.borrow(cls, client: Client) -> WebTools
 ish.facades: @classmethod def WorkflowGraphBuilder.attach(cls, client: Client, handle: str) -> WorkflowGraphBuilder
 ish.facades: @classmethod def WorkflowGraphBuilder.create(cls, client: Client, request: WorkflowGraphCreateRequest) -> WorkflowGraphBuilder
 ish.facades: @dataclass(kw_only=True) class AGUIEventOptions()
@@ -1522,28 +1462,28 @@ ish.facades: @dataclass(kw_only=True) class DecisionsClientOptions()
 ish.facades: @dataclass(kw_only=True) class DurableWorkflowOptions()
 ish.facades: @dataclass(kw_only=True) class ProgressiveContextOptions()
 ish.facades: @dataclass(kw_only=True) class RemoteAgentOptions()
-ish.facades: @property def AgentsMdMemory.path(self) -> str | None
+ish.facades: @property def AgentsMdMemory.path(self) -> str
 ish.facades: @property def ContextStore.storage_directory(self) -> str | None
-ish.facades: @property def ControlPlaneServer.address(self) -> str | None
+ish.facades: @property def ControlPlaneServer.address(self) -> str
 ish.facades: @property def ControlPlaneServer.admin_api_key(self) -> str | None
-ish.facades: @property def ControlPlaneServer.database_path(self) -> str | None
-ish.facades: @property def ControlPlaneServer.host(self) -> str | None
-ish.facades: @property def ControlPlaneServer.port(self) -> int | None
-ish.facades: @property def ControlPlaneServer.url(self) -> str | None
-ish.facades: @property def ControlPlaneServer.workspace(self) -> str | None
-ish.facades: @property def EventBus.topic_grammar(self) -> EventsCreateResponseGrammar | None
-ish.facades: @property def McpClient.transport(self) -> McpTransportStartResponseTransport | None
-ish.facades: @property def OTelInterceptor.disabled(self) -> bool | None
-ish.facades: @property def OTelInterceptor.endpoint(self) -> str | None
-ish.facades: @property def OTelInterceptor.export_to_memory(self) -> bool | None
-ish.facades: @property def OTelInterceptor.genai(self) -> bool | None
+ish.facades: @property def ControlPlaneServer.database_path(self) -> str
+ish.facades: @property def ControlPlaneServer.host(self) -> str
+ish.facades: @property def ControlPlaneServer.port(self) -> int
+ish.facades: @property def ControlPlaneServer.url(self) -> str
+ish.facades: @property def ControlPlaneServer.workspace(self) -> str
+ish.facades: @property def EventBus.topic_grammar(self) -> EventsCreateResponseGrammar
+ish.facades: @property def McpClient.transport(self) -> McpTransportStartResponseTransport
+ish.facades: @property def OTelInterceptor.disabled(self) -> bool
+ish.facades: @property def OTelInterceptor.endpoint(self) -> str
+ish.facades: @property def OTelInterceptor.export_to_memory(self) -> bool
+ish.facades: @property def OTelInterceptor.genai(self) -> bool
 ish.facades: @property def OTelInterceptor.preset(self) -> str | None
-ish.facades: @property def OTelInterceptor.service_name(self) -> str | None
-ish.facades: @property def OTelInterceptor.trace_export_data(self) -> str | None
+ish.facades: @property def OTelInterceptor.service_name(self) -> str
+ish.facades: @property def OTelInterceptor.trace_export_data(self) -> str
 ish.facades: @property def PersistenceStore.db_path(self) -> str | None
 ish.facades: @property def Sandbox.kernel_isolation_backend(self) -> str | None
-ish.facades: @property def Sandbox.root_dir(self) -> str | None
-ish.facades: @property def Scratchpad.node_id(self) -> str | None
+ish.facades: @property def Sandbox.root_dir(self) -> str
+ish.facades: @property def Scratchpad.node_id(self) -> str
 ish.facades: __all__ A2ARouter
 ish.facades: __all__ ACPServer
 ish.facades: __all__ AGUIEvent
@@ -2198,6 +2138,7 @@ ish.facades: def ACPServer.serve_rpc(self, request: AcpServeRpcRequest, handlers
 ish.facades: def ACPServer.session_status(self, request: AcpSessionStatusRequest) -> AcpSessionStatusResponse
 ish.facades: def AGUIEvent.__enter__(self) -> AGUIEvent
 ish.facades: def AGUIEvent.__exit__(self, *_exception: Any) -> None
+ish.facades: def AGUIEvent.__init__(self, client: Client, options: AGUIEventOptions) -> None
 ish.facades: def AGUIEvent.close(self) -> None
 ish.facades: def AGUIEvent.handle_id(self) -> str
 ish.facades: def AGUIEvent.to_sse(self, request: AguiEventSseRequest) -> AguiEventSseResponse
@@ -2281,17 +2222,20 @@ ish.facades: def BoundedMailbox.static_telemetry_tags(self, request: EventsMailb
 ish.facades: def BoundedMailbox.stats(self, request: EventsMailboxStatsRequest) -> EventsMailboxStatsResponse
 ish.facades: def CodeEvaluator.__enter__(self) -> CodeEvaluator
 ish.facades: def CodeEvaluator.__exit__(self, *_exception: Any) -> None
+ish.facades: def CodeEvaluator.__init__(self, client: Client) -> None
 ish.facades: def CodeEvaluator.agent_tools(self, request: SandboxToolsRequest) -> SandboxToolsResponse
 ish.facades: def CodeEvaluator.close(self) -> None
 ish.facades: def CodeEvaluator.eval_code(self, request: SandboxEvalExpressionRequest) -> SandboxEvalExpressionResponse
 ish.facades: def CodeEvaluator.handle_id(self) -> str
 ish.facades: def ContextCompactor.__enter__(self) -> ContextCompactor
 ish.facades: def ContextCompactor.__exit__(self, *_exception: Any) -> None
+ish.facades: def ContextCompactor.__init__(self, client: Client) -> None
 ish.facades: def ContextCompactor.close(self) -> None
 ish.facades: def ContextCompactor.compact(self, request: ContextCompactMessagesRequest) -> Any
 ish.facades: def ContextCompactor.handle_id(self) -> str
 ish.facades: def ContextOffloader.__enter__(self) -> ContextOffloader
 ish.facades: def ContextOffloader.__exit__(self, *_exception: Any) -> None
+ish.facades: def ContextOffloader.__init__(self, client: Client) -> None
 ish.facades: def ContextOffloader.close(self) -> None
 ish.facades: def ContextOffloader.handle_id(self) -> str
 ish.facades: def ContextOffloader.offload(self, request: ContextOffloadOutputRequest) -> ContextOffloadOutputResponse
@@ -2359,6 +2303,7 @@ ish.facades: def DataPlanePolicy.unmask_with_engine(self, request: DataPolicyEng
 ish.facades: def DataPlanePolicy.with_engine(self, engine: ToolHandler) -> DataPlanePolicy
 ish.facades: def DecisionsClient.__enter__(self) -> DecisionsClient
 ish.facades: def DecisionsClient.__exit__(self, *_exception: Any) -> None
+ish.facades: def DecisionsClient.__init__(self, client: Client, options: DecisionsClientOptions) -> None
 ish.facades: def DecisionsClient.close(self) -> None
 ish.facades: def DecisionsClient.decide(self, request: ModelDecideRequest) -> ModelDecideResponse
 ish.facades: def DecisionsClient.handle_id(self) -> str
@@ -2397,6 +2342,7 @@ ish.facades: def DurableWorkflow.steps(self, request: PersistenceWorkflowStepsRe
 ish.facades: def DurableWorkflow.validate_graph(self, request: WorkflowGraphValidateRequest) -> WorkflowGraphValidateResponse
 ish.facades: def EvaluationClient.__enter__(self) -> EvaluationClient
 ish.facades: def EvaluationClient.__exit__(self, *_exception: Any) -> None
+ish.facades: def EvaluationClient.__init__(self, client: Client) -> None
 ish.facades: def EvaluationClient.aggregate(self, request: EvalAggregateRequest) -> EvalAggregateResponse
 ish.facades: def EvaluationClient.aggregate_by_tag(self, request: EvalAggregateByTagRequest) -> EvalAggregateByTagResponse
 ish.facades: def EvaluationClient.assert_case(self, request: EvalAssertRequest) -> EvalAssertResponse
@@ -2451,6 +2397,7 @@ ish.facades: def GuardrailChecker.close(self) -> None
 ish.facades: def GuardrailChecker.handle_id(self) -> str
 ish.facades: def HttpServerPolicy.__enter__(self) -> HttpServerPolicy
 ish.facades: def HttpServerPolicy.__exit__(self, *_exception: Any) -> None
+ish.facades: def HttpServerPolicy.__init__(self, client: Client) -> None
 ish.facades: def HttpServerPolicy.close(self) -> None
 ish.facades: def HttpServerPolicy.configure_webhooks(self, request: ServerConfigureWebhooksRequest) -> ServerConfigureWebhooksResponse
 ish.facades: def HttpServerPolicy.handle_id(self) -> str
@@ -2511,6 +2458,7 @@ ish.facades: def MetricsInterceptor.record_error(self, request: MetricsRecordErr
 ish.facades: def MetricsInterceptor.snapshot(self, request: MetricsSnapshotRequest) -> MetricsSnapshotResponse
 ish.facades: def ModelProviders.__enter__(self) -> ModelProviders
 ish.facades: def ModelProviders.__exit__(self, *_exception: Any) -> None
+ish.facades: def ModelProviders.__init__(self, client: Client) -> None
 ish.facades: def ModelProviders.anthropic(self, request: ModelConfigRequest) -> ModelConfigResponse
 ish.facades: def ModelProviders.close(self) -> None
 ish.facades: def ModelProviders.gemini(self, request: ModelConfigRequest) -> ModelConfigResponse
@@ -2605,16 +2553,19 @@ ish.facades: def ProgressiveContext.close(self) -> None
 ish.facades: def ProgressiveContext.handle_id(self) -> str
 ish.facades: def PromptAssembler.__enter__(self) -> PromptAssembler
 ish.facades: def PromptAssembler.__exit__(self, *_exception: Any) -> None
+ish.facades: def PromptAssembler.__init__(self, client: Client) -> None
 ish.facades: def PromptAssembler.assemble(self, request: PromptAssembleRequest) -> PromptAssembleResponse
 ish.facades: def PromptAssembler.close(self) -> None
 ish.facades: def PromptAssembler.handle_id(self) -> str
 ish.facades: def PromptCache.__enter__(self) -> PromptCache
 ish.facades: def PromptCache.__exit__(self, *_exception: Any) -> None
+ish.facades: def PromptCache.__init__(self, client: Client) -> None
 ish.facades: def PromptCache.close(self) -> None
 ish.facades: def PromptCache.handle_id(self) -> str
 ish.facades: def PromptCache.mark_cacheable_text(self, request: ModelCacheableTextRequest) -> ModelCacheableTextResponse
 ish.facades: def RemoteAgent.__enter__(self) -> RemoteAgent
 ish.facades: def RemoteAgent.__exit__(self, *_exception: Any) -> None
+ish.facades: def RemoteAgent.__init__(self, client: Client, options: RemoteAgentOptions) -> None
 ish.facades: def RemoteAgent.close(self) -> None
 ish.facades: def RemoteAgent.handle_id(self) -> str
 ish.facades: def RemoteAgent.run(self, request: RemoteAgentRunRequest) -> RemoteAgentRunResponse
@@ -2681,6 +2632,7 @@ ish.facades: def SecretMasker.unmask_nested_host(self, request: SecurityMaskerUn
 ish.facades: def SecretMasker.unmask_text(self, request: SecurityMaskerUnmaskRequest) -> SecurityMaskerUnmaskResponse
 ish.facades: def SecurityClient.__enter__(self) -> SecurityClient
 ish.facades: def SecurityClient.__exit__(self, *_exception: Any) -> None
+ish.facades: def SecurityClient.__init__(self, client: Client) -> None
 ish.facades: def SecurityClient.check_domain(self, request: SecurityCheckDomainRequest) -> SecurityCheckDomainResponse
 ish.facades: def SecurityClient.close(self) -> None
 ish.facades: def SecurityClient.find_forged_secret(self, request: SecurityFindForgedSecretRequest) -> SecurityFindForgedSecretResponse
@@ -2711,6 +2663,7 @@ ish.facades: def SkillCatalog.remove(self, request: SkillsRemoveRequest) -> Skil
 ish.facades: def SkillCatalog.search(self, request: SkillsSearchRequest) -> SkillsSearchResponse
 ish.facades: def SubagentSupport.__enter__(self) -> SubagentSupport
 ish.facades: def SubagentSupport.__exit__(self, *_exception: Any) -> None
+ish.facades: def SubagentSupport.__init__(self, client: Client) -> None
 ish.facades: def SubagentSupport.check_recursion(self, request: SubagentGuardCheckRequest) -> SubagentGuardCheckResponse
 ish.facades: def SubagentSupport.close(self) -> None
 ish.facades: def SubagentSupport.format_report(self, request: SubagentTaskFormatReportRequest) -> SubagentTaskFormatReportResponse
@@ -2722,6 +2675,7 @@ ish.facades: def SubagentSupport.virtualization_plan(self, request: SubagentTask
 ish.facades: def SubagentSupport.virtualized_reference(self, request: SubagentTaskVirtualizedReferenceRequest) -> SubagentTaskVirtualizedReferenceResponse
 ish.facades: def ToolDefinitions.__enter__(self) -> ToolDefinitions
 ish.facades: def ToolDefinitions.__exit__(self, *_exception: Any) -> None
+ish.facades: def ToolDefinitions.__init__(self, client: Client) -> None
 ish.facades: def ToolDefinitions.close(self) -> None
 ish.facades: def ToolDefinitions.handle_id(self) -> str
 ish.facades: def ToolDefinitions.to_openai_tool(self, request: ToolOpenaiToolRequest) -> ToolOpenaiToolResponse
@@ -2732,6 +2686,7 @@ ish.facades: def TransactionalSideEffect.execute(self, request: TransactionalSid
 ish.facades: def TransactionalSideEffect.handle_id(self) -> str
 ish.facades: def WebTools.__enter__(self) -> WebTools
 ish.facades: def WebTools.__exit__(self, *_exception: Any) -> None
+ish.facades: def WebTools.__init__(self, client: Client) -> None
 ish.facades: def WebTools.agent_tools(self, request: WebToolsRequest) -> WebToolsResponse
 ish.facades: def WebTools.close(self) -> None
 ish.facades: def WebTools.fetch_page(self, request: WebFetchPageRequest) -> WebFetchPageResponse
@@ -2760,22 +2715,22 @@ ish.facades: field ProgressiveContextOptions.default_key: str | None = None
 ish.facades: field RemoteAgentOptions.api_key: str | None = None
 ish.facades: field RemoteAgentOptions.timeout: float | None = None
 ish.facades: field RemoteAgentOptions.url: str | None = None
-ish.handlers: @classmethod def LifecycleHandler.asynchronous(cls, function: Callable[[LifecycleRequest, Cancellation], Awaitable[Any]]) -> LifecycleHandler
-ish.handlers: @classmethod def LifecycleHandler.blocking(cls, function: Callable[[LifecycleRequest, Cancellation], Any]) -> LifecycleHandler
-ish.handlers: @classmethod def ModelHandler.asynchronous(cls, function: Callable[[HostModelRequest, ModelChunks, Cancellation], Awaitable[ModelResponse]]) -> ModelHandler
-ish.handlers: @classmethod def ModelHandler.blocking(cls, function: Callable[[HostModelRequest, ModelChunks, Cancellation], ModelResponse]) -> ModelHandler
-ish.handlers: @classmethod def PolicyCheckHandler.asynchronous(cls, function: Callable[[Any, Cancellation], Awaitable[Any]]) -> PolicyCheckHandler
-ish.handlers: @classmethod def PolicyCheckHandler.blocking(cls, function: Callable[[Any, Cancellation], Any]) -> PolicyCheckHandler
-ish.handlers: @classmethod def PolicyDecisionHandler.asynchronous(cls, function: Callable[[Any, Cancellation], Awaitable[Any]]) -> PolicyDecisionHandler
-ish.handlers: @classmethod def PolicyDecisionHandler.blocking(cls, function: Callable[[Any, Cancellation], Any]) -> PolicyDecisionHandler
-ish.handlers: @classmethod def StorageCloseHandler.asynchronous(cls, function: Callable[[Cancellation], Awaitable[None]]) -> StorageCloseHandler
-ish.handlers: @classmethod def StorageCloseHandler.blocking(cls, function: Callable[[Cancellation], None]) -> StorageCloseHandler
-ish.handlers: @classmethod def StorageHandler.asynchronous(cls, function: Callable[[StorageRequest, Cancellation], Awaitable[Any]]) -> StorageHandler
-ish.handlers: @classmethod def StorageHandler.blocking(cls, function: Callable[[StorageRequest, Cancellation], Any]) -> StorageHandler
-ish.handlers: @classmethod def StreamHandler.asynchronous(cls, function: Callable[[dict[str, Any], Cancellation], Awaitable[None]]) -> StreamHandler
-ish.handlers: @classmethod def StreamHandler.blocking(cls, function: Callable[[dict[str, Any], Cancellation], None]) -> StreamHandler
-ish.handlers: @classmethod def ToolHandler.asynchronous(cls, function: Callable[[str, Any, Cancellation], Awaitable[Any]]) -> ToolHandler
-ish.handlers: @classmethod def ToolHandler.blocking(cls, function: Callable[[str, Any, Cancellation], Any]) -> ToolHandler
+ish.handlers: @classmethod def LifecycleHandler.asynchronous(cls, run: Callable[[LifecycleRequest, Cancellation], Awaitable[Any]]) -> LifecycleHandler
+ish.handlers: @classmethod def LifecycleHandler.blocking(cls, run: Callable[[LifecycleRequest, Cancellation], Any]) -> LifecycleHandler
+ish.handlers: @classmethod def ModelHandler.asynchronous(cls, run: Callable[[HostModelRequest, ModelChunks, Cancellation], Awaitable[ModelResponse]]) -> ModelHandler
+ish.handlers: @classmethod def ModelHandler.blocking(cls, run: Callable[[HostModelRequest, ModelChunks, Cancellation], ModelResponse]) -> ModelHandler
+ish.handlers: @classmethod def PolicyCheckHandler.asynchronous(cls, run: Callable[[Any, Cancellation], Awaitable[Any]]) -> PolicyCheckHandler
+ish.handlers: @classmethod def PolicyCheckHandler.blocking(cls, run: Callable[[Any, Cancellation], Any]) -> PolicyCheckHandler
+ish.handlers: @classmethod def PolicyDecisionHandler.asynchronous(cls, run: Callable[[Any, Cancellation], Awaitable[Any]]) -> PolicyDecisionHandler
+ish.handlers: @classmethod def PolicyDecisionHandler.blocking(cls, run: Callable[[Any, Cancellation], Any]) -> PolicyDecisionHandler
+ish.handlers: @classmethod def StorageCloseHandler.asynchronous(cls, run: Callable[[Cancellation], Awaitable[None]]) -> StorageCloseHandler
+ish.handlers: @classmethod def StorageCloseHandler.blocking(cls, run: Callable[[Cancellation], None]) -> StorageCloseHandler
+ish.handlers: @classmethod def StorageHandler.asynchronous(cls, run: Callable[[StorageRequest, Cancellation], Awaitable[Any]]) -> StorageHandler
+ish.handlers: @classmethod def StorageHandler.blocking(cls, run: Callable[[StorageRequest, Cancellation], Any]) -> StorageHandler
+ish.handlers: @classmethod def StreamHandler.asynchronous(cls, run: Callable[[dict[str, Any], Cancellation], Awaitable[None]]) -> StreamHandler
+ish.handlers: @classmethod def StreamHandler.blocking(cls, run: Callable[[dict[str, Any], Cancellation], None]) -> StreamHandler
+ish.handlers: @classmethod def ToolHandler.asynchronous(cls, run: Callable[[str, Any, Cancellation], Awaitable[Any]]) -> ToolHandler
+ish.handlers: @classmethod def ToolHandler.blocking(cls, run: Callable[[str, Any, Cancellation], Any]) -> ToolHandler
 ish.handlers: @dataclass class AgentHandlers()
 ish.handlers: @dataclass class HostSubagent()
 ish.handlers: @dataclass class HostTool()

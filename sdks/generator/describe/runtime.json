@@ -404,8 +404,8 @@
     "base": "IshError",
     "rules": [
       "One class per error `type` of error-codes.json, named <Type>Error (Rust, Python, TypeScript, Go) or <Type>Exception (C#, Java); each extends the base error (no language builtin exception base); several codes may share a class and a class's constructor uses its first code.",
-      "The base error carries `code` (string or none), `message` (Rust's text verbatim, never prefixed, wrapped or extended) and `details` (a JSON object, {} when Rust sent none) and, where the language has one, the `cause`.",
-      "Typed accessors of a class read its documented details members; a member that is absent or has another type reads as the language's absent value (no exception).",
+      "The base error carries `code` (a string, empty when the error has none), `message` (Rust's text verbatim, never prefixed, wrapped or extended) and `details` (a JSON object, {} when Rust sent none) and, where the language has one, the `cause`.",
+      "A class whose code documents details members has one typed accessor, `typedDetails()`, returning its Details type (a record of those members; a member that is absent or has another type reads as the language's absent value, no exception); a class without documented details members has none. The classes' constructors are (message, details?) and the base constructor is (message, code?, details?, cause?).",
       "An error that does not come from Rust (library not found, ABI mismatch) is the base error with no code and the texts of the library rules."
     ]
   },

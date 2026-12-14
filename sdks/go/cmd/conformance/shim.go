@@ -57,7 +57,7 @@ type typedDecodeError struct{ error }
 func rawInvoke(op string, payload []byte) (any, error) {
 	text, answered := native.Loaded().Call(op, string(payload))
 	if !answered {
-		return nil, ish.NewError("", "native call returned NULL")
+		return nil, ish.NewError("native call returned NULL", "", nil, nil)
 	}
 	var envelope struct {
 		Ok    bool            `json:"ok"`
@@ -69,7 +69,7 @@ func rawInvoke(op string, payload []byte) (any, error) {
 		return nil, err
 	}
 	if !envelope.Ok {
-		return nil, ish.NewError(envelope.Code, envelope.Error)
+		return nil, ish.NewError(envelope.Error, envelope.Code, nil, nil)
 	}
 	var data any
 	err := decodeJSON(string(envelope.Data), &data)
@@ -87,7 +87,7 @@ func (c *IshClient) Invoke(op string, payload any) (map[string]any, error) {
 	}
 	raw, err := encodeJSON(payload)
 	if err != nil {
-		return nil, ish.NewError("invalid_argument", err.Error())
+		return nil, ish.NewError(err.Error(), "invalid_argument", nil, nil)
 	}
 	var response any
 	if ok {
@@ -381,7 +381,7 @@ func typedAgentRun(c ish.Client, payload []byte) (any, error) {
 func rawProbe(client *IshClient, op string, payload map[string]any) (map[string]any, error) {
 	raw, err := encodeJSON(payload)
 	if err != nil {
-		return nil, ish.NewError("invalid_argument", err.Error())
+		return nil, ish.NewError(err.Error(), "invalid_argument", nil, nil)
 	}
 	data, err := rawInvoke(op, []byte(raw))
 	if err != nil {

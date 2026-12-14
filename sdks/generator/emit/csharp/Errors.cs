@@ -8,36 +8,38 @@ namespace Ish.Harness;
 /// <summary>The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object). Every class of the catalogue extends it.</summary>
 public class IshException : Exception
 {
-    private static readonly JsonElement NoDetails = Codec.Parse("{}");
+    private static readonly IReadOnlyDictionary<string, JsonElement> NoDetails = new Dictionary<string, JsonElement>();
 
-    /// <summary>An error with a code (or none), a message, details and the host error that caused it. Details that are not an object are carried as {"value": it}.</summary>
-    public IshException(string? code, string message, JsonElement? details = null, Exception? cause = null)
+    /// <summary>An error with a message, a code (empty for an error that does not come from Rust), details and the host error that caused it.</summary>
+    public IshException(string message, string code = "", IReadOnlyDictionary<string, JsonElement>? details = null, Exception? cause = null)
         : base(message, cause)
     {
         Code = code;
-        Details = Normalize(details);
+        Details = details ?? NoDetails;
     }
 
-    /// <summary>The stable machine code, when Rust sent one.</summary>
-    public string? Code { get; }
+    internal IshException(string code, string message, JsonElement details, Exception? cause)
+        : this(message, code, Normalize(details), cause)
+    {
+    }
 
-    /// <summary>The details object ({} when Rust sent none).</summary>
-    public JsonElement Details { get; }
+    /// <summary>The stable machine code (empty when the error does not come from Rust).</summary>
+    public string Code { get; }
 
-    /// <summary>The host error that caused this one, when a host callback failed.</summary>
-    public Exception? Cause => InnerException;
+    /// <summary>The details object (empty when Rust sent none).</summary>
+    public IReadOnlyDictionary<string, JsonElement> Details { get; }
 
     /// <summary>The name of the error's class.</summary>
     public string Type => GetType().Name;
 
-    private static JsonElement Normalize(JsonElement? details)
+    private static IReadOnlyDictionary<string, JsonElement> Normalize(JsonElement details) => details.ValueKind switch
     {
-        if (details is not { } value || value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return NoDetails;
-        return value.ValueKind == JsonValueKind.Object ? value : Codec.Parse($"{{\"value\":{value.GetRawText()}}}");
-    }
+        JsonValueKind.Undefined or JsonValueKind.Null => NoDetails,
+        JsonValueKind.Object => Codec.ToObject(details),
+        _ => new Dictionary<string, JsonElement> { ["value"] = details },
+    };
 
-    private JsonElement? Member(string name) =>
-        Details.ValueKind == JsonValueKind.Object && Details.TryGetProperty(name, out var value) ? value : null;
+    private JsonElement? Member(string name) => Details.TryGetValue(name, out var value) ? value : null;
 
     internal string? DetailString(string name) => Member(name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
 
@@ -48,7 +50,7 @@ public class IshException : Exception
     internal bool? DetailBool(string name) => Member(name) is { ValueKind: JsonValueKind.True or JsonValueKind.False } v ? v.GetBoolean() : null;
 
     internal IReadOnlyDictionary<string, JsonElement>? DetailObject(string name) =>
-        Member(name) is { ValueKind: JsonValueKind.Object } v ? v.Deserialize<Dictionary<string, JsonElement>>(Codec.Options) : null;
+        Member(name) is { ValueKind: JsonValueKind.Object } v ? Codec.ToObject(v) : null;
 
     internal IReadOnlyList<JsonElement>? DetailArray(string name) =>
         Member(name) is { ValueKind: JsonValueKind.Array } v ? v.Deserialize<List<JsonElement>>(Codec.Options) : null;
@@ -67,7 +69,7 @@ internal static class Errors
 
     /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown code is the base error).</summary>
     internal static IshException Create(string? code, string message, JsonElement details, Exception? cause) =>
-        Classes.TryGetValue(code ?? "", out var make) ? make(code!, message, details, cause) : new IshException(code, message, details, cause);
+        Classes.TryGetValue(code ?? "", out var make) ? make(code!, message, details, cause) : new IshException(code ?? "", message, details, cause);
 
     internal static IshException InvalidArgument(string message) => Create("invalid_argument", message, default, null);
 

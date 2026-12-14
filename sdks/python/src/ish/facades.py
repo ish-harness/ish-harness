@@ -60,7 +60,7 @@ class PersistenceStore:
 
     @property
     def db_path(self) -> str | None:
-        """`db_path` of the creator's answer (absent for an attached or borrowed handle)."""
+        """`db_path` of the creator's answer."""
         return getattr(self._created, "db_path", None)
 
     def await_durable_ack(self, request: PersistenceAwaitDurableAckRequest) -> PersistenceAwaitDurableAckResponse:
@@ -430,7 +430,7 @@ class ContextStore:
 
     @property
     def storage_directory(self) -> str | None:
-        """`storage_dir` of the creator's answer (absent for an attached or borrowed handle)."""
+        """`storage_dir` of the creator's answer."""
         return getattr(self._created, "storage_dir", None)
 
     def set(self, request: ContextSetRequest) -> ContextSetResponse:
@@ -778,10 +778,10 @@ class MemoryStore:
 
 class EvaluationClient:
     """The EvaluationClient class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> EvaluationClient:
+    def __init__(self, client: Client) -> None:
         """A EvaluationClient over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "EvaluationClient")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -1028,12 +1028,12 @@ class Sandbox:
 
     @property
     def kernel_isolation_backend(self) -> str | None:
-        """`kernel_isolation_backend` of the creator's answer (absent for an attached or borrowed handle)."""
+        """`kernel_isolation_backend` of the creator's answer."""
         return getattr(self._created, "kernel_isolation_backend", None)
 
     @property
-    def root_dir(self) -> str | None:
-        """`root_dir` of the creator's answer (absent for an attached or borrowed handle)."""
+    def root_dir(self) -> str:
+        """`root_dir` of the creator's answer."""
         return getattr(self._created, "root_dir", None)
 
     def read_file(self, request: SandboxReadFileRequest) -> SandboxReadFileResponse:
@@ -1170,10 +1170,10 @@ class Sandbox:
 
 class HttpServerPolicy:
     """The HttpServerPolicy class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> HttpServerPolicy:
+    def __init__(self, client: Client) -> None:
         """A HttpServerPolicy over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "HttpServerPolicy")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -1795,10 +1795,10 @@ class DecisionsClientOptions:
 
 class DecisionsClient:
     """The DecisionsClient class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client, options: DecisionsClientOptions) -> DecisionsClient:
+    def __init__(self, client: Client, options: DecisionsClientOptions) -> None:
         """A DecisionsClient over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None, options)
+        self._client, self._cell = client, HandleCell("", False, "DecisionsClient")
+        self._created, self._options, self._engine = None, options, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -1969,38 +1969,38 @@ class ControlPlaneServer:
         await self.close_async()
 
     @property
-    def url(self) -> str | None:
-        """`url` of the creator's answer (absent for an attached or borrowed handle)."""
+    def url(self) -> str:
+        """`url` of the creator's answer."""
         return getattr(self._created, "url", None)
 
     @property
-    def address(self) -> str | None:
-        """`address` of the creator's answer (absent for an attached or borrowed handle)."""
+    def address(self) -> str:
+        """`address` of the creator's answer."""
         return getattr(self._created, "address", None)
 
     @property
-    def host(self) -> str | None:
-        """`host` of the creator's answer (absent for an attached or borrowed handle)."""
+    def host(self) -> str:
+        """`host` of the creator's answer."""
         return getattr(self._created, "host", None)
 
     @property
-    def port(self) -> int | None:
-        """`port` of the creator's answer (absent for an attached or borrowed handle)."""
+    def port(self) -> int:
+        """`port` of the creator's answer."""
         return getattr(self._created, "port", None)
 
     @property
-    def database_path(self) -> str | None:
-        """`database_path` of the creator's answer (absent for an attached or borrowed handle)."""
+    def database_path(self) -> str:
+        """`database_path` of the creator's answer."""
         return getattr(self._created, "database_path", None)
 
     @property
-    def workspace(self) -> str | None:
-        """`workspace` of the creator's answer (absent for an attached or borrowed handle)."""
+    def workspace(self) -> str:
+        """`workspace` of the creator's answer."""
         return getattr(self._created, "workspace", None)
 
     @property
     def admin_api_key(self) -> str | None:
-        """`admin_api_key` of the creator's answer (absent for an attached or borrowed handle)."""
+        """`admin_api_key` of the creator's answer."""
         return getattr(self._created, "admin_api_key", None)
 
     def status(self, request: ControlPlaneStatusRequest) -> ControlPlaneStatus:
@@ -2375,10 +2375,10 @@ class BoundedMailbox:
 
 class ContextOffloader:
     """The ContextOffloader class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> ContextOffloader:
+    def __init__(self, client: Client) -> None:
         """A ContextOffloader over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "ContextOffloader")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -2415,10 +2415,10 @@ class ContextOffloader:
 
 class PromptCache:
     """The PromptCache class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> PromptCache:
+    def __init__(self, client: Client) -> None:
         """A PromptCache over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "PromptCache")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -2464,10 +2464,10 @@ class RemoteAgentOptions:
 
 class RemoteAgent:
     """The RemoteAgent class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client, options: RemoteAgentOptions) -> RemoteAgent:
+    def __init__(self, client: Client, options: RemoteAgentOptions) -> None:
         """A RemoteAgent over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None, options)
+        self._client, self._cell = client, HandleCell("", False, "RemoteAgent")
+        self._created, self._options, self._engine = None, options, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -2504,10 +2504,10 @@ class RemoteAgent:
 
 class ToolDefinitions:
     """The ToolDefinitions class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> ToolDefinitions:
+    def __init__(self, client: Client) -> None:
         """A ToolDefinitions over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "ToolDefinitions")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -2953,8 +2953,8 @@ class Scratchpad:
         await self.close_async()
 
     @property
-    def node_id(self) -> str | None:
-        """`node_id` of the creator's answer (absent for an attached or borrowed handle)."""
+    def node_id(self) -> str:
+        """`node_id` of the creator's answer."""
         return getattr(self._created, "node_id", None)
 
     def set(self, request: ScratchpadSetRequest) -> None:
@@ -3132,10 +3132,10 @@ class SecretMasker:
 
 class SecurityClient:
     """The SecurityClient class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> SecurityClient:
+    def __init__(self, client: Client) -> None:
         """A SecurityClient over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "SecurityClient")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -3229,8 +3229,8 @@ class EventBus:
         await self.close_async()
 
     @property
-    def topic_grammar(self) -> EventsCreateResponseGrammar | None:
-        """`grammar` of the creator's answer (absent for an attached or borrowed handle)."""
+    def topic_grammar(self) -> EventsCreateResponseGrammar:
+        """`grammar` of the creator's answer."""
         return getattr(self._created, "grammar", None)
 
     def publish(self, request: EventsPublishRequest) -> EventsPublishResponse:
@@ -3543,10 +3543,10 @@ class AGUIEventOptions:
 
 class AGUIEvent:
     """The AGUIEvent class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client, options: AGUIEventOptions) -> AGUIEvent:
+    def __init__(self, client: Client, options: AGUIEventOptions) -> None:
         """A AGUIEvent over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None, options)
+        self._client, self._cell = client, HandleCell("", False, "AGUIEvent")
+        self._created, self._options, self._engine = None, options, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -3632,8 +3632,8 @@ class AgentsMdMemory:
         await self.close_async()
 
     @property
-    def path(self) -> str | None:
-        """`path` of the creator's answer (absent for an attached or borrowed handle)."""
+    def path(self) -> str:
+        """`path` of the creator's answer."""
         return getattr(self._created, "path", None)
 
     def load(self, request: AgentsMdLoadRequest) -> AgentsMdLoadResponse:
@@ -3815,10 +3815,10 @@ class Plan:
 
 class ContextCompactor:
     """The ContextCompactor class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> ContextCompactor:
+    def __init__(self, client: Client) -> None:
         """A ContextCompactor over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "ContextCompactor")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -4034,10 +4034,10 @@ class AsyncJobStore:
 
 class PromptAssembler:
     """The PromptAssembler class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> PromptAssembler:
+    def __init__(self, client: Client) -> None:
         """A PromptAssembler over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "PromptAssembler")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -4074,10 +4074,10 @@ class PromptAssembler:
 
 class SubagentSupport:
     """The SubagentSupport class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> SubagentSupport:
+    def __init__(self, client: Client) -> None:
         """A SubagentSupport over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "SubagentSupport")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -4162,10 +4162,10 @@ class SubagentSupport:
 
 class WebTools:
     """The WebTools class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> WebTools:
+    def __init__(self, client: Client) -> None:
         """A WebTools over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "WebTools")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -4210,10 +4210,10 @@ class WebTools:
 
 class CodeEvaluator:
     """The CodeEvaluator class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> CodeEvaluator:
+    def __init__(self, client: Client) -> None:
         """A CodeEvaluator over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "CodeEvaluator")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""
@@ -4437,38 +4437,38 @@ class OTelInterceptor:
         await self.close_async()
 
     @property
-    def endpoint(self) -> str | None:
-        """`endpoint` of the creator's answer (absent for an attached or borrowed handle)."""
+    def endpoint(self) -> str:
+        """`endpoint` of the creator's answer."""
         return getattr(self._created, "endpoint", None)
 
     @property
-    def service_name(self) -> str | None:
-        """`service_name` of the creator's answer (absent for an attached or borrowed handle)."""
+    def service_name(self) -> str:
+        """`service_name` of the creator's answer."""
         return getattr(self._created, "service_name", None)
 
     @property
-    def trace_export_data(self) -> str | None:
-        """`trace_export_data` of the creator's answer (absent for an attached or borrowed handle)."""
+    def trace_export_data(self) -> str:
+        """`trace_export_data` of the creator's answer."""
         return getattr(self._created, "trace_export_data", None)
 
     @property
-    def export_to_memory(self) -> bool | None:
-        """`export_to_memory` of the creator's answer (absent for an attached or borrowed handle)."""
+    def export_to_memory(self) -> bool:
+        """`export_to_memory` of the creator's answer."""
         return getattr(self._created, "export_to_memory", None)
 
     @property
-    def disabled(self) -> bool | None:
-        """`disabled` of the creator's answer (absent for an attached or borrowed handle)."""
+    def disabled(self) -> bool:
+        """`disabled` of the creator's answer."""
         return getattr(self._created, "disabled", None)
 
     @property
-    def genai(self) -> bool | None:
-        """`genai` of the creator's answer (absent for an attached or borrowed handle)."""
+    def genai(self) -> bool:
+        """`genai` of the creator's answer."""
         return getattr(self._created, "genai", None)
 
     @property
     def preset(self) -> str | None:
-        """`preset` of the creator's answer (absent for an attached or borrowed handle)."""
+        """`preset` of the creator's answer."""
         return getattr(self._created, "preset", None)
 
     def on_lifecycle(self, request: OtelExporterOnLifecycleRequest) -> None:
@@ -4553,8 +4553,8 @@ class McpClient:
         await self.close_async()
 
     @property
-    def transport(self) -> McpTransportStartResponseTransport | None:
-        """`transport` of the creator's answer (absent for an attached or borrowed handle)."""
+    def transport(self) -> McpTransportStartResponseTransport:
+        """`transport` of the creator's answer."""
         return getattr(self._created, "transport", None)
 
     def list_tools(self, request: McpTransportListToolsRequest) -> McpTransportListToolsResponse:
@@ -4690,10 +4690,10 @@ class McpToolSet:
 
 class ModelProviders:
     """The ModelProviders class: has no handle."""
-    @classmethod
-    def borrow(cls, client: Client) -> ModelProviders:
+    def __init__(self, client: Client) -> None:
         """A ModelProviders over the client: it has no handle of its own, so `close` releases nothing."""
-        return bind(cls, client, "", False, None)
+        self._client, self._cell = client, HandleCell("", False, "ModelProviders")
+        self._created, self._options, self._engine = None, None, None
 
     def handle_id(self) -> str:
         """The handle this class is bound to."""

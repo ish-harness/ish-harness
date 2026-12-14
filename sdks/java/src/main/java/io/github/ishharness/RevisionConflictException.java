@@ -7,17 +7,12 @@ import java.util.*;
 
 /** A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '. */
 public final class RevisionConflictException extends IshException {
-  /** A RevisionConflict error (code revision_conflict) with its details. */
-  public RevisionConflictException(String message, RevisionConflictDetails details) {
-    super(message, "revision_conflict", RevisionConflictDetails.encode(details));
+  /** A RevisionConflict error (code revision_conflict). */
+  public RevisionConflictException(String message) {
+    super(message, "revision_conflict");
   }
 
-  RevisionConflictException(String message, String code, JsonNode details) {
+  RevisionConflictException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
-  }
-
-  /** The details of this error, typed; a member that is absent or of another type stays absent. */
-  public RevisionConflictDetails typedDetails() {
-    return RevisionConflictDetails.decode(details);
   }
 }

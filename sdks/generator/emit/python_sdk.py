@@ -18,7 +18,6 @@ from python_util import BANNER, TAKEN, comment, constant_name, context_methods, 
 
 HERE = Path(__file__).resolve().parent
 
-ERROR_NAMES = {"message", "code", "details", "cause", "type", "codes", "from_envelope", "typed_details"}  # the base error's own members
 PRIMITIVES = {"string": "str", "integer": "int", "number": "float", "boolean": "bool", "json": "Any"}
 
 
@@ -108,22 +107,25 @@ class Emitter(ClassesMixin):
         for c, v in e["classes"].items():
             cls = f"{c}Error"
             codes = tuple(v["codes"])
-            details = ""
+            body = ""
             if v["details"]:
-                members, schema, accessors = [], [], []
+                members, schema, keys = [], [], []
                 for member, spec in v["details"].items():
                     ts = [x for x in (spec["type"] if isinstance(spec["type"], list) else [spec["type"]]) if x != "null"]
                     single = len(ts) == 1
                     attr = ident(snake_words(member))
                     members.append(f"    {attr}: {pytypes[ts[0]] if single else 'Any'} | None = None\n")
-                    if attr not in ERROR_NAMES:  # a member named like a base-error attribute stays reachable through typed_details()
-                        accessors.append(f"\n    @property\n    def {attr}(self) -> {pytypes[ts[0]] if single else 'Any'} | None:\n"
-                                         f"        \"\"\"The `{member}` details member.\"\"\"\n        return self.typed_details().{attr}\n")
                     schema.append(f"{json.dumps(member)}: {kinds[ts[0]] if single else '(object,)'}")
+                    keys.append(f"{json.dumps(attr)}: {json.dumps(member)}")
                 blocks.append(f"\n\n@dataclass(kw_only=True)\nclass {c}Details:\n    \"\"\"The details members of an {c} error.\"\"\"\n\n{''.join(members)}")
-                details = (f"\n    _details_type: ClassVar[type | None] = {c}Details\n    _details_kinds: ClassVar[dict[str, tuple]] = {{{', '.join(schema)}}}\n\n"
-                           f"    def typed_details(self) -> {c}Details:\n        \"\"\"The typed details; absent or mistyped members read as None.\"\"\"\n        return self._typed_details()\n" + "".join(accessors))
-            blocks.append(f"\n\nclass {cls}(IshError):\n{docstring(v['doc'] or f'An {c} error.', '    ')}\n    codes: ClassVar[tuple[str, ...]] = {codes!r}\n{details}")
+                body = (f"    _details_type: ClassVar[type | None] = {c}Details\n    _details_kinds: ClassVar[dict[str, tuple]] = {{{', '.join(schema)}}}\n"
+                        f"    _details_keys: ClassVar[dict[str, str]] = {{{', '.join(keys)}}}\n\n"
+                        f"    def __init__(self, message: str, details: {c}Details | None = None) -> None:\n"
+                        f"        IshError.__init__(self, message, {codes[0]!r}, self._wire_details(details))\n\n"
+                        f"    def typed_details(self) -> {c}Details:\n        \"\"\"The typed details; absent or mistyped members read as None.\"\"\"\n        return self._typed_details()\n")
+            else:
+                body = f"    def __init__(self, message: str) -> None:\n        IshError.__init__(self, message, {codes[0]!r})\n"
+            blocks.append(f"\n\nclass {cls}(IshError):\n{docstring(v['doc'] or f'An {c} error.', '    ')}\n    _codes: ClassVar[tuple[str, ...]] = {codes!r}\n\n{body}")
             for code in codes:
                 table.append(f"    {json.dumps(code)}: {cls},\n")
         for code, cls in e["codes"].items():
@@ -142,20 +144,21 @@ from typing import Any, ClassVar
 
 
 class IshError(Exception):
-    """The one base error of the SDK: Rust's message verbatim, its stable code, its details (a JSON object) and the host error that caused it."""
+    """The one base error of the SDK: Rust's message verbatim, its stable code (empty when it has none), its details (a JSON object, empty when none) and the host error that caused it."""
 
     message: str
-    code: str | None
+    code: str
     details: dict[str, Any]
     cause: BaseException | None
-    codes: ClassVar[tuple[str, ...]] = ()
+    _codes: ClassVar[tuple[str, ...]] = ()
     _details_type: ClassVar[type | None] = None
     _details_kinds: ClassVar[dict[str, tuple]] = {}
+    _details_keys: ClassVar[dict[str, str]] = {}
 
-    def __init__(self, message: str, code: str | None = None, details: dict[str, Any] | None = None, cause: BaseException | None = None) -> None:
+    def __init__(self, message: str, code: str = "", details: dict[str, Any] | None = None, cause: BaseException | None = None) -> None:
         super().__init__(message)
         self.message = message
-        self.code = code if code is not None else next(iter(self.codes), None)
+        self.code = code
         self.details = details if details is not None else {}
         self.cause = cause
         self.__cause__ = cause
@@ -166,11 +169,16 @@ class IshError(Exception):
         return type(self).__name__
 
     @classmethod
-    def from_envelope(cls, envelope: dict[str, Any], cause: BaseException | None = None) -> IshError:
+    def _from_envelope(cls, envelope: dict[str, Any], cause: BaseException | None = None) -> IshError:
         """The typed error of a failure envelope `{"error", "code", "details"}`; an unknown code is the base error."""
         kind = _CLASSES.get(envelope.get("code"), IshError)
         details = envelope.get("details")
-        return kind(envelope.get("error", "native call failed"), envelope.get("code"), details if isinstance(details, dict) else {}, cause)
+        error = kind.__new__(kind)
+        IshError.__init__(error, envelope.get("error", "native call failed"), envelope.get("code") or "", details if isinstance(details, dict) else {}, cause)
+        return error
+
+    def _wire_details(self, details: Any) -> dict[str, Any]:
+        return {self._details_keys[name]: value for name, value in vars(details).items() if value is not None} if details is not None else {}
 
     def _typed_details(self) -> Any:
         given = {name: value for name, value in self.details.items() if isinstance(value, self._details_kinds.get(name, ()))}
@@ -194,7 +202,7 @@ class IshError(Exception):
             if kind == "tool":
                 body = "lambda name, args, cancel, _id: self._function(name, args, cancel)"
             elif kind == "model":
-                body = "lambda _name, args, cancel, rid: self._function(decode(" + params[0][1] + ", args), ModelChunks(rid), cancel)"
+                body = "lambda _name, args, cancel, rid: self._function(decode(" + params[0][1] + ", args), ModelChunks._make(rid), cancel)"
             elif kind == "storage_close":
                 body = "lambda _name, _args, cancel, _id: self._function(cancel)"
             elif h["params"] and h["params"][0]["type"]["k"] == "json":
@@ -209,14 +217,14 @@ class {n}:
     _function: Callable[[{sig}], Any]
 
     @classmethod
-    def blocking(cls, function: Callable[[{sig}], {ret}]) -> {n}:
+    def blocking(cls, run: Callable[[{sig}], {ret}]) -> {n}:
         """A handler that runs to completion on the calling worker."""
-        return cls(function)
+        return cls(run)
 
     @classmethod
-    def asynchronous(cls, function: Callable[[{sig}], Awaitable[{ret}]]) -> {n}:
+    def asynchronous(cls, run: Callable[[{sig}], Awaitable[{ret}]]) -> {n}:
         """An asynchronous handler (usable with the async forms of the calls)."""
-        return cls(function)
+        return cls(run)
 
     def _route(self) -> Route:
         return {body}
@@ -239,8 +247,13 @@ from .types import *
 class ModelChunks:
     """Streams the chunks of a host model answer; the handler's return value is the final value."""
 
-    def __init__(self, request_id: int) -> None:
-        self._id = request_id
+    _id: int
+
+    @classmethod
+    def _make(cls, request_id: int) -> ModelChunks:
+        chunks = object.__new__(cls)
+        chunks._id = request_id
+        return chunks
 
     def send(self, text: str) -> None:
         """Sends one partial text of the answer."""

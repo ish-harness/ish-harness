@@ -1557,7 +1557,7 @@ public final class CaseProbes {
             return at(payload, "absent");
           }
           default:
-            throw new IshException("unknown workflow adapter callback " + method, Optional.empty(), Host.F.objectNode());
+            throw new IshException("unknown workflow adapter callback " + method, "", java.util.Map.of());
         }
       }
     });

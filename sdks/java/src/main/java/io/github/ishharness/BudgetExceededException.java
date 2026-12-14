@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: &lt;reason&gt; (tokens: &lt;n&gt;, cost: $&lt;x.xxxx&gt;)'. details: kind, reason, total_tokens, total_cost_usd. */
 public final class BudgetExceededException extends IshException {
-  /** A BudgetExceeded error (code budget_exceeded) with its details. */
-  public BudgetExceededException(String message, BudgetExceededDetails details) {
-    super(message, "budget_exceeded", BudgetExceededDetails.encode(details));
+  /** A BudgetExceeded error (code budget_exceeded). */
+  public BudgetExceededException(String message) {
+    super(message, "budget_exceeded");
   }
 
-  BudgetExceededException(String message, String code, JsonNode details) {
+  /** A BudgetExceeded error (code budget_exceeded) with its details. */
+  public BudgetExceededException(String message, BudgetExceededDetails details) {
+    super(message, "budget_exceeded", Json.readMap(Json::asJson).apply(BudgetExceededDetails.encode(details)));
+  }
+
+  BudgetExceededException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public BudgetExceededDetails typedDetails() {
-    return BudgetExceededDetails.decode(details);
+    return BudgetExceededDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

@@ -191,7 +191,7 @@ public final class Probes {
 
   /** A host error without a code (`Error::new(None, message)`). */
   static IshException hostError(String message) {
-    return new IshException(message, Optional.empty(), F.objectNode());
+    return new IshException(message, "", java.util.Map.of());
   }
 
   // ---- workflow probes ------------------------------------------------------------------------------------------

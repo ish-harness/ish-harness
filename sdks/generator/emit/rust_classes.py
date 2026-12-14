@@ -86,7 +86,7 @@ class ClassesMixin:
             rq, rs = creator["request"], creator["response"]
             handle_field = self.member(rs, "handle")
             handle_expr = ("response.handle.clone()" if not self.field_ty(self.T[rs], handle_field)[1] else
-                           'response.handle.clone().ok_or_else(|| Error::new(None, "the creator answered no handle"))?')
+                           'response.handle.clone().ok_or_else(|| Error::library("the creator answered no handle"))?')
             created = "created: Some(Arc::new(response)), " if f["properties"] else ""
             owned = "true" if f["handle_kind"] else "true"
             opts_pass = ", options" if has_opts else ""
@@ -115,10 +115,16 @@ class ClassesMixin:
         for p in f["properties"]:
             mf = self.member(creator["response"], p["field"])
             ft, optional = self.field_ty(self.T[creator["response"]], mf)
-            expr = f"created.{ident(mf['name'])}.clone()" if optional else f"Some(created.{ident(mf['name'])}.clone())"
-            ret = ft if optional else f"Option<{ft}>"
-            body.append(f"    /// `{p['field']}` of the creator's answer (absent for an attached or borrowed handle).\n    pub fn {ident(p['name'])}(&self) -> {ret} {{\n"
-                        f"        let created = self.created.as_ref()?;\n        {expr}\n    }}\n\n")
+            base = ft[len("Option<"):-1] if optional else ft
+            field = f"created.{ident(mf['name'])}.clone()"
+            if p["optional"]:
+                ret, expr = f"Option<{base}>", (field if optional else f"Some({field})")
+                tail = f"        let created = self.created.as_ref()?;\n        {expr}\n"
+            else:
+                ret = base
+                expr = f"{field}.unwrap_or_default()" if optional else field
+                tail = f"        self.created.as_ref().map(|created| {expr}).unwrap_or_default()\n"
+            body.append(f"    /// `{p['field']}` of the creator's answer ({'absent' if p['optional'] else 'the default'} for an attached or borrowed handle).\n    pub fn {ident(p['name'])}(&self) -> {ret} {{\n{tail}    }}\n\n")
         for m in f["methods"]:
             body.append(self.facade_method(f, m))
         for c in f["callback_methods"]:
@@ -227,7 +233,7 @@ class ClassesMixin:
         creator_resp = c["response"]
         handle_field = self.member(creator_resp, "handle")
         handle_expr = ("response.handle.clone()" if not self.field_ty(self.T[creator_resp], handle_field)[1] else
-                       'response.handle.clone().ok_or_else(|| Error::new(None, "the open call answered no handle"))?')
+                       'response.handle.clone().ok_or_else(|| Error::library("the open call answered no handle"))?')
         owner = {"handle_field": "handle", "constructor_fields": [], "request_defaults": []}
         methods = []
         for m in c["methods"]:
@@ -263,7 +269,7 @@ class ClassesMixin:
                 f"        let session = Session::new(routes, None, true, vec![{json.dumps(c['close_notice'])}.to_string()]);\n"
                 f"        if let Some(close) = storage_close {{\n            session.on_closed(Box::new(move || {{\n                let _ = close.work(CancellationToken::new());\n            }}));\n        }}\n"
                 f"        let data = open_retained(ish_core::ffi::{c['entry']}, &encode(&request)?, session, 0)?;\n"
-                f"        let response: {resp} = decode(data)?;\n        let id = {'response.handle.clone()' if not self.field_ty(self.T[resp], self.member(resp, 'handle'))[1] else 'response.handle.clone().ok_or_else(|| Error::new(None, \"the open call answered no handle\"))?'};\n"
+                f"        let response: {resp} = decode(data)?;\n        let id = {'response.handle.clone()' if not self.field_ty(self.T[resp], self.member(resp, 'handle'))[1] else 'response.handle.clone().ok_or_else(|| Error::library(\"the open call answered no handle\"))?'};\n"
                 f"        Ok(PersistenceStore::attach(self, id))\n    }}\n\n"
                 f"    /// The asynchronous variant of `{c['open']}`.\n    pub async fn {c['open']}_async(&self, request: {rq}, storage: StorageHandler, storage_close: Option<StorageCloseHandler>) -> Result<PersistenceStore, Error> {{\n        let client = self.clone();\n        blocking(move || client.{c['open']}(request, storage, storage_close)).await\n    }}\n}}\n\n")
 

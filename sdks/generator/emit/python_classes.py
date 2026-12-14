@@ -93,8 +93,10 @@ class ClassesMixin:
             body.append(f"    @classmethod\n    def borrow(cls, client: Client, handle: str{opts_param}) -> {n}:\n"
                         f"        \"\"\"Borrows a handle another class owns; `close` never releases it.\"\"\"\n        return bind(cls, client, handle, False, None{opts_arg})\n\n")
         if not f["handle_kind"] and not f["uses_handle"] and not creator:
-            body.append(f"    @classmethod\n    def borrow(cls, client: Client{opts_param}) -> {n}:\n"
-                        f"        \"\"\"A {n} over the client: it has no handle of its own, so `close` releases nothing.\"\"\"\n        return bind(cls, client, \"\", False, None{opts_arg})\n\n")
+            body.append(f"    def __init__(self, client: Client{opts_param}) -> None:\n"
+                        f"        \"\"\"A {n} over the client: it has no handle of its own, so `close` releases nothing.\"\"\"\n"
+                        f"        self._client, self._cell = client, HandleCell(\"\", False, {json.dumps(n)})\n"
+                        f"        self._created, self._options, self._engine = None, {'options' if has_opts else 'None'}, None\n\n")
         body.append("    def handle_id(self) -> str:\n        \"\"\"The handle this class is bound to.\"\"\"\n        return self._cell.id()\n\n"
                     "    def close(self) -> None:\n        \"\"\"Releases the handle (`handle.close`) when this class owns it. Idempotent; later calls fail with Rust's `handle_closed` error.\"\"\"\n        self._cell.close()\n\n"
                     "    async def close_async(self) -> None:\n        \"\"\"The async version of `close`.\"\"\"\n        await in_thread(self.close)\n\n" + context_methods(n))
@@ -103,9 +105,9 @@ class ClassesMixin:
                         f"        self._engine = engine\n        return self\n\n")
         for p in f["properties"]:
             mf = self.member(creator["response"], p["field"])
-            ft, optional = self.field_ty(self.T[creator["response"]], mf)
-            ret = ft if optional else f"{ft} | None"
-            body.append(f"    @property\n    def {ident(p['name'])}(self) -> {ret}:\n        \"\"\"`{p['field']}` of the creator's answer (absent for an attached or borrowed handle).\"\"\"\n"
+            base = self.pty(mf["type"])
+            ret = f"{base} | None" if p["optional"] else base
+            body.append(f"    @property\n    def {ident(p['name'])}(self) -> {ret}:\n        \"\"\"`{p['field']}` of the creator's answer.\"\"\"\n"
                         f"        return getattr(self._created, {json.dumps(ident(mf['name']))}, None)\n\n")
         for m in f["methods"]:
             body.append(self.facade_method(f, m))

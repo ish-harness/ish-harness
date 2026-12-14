@@ -74,6 +74,8 @@ class Findings:
 def eq_cat(a: str, b: str) -> bool:
     if a == b:
         return True
+    if {a, b} == {"error", "error:base"}:  # the host's own error base type as a `cause`: TypeScript `Error`, Python `BaseException`
+        return True
     number = {"number", "int", "float"}
     if a in number and b in number and "number" in (a, b):
         return True

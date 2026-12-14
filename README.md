@@ -87,15 +87,15 @@ asyncio.run(main())
 ### TypeScript
 
 ```typescript
-import { AgentHandlers, Client } from "ish-harness";
+import { Client } from "ish-harness";
 
-const client = Client.open();
+const client = Client.open({});
 const result = await client.agentRunAsync({
   agent_name: "assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Answer clearly and briefly.",
   user_prompt: "Explain a Rust ownership rule in one sentence.",
-}, new AgentHandlers());
+}, { tools: [], workflows: [], hostSubagents: [], hostPersistence: {} });
 console.log(result.content);
 client.close();
 ```
@@ -128,7 +128,7 @@ fmt.Println(result.Content)
 using System;
 using Ish.Harness;
 
-using var client = Client.Open();
+using var client = Client.Open(new ClientOptions());
 var result = client.AgentRun(new AgentRunRequest
 {
     Model = ModelConfig.FromName("gpt-4o-mini"),
@@ -281,7 +281,7 @@ client.close()
 ```typescript
 import { Client, ControlPlaneServer } from "ish-harness";
 
-const client = Client.open();
+const client = Client.open({});
 const server = ControlPlaneServer.create(client, { port: 0, database_path: "control.sqlite3" });
 console.log(server.url, server.status({}).running);
 server.close();
@@ -311,7 +311,7 @@ fmt.Println(*server.Url(), status.Running, status.UptimeSeconds)
 ```csharp
 using Ish.Harness;
 
-using var ish = Client.Open();
+using var ish = Client.Open(new ClientOptions());
 using var server = ControlPlaneServer.Create(ish, new ControlPlaneStartRequest { Port = 0 });
 Console.WriteLine($"{server.Url} running={server.Status(new ControlPlaneStatusRequest()).Running}");
 ```

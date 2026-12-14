@@ -2005,6 +2005,46 @@ func (c Client) EventsAgentToolsAsync(request EventsAgentToolsRequest) *Future[E
 	return spawn(func() (EventsAgentToolsResponse, error) { return c.EventsAgentTools(request) })
 }
 
+// EventsCallbackFailure runs `events.callback.failure`.
+func (c Client) EventsCallbackFailure(request EventsCallbackFailureRequest) (EventsCallbackFailureResponse, error) {
+	return callOp[EventsCallbackFailureResponse](c, "events.callback.failure", request)
+}
+
+// EventsCallbackFailureAsync is the async form of EventsCallbackFailure.
+func (c Client) EventsCallbackFailureAsync(request EventsCallbackFailureRequest) *Future[EventsCallbackFailureResponse] {
+	return spawn(func() (EventsCallbackFailureResponse, error) { return c.EventsCallbackFailure(request) })
+}
+
+// EventsCallbackPlan runs `events.callback.plan`.
+func (c Client) EventsCallbackPlan(request EventsCallbackPlanRequest) (EventsCallbackPlanResponse, error) {
+	return callOp[EventsCallbackPlanResponse](c, "events.callback.plan", request)
+}
+
+// EventsCallbackPlanAsync is the async form of EventsCallbackPlan.
+func (c Client) EventsCallbackPlanAsync(request EventsCallbackPlanRequest) *Future[EventsCallbackPlanResponse] {
+	return spawn(func() (EventsCallbackPlanResponse, error) { return c.EventsCallbackPlan(request) })
+}
+
+// EventsCallbackRegister runs `events.callback.register`.
+func (c Client) EventsCallbackRegister(request EventsCallbackRegisterRequest) (EventsCallbackRegisterResponse, error) {
+	return callOp[EventsCallbackRegisterResponse](c, "events.callback.register", request)
+}
+
+// EventsCallbackRegisterAsync is the async form of EventsCallbackRegister.
+func (c Client) EventsCallbackRegisterAsync(request EventsCallbackRegisterRequest) *Future[EventsCallbackRegisterResponse] {
+	return spawn(func() (EventsCallbackRegisterResponse, error) { return c.EventsCallbackRegister(request) })
+}
+
+// EventsCallbackUnregister runs `events.callback.unregister`.
+func (c Client) EventsCallbackUnregister(request EventsCallbackUnregisterRequest) (EventsCallbackUnregisterResponse, error) {
+	return callOp[EventsCallbackUnregisterResponse](c, "events.callback.unregister", request)
+}
+
+// EventsCallbackUnregisterAsync is the async form of EventsCallbackUnregister.
+func (c Client) EventsCallbackUnregisterAsync(request EventsCallbackUnregisterRequest) *Future[EventsCallbackUnregisterResponse] {
+	return spawn(func() (EventsCallbackUnregisterResponse, error) { return c.EventsCallbackUnregister(request) })
+}
+
 // ISH events.clear_failures request/response
 func (c Client) EventsClearFailures(request EventsClearFailuresRequest) (EventsClearFailuresResponse, error) {
 	return callOp[EventsClearFailuresResponse](c, "events.clear_failures", request)
@@ -2223,6 +2263,16 @@ func (c Client) EventsPublishBatch(request EventsPublishBatchRequest) (EventsPub
 // EventsPublishBatchAsync is the async form of EventsPublishBatch.
 func (c Client) EventsPublishBatchAsync(request EventsPublishBatchRequest) *Future[EventsPublishBatchResponse] {
 	return spawn(func() (EventsPublishBatchResponse, error) { return c.EventsPublishBatch(request) })
+}
+
+// ISH events.record_failure request/response
+func (c Client) EventsRecordFailure(request EventsRecordFailureRequest) (EventsRecordFailureResponse, error) {
+	return callOp[EventsRecordFailureResponse](c, "events.record_failure", request)
+}
+
+// EventsRecordFailureAsync is the async form of EventsRecordFailure.
+func (c Client) EventsRecordFailureAsync(request EventsRecordFailureRequest) *Future[EventsRecordFailureResponse] {
+	return spawn(func() (EventsRecordFailureResponse, error) { return c.EventsRecordFailure(request) })
 }
 
 // EventsSubscribe runs `events.subscribe`.
@@ -3207,6 +3257,38 @@ func (c Client) PersistenceSessionSaveMessageAsync(request PersistenceSessionSav
 	return spawn(func() (PersistenceSessionSaveMessageResponse, error) { return c.PersistenceSessionSaveMessage(request) })
 }
 
+// PersistenceSideEffectFinish runs `persistence.side_effect.finish`.
+func (c Client) PersistenceSideEffectFinish(request PersistenceSideEffectFinishRequest) (PersistenceSideEffectFinishResponse, error) {
+	return callOp[PersistenceSideEffectFinishResponse](c, "persistence.side_effect.finish", request)
+}
+
+// PersistenceSideEffectFinishAsync is the async form of PersistenceSideEffectFinish.
+func (c Client) PersistenceSideEffectFinishAsync(request PersistenceSideEffectFinishRequest) *Future[PersistenceSideEffectFinishResponse] {
+	return spawn(func() (PersistenceSideEffectFinishResponse, error) { return c.PersistenceSideEffectFinish(request) })
+}
+
+// PersistenceSideEffectPrepare runs `persistence.side_effect.prepare`.
+func (c Client) PersistenceSideEffectPrepare(request PersistenceSideEffectPrepareRequest) (PersistenceSideEffectPrepareResponse, error) {
+	return callOp[PersistenceSideEffectPrepareResponse](c, "persistence.side_effect.prepare", request)
+}
+
+// PersistenceSideEffectPrepareAsync is the async form of PersistenceSideEffectPrepare.
+func (c Client) PersistenceSideEffectPrepareAsync(request PersistenceSideEffectPrepareRequest) *Future[PersistenceSideEffectPrepareResponse] {
+	return spawn(func() (PersistenceSideEffectPrepareResponse, error) { return c.PersistenceSideEffectPrepare(request) })
+}
+
+// PersistenceSideEffectResolveStatus runs `persistence.side_effect.resolve_status`.
+func (c Client) PersistenceSideEffectResolveStatus(request PersistenceSideEffectResolveStatusRequest) (PersistenceSideEffectResolveStatusResponse, error) {
+	return callOp[PersistenceSideEffectResolveStatusResponse](c, "persistence.side_effect.resolve_status", request)
+}
+
+// PersistenceSideEffectResolveStatusAsync is the async form of PersistenceSideEffectResolveStatus.
+func (c Client) PersistenceSideEffectResolveStatusAsync(request PersistenceSideEffectResolveStatusRequest) *Future[PersistenceSideEffectResolveStatusResponse] {
+	return spawn(func() (PersistenceSideEffectResolveStatusResponse, error) {
+		return c.PersistenceSideEffectResolveStatus(request)
+	})
+}
+
 // PersistenceSnapshotClaimResume runs `persistence.snapshot.claim_resume`.
 func (c Client) PersistenceSnapshotClaimResume(request PersistenceSnapshotClaimResumeRequest) (PersistenceSnapshotClaimResumeResponse, error) {
 	return callOp[PersistenceSnapshotClaimResumeResponse](c, "persistence.snapshot.claim_resume", request)
@@ -3853,6 +3935,16 @@ func (c Client) ScratchpadMergeAsync(request ScratchpadMergeRequest) *Future[Scr
 	return spawn(func() (ScratchpadMergeResponse, error) { return c.ScratchpadMerge(request) })
 }
 
+// ScratchpadNormalizeEntries runs `scratchpad.normalize_entries`.
+func (c Client) ScratchpadNormalizeEntries(request ScratchpadNormalizeEntriesRequest) (ScratchpadNormalizeEntriesResponse, error) {
+	return callOp[ScratchpadNormalizeEntriesResponse](c, "scratchpad.normalize_entries", request)
+}
+
+// ScratchpadNormalizeEntriesAsync is the async form of ScratchpadNormalizeEntries.
+func (c Client) ScratchpadNormalizeEntriesAsync(request ScratchpadNormalizeEntriesRequest) *Future[ScratchpadNormalizeEntriesResponse] {
+	return spawn(func() (ScratchpadNormalizeEntriesResponse, error) { return c.ScratchpadNormalizeEntries(request) })
+}
+
 // ScratchpadSet runs `scratchpad.set`.
 func (c Client) ScratchpadSet(request ScratchpadSetRequest) (ScratchpadSetResponse, error) {
 	return callOp[ScratchpadSetResponse](c, "scratchpad.set", request)
@@ -4377,6 +4469,16 @@ func (c Client) SubagentGuardCheckAsync(request SubagentGuardCheckRequest) *Futu
 	return spawn(func() (SubagentGuardCheckResponse, error) { return c.SubagentGuardCheck(request) })
 }
 
+// SubagentTaskFormatReport runs `subagent.task.format_report`.
+func (c Client) SubagentTaskFormatReport(request SubagentTaskFormatReportRequest) (SubagentTaskFormatReportResponse, error) {
+	return callOp[SubagentTaskFormatReportResponse](c, "subagent.task.format_report", request)
+}
+
+// SubagentTaskFormatReportAsync is the async form of SubagentTaskFormatReport.
+func (c Client) SubagentTaskFormatReportAsync(request SubagentTaskFormatReportRequest) *Future[SubagentTaskFormatReportResponse] {
+	return spawn(func() (SubagentTaskFormatReportResponse, error) { return c.SubagentTaskFormatReport(request) })
+}
+
 // SubagentTaskNormalize runs `subagent.task.normalize`.
 func (c Client) SubagentTaskNormalize(request SubagentTaskNormalizeRequest) (SubagentTaskNormalizeResponse, error) {
 	return callOp[SubagentTaskNormalizeResponse](c, "subagent.task.normalize", request)
@@ -4405,6 +4507,30 @@ func (c Client) SubagentTaskSchema(request SubagentTaskSchemaRequest) (SubagentT
 // SubagentTaskSchemaAsync is the async form of SubagentTaskSchema.
 func (c Client) SubagentTaskSchemaAsync(request SubagentTaskSchemaRequest) *Future[SubagentTaskSchemaResponse] {
 	return spawn(func() (SubagentTaskSchemaResponse, error) { return c.SubagentTaskSchema(request) })
+}
+
+// SubagentTaskVirtualizationPlan runs `subagent.task.virtualization_plan`.
+func (c Client) SubagentTaskVirtualizationPlan(request SubagentTaskVirtualizationPlanRequest) (SubagentTaskVirtualizationPlanResponse, error) {
+	return callOp[SubagentTaskVirtualizationPlanResponse](c, "subagent.task.virtualization_plan", request)
+}
+
+// SubagentTaskVirtualizationPlanAsync is the async form of SubagentTaskVirtualizationPlan.
+func (c Client) SubagentTaskVirtualizationPlanAsync(request SubagentTaskVirtualizationPlanRequest) *Future[SubagentTaskVirtualizationPlanResponse] {
+	return spawn(func() (SubagentTaskVirtualizationPlanResponse, error) {
+		return c.SubagentTaskVirtualizationPlan(request)
+	})
+}
+
+// SubagentTaskVirtualizedReference runs `subagent.task.virtualized_reference`.
+func (c Client) SubagentTaskVirtualizedReference(request SubagentTaskVirtualizedReferenceRequest) (SubagentTaskVirtualizedReferenceResponse, error) {
+	return callOp[SubagentTaskVirtualizedReferenceResponse](c, "subagent.task.virtualized_reference", request)
+}
+
+// SubagentTaskVirtualizedReferenceAsync is the async form of SubagentTaskVirtualizedReference.
+func (c Client) SubagentTaskVirtualizedReferenceAsync(request SubagentTaskVirtualizedReferenceRequest) *Future[SubagentTaskVirtualizedReferenceResponse] {
+	return spawn(func() (SubagentTaskVirtualizedReferenceResponse, error) {
+		return c.SubagentTaskVirtualizedReference(request)
+	})
 }
 
 // ToolAcceptsSecretPath runs `tool.accepts_secret_path`.

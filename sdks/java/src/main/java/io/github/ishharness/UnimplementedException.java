@@ -7,17 +7,12 @@ import java.util.*;
 
 /** The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '&lt;scheme&gt;' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. */
 public final class UnimplementedException extends IshException {
-  /** A Unimplemented error (code not_implemented) with its details. */
-  public UnimplementedException(String message, UnimplementedDetails details) {
-    super(message, "not_implemented", UnimplementedDetails.encode(details));
+  /** A Unimplemented error (code not_implemented). */
+  public UnimplementedException(String message) {
+    super(message, "not_implemented");
   }
 
-  UnimplementedException(String message, String code, JsonNode details) {
+  UnimplementedException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
-  }
-
-  /** The details of this error, typed; a member that is absent or of another type stays absent. */
-  public UnimplementedDetails typedDetails() {
-    return UnimplementedDetails.decode(details);
   }
 }

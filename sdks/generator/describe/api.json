@@ -57520,28 +57520,28 @@
    "request": "EventsCallbackFailureRequest",
    "response": "EventsCallbackFailureResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "events.callback.plan": {
    "request": "EventsCallbackPlanRequest",
    "response": "EventsCallbackPlanResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "events.callback.register": {
    "request": "EventsCallbackRegisterRequest",
    "response": "EventsCallbackRegisterResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "events.callback.unregister": {
    "request": "EventsCallbackUnregisterRequest",
    "response": "EventsCallbackUnregisterResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "events.clear_failures": {
@@ -57702,7 +57702,7 @@
    "request": "EventsRecordFailureRequest",
    "response": "EventsRecordFailureResponse",
    "doc": "ISH events.record_failure request/response",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "events.subscribe": {
@@ -58430,21 +58430,21 @@
    "request": "PersistenceSideEffectFinishRequest",
    "response": "PersistenceSideEffectFinishResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "persistence.side_effect.prepare": {
    "request": "PersistenceSideEffectPrepareRequest",
    "response": "PersistenceSideEffectPrepareResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "persistence.side_effect.resolve_status": {
    "request": "PersistenceSideEffectResolveStatusRequest",
    "response": "PersistenceSideEffectResolveStatusResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "persistence.snapshot.claim_resume": {
@@ -58892,7 +58892,7 @@
    "request": "ScratchpadNormalizeEntriesRequest",
    "response": "ScratchpadNormalizeEntriesResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "scratchpad.set": {
@@ -59270,7 +59270,7 @@
    "request": "SubagentTaskFormatReportRequest",
    "response": "SubagentTaskFormatReportResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "subagent.task.normalize": {
@@ -59298,14 +59298,14 @@
    "request": "SubagentTaskVirtualizationPlanRequest",
    "response": "SubagentTaskVirtualizationPlanResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "subagent.task.virtualized_reference": {
    "request": "SubagentTaskVirtualizedReferenceRequest",
    "response": "SubagentTaskVirtualizedReferenceResponse",
    "doc": "",
-   "internal": true,
+   "internal": false,
    "entry_only": false
   },
   "tool.accepts_secret_path": {
@@ -60900,6 +60900,34 @@
    "doc": ""
   },
   {
+   "name": "events_callback_failure",
+   "op": "events.callback.failure",
+   "request": "EventsCallbackFailureRequest",
+   "response": "EventsCallbackFailureResponse",
+   "doc": ""
+  },
+  {
+   "name": "events_callback_plan",
+   "op": "events.callback.plan",
+   "request": "EventsCallbackPlanRequest",
+   "response": "EventsCallbackPlanResponse",
+   "doc": ""
+  },
+  {
+   "name": "events_callback_register",
+   "op": "events.callback.register",
+   "request": "EventsCallbackRegisterRequest",
+   "response": "EventsCallbackRegisterResponse",
+   "doc": ""
+  },
+  {
+   "name": "events_callback_unregister",
+   "op": "events.callback.unregister",
+   "request": "EventsCallbackUnregisterRequest",
+   "response": "EventsCallbackUnregisterResponse",
+   "doc": ""
+  },
+  {
    "name": "events_clear_failures",
    "op": "events.clear_failures",
    "request": "EventsClearFailuresRequest",
@@ -61052,6 +61080,13 @@
    "request": "EventsPublishBatchRequest",
    "response": "EventsPublishBatchResponse",
    "doc": ""
+  },
+  {
+   "name": "events_record_failure",
+   "op": "events.record_failure",
+   "request": "EventsRecordFailureRequest",
+   "response": "EventsRecordFailureResponse",
+   "doc": "ISH events.record_failure request/response"
   },
   {
    "name": "events_subscribe",
@@ -61740,6 +61775,27 @@
    "doc": ""
   },
   {
+   "name": "persistence_side_effect_finish",
+   "op": "persistence.side_effect.finish",
+   "request": "PersistenceSideEffectFinishRequest",
+   "response": "PersistenceSideEffectFinishResponse",
+   "doc": ""
+  },
+  {
+   "name": "persistence_side_effect_prepare",
+   "op": "persistence.side_effect.prepare",
+   "request": "PersistenceSideEffectPrepareRequest",
+   "response": "PersistenceSideEffectPrepareResponse",
+   "doc": ""
+  },
+  {
+   "name": "persistence_side_effect_resolve_status",
+   "op": "persistence.side_effect.resolve_status",
+   "request": "PersistenceSideEffectResolveStatusRequest",
+   "response": "PersistenceSideEffectResolveStatusResponse",
+   "doc": ""
+  },
+  {
    "name": "persistence_snapshot_claim_resume",
    "op": "persistence.snapshot.claim_resume",
    "request": "PersistenceSnapshotClaimResumeRequest",
@@ -62181,6 +62237,13 @@
    "doc": ""
   },
   {
+   "name": "scratchpad_normalize_entries",
+   "op": "scratchpad.normalize_entries",
+   "request": "ScratchpadNormalizeEntriesRequest",
+   "response": "ScratchpadNormalizeEntriesResponse",
+   "doc": ""
+  },
+  {
    "name": "scratchpad_set",
    "op": "scratchpad.set",
    "request": "ScratchpadSetRequest",
@@ -62545,6 +62608,13 @@
    "doc": ""
   },
   {
+   "name": "subagent_task_format_report",
+   "op": "subagent.task.format_report",
+   "request": "SubagentTaskFormatReportRequest",
+   "response": "SubagentTaskFormatReportResponse",
+   "doc": ""
+  },
+  {
    "name": "subagent_task_normalize",
    "op": "subagent.task.normalize",
    "request": "SubagentTaskNormalizeRequest",
@@ -62563,6 +62633,20 @@
    "op": "subagent.task.schema",
    "request": "SubagentTaskSchemaRequest",
    "response": "SubagentTaskSchemaResponse",
+   "doc": ""
+  },
+  {
+   "name": "subagent_task_virtualization_plan",
+   "op": "subagent.task.virtualization_plan",
+   "request": "SubagentTaskVirtualizationPlanRequest",
+   "response": "SubagentTaskVirtualizationPlanResponse",
+   "doc": ""
+  },
+  {
+   "name": "subagent_task_virtualized_reference",
+   "op": "subagent.task.virtualized_reference",
+   "request": "SubagentTaskVirtualizedReferenceRequest",
+   "response": "SubagentTaskVirtualizedReferenceResponse",
    "doc": ""
   },
   {
@@ -71808,8 +71892,8 @@
    "base": "IshError",
    "rules": [
     "One class per error `type` of error-codes.json, named <Type>Error (Rust, Python, TypeScript, Go) or <Type>Exception (C#, Java); each extends the base error (no language builtin exception base); several codes may share a class and a class's constructor uses its first code.",
-    "The base error carries `code` (string or none), `message` (Rust's text verbatim, never prefixed, wrapped or extended) and `details` (a JSON object, {} when Rust sent none) and, where the language has one, the `cause`.",
-    "Typed accessors of a class read its documented details members; a member that is absent or has another type reads as the language's absent value (no exception).",
+    "The base error carries `code` (a string, empty when the error has none), `message` (Rust's text verbatim, never prefixed, wrapped or extended) and `details` (a JSON object, {} when Rust sent none) and, where the language has one, the `cause`.",
+    "A class whose code documents details members has one typed accessor, `typedDetails()`, returning its Details type (a record of those members; a member that is absent or has another type reads as the language's absent value, no exception); a class without documented details members has none. The classes' constructors are (message, details?) and the base constructor is (message, code?, details?, cause?).",
     "An error that does not come from Rust (library not found, ABI mismatch) is the base error with no code and the texts of the library rules."
    ]
   },

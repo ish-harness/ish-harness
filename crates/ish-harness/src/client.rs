@@ -3056,6 +3056,70 @@ impl Client {
         blocking(move || client.events_agent_tools(request)).await
     }
 
+    pub fn events_callback_failure(
+        &self,
+        request: EventsCallbackFailureRequest,
+    ) -> Result<EventsCallbackFailureResponse, Error> {
+        self.call("events.callback.failure", &request)
+    }
+
+    /// The asynchronous variant of `events_callback_failure`.
+    pub async fn events_callback_failure_async(
+        &self,
+        request: EventsCallbackFailureRequest,
+    ) -> Result<EventsCallbackFailureResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.events_callback_failure(request)).await
+    }
+
+    pub fn events_callback_plan(
+        &self,
+        request: EventsCallbackPlanRequest,
+    ) -> Result<EventsCallbackPlanResponse, Error> {
+        self.call("events.callback.plan", &request)
+    }
+
+    /// The asynchronous variant of `events_callback_plan`.
+    pub async fn events_callback_plan_async(
+        &self,
+        request: EventsCallbackPlanRequest,
+    ) -> Result<EventsCallbackPlanResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.events_callback_plan(request)).await
+    }
+
+    pub fn events_callback_register(
+        &self,
+        request: EventsCallbackRegisterRequest,
+    ) -> Result<EventsCallbackRegisterResponse, Error> {
+        self.call("events.callback.register", &request)
+    }
+
+    /// The asynchronous variant of `events_callback_register`.
+    pub async fn events_callback_register_async(
+        &self,
+        request: EventsCallbackRegisterRequest,
+    ) -> Result<EventsCallbackRegisterResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.events_callback_register(request)).await
+    }
+
+    pub fn events_callback_unregister(
+        &self,
+        request: EventsCallbackUnregisterRequest,
+    ) -> Result<EventsCallbackUnregisterResponse, Error> {
+        self.call("events.callback.unregister", &request)
+    }
+
+    /// The asynchronous variant of `events_callback_unregister`.
+    pub async fn events_callback_unregister_async(
+        &self,
+        request: EventsCallbackUnregisterRequest,
+    ) -> Result<EventsCallbackUnregisterResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.events_callback_unregister(request)).await
+    }
+
     #[doc = "ISH events.clear_failures request/response"]
     pub fn events_clear_failures(
         &self,
@@ -3403,6 +3467,23 @@ impl Client {
     ) -> Result<EventsPublishBatchResponse, Error> {
         let client = self.clone();
         blocking(move || client.events_publish_batch(request)).await
+    }
+
+    #[doc = "ISH events.record_failure request/response"]
+    pub fn events_record_failure(
+        &self,
+        request: EventsRecordFailureRequest,
+    ) -> Result<EventsRecordFailureResponse, Error> {
+        self.call("events.record_failure", &request)
+    }
+
+    /// The asynchronous variant of `events_record_failure`.
+    pub async fn events_record_failure_async(
+        &self,
+        request: EventsRecordFailureRequest,
+    ) -> Result<EventsRecordFailureResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.events_record_failure(request)).await
     }
 
     pub fn events_subscribe(
@@ -4964,6 +5045,54 @@ impl Client {
         blocking(move || client.persistence_session_save_message(request)).await
     }
 
+    pub fn persistence_side_effect_finish(
+        &self,
+        request: PersistenceSideEffectFinishRequest,
+    ) -> Result<PersistenceSideEffectFinishResponse, Error> {
+        self.call("persistence.side_effect.finish", &request)
+    }
+
+    /// The asynchronous variant of `persistence_side_effect_finish`.
+    pub async fn persistence_side_effect_finish_async(
+        &self,
+        request: PersistenceSideEffectFinishRequest,
+    ) -> Result<PersistenceSideEffectFinishResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.persistence_side_effect_finish(request)).await
+    }
+
+    pub fn persistence_side_effect_prepare(
+        &self,
+        request: PersistenceSideEffectPrepareRequest,
+    ) -> Result<PersistenceSideEffectPrepareResponse, Error> {
+        self.call("persistence.side_effect.prepare", &request)
+    }
+
+    /// The asynchronous variant of `persistence_side_effect_prepare`.
+    pub async fn persistence_side_effect_prepare_async(
+        &self,
+        request: PersistenceSideEffectPrepareRequest,
+    ) -> Result<PersistenceSideEffectPrepareResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.persistence_side_effect_prepare(request)).await
+    }
+
+    pub fn persistence_side_effect_resolve_status(
+        &self,
+        request: PersistenceSideEffectResolveStatusRequest,
+    ) -> Result<PersistenceSideEffectResolveStatusResponse, Error> {
+        self.call("persistence.side_effect.resolve_status", &request)
+    }
+
+    /// The asynchronous variant of `persistence_side_effect_resolve_status`.
+    pub async fn persistence_side_effect_resolve_status_async(
+        &self,
+        request: PersistenceSideEffectResolveStatusRequest,
+    ) -> Result<PersistenceSideEffectResolveStatusResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.persistence_side_effect_resolve_status(request)).await
+    }
+
     pub fn persistence_snapshot_claim_resume(
         &self,
         request: PersistenceSnapshotClaimResumeRequest,
@@ -5955,6 +6084,22 @@ impl Client {
         blocking(move || client.scratchpad_merge(request)).await
     }
 
+    pub fn scratchpad_normalize_entries(
+        &self,
+        request: ScratchpadNormalizeEntriesRequest,
+    ) -> Result<ScratchpadNormalizeEntriesResponse, Error> {
+        self.call("scratchpad.normalize_entries", &request)
+    }
+
+    /// The asynchronous variant of `scratchpad_normalize_entries`.
+    pub async fn scratchpad_normalize_entries_async(
+        &self,
+        request: ScratchpadNormalizeEntriesRequest,
+    ) -> Result<ScratchpadNormalizeEntriesResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.scratchpad_normalize_entries(request)).await
+    }
+
     pub fn scratchpad_set(
         &self,
         request: ScratchpadSetRequest,
@@ -6783,6 +6928,22 @@ impl Client {
         blocking(move || client.subagent_guard_check(request)).await
     }
 
+    pub fn subagent_task_format_report(
+        &self,
+        request: SubagentTaskFormatReportRequest,
+    ) -> Result<SubagentTaskFormatReportResponse, Error> {
+        self.call("subagent.task.format_report", &request)
+    }
+
+    /// The asynchronous variant of `subagent_task_format_report`.
+    pub async fn subagent_task_format_report_async(
+        &self,
+        request: SubagentTaskFormatReportRequest,
+    ) -> Result<SubagentTaskFormatReportResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.subagent_task_format_report(request)).await
+    }
+
     pub fn subagent_task_normalize(
         &self,
         request: SubagentTaskNormalizeRequest,
@@ -6829,6 +6990,38 @@ impl Client {
     ) -> Result<SubagentTaskSchemaResponse, Error> {
         let client = self.clone();
         blocking(move || client.subagent_task_schema(request)).await
+    }
+
+    pub fn subagent_task_virtualization_plan(
+        &self,
+        request: SubagentTaskVirtualizationPlanRequest,
+    ) -> Result<SubagentTaskVirtualizationPlanResponse, Error> {
+        self.call("subagent.task.virtualization_plan", &request)
+    }
+
+    /// The asynchronous variant of `subagent_task_virtualization_plan`.
+    pub async fn subagent_task_virtualization_plan_async(
+        &self,
+        request: SubagentTaskVirtualizationPlanRequest,
+    ) -> Result<SubagentTaskVirtualizationPlanResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.subagent_task_virtualization_plan(request)).await
+    }
+
+    pub fn subagent_task_virtualized_reference(
+        &self,
+        request: SubagentTaskVirtualizedReferenceRequest,
+    ) -> Result<SubagentTaskVirtualizedReferenceResponse, Error> {
+        self.call("subagent.task.virtualized_reference", &request)
+    }
+
+    /// The asynchronous variant of `subagent_task_virtualized_reference`.
+    pub async fn subagent_task_virtualized_reference_async(
+        &self,
+        request: SubagentTaskVirtualizedReferenceRequest,
+    ) -> Result<SubagentTaskVirtualizedReferenceResponse, Error> {
+        let client = self.clone();
+        blocking(move || client.subagent_task_virtualized_reference(request)).await
     }
 
     pub fn tool_accepts_secret_path(

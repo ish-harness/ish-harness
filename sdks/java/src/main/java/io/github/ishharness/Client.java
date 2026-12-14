@@ -1990,6 +1990,42 @@ public final class Client implements AutoCloseable {
     return async(() -> eventsAgentTools(request));
   }
 
+  public EventsCallbackFailureResponse eventsCallbackFailure(EventsCallbackFailureRequest request) {
+    return call("events.callback.failure", Json.enc(request, EventsCallbackFailureRequest::encode), EventsCallbackFailureResponse::decode);
+  }
+
+  /** The async counterpart of `events_callback_failure`. */
+  public CompletableFuture<EventsCallbackFailureResponse> eventsCallbackFailureAsync(EventsCallbackFailureRequest request) {
+    return async(() -> eventsCallbackFailure(request));
+  }
+
+  public EventsCallbackPlanResponse eventsCallbackPlan(EventsCallbackPlanRequest request) {
+    return call("events.callback.plan", Json.enc(request, EventsCallbackPlanRequest::encode), EventsCallbackPlanResponse::decode);
+  }
+
+  /** The async counterpart of `events_callback_plan`. */
+  public CompletableFuture<EventsCallbackPlanResponse> eventsCallbackPlanAsync(EventsCallbackPlanRequest request) {
+    return async(() -> eventsCallbackPlan(request));
+  }
+
+  public EventsCallbackRegisterResponse eventsCallbackRegister(EventsCallbackRegisterRequest request) {
+    return call("events.callback.register", Json.enc(request, EventsCallbackRegisterRequest::encode), EventsCallbackRegisterResponse::decode);
+  }
+
+  /** The async counterpart of `events_callback_register`. */
+  public CompletableFuture<EventsCallbackRegisterResponse> eventsCallbackRegisterAsync(EventsCallbackRegisterRequest request) {
+    return async(() -> eventsCallbackRegister(request));
+  }
+
+  public EventsCallbackUnregisterResponse eventsCallbackUnregister(EventsCallbackUnregisterRequest request) {
+    return call("events.callback.unregister", Json.enc(request, EventsCallbackUnregisterRequest::encode), EventsCallbackUnregisterResponse::decode);
+  }
+
+  /** The async counterpart of `events_callback_unregister`. */
+  public CompletableFuture<EventsCallbackUnregisterResponse> eventsCallbackUnregisterAsync(EventsCallbackUnregisterRequest request) {
+    return async(() -> eventsCallbackUnregister(request));
+  }
+
   /** ISH events.clear_failures request/response */
   public EventsClearFailuresResponse eventsClearFailures(EventsClearFailuresRequest request) {
     return call("events.clear_failures", Json.enc(request, EventsClearFailuresRequest::encode), EventsClearFailuresResponse::decode);
@@ -2189,6 +2225,16 @@ public final class Client implements AutoCloseable {
   /** The async counterpart of `events_publish_batch`. */
   public CompletableFuture<EventsPublishBatchResponse> eventsPublishBatchAsync(EventsPublishBatchRequest request) {
     return async(() -> eventsPublishBatch(request));
+  }
+
+  /** ISH events.record_failure request/response */
+  public EventsRecordFailureResponse eventsRecordFailure(EventsRecordFailureRequest request) {
+    return call("events.record_failure", Json.enc(request, EventsRecordFailureRequest::encode), EventsRecordFailureResponse::decode);
+  }
+
+  /** The async counterpart of `events_record_failure`. */
+  public CompletableFuture<EventsRecordFailureResponse> eventsRecordFailureAsync(EventsRecordFailureRequest request) {
+    return async(() -> eventsRecordFailure(request));
   }
 
   public EventsSubscribeResponse eventsSubscribe(EventsSubscribeRequest request) {
@@ -3097,6 +3143,33 @@ public final class Client implements AutoCloseable {
     return async(() -> persistenceSessionSaveMessage(request));
   }
 
+  public PersistenceSideEffectFinishResponse persistenceSideEffectFinish(PersistenceSideEffectFinishRequest request) {
+    return call("persistence.side_effect.finish", Json.enc(request, PersistenceSideEffectFinishRequest::encode), PersistenceSideEffectFinishResponse::decode);
+  }
+
+  /** The async counterpart of `persistence_side_effect_finish`. */
+  public CompletableFuture<PersistenceSideEffectFinishResponse> persistenceSideEffectFinishAsync(PersistenceSideEffectFinishRequest request) {
+    return async(() -> persistenceSideEffectFinish(request));
+  }
+
+  public PersistenceSideEffectPrepareResponse persistenceSideEffectPrepare(PersistenceSideEffectPrepareRequest request) {
+    return call("persistence.side_effect.prepare", Json.enc(request, PersistenceSideEffectPrepareRequest::encode), PersistenceSideEffectPrepareResponse::decode);
+  }
+
+  /** The async counterpart of `persistence_side_effect_prepare`. */
+  public CompletableFuture<PersistenceSideEffectPrepareResponse> persistenceSideEffectPrepareAsync(PersistenceSideEffectPrepareRequest request) {
+    return async(() -> persistenceSideEffectPrepare(request));
+  }
+
+  public PersistenceSideEffectResolveStatusResponse persistenceSideEffectResolveStatus(PersistenceSideEffectResolveStatusRequest request) {
+    return call("persistence.side_effect.resolve_status", Json.enc(request, PersistenceSideEffectResolveStatusRequest::encode), PersistenceSideEffectResolveStatusResponse::decode);
+  }
+
+  /** The async counterpart of `persistence_side_effect_resolve_status`. */
+  public CompletableFuture<PersistenceSideEffectResolveStatusResponse> persistenceSideEffectResolveStatusAsync(PersistenceSideEffectResolveStatusRequest request) {
+    return async(() -> persistenceSideEffectResolveStatus(request));
+  }
+
   public PersistenceSnapshotClaimResumeResponse persistenceSnapshotClaimResume(PersistenceSnapshotClaimResumeRequest request) {
     return call("persistence.snapshot.claim_resume", Json.enc(request, PersistenceSnapshotClaimResumeRequest::encode), PersistenceSnapshotClaimResumeResponse::decode);
   }
@@ -3665,6 +3738,15 @@ public final class Client implements AutoCloseable {
     return async(() -> scratchpadMerge(request));
   }
 
+  public ScratchpadNormalizeEntriesResponse scratchpadNormalizeEntries(ScratchpadNormalizeEntriesRequest request) {
+    return call("scratchpad.normalize_entries", Json.enc(request, ScratchpadNormalizeEntriesRequest::encode), ScratchpadNormalizeEntriesResponse::decode);
+  }
+
+  /** The async counterpart of `scratchpad_normalize_entries`. */
+  public CompletableFuture<ScratchpadNormalizeEntriesResponse> scratchpadNormalizeEntriesAsync(ScratchpadNormalizeEntriesRequest request) {
+    return async(() -> scratchpadNormalizeEntries(request));
+  }
+
   public ScratchpadSetResponse scratchpadSet(ScratchpadSetRequest request) {
     return call("scratchpad.set", Json.enc(request, ScratchpadSetRequest::encode), ScratchpadSetResponse::decode);
   }
@@ -4138,6 +4220,15 @@ public final class Client implements AutoCloseable {
     return async(() -> subagentGuardCheck(request));
   }
 
+  public SubagentTaskFormatReportResponse subagentTaskFormatReport(SubagentTaskFormatReportRequest request) {
+    return call("subagent.task.format_report", Json.enc(request, SubagentTaskFormatReportRequest::encode), SubagentTaskFormatReportResponse::decode);
+  }
+
+  /** The async counterpart of `subagent_task_format_report`. */
+  public CompletableFuture<SubagentTaskFormatReportResponse> subagentTaskFormatReportAsync(SubagentTaskFormatReportRequest request) {
+    return async(() -> subagentTaskFormatReport(request));
+  }
+
   public SubagentTaskNormalizeResponse subagentTaskNormalize(SubagentTaskNormalizeRequest request) {
     return call("subagent.task.normalize", Json.enc(request, SubagentTaskNormalizeRequest::encode), SubagentTaskNormalizeResponse::decode);
   }
@@ -4163,6 +4254,24 @@ public final class Client implements AutoCloseable {
   /** The async counterpart of `subagent_task_schema`. */
   public CompletableFuture<SubagentTaskSchemaResponse> subagentTaskSchemaAsync(SubagentTaskSchemaRequest request) {
     return async(() -> subagentTaskSchema(request));
+  }
+
+  public SubagentTaskVirtualizationPlanResponse subagentTaskVirtualizationPlan(SubagentTaskVirtualizationPlanRequest request) {
+    return call("subagent.task.virtualization_plan", Json.enc(request, SubagentTaskVirtualizationPlanRequest::encode), SubagentTaskVirtualizationPlanResponse::decode);
+  }
+
+  /** The async counterpart of `subagent_task_virtualization_plan`. */
+  public CompletableFuture<SubagentTaskVirtualizationPlanResponse> subagentTaskVirtualizationPlanAsync(SubagentTaskVirtualizationPlanRequest request) {
+    return async(() -> subagentTaskVirtualizationPlan(request));
+  }
+
+  public SubagentTaskVirtualizedReferenceResponse subagentTaskVirtualizedReference(SubagentTaskVirtualizedReferenceRequest request) {
+    return call("subagent.task.virtualized_reference", Json.enc(request, SubagentTaskVirtualizedReferenceRequest::encode), SubagentTaskVirtualizedReferenceResponse::decode);
+  }
+
+  /** The async counterpart of `subagent_task_virtualized_reference`. */
+  public CompletableFuture<SubagentTaskVirtualizedReferenceResponse> subagentTaskVirtualizedReferenceAsync(SubagentTaskVirtualizedReferenceRequest request) {
+    return async(() -> subagentTaskVirtualizedReference(request));
   }
 
   public ToolAcceptsSecretPathResponse toolAcceptsSecretPath(ToolAcceptsSecretPathRequest request) {

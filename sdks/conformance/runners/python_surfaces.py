@@ -79,9 +79,9 @@ def _is_err(action: Callable[[], Any]) -> bool:
 
 
 def _code(action: Callable[[], Any]) -> str | None:
-    """`action().err().and_then(|error| error.code)`."""
+    """`action().err().and_then(|error| (error.code or None))`."""
     error = _err(action)
-    return None if error is None else error.code
+    return None if error is None else (error.code or None)
 
 
 # ---- workflow probes -------------------------------------------------------------------------------------------------
@@ -104,11 +104,11 @@ def workflow_callback_step_probe(state: WorkflowCallbackStepProbeState) -> ToolH
 
     def handler(name: str, _input: Any) -> Any:
         if name != "callback_lifecycle":
-            raise IshError("unexpected workflow callback name")
+            raise IshError("unexpected workflow callback name", "host_callback_failed")
         with state.lock:
             state.calls += 1
             if state.calls == 1:
-                raise IshError("retry once")
+                raise IshError("retry once", "host_callback_failed")
         return {"answer": 42}
 
     return tool_handler(handler)
@@ -162,7 +162,7 @@ def facade_step_probe(probe: FacadeStepProbe) -> ToolHandler:
         with probe.lock:
             probe.calls += 1
         if probe.output is None:
-            raise IshError("boom")
+            raise IshError("boom", "host_callback_failed")
         return probe.output
 
     return tool_handler(handler)
@@ -348,7 +348,7 @@ def invoke_with_engine(policy: DataPlanePolicy, op: str, payload: Any, engine: E
             return to_json(policy.sanitize_with_engine(typed(DataPolicyEngineSanitizeRequest, payload), handler, None))
         if op == "data_policy.engine.unmask":
             return to_json(policy.unmask_with_engine(typed(DataPolicyEngineUnmaskRequest, payload), handler, None))
-        raise IshError(f"not a policy engine operation: {op}")
+        raise IshError(f"not a policy engine operation: {op}", "host_callback_failed")
     except IshError as error:
         raise InvokeError.from_error(error) from error
 
@@ -637,7 +637,7 @@ def _facade_surface_case(kind: str, tmp: pathlib.Path, handle_of: Callable, clos
             try:
                 result = side_effect_entry(request, probe)
             except InvokeError as error:
-                result = {"error_code": error.code}
+                result = {"error_code": (error.code or None)}
             with probe.lock:
                 calls, probe.calls = probe.calls, []
             for name, input in calls:
@@ -752,7 +752,7 @@ def observability_mcp_facade_results(test_case: Any) -> Any:
             try:
                 started = invoke("mcp.transport.start", request)
             except InvokeError as error:
-                return error.code
+                return (error.code or None)
             try:
                 invoke("mcp.transport.close", {"handle": _at(started, "handle")})
             except InvokeError:
@@ -978,7 +978,7 @@ def restored_surface_results(kind: str) -> Any:
             "engine_check_request": first(allow),
             "sanitized_without_engine": _at(plain, "sanitized"), "sanitized_with_engine": _at(engined, "sanitized"),
             "engine_sanitize_request": first(rewrite),
-            "engine_denial_code": None if denial is None else denial.code,
+            "engine_denial_code": None if denial is None else (denial.code or None),
             "engine_denial_message": None if denial is None else denial.message,
             "unmasked_without_engine": _at(unmasked, "value"), "unmasked_with_engine": _at(unmasked_engine, "value"),
             "unmask_engine_payloads": unmask_payloads,

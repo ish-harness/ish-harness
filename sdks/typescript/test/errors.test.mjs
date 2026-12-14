@@ -23,7 +23,7 @@ test("an unknown code is the base error and details are always an object-or-valu
   assert.equal(error.constructor, ish.IshError);
   assert.equal(error.code, "not_a_code");
   assert.deepEqual(error.details, {});
-  assert.equal(ish.fromEnvelope({ error: "boom" }).code, undefined);
+  assert.equal(ish.fromEnvelope({ error: "boom" }).code, "");
 });
 
 test("a host error keeps its cause", () => {

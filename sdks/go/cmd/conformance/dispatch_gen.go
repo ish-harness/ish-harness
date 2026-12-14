@@ -1337,6 +1337,34 @@ var typedCalls = map[string]func(ish.Client, []byte) (any, error){
 		}
 		return c.EventsAgentTools(request)
 	},
+	"events.callback.failure": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.EventsCallbackFailureRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.EventsCallbackFailure(request)
+	},
+	"events.callback.plan": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.EventsCallbackPlanRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.EventsCallbackPlan(request)
+	},
+	"events.callback.register": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.EventsCallbackRegisterRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.EventsCallbackRegister(request)
+	},
+	"events.callback.unregister": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.EventsCallbackUnregisterRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.EventsCallbackUnregister(request)
+	},
 	"events.clear_failures": func(c ish.Client, payload []byte) (any, error) {
 		var request ish.EventsClearFailuresRequest
 		if err := decodeRequest(payload, &request); err != nil {
@@ -1490,6 +1518,13 @@ var typedCalls = map[string]func(ish.Client, []byte) (any, error){
 			return nil, err
 		}
 		return c.EventsPublishBatch(request)
+	},
+	"events.record_failure": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.EventsRecordFailureRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.EventsRecordFailure(request)
 	},
 	"events.subscribe": func(c ish.Client, payload []byte) (any, error) {
 		var request ish.EventsSubscribeRequest
@@ -2177,6 +2212,27 @@ var typedCalls = map[string]func(ish.Client, []byte) (any, error){
 		}
 		return c.PersistenceSessionSaveMessage(request)
 	},
+	"persistence.side_effect.finish": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.PersistenceSideEffectFinishRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.PersistenceSideEffectFinish(request)
+	},
+	"persistence.side_effect.prepare": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.PersistenceSideEffectPrepareRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.PersistenceSideEffectPrepare(request)
+	},
+	"persistence.side_effect.resolve_status": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.PersistenceSideEffectResolveStatusRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.PersistenceSideEffectResolveStatus(request)
+	},
 	"persistence.snapshot.claim_resume": func(c ish.Client, payload []byte) (any, error) {
 		var request ish.PersistenceSnapshotClaimResumeRequest
 		if err := decodeRequest(payload, &request); err != nil {
@@ -2618,6 +2674,13 @@ var typedCalls = map[string]func(ish.Client, []byte) (any, error){
 		}
 		return c.ScratchpadMerge(request)
 	},
+	"scratchpad.normalize_entries": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.ScratchpadNormalizeEntriesRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.ScratchpadNormalizeEntries(request)
+	},
 	"scratchpad.set": func(c ish.Client, payload []byte) (any, error) {
 		var request ish.ScratchpadSetRequest
 		if err := decodeRequest(payload, &request); err != nil {
@@ -2982,6 +3045,13 @@ var typedCalls = map[string]func(ish.Client, []byte) (any, error){
 		}
 		return c.SubagentGuardCheck(request)
 	},
+	"subagent.task.format_report": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.SubagentTaskFormatReportRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.SubagentTaskFormatReport(request)
+	},
 	"subagent.task.normalize": func(c ish.Client, payload []byte) (any, error) {
 		var request ish.SubagentTaskNormalizeRequest
 		if err := decodeRequest(payload, &request); err != nil {
@@ -3002,6 +3072,20 @@ var typedCalls = map[string]func(ish.Client, []byte) (any, error){
 			return nil, err
 		}
 		return c.SubagentTaskSchema(request)
+	},
+	"subagent.task.virtualization_plan": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.SubagentTaskVirtualizationPlanRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.SubagentTaskVirtualizationPlan(request)
+	},
+	"subagent.task.virtualized_reference": func(c ish.Client, payload []byte) (any, error) {
+		var request ish.SubagentTaskVirtualizedReferenceRequest
+		if err := decodeRequest(payload, &request); err != nil {
+			return nil, err
+		}
+		return c.SubagentTaskVirtualizedReference(request)
 	},
 	"tool.accepts_secret_path": func(c ish.Client, payload []byte) (any, error) {
 		var request ish.ToolAcceptsSecretPathRequest

@@ -24,7 +24,7 @@ public static class Dispatch
         }
         catch (IshException error) when (error.Code == "invalid_argument")
         {
-            throw new IshException(Unrepresentable, error.Message, error.Details, error);
+            throw new IshException(error.Message, Unrepresentable, error.Details, error);
         }
     }
 
@@ -226,6 +226,10 @@ public static class Dispatch
             "eval.suite" => Wrap(client.EvalSuite(Typed<EvalSuiteRequest>(payload))),
             "eval.validate_cases" => Wrap(client.EvalValidateCases(Typed<EvalValidateCasesRequest>(payload))),
             "events.agent_tools" => Wrap(client.EventsAgentTools(Typed<EventsAgentToolsRequest>(payload))),
+            "events.callback.failure" => Wrap(client.EventsCallbackFailure(Typed<EventsCallbackFailureRequest>(payload))),
+            "events.callback.plan" => Wrap(client.EventsCallbackPlan(Typed<EventsCallbackPlanRequest>(payload))),
+            "events.callback.register" => Wrap(client.EventsCallbackRegister(Typed<EventsCallbackRegisterRequest>(payload))),
+            "events.callback.unregister" => Wrap(client.EventsCallbackUnregister(Typed<EventsCallbackUnregisterRequest>(payload))),
             "events.clear_failures" => Wrap(client.EventsClearFailures(Typed<EventsClearFailuresRequest>(payload))),
             "events.clear_history" => Wrap(client.EventsClearHistory(Typed<EventsClearHistoryRequest>(payload))),
             "events.create" => Wrap(client.EventsCreate(Typed<EventsCreateRequest>(payload))),
@@ -248,6 +252,7 @@ public static class Dispatch
             "events.poll" => Wrap(client.EventsPoll(Typed<EventsPollRequest>(payload))),
             "events.publish" => Wrap(client.EventsPublish(Typed<EventsPublishRequest>(payload))),
             "events.publish_batch" => Wrap(client.EventsPublishBatch(Typed<EventsPublishBatchRequest>(payload))),
+            "events.record_failure" => Wrap(client.EventsRecordFailure(Typed<EventsRecordFailureRequest>(payload))),
             "events.subscribe" => Wrap(client.EventsSubscribe(Typed<EventsSubscribeRequest>(payload))),
             "events.tool_action" => Wrap(client.EventsToolAction(Typed<EventsToolActionRequest>(payload))),
             "events.unsubscribe" => Wrap(client.EventsUnsubscribe(Typed<EventsUnsubscribeRequest>(payload))),
@@ -346,6 +351,9 @@ public static class Dispatch
             "persistence.ring_buffer_stats" => Wrap(client.PersistenceRingBufferStats(Typed<PersistenceRingBufferStatsRequest>(payload))),
             "persistence.session.get_messages" => Wrap(client.PersistenceSessionGetMessages(Typed<PersistenceSessionGetMessagesRequest>(payload))),
             "persistence.session.save_message" => Wrap(client.PersistenceSessionSaveMessage(Typed<PersistenceSessionSaveMessageRequest>(payload))),
+            "persistence.side_effect.finish" => Wrap(client.PersistenceSideEffectFinish(Typed<PersistenceSideEffectFinishRequest>(payload))),
+            "persistence.side_effect.prepare" => Wrap(client.PersistenceSideEffectPrepare(Typed<PersistenceSideEffectPrepareRequest>(payload))),
+            "persistence.side_effect.resolve_status" => Wrap(client.PersistenceSideEffectResolveStatus(Typed<PersistenceSideEffectResolveStatusRequest>(payload))),
             "persistence.snapshot.claim_resume" => Wrap(client.PersistenceSnapshotClaimResume(Typed<PersistenceSnapshotClaimResumeRequest>(payload))),
             "persistence.snapshot.finish_resume" => Wrap(client.PersistenceSnapshotFinishResume(Typed<PersistenceSnapshotFinishResumeRequest>(payload))),
             "persistence.snapshot.get" => Wrap(client.PersistenceSnapshotGet(Typed<PersistenceSnapshotGetRequest>(payload))),
@@ -409,6 +417,7 @@ public static class Dispatch
             "scratchpad.export" => Wrap(client.ScratchpadExport(Typed<ScratchpadExportRequest>(payload))),
             "scratchpad.get" => Wrap(client.ScratchpadGet(Typed<ScratchpadGetRequest>(payload))),
             "scratchpad.merge" => Wrap(client.ScratchpadMerge(Typed<ScratchpadMergeRequest>(payload))),
+            "scratchpad.normalize_entries" => Wrap(client.ScratchpadNormalizeEntries(Typed<ScratchpadNormalizeEntriesRequest>(payload))),
             "scratchpad.set" => Wrap(client.ScratchpadSet(Typed<ScratchpadSetRequest>(payload))),
             "security.check_domain" => Wrap(client.SecurityCheckDomain(Typed<SecurityCheckDomainRequest>(payload))),
             "security.find_forged_secret" => Wrap(client.SecurityFindForgedSecret(Typed<SecurityFindForgedSecretRequest>(payload))),
@@ -461,9 +470,12 @@ public static class Dispatch
             "stream.demand.validate" => Wrap(client.StreamDemandValidate(Typed<StreamDemandValidateRequest>(payload))),
             "subagent.definition.normalize" => Wrap(client.SubagentDefinitionNormalize(Typed<SubagentDefinitionNormalizeRequest>(payload))),
             "subagent.guard.check" => Wrap(client.SubagentGuardCheck(Typed<SubagentGuardCheckRequest>(payload))),
+            "subagent.task.format_report" => Wrap(client.SubagentTaskFormatReport(Typed<SubagentTaskFormatReportRequest>(payload))),
             "subagent.task.normalize" => Wrap(client.SubagentTaskNormalize(Typed<SubagentTaskNormalizeRequest>(payload))),
             "subagent.task.prepare" => Wrap(client.SubagentTaskPrepare(Typed<SubagentTaskPrepareRequest>(payload))),
             "subagent.task.schema" => Wrap(client.SubagentTaskSchema(Typed<SubagentTaskSchemaRequest>(payload))),
+            "subagent.task.virtualization_plan" => Wrap(client.SubagentTaskVirtualizationPlan(Typed<SubagentTaskVirtualizationPlanRequest>(payload))),
+            "subagent.task.virtualized_reference" => Wrap(client.SubagentTaskVirtualizedReference(Typed<SubagentTaskVirtualizedReferenceRequest>(payload))),
             "tool.accepts_secret_path" => Wrap(client.ToolAcceptsSecretPath(Typed<ToolAcceptsSecretPathRequest>(payload))),
             "tool.execution_metadata.normalize" => Wrap(client.ToolExecutionMetadataNormalize(Typed<ToolExecutionMetadataNormalizeRequest>(payload))),
             "tool.from_descriptors" => Wrap(client.ToolFromDescriptors(Typed<ToolFromDescriptorsRequest>(payload))),

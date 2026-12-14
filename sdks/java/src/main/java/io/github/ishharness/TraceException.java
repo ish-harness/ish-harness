@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: a trace could not be recorded. details: kind='trace', message. */
 public final class TraceException extends IshException {
-  /** A Trace error (code trace_error) with its details. */
-  public TraceException(String message, TraceDetails details) {
-    super(message, "trace_error", TraceDetails.encode(details));
+  /** A Trace error (code trace_error). */
+  public TraceException(String message) {
+    super(message, "trace_error");
   }
 
-  TraceException(String message, String code, JsonNode details) {
+  /** A Trace error (code trace_error) with its details. */
+  public TraceException(String message, TraceDetails details) {
+    super(message, "trace_error", Json.readMap(Json::asJson).apply(TraceDetails.encode(details)));
+  }
+
+  TraceException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public TraceDetails typedDetails() {
-    return TraceDetails.decode(details);
+    return TraceDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

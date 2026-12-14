@@ -23,7 +23,7 @@ public static class Dispatch
         }
         catch (IshException error) when (error.Code == "invalid_argument")
         {
-            throw new IshException(Unrepresentable, error.Message, error.Details, error);
+            throw new IshException(error.Message, Unrepresentable, error.Details, error);
         }
     }
 

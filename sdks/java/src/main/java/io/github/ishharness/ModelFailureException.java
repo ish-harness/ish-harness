@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: the model backend failed. details: kind, message. */
 public final class ModelFailureException extends IshException {
-  /** A ModelFailure error (code model_failure) with its details. */
-  public ModelFailureException(String message, ModelFailureDetails details) {
-    super(message, "model_failure", ModelFailureDetails.encode(details));
+  /** A ModelFailure error (code model_failure). */
+  public ModelFailureException(String message) {
+    super(message, "model_failure");
   }
 
-  ModelFailureException(String message, String code, JsonNode details) {
+  /** A ModelFailure error (code model_failure) with its details. */
+  public ModelFailureException(String message, ModelFailureDetails details) {
+    super(message, "model_failure", Json.readMap(Json::asJson).apply(ModelFailureDetails.encode(details)));
+  }
+
+  ModelFailureException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public ModelFailureDetails typedDetails() {
-    return ModelFailureDetails.decode(details);
+    return ModelFailureDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

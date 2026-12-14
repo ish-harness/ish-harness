@@ -57,7 +57,7 @@ class InvokeError(Exception):
             return cls(str(error))
         details = error.details if error.details else None
         cause = None if error.cause is None else str(error.cause)
-        return cls(error.message, error.code, details, cause)
+        return cls(error.message, (error.code or None), details, cause)
 
 
 def wire(value: Any) -> Any:
@@ -106,7 +106,7 @@ def envelope(action: Callable[[], Any]) -> dict[str, Any]:
     try:
         return {"ok": True, "data": action()}
     except IshError as error:
-        out = {"ok": False, "error": error.message, "code": error.code}
+        out = {"ok": False, "error": error.message, "code": (error.code or None)}
         if error.details:
             out["details"] = error.details
         return out
@@ -265,7 +265,7 @@ class MemoryConnector:
             return self.query(collection, request)
         if operation == "delete":
             return self.rows.pop((collection, key), None) is not None
-        raise IshError(f"unsupported storage operation {operation}")
+        raise IshError(f"unsupported storage operation {operation}", "host_callback_failed")
 
     def put_if(self, collection: str, key: str, request: dict) -> bool:
         slot = (collection, key)

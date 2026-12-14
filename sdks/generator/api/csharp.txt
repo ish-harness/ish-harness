@@ -1,4 +1,5 @@
 Agent.g/AgentHttpServer: public HttpServerAddressResponse Address(HttpServerAddressRequest request, CancellationToken cancellationToken = default)
+Agent.g/AgentHttpServer: public HttpServerOpenResponse Opened { get; }
 Agent.g/AgentHttpServer: public HttpServerStartResponse Start(HttpServerStartRequest request, CancellationToken cancellationToken = default)
 Agent.g/AgentHttpServer: public HttpServerStopResponse Stop(HttpServerStopRequest request, CancellationToken cancellationToken = default)
 Agent.g/AgentHttpServer: public Task CloseAsync()
@@ -29,6 +30,7 @@ Agent.g/AsyncDelegationFleet: public AsyncFleetListResponse List(AsyncFleetListR
 Agent.g/AsyncDelegationFleet: public AsyncFleetRegisterSubagentResponse RegisterSubagent(AsyncFleetRegisterSubagentRequest request, CancellationToken cancellationToken = default)
 Agent.g/AsyncDelegationFleet: public AsyncFleetToolActionResponse ToolAction(AsyncFleetToolActionRequest request, CancellationToken cancellationToken = default)
 Agent.g/AsyncDelegationFleet: public AsyncFleetToolDefinitionsResponse ToolDefinitions(AsyncFleetToolDefinitionsRequest request, CancellationToken cancellationToken = default)
+Agent.g/AsyncDelegationFleet: public AsyncJobsOpenFleetResponse Opened { get; }
 Agent.g/AsyncDelegationFleet: public Task CloseAsync()
 Agent.g/AsyncDelegationFleet: public Task<AsyncFleetCancelResponse> CancelAsync(AsyncFleetCancelRequest request, CancellationToken cancellationToken = default)
 Agent.g/AsyncDelegationFleet: public Task<AsyncFleetDrainResponse> DrainAsync(AsyncFleetDrainRequest request, CancellationToken cancellationToken = default)
@@ -245,6 +247,10 @@ Client.g/Client: public EvalRunSaveResponse EvalRunSave(EvalRunSaveRequest reque
 Client.g/Client: public EvalSuiteResponse EvalSuite(EvalSuiteRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EvalValidateCasesResponse EvalValidateCases(EvalValidateCasesRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EventsAgentToolsResponse EventsAgentTools(EventsAgentToolsRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public EventsCallbackFailureResponse EventsCallbackFailure(EventsCallbackFailureRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public EventsCallbackPlanResponse EventsCallbackPlan(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public EventsCallbackRegisterResponse EventsCallbackRegister(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public EventsCallbackUnregisterResponse EventsCallbackUnregister(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EventsClearFailuresResponse EventsClearFailures(EventsClearFailuresRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EventsClearHistoryResponse EventsClearHistory(EventsClearHistoryRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EventsCreateResponse EventsCreate(EventsCreateRequest request, CancellationToken cancellationToken = default)
@@ -267,6 +273,7 @@ Client.g/Client: public EventsMatchesTopicResponse EventsMatchesTopic(EventsMatc
 Client.g/Client: public EventsPollResponse EventsPoll(EventsPollRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EventsPublishBatchResponse EventsPublishBatch(EventsPublishBatchRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EventsPublishResponse EventsPublish(EventsPublishRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public EventsRecordFailureResponse EventsRecordFailure(EventsRecordFailureRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EventsSubscribeResponse EventsSubscribe(EventsSubscribeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EventsToolActionResponse EventsToolAction(EventsToolActionRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public EventsUnsubscribeResponse EventsUnsubscribe(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default)
@@ -368,6 +375,9 @@ Client.g/Client: public PersistenceResolveResponse PersistenceResolve(Persistenc
 Client.g/Client: public PersistenceRingBufferStatsResponse PersistenceRingBufferStats(PersistenceRingBufferStatsRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public PersistenceSessionGetMessagesResponse PersistenceSessionGetMessages(PersistenceSessionGetMessagesRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public PersistenceSessionSaveMessageResponse PersistenceSessionSaveMessage(PersistenceSessionSaveMessageRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public PersistenceSideEffectFinishResponse PersistenceSideEffectFinish(PersistenceSideEffectFinishRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public PersistenceSideEffectPrepareResponse PersistenceSideEffectPrepare(PersistenceSideEffectPrepareRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public PersistenceSideEffectResolveStatusResponse PersistenceSideEffectResolveStatus(PersistenceSideEffectResolveStatusRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public PersistenceSnapshotClaimResumeResponse PersistenceSnapshotClaimResume(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public PersistenceSnapshotFinishResumeResponse PersistenceSnapshotFinishResume(PersistenceSnapshotFinishResumeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public PersistenceSnapshotGetResponse PersistenceSnapshotGet(PersistenceSnapshotGetRequest request, CancellationToken cancellationToken = default)
@@ -432,6 +442,7 @@ Client.g/Client: public ScratchpadCreateResponse ScratchpadCreate(ScratchpadCrea
 Client.g/Client: public ScratchpadExportResponse ScratchpadExport(ScratchpadExportRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public ScratchpadGetResponse ScratchpadGet(ScratchpadGetRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public ScratchpadMergeResponse ScratchpadMerge(ScratchpadMergeRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public ScratchpadNormalizeEntriesResponse ScratchpadNormalizeEntries(ScratchpadNormalizeEntriesRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public ScratchpadSetResponse ScratchpadSet(ScratchpadSetRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public SecurityCheckDomainResponse SecurityCheckDomain(SecurityCheckDomainRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public SecurityFindForgedSecretResponse SecurityFindForgedSecret(SecurityFindForgedSecretRequest request, CancellationToken cancellationToken = default)
@@ -482,9 +493,12 @@ Client.g/Client: public StorageCallbackPlanResponse StorageCallbackPlan(StorageC
 Client.g/Client: public StreamDemandValidateResponse StreamDemandValidate(StreamDemandValidateRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public SubagentDefinitionNormalizeResponse SubagentDefinitionNormalize(SubagentDefinitionNormalizeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public SubagentGuardCheckResponse SubagentGuardCheck(SubagentGuardCheckRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public SubagentTaskFormatReportResponse SubagentTaskFormatReport(SubagentTaskFormatReportRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public SubagentTaskNormalizeResponse SubagentTaskNormalize(SubagentTaskNormalizeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public SubagentTaskPrepareResponse SubagentTaskPrepare(SubagentTaskPrepareRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public SubagentTaskSchemaResponse SubagentTaskSchema(SubagentTaskSchemaRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public SubagentTaskVirtualizationPlanResponse SubagentTaskVirtualizationPlan(SubagentTaskVirtualizationPlanRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public SubagentTaskVirtualizedReferenceResponse SubagentTaskVirtualizedReference(SubagentTaskVirtualizedReferenceRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task CloseAsync()
 Client.g/Client: public Task<A2aClearResponse> A2aClearAsync(A2aClearRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<A2aCreateResponse> A2aCreateAsync(A2aCreateRequest request, CancellationToken cancellationToken = default)
@@ -675,6 +689,10 @@ Client.g/Client: public Task<EvalRunSaveResponse> EvalRunSaveAsync(EvalRunSaveRe
 Client.g/Client: public Task<EvalSuiteResponse> EvalSuiteAsync(EvalSuiteRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EvalValidateCasesResponse> EvalValidateCasesAsync(EvalValidateCasesRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EventsAgentToolsResponse> EventsAgentToolsAsync(EventsAgentToolsRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<EventsCallbackFailureResponse> EventsCallbackFailureAsync(EventsCallbackFailureRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<EventsCallbackPlanResponse> EventsCallbackPlanAsync(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<EventsCallbackRegisterResponse> EventsCallbackRegisterAsync(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<EventsCallbackUnregisterResponse> EventsCallbackUnregisterAsync(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EventsClearFailuresResponse> EventsClearFailuresAsync(EventsClearFailuresRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EventsClearHistoryResponse> EventsClearHistoryAsync(EventsClearHistoryRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EventsCreateResponse> EventsCreateAsync(EventsCreateRequest request, CancellationToken cancellationToken = default)
@@ -697,6 +715,7 @@ Client.g/Client: public Task<EventsMatchesTopicResponse> EventsMatchesTopicAsync
 Client.g/Client: public Task<EventsPollResponse> EventsPollAsync(EventsPollRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EventsPublishBatchResponse> EventsPublishBatchAsync(EventsPublishBatchRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EventsPublishResponse> EventsPublishAsync(EventsPublishRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<EventsRecordFailureResponse> EventsRecordFailureAsync(EventsRecordFailureRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EventsSubscribeResponse> EventsSubscribeAsync(EventsSubscribeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EventsToolActionResponse> EventsToolActionAsync(EventsToolActionRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<EventsUnsubscribeResponse> EventsUnsubscribeAsync(EventsUnsubscribeRequest request, CancellationToken cancellationToken = default)
@@ -798,6 +817,9 @@ Client.g/Client: public Task<PersistenceResolveResponse> PersistenceResolveAsync
 Client.g/Client: public Task<PersistenceRingBufferStatsResponse> PersistenceRingBufferStatsAsync(PersistenceRingBufferStatsRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<PersistenceSessionGetMessagesResponse> PersistenceSessionGetMessagesAsync(PersistenceSessionGetMessagesRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<PersistenceSessionSaveMessageResponse> PersistenceSessionSaveMessageAsync(PersistenceSessionSaveMessageRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<PersistenceSideEffectFinishResponse> PersistenceSideEffectFinishAsync(PersistenceSideEffectFinishRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<PersistenceSideEffectPrepareResponse> PersistenceSideEffectPrepareAsync(PersistenceSideEffectPrepareRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<PersistenceSideEffectResolveStatusResponse> PersistenceSideEffectResolveStatusAsync(PersistenceSideEffectResolveStatusRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<PersistenceSnapshotClaimResumeResponse> PersistenceSnapshotClaimResumeAsync(PersistenceSnapshotClaimResumeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<PersistenceSnapshotFinishResumeResponse> PersistenceSnapshotFinishResumeAsync(PersistenceSnapshotFinishResumeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<PersistenceSnapshotGetResponse> PersistenceSnapshotGetAsync(PersistenceSnapshotGetRequest request, CancellationToken cancellationToken = default)
@@ -862,6 +884,7 @@ Client.g/Client: public Task<ScratchpadCreateResponse> ScratchpadCreateAsync(Scr
 Client.g/Client: public Task<ScratchpadExportResponse> ScratchpadExportAsync(ScratchpadExportRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<ScratchpadGetResponse> ScratchpadGetAsync(ScratchpadGetRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<ScratchpadMergeResponse> ScratchpadMergeAsync(ScratchpadMergeRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<ScratchpadNormalizeEntriesResponse> ScratchpadNormalizeEntriesAsync(ScratchpadNormalizeEntriesRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<ScratchpadSetResponse> ScratchpadSetAsync(ScratchpadSetRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<SecurityCheckDomainResponse> SecurityCheckDomainAsync(SecurityCheckDomainRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<SecurityFindForgedSecretResponse> SecurityFindForgedSecretAsync(SecurityFindForgedSecretRequest request, CancellationToken cancellationToken = default)
@@ -912,9 +935,12 @@ Client.g/Client: public Task<StorageCallbackPlanResponse> StorageCallbackPlanAsy
 Client.g/Client: public Task<StreamDemandValidateResponse> StreamDemandValidateAsync(StreamDemandValidateRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<SubagentDefinitionNormalizeResponse> SubagentDefinitionNormalizeAsync(SubagentDefinitionNormalizeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<SubagentGuardCheckResponse> SubagentGuardCheckAsync(SubagentGuardCheckRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<SubagentTaskFormatReportResponse> SubagentTaskFormatReportAsync(SubagentTaskFormatReportRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<SubagentTaskNormalizeResponse> SubagentTaskNormalizeAsync(SubagentTaskNormalizeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<SubagentTaskPrepareResponse> SubagentTaskPrepareAsync(SubagentTaskPrepareRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<SubagentTaskSchemaResponse> SubagentTaskSchemaAsync(SubagentTaskSchemaRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<SubagentTaskVirtualizationPlanResponse> SubagentTaskVirtualizationPlanAsync(SubagentTaskVirtualizationPlanRequest request, CancellationToken cancellationToken = default)
+Client.g/Client: public Task<SubagentTaskVirtualizedReferenceResponse> SubagentTaskVirtualizedReferenceAsync(SubagentTaskVirtualizedReferenceRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<ToolAcceptsSecretPathResponse> ToolAcceptsSecretPathAsync(ToolAcceptsSecretPathRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<ToolExecutionMetadataNormalizeResponse> ToolExecutionMetadataNormalizeAsync(ToolExecutionMetadataNormalizeRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public Task<ToolFromDescriptorsResponse> ToolFromDescriptorsAsync(ToolFromDescriptorsRequest request, CancellationToken cancellationToken = default)
@@ -991,8 +1017,8 @@ Client.g/Client: public WorkflowStepDecisionResponse WorkflowStepDecision(Workfl
 Client.g/Client: public WorkflowStepInputMatchesResponse WorkflowStepInputMatches(WorkflowStepInputMatchesRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public WorkflowStepKeyResponse WorkflowStepKey(WorkflowStepKeyRequest request, CancellationToken cancellationToken = default)
 Client.g/Client: public bool IsClosed
-Client.g/Client: public static Client Open(ClientOptions? options = default)
-Client.g/Client: public static Task<Client> OpenAsync(ClientOptions? options = default)
+Client.g/Client: public static Client Open(ClientOptions options)
+Client.g/Client: public static Task<Client> OpenAsync(ClientOptions options)
 Client.g/Client: public void Close()
 Client.g/Client: public void Dispose()
 Client.g/ClientOptions: public string? NativeLibrary { get; init; }
@@ -1005,13 +1031,7 @@ Errors.g/AmbiguityDetails: public string? Message { get; init; }
 Errors.g/AmbiguityDetails: public string? Reference { get; init; }
 Errors.g/AmbiguityDetails: public string? Resolution { get; init; }
 Errors.g/AmbiguityException: public AmbiguityDetails TypedDetails()
-Errors.g/AmbiguityException: public AmbiguityException(string message, AmbiguityDetails? details = default, Exception? cause = default)
-Errors.g/AmbiguityException: public IReadOnlyList<JsonElement>? Sources
-Errors.g/AmbiguityException: public string? DetailMessage
-Errors.g/AmbiguityException: public string? ErrorClass
-Errors.g/AmbiguityException: public string? Kind
-Errors.g/AmbiguityException: public string? Reference
-Errors.g/AmbiguityException: public string? Resolution
+Errors.g/AmbiguityException: public AmbiguityException(string message, AmbiguityDetails? details = default)
 Errors.g/ApprovalRequiredDetails: public IReadOnlyDictionary<string, JsonElement>? Action { get; init; }
 Errors.g/ApprovalRequiredDetails: public IReadOnlyDictionary<string, JsonElement>? InheritedSourceData { get; init; }
 Errors.g/ApprovalRequiredDetails: public IReadOnlyDictionary<string, JsonElement>? SourceData { get; init; }
@@ -1022,66 +1042,40 @@ Errors.g/ApprovalRequiredDetails: public string? Reason { get; init; }
 Errors.g/ApprovalRequiredDetails: public string? SnapshotId { get; init; }
 Errors.g/ApprovalRequiredDetails: public string? StepName { get; init; }
 Errors.g/ApprovalRequiredException: public ApprovalRequiredDetails TypedDetails()
-Errors.g/ApprovalRequiredException: public ApprovalRequiredException(string message, ApprovalRequiredDetails? details = default, Exception? cause = default)
-Errors.g/ApprovalRequiredException: public IReadOnlyDictionary<string, JsonElement>? Action
-Errors.g/ApprovalRequiredException: public IReadOnlyDictionary<string, JsonElement>? InheritedSourceData
-Errors.g/ApprovalRequiredException: public IReadOnlyDictionary<string, JsonElement>? SourceData
-Errors.g/ApprovalRequiredException: public IReadOnlyList<JsonElement>? History
-Errors.g/ApprovalRequiredException: public JsonElement? State
-Errors.g/ApprovalRequiredException: public string? Kind
-Errors.g/ApprovalRequiredException: public string? Reason
-Errors.g/ApprovalRequiredException: public string? SnapshotId
-Errors.g/ApprovalRequiredException: public string? StepName
-Errors.g/AsyncHandlerInSyncCallException: public AsyncHandlerInSyncCallException(string message, Exception? cause = default)
-Errors.g/BlobNotFoundException: public BlobNotFoundException(string message, Exception? cause = default)
+Errors.g/ApprovalRequiredException: public ApprovalRequiredException(string message, ApprovalRequiredDetails? details = default)
+Errors.g/AsyncHandlerInSyncCallException: public AsyncHandlerInSyncCallException(string message)
+Errors.g/BlobNotFoundException: public BlobNotFoundException(string message)
 Errors.g/BudgetExceededDetails: public double? TotalCostUsd { get; init; }
 Errors.g/BudgetExceededDetails: public long? TotalTokens { get; init; }
 Errors.g/BudgetExceededDetails: public string? Kind { get; init; }
 Errors.g/BudgetExceededDetails: public string? Reason { get; init; }
 Errors.g/BudgetExceededException: public BudgetExceededDetails TypedDetails()
-Errors.g/BudgetExceededException: public BudgetExceededException(string message, BudgetExceededDetails? details = default, Exception? cause = default)
-Errors.g/BudgetExceededException: public double? TotalCostUsd
-Errors.g/BudgetExceededException: public long? TotalTokens
-Errors.g/BudgetExceededException: public string? Kind
-Errors.g/BudgetExceededException: public string? Reason
-Errors.g/CancelledException: public CancelledException(string message, Exception? cause = default)
+Errors.g/BudgetExceededException: public BudgetExceededException(string message, BudgetExceededDetails? details = default)
+Errors.g/CancelledException: public CancelledException(string message)
 Errors.g/CheckpointDetails: public string? Kind { get; init; }
 Errors.g/CheckpointDetails: public string? Message { get; init; }
 Errors.g/CheckpointDetails: public string? Reason { get; init; }
 Errors.g/CheckpointException: public CheckpointDetails TypedDetails()
-Errors.g/CheckpointException: public CheckpointException(string message, CheckpointDetails? details = default, Exception? cause = default)
-Errors.g/CheckpointException: public string? DetailMessage
-Errors.g/CheckpointException: public string? Kind
-Errors.g/CheckpointException: public string? Reason
+Errors.g/CheckpointException: public CheckpointException(string message, CheckpointDetails? details = default)
 Errors.g/CircularDelegationDetails: public IReadOnlyList<JsonElement>? Chain { get; init; }
 Errors.g/CircularDelegationDetails: public long? Depth { get; init; }
 Errors.g/CircularDelegationDetails: public long? MaxDepth { get; init; }
 Errors.g/CircularDelegationDetails: public string? TargetAgent { get; init; }
 Errors.g/CircularDelegationException: public CircularDelegationDetails TypedDetails()
-Errors.g/CircularDelegationException: public CircularDelegationException(string message, CircularDelegationDetails? details = default, Exception? cause = default)
-Errors.g/CircularDelegationException: public IReadOnlyList<JsonElement>? Chain
-Errors.g/CircularDelegationException: public long? Depth
-Errors.g/CircularDelegationException: public long? MaxDepth
-Errors.g/CircularDelegationException: public string? TargetAgent
-Errors.g/ClientClosedException: public ClientClosedException(string message, Exception? cause = default)
+Errors.g/CircularDelegationException: public CircularDelegationException(string message, CircularDelegationDetails? details = default)
+Errors.g/ClientClosedException: public ClientClosedException(string message)
 Errors.g/ContextKeyNotFoundDetails: public string? Message { get; init; }
 Errors.g/ContextKeyNotFoundException: public ContextKeyNotFoundDetails TypedDetails()
-Errors.g/ContextKeyNotFoundException: public ContextKeyNotFoundException(string message, ContextKeyNotFoundDetails? details = default, Exception? cause = default)
-Errors.g/ContextKeyNotFoundException: public string? DetailMessage
+Errors.g/ContextKeyNotFoundException: public ContextKeyNotFoundException(string message, ContextKeyNotFoundDetails? details = default)
 Errors.g/CostConfigurationDetails: public string? Kind { get; init; }
 Errors.g/CostConfigurationDetails: public string? Message { get; init; }
 Errors.g/CostConfigurationException: public CostConfigurationDetails TypedDetails()
-Errors.g/CostConfigurationException: public CostConfigurationException(string message, CostConfigurationDetails? details = default, Exception? cause = default)
-Errors.g/CostConfigurationException: public string? DetailMessage
-Errors.g/CostConfigurationException: public string? Kind
+Errors.g/CostConfigurationException: public CostConfigurationException(string message, CostConfigurationDetails? details = default)
 Errors.g/DataPlanePolicyDetails: public string? Kind { get; init; }
 Errors.g/DataPlanePolicyDetails: public string? Message { get; init; }
 Errors.g/DataPlanePolicyDetails: public string? Resolution { get; init; }
 Errors.g/DataPlanePolicyException: public DataPlanePolicyDetails TypedDetails()
-Errors.g/DataPlanePolicyException: public DataPlanePolicyException(string message, DataPlanePolicyDetails? details = default, Exception? cause = default)
-Errors.g/DataPlanePolicyException: public string? DetailMessage
-Errors.g/DataPlanePolicyException: public string? Kind
-Errors.g/DataPlanePolicyException: public string? Resolution
+Errors.g/DataPlanePolicyException: public DataPlanePolicyException(string message, DataPlanePolicyDetails? details = default)
 Errors.g/DataPlanePolicyViolationDetails: public string? Access { get; init; }
 Errors.g/DataPlanePolicyViolationDetails: public string? CallingAgent { get; init; }
 Errors.g/DataPlanePolicyViolationDetails: public string? ErrorClass { get; init; }
@@ -1091,69 +1085,46 @@ Errors.g/DataPlanePolicyViolationDetails: public string? Message { get; init; }
 Errors.g/DataPlanePolicyViolationDetails: public string? Resource { get; init; }
 Errors.g/DataPlanePolicyViolationDetails: public string? TargetTool { get; init; }
 Errors.g/DataPlanePolicyViolationException: public DataPlanePolicyViolationDetails TypedDetails()
-Errors.g/DataPlanePolicyViolationException: public DataPlanePolicyViolationException(string message, DataPlanePolicyViolationDetails? details = default, Exception? cause = default)
-Errors.g/DataPlanePolicyViolationException: public string? Access
-Errors.g/DataPlanePolicyViolationException: public string? CallingAgent
-Errors.g/DataPlanePolicyViolationException: public string? DetailMessage
-Errors.g/DataPlanePolicyViolationException: public string? ErrorClass
-Errors.g/DataPlanePolicyViolationException: public string? Handle
-Errors.g/DataPlanePolicyViolationException: public string? Kind
-Errors.g/DataPlanePolicyViolationException: public string? Resource
-Errors.g/DataPlanePolicyViolationException: public string? TargetTool
-Errors.g/FeatureDisabledException: public FeatureDisabledException(string message, Exception? cause = default)
+Errors.g/DataPlanePolicyViolationException: public DataPlanePolicyViolationException(string message, DataPlanePolicyViolationDetails? details = default)
+Errors.g/FeatureDisabledException: public FeatureDisabledException(string message)
 Errors.g/FileNotFoundDetails: public string? Message { get; init; }
 Errors.g/FileNotFoundException: public FileNotFoundDetails TypedDetails()
-Errors.g/FileNotFoundException: public FileNotFoundException(string message, FileNotFoundDetails? details = default, Exception? cause = default)
-Errors.g/FileNotFoundException: public string? DetailMessage
+Errors.g/FileNotFoundException: public FileNotFoundException(string message, FileNotFoundDetails? details = default)
 Errors.g/GuardrailConfigurationDetails: public string? Kind { get; init; }
 Errors.g/GuardrailConfigurationDetails: public string? Message { get; init; }
 Errors.g/GuardrailConfigurationException: public GuardrailConfigurationDetails TypedDetails()
-Errors.g/GuardrailConfigurationException: public GuardrailConfigurationException(string message, GuardrailConfigurationDetails? details = default, Exception? cause = default)
-Errors.g/GuardrailConfigurationException: public string? DetailMessage
-Errors.g/GuardrailConfigurationException: public string? Kind
+Errors.g/GuardrailConfigurationException: public GuardrailConfigurationException(string message, GuardrailConfigurationDetails? details = default)
 Errors.g/GuardrailViolationDetails: public string? Kind { get; init; }
 Errors.g/GuardrailViolationDetails: public string? Message { get; init; }
 Errors.g/GuardrailViolationDetails: public string? Stage { get; init; }
 Errors.g/GuardrailViolationDetails: public string? ViolationType { get; init; }
 Errors.g/GuardrailViolationException: public GuardrailViolationDetails TypedDetails()
-Errors.g/GuardrailViolationException: public GuardrailViolationException(string message, GuardrailViolationDetails? details = default, Exception? cause = default)
-Errors.g/GuardrailViolationException: public string? DetailMessage
-Errors.g/GuardrailViolationException: public string? Kind
-Errors.g/GuardrailViolationException: public string? Stage
-Errors.g/GuardrailViolationException: public string? ViolationType
-Errors.g/HandleClosedException: public HandleClosedException(string message, Exception? cause = default)
-Errors.g/HandlerTimeoutException: public HandlerTimeoutException(string message, Exception? cause = default)
+Errors.g/GuardrailViolationException: public GuardrailViolationException(string message, GuardrailViolationDetails? details = default)
+Errors.g/HandleClosedException: public HandleClosedException(string message)
+Errors.g/HandlerTimeoutException: public HandlerTimeoutException(string message)
 Errors.g/HostCallbackFailedDetails: public string? Message { get; init; }
 Errors.g/HostCallbackFailedException: public HostCallbackFailedDetails TypedDetails()
-Errors.g/HostCallbackFailedException: public HostCallbackFailedException(string message, HostCallbackFailedDetails? details = default, Exception? cause = default)
-Errors.g/HostCallbackFailedException: public string? DetailMessage
-Errors.g/HostCallbackNotRegisteredException: public HostCallbackNotRegisteredException(string message, Exception? cause = default)
-Errors.g/InvalidArgumentException: public InvalidArgumentException(string message, Exception? cause = default)
+Errors.g/HostCallbackFailedException: public HostCallbackFailedException(string message, HostCallbackFailedDetails? details = default)
+Errors.g/HostCallbackNotRegisteredException: public HostCallbackNotRegisteredException(string message)
+Errors.g/InvalidArgumentException: public InvalidArgumentException(string message)
 Errors.g/InvalidDelegationDetails: public IReadOnlyList<JsonElement>? Chain { get; init; }
 Errors.g/InvalidDelegationDetails: public long? Depth { get; init; }
 Errors.g/InvalidDelegationDetails: public long? MaxDepth { get; init; }
-Errors.g/InvalidDelegationException: public IReadOnlyList<JsonElement>? Chain
 Errors.g/InvalidDelegationException: public InvalidDelegationDetails TypedDetails()
-Errors.g/InvalidDelegationException: public InvalidDelegationException(string message, InvalidDelegationDetails? details = default, Exception? cause = default)
-Errors.g/InvalidDelegationException: public long? Depth
-Errors.g/InvalidDelegationException: public long? MaxDepth
+Errors.g/InvalidDelegationException: public InvalidDelegationException(string message, InvalidDelegationDetails? details = default)
 Errors.g/InvalidTypeDetails: public string? Message { get; init; }
 Errors.g/InvalidTypeException: public InvalidTypeDetails TypedDetails()
-Errors.g/InvalidTypeException: public InvalidTypeException(string message, InvalidTypeDetails? details = default, Exception? cause = default)
-Errors.g/InvalidTypeException: public string? DetailMessage
-Errors.g/IshException: public Exception? Cause
-Errors.g/IshException: public IshException(string? code, string message, JsonElement? details = default, Exception? cause = default)
-Errors.g/IshException: public JsonElement Details { get; }
+Errors.g/InvalidTypeException: public InvalidTypeException(string message, InvalidTypeDetails? details = default)
+Errors.g/IshException: public IReadOnlyDictionary<string, JsonElement> Details { get; }
+Errors.g/IshException: public IshException(string message, string code = default, IReadOnlyDictionary<string, JsonElement>? details = default, Exception? cause = default)
+Errors.g/IshException: public string Code { get; }
 Errors.g/IshException: public string Type
-Errors.g/IshException: public string? Code { get; }
 Errors.g/LifecycleHookFailedDetails: public string? Kind { get; init; }
 Errors.g/LifecycleHookFailedDetails: public string? Message { get; init; }
 Errors.g/LifecycleHookFailedException: public LifecycleHookFailedDetails TypedDetails()
-Errors.g/LifecycleHookFailedException: public LifecycleHookFailedException(string message, LifecycleHookFailedDetails? details = default, Exception? cause = default)
-Errors.g/LifecycleHookFailedException: public string? DetailMessage
-Errors.g/LifecycleHookFailedException: public string? Kind
-Errors.g/ManualReconciliationRequiredException: public ManualReconciliationRequiredException(string message, Exception? cause = default)
-Errors.g/McpCatalogException: public McpCatalogException(string message, Exception? cause = default)
+Errors.g/LifecycleHookFailedException: public LifecycleHookFailedException(string message, LifecycleHookFailedDetails? details = default)
+Errors.g/ManualReconciliationRequiredException: public ManualReconciliationRequiredException(string message)
+Errors.g/McpCatalogException: public McpCatalogException(string message)
 Errors.g/MissingHandleDetails: public string? ErrorClass { get; init; }
 Errors.g/MissingHandleDetails: public string? Kind { get; init; }
 Errors.g/MissingHandleDetails: public string? Message { get; init; }
@@ -1161,69 +1132,45 @@ Errors.g/MissingHandleDetails: public string? Reference { get; init; }
 Errors.g/MissingHandleDetails: public string? Resolution { get; init; }
 Errors.g/MissingHandleDetails: public string? TargetTool { get; init; }
 Errors.g/MissingHandleException: public MissingHandleDetails TypedDetails()
-Errors.g/MissingHandleException: public MissingHandleException(string message, MissingHandleDetails? details = default, Exception? cause = default)
-Errors.g/MissingHandleException: public string? DetailMessage
-Errors.g/MissingHandleException: public string? ErrorClass
-Errors.g/MissingHandleException: public string? Kind
-Errors.g/MissingHandleException: public string? Reference
-Errors.g/MissingHandleException: public string? Resolution
-Errors.g/MissingHandleException: public string? TargetTool
+Errors.g/MissingHandleException: public MissingHandleException(string message, MissingHandleDetails? details = default)
 Errors.g/ModelFailureDetails: public string? Kind { get; init; }
 Errors.g/ModelFailureDetails: public string? Message { get; init; }
 Errors.g/ModelFailureException: public ModelFailureDetails TypedDetails()
-Errors.g/ModelFailureException: public ModelFailureException(string message, ModelFailureDetails? details = default, Exception? cause = default)
-Errors.g/ModelFailureException: public string? DetailMessage
-Errors.g/ModelFailureException: public string? Kind
+Errors.g/ModelFailureException: public ModelFailureException(string message, ModelFailureDetails? details = default)
 Errors.g/ModelUsageDetails: public string? Kind { get; init; }
 Errors.g/ModelUsageDetails: public string? Message { get; init; }
 Errors.g/ModelUsageDetails: public string? Reason { get; init; }
 Errors.g/ModelUsageException: public ModelUsageDetails TypedDetails()
-Errors.g/ModelUsageException: public ModelUsageException(string message, ModelUsageDetails? details = default, Exception? cause = default)
-Errors.g/ModelUsageException: public string? DetailMessage
-Errors.g/ModelUsageException: public string? Kind
-Errors.g/ModelUsageException: public string? Reason
+Errors.g/ModelUsageException: public ModelUsageException(string message, ModelUsageDetails? details = default)
 Errors.g/PermissionDeniedDetails: public string? Message { get; init; }
 Errors.g/PermissionDeniedException: public PermissionDeniedDetails TypedDetails()
-Errors.g/PermissionDeniedException: public PermissionDeniedException(string message, PermissionDeniedDetails? details = default, Exception? cause = default)
-Errors.g/PermissionDeniedException: public string? DetailMessage
+Errors.g/PermissionDeniedException: public PermissionDeniedException(string message, PermissionDeniedDetails? details = default)
 Errors.g/RecursionDepthExceededDetails: public IReadOnlyList<JsonElement>? Chain { get; init; }
 Errors.g/RecursionDepthExceededDetails: public long? Depth { get; init; }
 Errors.g/RecursionDepthExceededDetails: public long? MaxDepth { get; init; }
-Errors.g/RecursionDepthExceededException: public IReadOnlyList<JsonElement>? Chain
 Errors.g/RecursionDepthExceededException: public RecursionDepthExceededDetails TypedDetails()
-Errors.g/RecursionDepthExceededException: public RecursionDepthExceededException(string message, RecursionDepthExceededDetails? details = default, Exception? cause = default)
-Errors.g/RecursionDepthExceededException: public long? Depth
-Errors.g/RecursionDepthExceededException: public long? MaxDepth
-Errors.g/RevisionConflictException: public RevisionConflictException(string message, Exception? cause = default)
-Errors.g/RunnerClosedException: public RunnerClosedException(string message, Exception? cause = default)
+Errors.g/RecursionDepthExceededException: public RecursionDepthExceededException(string message, RecursionDepthExceededDetails? details = default)
+Errors.g/RevisionConflictException: public RevisionConflictException(string message)
+Errors.g/RunnerClosedException: public RunnerClosedException(string message)
 Errors.g/SecurityPolicyDetails: public string? ArgumentPath { get; init; }
 Errors.g/SecurityPolicyDetails: public string? Kind { get; init; }
 Errors.g/SecurityPolicyDetails: public string? Marker { get; init; }
 Errors.g/SecurityPolicyDetails: public string? Message { get; init; }
 Errors.g/SecurityPolicyDetails: public string? TargetTool { get; init; }
 Errors.g/SecurityPolicyException: public SecurityPolicyDetails TypedDetails()
-Errors.g/SecurityPolicyException: public SecurityPolicyException(string message, SecurityPolicyDetails? details = default, Exception? cause = default)
-Errors.g/SecurityPolicyException: public string? ArgumentPath
-Errors.g/SecurityPolicyException: public string? DetailMessage
-Errors.g/SecurityPolicyException: public string? Kind
-Errors.g/SecurityPolicyException: public string? Marker
-Errors.g/SecurityPolicyException: public string? TargetTool
+Errors.g/SecurityPolicyException: public SecurityPolicyException(string message, SecurityPolicyDetails? details = default)
 Errors.g/SessionPersistenceDetails: public string? Kind { get; init; }
 Errors.g/SessionPersistenceDetails: public string? Message { get; init; }
 Errors.g/SessionPersistenceException: public SessionPersistenceDetails TypedDetails()
-Errors.g/SessionPersistenceException: public SessionPersistenceException(string message, SessionPersistenceDetails? details = default, Exception? cause = default)
-Errors.g/SessionPersistenceException: public string? DetailMessage
-Errors.g/SessionPersistenceException: public string? Kind
-Errors.g/StatusLookupNotProvidedException: public StatusLookupNotProvidedException(string message, Exception? cause = default)
-Errors.g/StreamClosedException: public StreamClosedException(string message, Exception? cause = default)
-Errors.g/StreamHandlerFailedException: public StreamHandlerFailedException(string message, Exception? cause = default)
-Errors.g/StreamNotOpenException: public StreamNotOpenException(string message, Exception? cause = default)
+Errors.g/SessionPersistenceException: public SessionPersistenceException(string message, SessionPersistenceDetails? details = default)
+Errors.g/StatusLookupNotProvidedException: public StatusLookupNotProvidedException(string message)
+Errors.g/StreamClosedException: public StreamClosedException(string message)
+Errors.g/StreamHandlerFailedException: public StreamHandlerFailedException(string message)
+Errors.g/StreamNotOpenException: public StreamNotOpenException(string message)
 Errors.g/StructuredOutputConfigurationDetails: public string? Kind { get; init; }
 Errors.g/StructuredOutputConfigurationDetails: public string? Message { get; init; }
 Errors.g/StructuredOutputConfigurationException: public StructuredOutputConfigurationDetails TypedDetails()
-Errors.g/StructuredOutputConfigurationException: public StructuredOutputConfigurationException(string message, StructuredOutputConfigurationDetails? details = default, Exception? cause = default)
-Errors.g/StructuredOutputConfigurationException: public string? DetailMessage
-Errors.g/StructuredOutputConfigurationException: public string? Kind
+Errors.g/StructuredOutputConfigurationException: public StructuredOutputConfigurationException(string message, StructuredOutputConfigurationDetails? details = default)
 Errors.g/ToolDispatchDetails: public long? CallCount { get; init; }
 Errors.g/ToolDispatchDetails: public long? Limit { get; init; }
 Errors.g/ToolDispatchDetails: public string? Kind { get; init; }
@@ -1231,26 +1178,16 @@ Errors.g/ToolDispatchDetails: public string? ParameterName { get; init; }
 Errors.g/ToolDispatchDetails: public string? Reason { get; init; }
 Errors.g/ToolDispatchDetails: public string? ToolName { get; init; }
 Errors.g/ToolDispatchException: public ToolDispatchDetails TypedDetails()
-Errors.g/ToolDispatchException: public ToolDispatchException(string message, ToolDispatchDetails? details = default, Exception? cause = default)
-Errors.g/ToolDispatchException: public long? CallCount
-Errors.g/ToolDispatchException: public long? Limit
-Errors.g/ToolDispatchException: public string? Kind
-Errors.g/ToolDispatchException: public string? ParameterName
-Errors.g/ToolDispatchException: public string? Reason
-Errors.g/ToolDispatchException: public string? ToolName
+Errors.g/ToolDispatchException: public ToolDispatchException(string message, ToolDispatchDetails? details = default)
 Errors.g/ToolExecutionDetails: public string? Kind { get; init; }
 Errors.g/ToolExecutionDetails: public string? Message { get; init; }
 Errors.g/ToolExecutionException: public ToolExecutionDetails TypedDetails()
-Errors.g/ToolExecutionException: public ToolExecutionException(string message, ToolExecutionDetails? details = default, Exception? cause = default)
-Errors.g/ToolExecutionException: public string? DetailMessage
-Errors.g/ToolExecutionException: public string? Kind
+Errors.g/ToolExecutionException: public ToolExecutionException(string message, ToolExecutionDetails? details = default)
 Errors.g/TraceDetails: public string? Kind { get; init; }
 Errors.g/TraceDetails: public string? Message { get; init; }
 Errors.g/TraceException: public TraceDetails TypedDetails()
-Errors.g/TraceException: public TraceException(string message, TraceDetails? details = default, Exception? cause = default)
-Errors.g/TraceException: public string? DetailMessage
-Errors.g/TraceException: public string? Kind
-Errors.g/UnimplementedException: public UnimplementedException(string message, Exception? cause = default)
+Errors.g/TraceException: public TraceException(string message, TraceDetails? details = default)
+Errors.g/UnimplementedException: public UnimplementedException(string message)
 Errors.g: public class IshException : Exception
 Errors.g: public sealed class AmbiguityException : IshException
 Errors.g: public sealed class ApprovalRequiredException : IshException
@@ -1405,7 +1342,7 @@ Facades.g/AgentsMdMemory: public static AgentsMdMemory Attach(Client client, str
 Facades.g/AgentsMdMemory: public static AgentsMdMemory Create(Client client, AgentsMdCreateRequest request, CancellationToken cancellationToken = default)
 Facades.g/AgentsMdMemory: public static Task<AgentsMdMemory> CreateAsync(Client client, AgentsMdCreateRequest request, CancellationToken cancellationToken = default)
 Facades.g/AgentsMdMemory: public string HandleId()
-Facades.g/AgentsMdMemory: public string? Path
+Facades.g/AgentsMdMemory: public string Path
 Facades.g/AgentsMdMemory: public void Append(AgentsMdAppendRequest request, CancellationToken cancellationToken = default)
 Facades.g/AgentsMdMemory: public void AppendPitfall(AgentsMdAppendPitfallRequest request, CancellationToken cancellationToken = default)
 Facades.g/AgentsMdMemory: public void Close()
@@ -1637,17 +1574,17 @@ Facades.g/ControlPlaneServer: public Task CloseAsync()
 Facades.g/ControlPlaneServer: public Task<ControlPlaneStatus> StatusAsync(ControlPlaneStatusRequest request, CancellationToken cancellationToken = default)
 Facades.g/ControlPlaneServer: public Task<ControlPlaneStopResult> StopAsync(ControlPlaneStopRequest request, CancellationToken cancellationToken = default)
 Facades.g/ControlPlaneServer: public ValueTask DisposeAsync()
-Facades.g/ControlPlaneServer: public long? Port
+Facades.g/ControlPlaneServer: public long Port
 Facades.g/ControlPlaneServer: public static ControlPlaneServer Attach(Client client, string handle)
 Facades.g/ControlPlaneServer: public static ControlPlaneServer Create(Client client, ControlPlaneStartRequest request, CancellationToken cancellationToken = default)
 Facades.g/ControlPlaneServer: public static Task<ControlPlaneServer> CreateAsync(Client client, ControlPlaneStartRequest request, CancellationToken cancellationToken = default)
+Facades.g/ControlPlaneServer: public string Address
+Facades.g/ControlPlaneServer: public string DatabasePath
 Facades.g/ControlPlaneServer: public string HandleId()
-Facades.g/ControlPlaneServer: public string? Address
+Facades.g/ControlPlaneServer: public string Host
+Facades.g/ControlPlaneServer: public string Url
+Facades.g/ControlPlaneServer: public string Workspace
 Facades.g/ControlPlaneServer: public string? AdminApiKey
-Facades.g/ControlPlaneServer: public string? DatabasePath
-Facades.g/ControlPlaneServer: public string? Host
-Facades.g/ControlPlaneServer: public string? Url
-Facades.g/ControlPlaneServer: public string? Workspace
 Facades.g/ControlPlaneServer: public void Close()
 Facades.g/ControlPlaneServer: public void Dispose()
 Facades.g/CycleDetector: public CycleDetectorBeforeToolResponse BeforeTool(CycleDetectorBeforeToolRequest request, CancellationToken cancellationToken = default)
@@ -1826,7 +1763,7 @@ Facades.g/EventBus: public EventsAgentToolsResponse AgentTools(EventsAgentToolsR
 Facades.g/EventBus: public EventsCallbackPlanResponse CallbackPlan(EventsCallbackPlanRequest request, CancellationToken cancellationToken = default)
 Facades.g/EventBus: public EventsCallbackRegisterResponse RegisterCallback(EventsCallbackRegisterRequest request, CancellationToken cancellationToken = default)
 Facades.g/EventBus: public EventsCallbackUnregisterResponse UnregisterCallback(EventsCallbackUnregisterRequest request, CancellationToken cancellationToken = default)
-Facades.g/EventBus: public EventsCreateResponseGrammar? TopicGrammar
+Facades.g/EventBus: public EventsCreateResponseGrammar TopicGrammar
 Facades.g/EventBus: public EventsFailuresResponse DeliveryFailures(EventsFailuresRequest request, CancellationToken cancellationToken = default)
 Facades.g/EventBus: public EventsHistoryResponse History(EventsHistoryRequest request, CancellationToken cancellationToken = default)
 Facades.g/EventBus: public EventsInboxResponse Inbox(EventsInboxRequest request, CancellationToken cancellationToken = default)
@@ -1913,7 +1850,7 @@ Facades.g/McpClient: public McpTransportListResourcesResponse ListResources(McpT
 Facades.g/McpClient: public McpTransportListToolsResponse ListTools(McpTransportListToolsRequest request, CancellationToken cancellationToken = default)
 Facades.g/McpClient: public McpTransportReadResourceResponse ReadResource(McpTransportReadResourceRequest request, CancellationToken cancellationToken = default)
 Facades.g/McpClient: public McpTransportRequestResponse Request(McpTransportRequestRequest request, CancellationToken cancellationToken = default)
-Facades.g/McpClient: public McpTransportStartResponseTransport? Transport
+Facades.g/McpClient: public McpTransportStartResponseTransport Transport
 Facades.g/McpClient: public Task CloseAsync()
 Facades.g/McpClient: public Task NotifyAsync(McpTransportNotifyRequest request, CancellationToken cancellationToken = default)
 Facades.g/McpClient: public Task<McpTransportAgentToolsResponse> AgentToolsAsync(McpTransportAgentToolsRequest request, CancellationToken cancellationToken = default)
@@ -2025,17 +1962,17 @@ Facades.g/OTelInterceptor: public Task<OtelExporterDescribeResponse> DescribeAsy
 Facades.g/OTelInterceptor: public Task<OtelExporterObserverResponse> ObserverAsync(OtelExporterObserverRequest request, CancellationToken cancellationToken = default)
 Facades.g/OTelInterceptor: public Task<OtelExporterSpansResponse> ExportedSpansAsync(OtelExporterSpansRequest request, CancellationToken cancellationToken = default)
 Facades.g/OTelInterceptor: public ValueTask DisposeAsync()
-Facades.g/OTelInterceptor: public bool? Disabled
-Facades.g/OTelInterceptor: public bool? ExportToMemory
-Facades.g/OTelInterceptor: public bool? Genai
+Facades.g/OTelInterceptor: public bool Disabled
+Facades.g/OTelInterceptor: public bool ExportToMemory
+Facades.g/OTelInterceptor: public bool Genai
 Facades.g/OTelInterceptor: public static OTelInterceptor Attach(Client client, string handle)
 Facades.g/OTelInterceptor: public static OTelInterceptor Create(Client client, OtelExporterCreateRequest request, CancellationToken cancellationToken = default)
 Facades.g/OTelInterceptor: public static Task<OTelInterceptor> CreateAsync(Client client, OtelExporterCreateRequest request, CancellationToken cancellationToken = default)
+Facades.g/OTelInterceptor: public string Endpoint
 Facades.g/OTelInterceptor: public string HandleId()
-Facades.g/OTelInterceptor: public string? Endpoint
+Facades.g/OTelInterceptor: public string ServiceName
+Facades.g/OTelInterceptor: public string TraceExportData
 Facades.g/OTelInterceptor: public string? Preset
-Facades.g/OTelInterceptor: public string? ServiceName
-Facades.g/OTelInterceptor: public string? TraceExportData
 Facades.g/OTelInterceptor: public void Close()
 Facades.g/OTelInterceptor: public void Dispose()
 Facades.g/OTelInterceptor: public void OnLifecycle(OtelExporterOnLifecycleRequest request, CancellationToken cancellationToken = default)
@@ -2290,8 +2227,8 @@ Facades.g/Sandbox: public static Sandbox Attach(Client client, string handle)
 Facades.g/Sandbox: public static Sandbox Create(Client client, SandboxCreateRequest request, CancellationToken cancellationToken = default)
 Facades.g/Sandbox: public static Task<Sandbox> CreateAsync(Client client, SandboxCreateRequest request, CancellationToken cancellationToken = default)
 Facades.g/Sandbox: public string HandleId()
+Facades.g/Sandbox: public string RootDir
 Facades.g/Sandbox: public string? KernelIsolationBackend
-Facades.g/Sandbox: public string? RootDir
 Facades.g/Sandbox: public void Close()
 Facades.g/Sandbox: public void Dispose()
 Facades.g/Scratchpad: public ScratchpadExportResponse Export(ScratchpadExportRequest request, CancellationToken cancellationToken = default)
@@ -2309,7 +2246,7 @@ Facades.g/Scratchpad: public static Scratchpad Attach(Client client, string hand
 Facades.g/Scratchpad: public static Scratchpad Create(Client client, ScratchpadCreateRequest request, CancellationToken cancellationToken = default)
 Facades.g/Scratchpad: public static Task<Scratchpad> CreateAsync(Client client, ScratchpadCreateRequest request, CancellationToken cancellationToken = default)
 Facades.g/Scratchpad: public string HandleId()
-Facades.g/Scratchpad: public string? NodeId
+Facades.g/Scratchpad: public string NodeId
 Facades.g/Scratchpad: public void Close()
 Facades.g/Scratchpad: public void Dispose()
 Facades.g/Scratchpad: public void Set(ScratchpadSetRequest request, CancellationToken cancellationToken = default)

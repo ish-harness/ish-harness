@@ -19,7 +19,7 @@ Every operation is a method of an explicit `Client` that takes one typed request
 ```typescript
 import { Client } from "ish-harness";
 
-const client = Client.open();
+const client = Client.open({});
 const digest = client.cryptoSha256({ text: "hello" });
 console.log(digest.sha256);
 client.close();
@@ -28,9 +28,9 @@ client.close();
 Run an agent with a TypeScript tool. This needs a configured model provider (here OpenAI):
 
 ```typescript
-import { AgentHandlers, Client, ToolHandler } from "ish-harness";
+import { Client, ToolHandler } from "ish-harness";
 
-const client = Client.open();
+const client = Client.open({});
 const double = {
   descriptor: {
     name: "double",
@@ -39,12 +39,13 @@ const double = {
   },
   handler: ToolHandler.asynchronous(async (_name: string, args) => String((args as { value: number }).value * 2)),
 };
+const handlers = { tools: [double], workflows: [], hostSubagents: [], hostPersistence: {} };
 const request = { model: { provider: "openai_chat", name: "gpt-4o-mini" }, user_prompt: "Double 21" };
 
-const result = await client.agentRunAsync(request, new AgentHandlers({ tools: [double] }), AbortSignal.timeout(30_000));
+const result = await client.agentRunAsync(request, handlers, AbortSignal.timeout(30_000));
 console.log(result.content);
 
-for await (const event of await client.agentStreamAsync(request, new AgentHandlers({ tools: [double] }))) {
+for await (const event of await client.agentStreamAsync(request, handlers)) {
   console.log(event);
 }
 client.close();
@@ -52,7 +53,7 @@ client.close();
 
 ## Shape of the API
 
-- `Client.open()` opens the client; `close()` is idempotent and every later call fails with Rust's `client_closed` error.
+- `Client.open({})` opens the client; `close()` is idempotent and every later call fails with Rust's `client_closed` error.
 - Request and response objects carry the wire member names; enums are open string types with their known values as constants (`ModelProviders`-style `const` objects).
 - Classes (`ContextStore`, `Sandbox`, `Plan`, ...) are created with `X.create(client, request)`, adopt a handle with `X.attach(client, handle)`, release it with `close()` and expose it as `handleId()`.
 - Host callbacks are `ToolHandler`, `ModelHandler`, `StreamHandler`, `LifecycleHandler`, `PolicyDecisionHandler`, `PolicyCheckHandler`, `StorageHandler` and `StorageCloseHandler`, each built with `.blocking(fn)` or `.asynchronous(fn)`; every handler also receives the call's `AbortSignal`.

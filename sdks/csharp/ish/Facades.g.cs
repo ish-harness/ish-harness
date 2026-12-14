@@ -60,7 +60,7 @@ public sealed class PersistenceStore : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>`db_path` of the creator's answer (absent for an attached or borrowed handle).</summary>
+    /// <summary>`db_path` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
     public string? DbPath => _created?.DbPath;
 
     public PersistenceAwaitDurableAckResponse AwaitDurableAck(PersistenceAwaitDurableAckRequest request, CancellationToken cancellationToken = default)
@@ -542,7 +542,7 @@ public sealed class ContextStore : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>`storage_dir` of the creator's answer (absent for an attached or borrowed handle).</summary>
+    /// <summary>`storage_dir` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
     public string? StorageDirectory => _created?.StorageDir;
 
     public ContextSetResponse Set(ContextSetRequest request, CancellationToken cancellationToken = default)
@@ -1313,11 +1313,11 @@ public sealed class Sandbox : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>`kernel_isolation_backend` of the creator's answer (absent for an attached or borrowed handle).</summary>
+    /// <summary>`kernel_isolation_backend` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
     public string? KernelIsolationBackend => _created?.KernelIsolationBackend;
 
-    /// <summary>`root_dir` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? RootDir => _created?.RootDir;
+    /// <summary>`root_dir` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string RootDir => _created?.RootDir ?? default!;
 
     public SandboxReadFileResponse ReadFile(SandboxReadFileRequest request, CancellationToken cancellationToken = default)
     {
@@ -2547,25 +2547,25 @@ public sealed class ControlPlaneServer : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>`url` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? Url => _created?.Url;
+    /// <summary>`url` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Url => _created?.Url ?? default!;
 
-    /// <summary>`address` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? Address => _created?.Address;
+    /// <summary>`address` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Address => _created?.Address ?? default!;
 
-    /// <summary>`host` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? Host => _created?.Host;
+    /// <summary>`host` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Host => _created?.Host ?? default!;
 
-    /// <summary>`port` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public long? Port => _created?.Port;
+    /// <summary>`port` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public long Port => _created?.Port ?? default!;
 
-    /// <summary>`database_path` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? DatabasePath => _created?.DatabasePath;
+    /// <summary>`database_path` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string DatabasePath => _created?.DatabasePath ?? default!;
 
-    /// <summary>`workspace` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? Workspace => _created?.Workspace;
+    /// <summary>`workspace` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Workspace => _created?.Workspace ?? default!;
 
-    /// <summary>`admin_api_key` of the creator's answer (absent for an attached or borrowed handle).</summary>
+    /// <summary>`admin_api_key` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
     public string? AdminApiKey => _created?.AdminApiKey;
 
     /// <summary>Report a running control plane. An unknown or stopped handle fails with code invalid_argument.</summary>
@@ -3772,8 +3772,8 @@ public sealed class Scratchpad : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>`node_id` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? NodeId => _created?.NodeId;
+    /// <summary>`node_id` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string NodeId => _created?.NodeId ?? default!;
 
     public void Set(ScratchpadSetRequest request, CancellationToken cancellationToken = default)
     {
@@ -4124,8 +4124,8 @@ public sealed class EventBus : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>`grammar` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public EventsCreateResponseGrammar? TopicGrammar => _created?.Grammar;
+    /// <summary>`grammar` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public EventsCreateResponseGrammar TopicGrammar => _created?.Grammar ?? default!;
 
     public EventsPublishResponse Publish(EventsPublishRequest request, CancellationToken cancellationToken = default)
     {
@@ -4646,8 +4646,8 @@ public sealed class AgentsMdMemory : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>`path` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? Path => _created?.Path;
+    /// <summary>`path` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Path => _created?.Path ?? default!;
 
     public AgentsMdLoadResponse Load(AgentsMdLoadRequest request, CancellationToken cancellationToken = default)
     {
@@ -5667,25 +5667,25 @@ public sealed class OTelInterceptor : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>`endpoint` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? Endpoint => _created?.Endpoint;
+    /// <summary>`endpoint` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string Endpoint => _created?.Endpoint ?? default!;
 
-    /// <summary>`service_name` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? ServiceName => _created?.ServiceName;
+    /// <summary>`service_name` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string ServiceName => _created?.ServiceName ?? default!;
 
-    /// <summary>`trace_export_data` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public string? TraceExportData => _created?.TraceExportData;
+    /// <summary>`trace_export_data` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public string TraceExportData => _created?.TraceExportData ?? default!;
 
-    /// <summary>`export_to_memory` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public bool? ExportToMemory => _created?.ExportToMemory;
+    /// <summary>`export_to_memory` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public bool ExportToMemory => _created?.ExportToMemory ?? default!;
 
-    /// <summary>`disabled` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public bool? Disabled => _created?.Disabled;
+    /// <summary>`disabled` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public bool Disabled => _created?.Disabled ?? default!;
 
-    /// <summary>`genai` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public bool? Genai => _created?.Genai;
+    /// <summary>`genai` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public bool Genai => _created?.Genai ?? default!;
 
-    /// <summary>`preset` of the creator's answer (absent for an attached or borrowed handle).</summary>
+    /// <summary>`preset` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
     public string? Preset => _created?.Preset;
 
     public void OnLifecycle(OtelExporterOnLifecycleRequest request, CancellationToken cancellationToken = default)
@@ -5787,8 +5787,8 @@ public sealed class McpClient : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>`transport` of the creator's answer (absent for an attached or borrowed handle).</summary>
-    public McpTransportStartResponseTransport? Transport => _created?.Transport;
+    /// <summary>`transport` of the creator's answer (the type's default for an attached or borrowed handle).</summary>
+    public McpTransportStartResponseTransport Transport => _created?.Transport ?? default!;
 
     /// <summary>The server's tools (tools/list, every page).</summary>
     public McpTransportListToolsResponse ListTools(McpTransportListToolsRequest request, CancellationToken cancellationToken = default)

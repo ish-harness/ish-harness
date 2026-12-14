@@ -55,34 +55,34 @@ public final class OTelInterceptor implements AutoCloseable {
     });
   }
 
-  /** `endpoint` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> endpoint() {
-    return Optional.ofNullable(created).map(created -> created.endpoint());
+  /** `endpoint` of the creator's answer (known only to the class that created the handle). */
+  public String endpoint() {
+    return Optional.ofNullable(created).map(created -> created.endpoint()).orElseThrow(() -> IshException.library("endpoint is known only to the class that created the handle"));
   }
 
-  /** `service_name` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> serviceName() {
-    return Optional.ofNullable(created).map(created -> created.serviceName());
+  /** `service_name` of the creator's answer (known only to the class that created the handle). */
+  public String serviceName() {
+    return Optional.ofNullable(created).map(created -> created.serviceName()).orElseThrow(() -> IshException.library("service_name is known only to the class that created the handle"));
   }
 
-  /** `trace_export_data` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> traceExportData() {
-    return Optional.ofNullable(created).map(created -> created.traceExportData());
+  /** `trace_export_data` of the creator's answer (known only to the class that created the handle). */
+  public String traceExportData() {
+    return Optional.ofNullable(created).map(created -> created.traceExportData()).orElseThrow(() -> IshException.library("trace_export_data is known only to the class that created the handle"));
   }
 
-  /** `export_to_memory` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<Boolean> exportToMemory() {
-    return Optional.ofNullable(created).map(created -> created.exportToMemory());
+  /** `export_to_memory` of the creator's answer (known only to the class that created the handle). */
+  public Boolean exportToMemory() {
+    return Optional.ofNullable(created).map(created -> created.exportToMemory()).orElseThrow(() -> IshException.library("export_to_memory is known only to the class that created the handle"));
   }
 
-  /** `disabled` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<Boolean> disabled() {
-    return Optional.ofNullable(created).map(created -> created.disabled());
+  /** `disabled` of the creator's answer (known only to the class that created the handle). */
+  public Boolean disabled() {
+    return Optional.ofNullable(created).map(created -> created.disabled()).orElseThrow(() -> IshException.library("disabled is known only to the class that created the handle"));
   }
 
-  /** `genai` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<Boolean> genai() {
-    return Optional.ofNullable(created).map(created -> created.genai());
+  /** `genai` of the creator's answer (known only to the class that created the handle). */
+  public Boolean genai() {
+    return Optional.ofNullable(created).map(created -> created.genai()).orElseThrow(() -> IshException.library("genai is known only to the class that created the handle"));
   }
 
   /** `preset` of the creator's answer (absent for an attached or borrowed handle). */

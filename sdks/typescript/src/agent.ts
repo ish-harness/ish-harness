@@ -20,7 +20,7 @@ function hostModels(request: AgentRunRequest, handlers: AgentHandlers): JsonObje
   return given.map(([field]) => ({ field, host_provider: true, config: request.model !== undefined }));
 }
 
-/** The request `agent.request.compose` is given: the request and the host facts (the primitives, the persistence hooks, the host models). */
+/** @internal The request `agent.request.compose` is given: the request and the host facts (the primitives, the persistence hooks, the host models). */
 export function composeInput(request: AgentRunRequest, handlers: AgentHandlers): JsonObject {
   const models = hostModels(request, handlers);
   const host = {
@@ -32,7 +32,7 @@ export function composeInput(request: AgentRunRequest, handlers: AgentHandlers):
   return { request, host };
 }
 
-/** The handlers of a composed run: Rust's answer names the order of the primitives; the table is built by zipping it with what was sent. */
+/** @internal The handlers of a composed run: Rust's answer names the order of the primitives; the table is built by zipping it with what was sent. */
 export interface Composed { request: JsonObject; routes: Handlers; mask: number }
 
 const CALLBACKS: [string, string, number][] = [
@@ -52,7 +52,7 @@ function reserved(name: string, routes: Handlers | undefined, field: string, sub
   return routes === undefined || Object.keys(routes).length === 0 ? {} : { [name]: { route: () => selectedRoute(routes, field, subject) } };
 }
 
-/** The call Rust's composed request describes: its request, the handlers it serves by callback name and the callback kinds it announces. */
+/** @internal The call Rust's composed request describes: its request, the handlers it serves by callback name and the callback kinds it announces. */
 export function composeAgent(composed: JsonObject, handlers: AgentHandlers): Composed {
   const order = listOf(composed["primitive_order"] as unknown[]).map(String);
   const tools = listOf(handlers.tools);
@@ -218,17 +218,12 @@ export class AsyncDelegationFleet {
   constructor(
     private readonly client: Client,
     private readonly cell: HandleCell,
-    private readonly opened: AsyncJobsOpenFleetResponse,
+    private readonly response: AsyncJobsOpenFleetResponse,
   ) {}
 
-  /** `store_handle` of the open answer. */
-  get storeHandle(): string | undefined {
-    return this.opened["store_handle"] as string | undefined;
-  }
-
-  /** `max_concurrency` of the open answer. */
-  get maxConcurrency(): number | null | undefined {
-    return this.opened["max_concurrency"] as number | null | undefined;
+  /** The typed open response, as Rust answered the open call. */
+  get opened(): AsyncJobsOpenFleetResponse {
+    return this.response;
   }
 
   /** The handle of the opened object. */
@@ -341,52 +336,12 @@ export class AgentHttpServer {
   constructor(
     private readonly client: Client,
     private readonly cell: HandleCell,
-    private readonly opened: HttpServerOpenResponse,
+    private readonly response: HttpServerOpenResponse,
   ) {}
 
-  /** `host` of the open answer. */
-  get host(): string | undefined {
-    return this.opened["host"] as string | undefined;
-  }
-
-  /** `port` of the open answer. */
-  get port(): number | undefined {
-    return this.opened["port"] as number | undefined;
-  }
-
-  /** `max_body_bytes` of the open answer. */
-  get maxBodyBytes(): number | undefined {
-    return this.opened["max_body_bytes"] as number | undefined;
-  }
-
-  /** `public_base_url` of the open answer. */
-  get publicBaseUrl(): string | null | undefined {
-    return this.opened["public_base_url"] as string | null | undefined;
-  }
-
-  /** `webhook_url` of the open answer. */
-  get webhookUrl(): string | null | undefined {
-    return this.opened["webhook_url"] as string | null | undefined;
-  }
-
-  /** `handler_timeout_ms` of the open answer. */
-  get handlerTimeoutMs(): number | undefined {
-    return this.opened["handler_timeout_ms"] as number | undefined;
-  }
-
-  /** `handler_deadline_ms` of the open answer. */
-  get handlerDeadlineMs(): number | undefined {
-    return this.opened["handler_deadline_ms"] as number | undefined;
-  }
-
-  /** `request_timeout_seconds` of the open answer. */
-  get requestTimeoutSeconds(): number | undefined {
-    return this.opened["request_timeout_seconds"] as number | undefined;
-  }
-
-  /** `keepalive_seconds` of the open answer. */
-  get keepaliveSeconds(): number | undefined {
-    return this.opened["keepalive_seconds"] as number | undefined;
+  /** The typed open response, as Rust answered the open call. */
+  get opened(): HttpServerOpenResponse {
+    return this.response;
   }
 
   /** The handle of the opened object. */

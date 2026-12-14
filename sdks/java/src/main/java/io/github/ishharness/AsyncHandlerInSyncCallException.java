@@ -7,17 +7,12 @@ import java.util.*;
 
 /** A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers. */
 public final class AsyncHandlerInSyncCallException extends IshException {
-  /** A AsyncHandlerInSyncCall error (code async_handler_in_sync_call) with its details. */
-  public AsyncHandlerInSyncCallException(String message, AsyncHandlerInSyncCallDetails details) {
-    super(message, "async_handler_in_sync_call", AsyncHandlerInSyncCallDetails.encode(details));
+  /** A AsyncHandlerInSyncCall error (code async_handler_in_sync_call). */
+  public AsyncHandlerInSyncCallException(String message) {
+    super(message, "async_handler_in_sync_call");
   }
 
-  AsyncHandlerInSyncCallException(String message, String code, JsonNode details) {
+  AsyncHandlerInSyncCallException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
-  }
-
-  /** The details of this error, typed; a member that is absent or of another type stays absent. */
-  public AsyncHandlerInSyncCallDetails typedDetails() {
-    return AsyncHandlerInSyncCallDetails.decode(details);
   }
 }

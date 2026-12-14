@@ -139,7 +139,7 @@ def host_tool_approval() -> dict:
     `{reason: "needs sign-off"}`."""
 
     def ship(_arguments: Any, _cancel: Cancellation) -> str:
-        raise IshError.from_envelope({"error": "Approval required: needs sign-off", "code": "approval_required",
+        raise IshError._from_envelope({"error": "Approval required: needs sign-off", "code": "approval_required",
                                       "details": {"reason": "needs sign-off"}})
 
     probe = _Probe(_tool_call_script("ship"), ship)
@@ -224,7 +224,7 @@ def stream_pull() -> dict:
             call()
             return None
         except IshError as failure:
-            return failure.code
+            return (failure.code or None)
 
     return {
         "model_calls_before_first_pull": model_calls_before_first_pull,
@@ -872,7 +872,7 @@ def socket_handlers() -> dict[str, ToolHandler]:
         if prompt == "approve":
             return {"approval_required": {"reason": "needs review", "action": {"tool": "t"}}}
         if prompt == "fail":
-            raise IshError("run failed")
+            raise IshError("run failed", "host_callback_failed")
         if prompt == "slow":
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline and not cancel.is_cancelled():
@@ -880,7 +880,7 @@ def socket_handlers() -> dict[str, ToolHandler]:
             if cancel.is_cancelled():
                 with host_.lock:
                     host_.cancelled.add(_request_id(args))
-            raise IshError("cancelled")
+            raise IshError("cancelled", "host_callback_failed")
         return {"echo": prompt}
 
     def stream(_name: str, args: Any) -> Any:
@@ -897,7 +897,7 @@ def socket_handlers() -> dict[str, ToolHandler]:
             count = host_.pulls[key]
         if count == 1:
             return {"events": [{"n": 1}], "done": False}
-        raise IshError("producer failed")
+        raise IshError("producer failed", "host_callback_failed")
 
     def stream_close(_name: str, args: Any) -> Any:
         host_ = socket_host()

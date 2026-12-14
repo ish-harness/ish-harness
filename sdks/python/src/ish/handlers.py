@@ -14,8 +14,13 @@ from .types import *
 class ModelChunks:
     """Streams the chunks of a host model answer; the handler's return value is the final value."""
 
-    def __init__(self, request_id: int) -> None:
-        self._id = request_id
+    _id: int
+
+    @classmethod
+    def _make(cls, request_id: int) -> ModelChunks:
+        chunks = object.__new__(cls)
+        chunks._id = request_id
+        return chunks
 
     def send(self, text: str) -> None:
         """Sends one partial text of the answer."""
@@ -31,14 +36,14 @@ class ToolHandler:
     _function: Callable[[str, Any, Cancellation], Any]
 
     @classmethod
-    def blocking(cls, function: Callable[[str, Any, Cancellation], Any]) -> ToolHandler:
+    def blocking(cls, run: Callable[[str, Any, Cancellation], Any]) -> ToolHandler:
         """A handler that runs to completion on the calling worker."""
-        return cls(function)
+        return cls(run)
 
     @classmethod
-    def asynchronous(cls, function: Callable[[str, Any, Cancellation], Awaitable[Any]]) -> ToolHandler:
+    def asynchronous(cls, run: Callable[[str, Any, Cancellation], Awaitable[Any]]) -> ToolHandler:
         """An asynchronous handler (usable with the async forms of the calls)."""
-        return cls(function)
+        return cls(run)
 
     def _route(self) -> Route:
         return lambda name, args, cancel, _id: self._function(name, args, cancel)
@@ -51,14 +56,14 @@ class StreamHandler:
     _function: Callable[[dict[str, Any], Cancellation], Any]
 
     @classmethod
-    def blocking(cls, function: Callable[[dict[str, Any], Cancellation], None]) -> StreamHandler:
+    def blocking(cls, run: Callable[[dict[str, Any], Cancellation], None]) -> StreamHandler:
         """A handler that runs to completion on the calling worker."""
-        return cls(function)
+        return cls(run)
 
     @classmethod
-    def asynchronous(cls, function: Callable[[dict[str, Any], Cancellation], Awaitable[None]]) -> StreamHandler:
+    def asynchronous(cls, run: Callable[[dict[str, Any], Cancellation], Awaitable[None]]) -> StreamHandler:
         """An asynchronous handler (usable with the async forms of the calls)."""
-        return cls(function)
+        return cls(run)
 
     def _route(self) -> Route:
         return lambda _name, args, cancel, _id: self._function(decode(dict[str, Any], args), cancel)
@@ -71,14 +76,14 @@ class LifecycleHandler:
     _function: Callable[[LifecycleRequest, Cancellation], Any]
 
     @classmethod
-    def blocking(cls, function: Callable[[LifecycleRequest, Cancellation], Any]) -> LifecycleHandler:
+    def blocking(cls, run: Callable[[LifecycleRequest, Cancellation], Any]) -> LifecycleHandler:
         """A handler that runs to completion on the calling worker."""
-        return cls(function)
+        return cls(run)
 
     @classmethod
-    def asynchronous(cls, function: Callable[[LifecycleRequest, Cancellation], Awaitable[Any]]) -> LifecycleHandler:
+    def asynchronous(cls, run: Callable[[LifecycleRequest, Cancellation], Awaitable[Any]]) -> LifecycleHandler:
         """An asynchronous handler (usable with the async forms of the calls)."""
-        return cls(function)
+        return cls(run)
 
     def _route(self) -> Route:
         return lambda _name, args, cancel, _id: self._function(decode(LifecycleRequest, args), cancel)
@@ -91,17 +96,17 @@ class ModelHandler:
     _function: Callable[[HostModelRequest, ModelChunks, Cancellation], Any]
 
     @classmethod
-    def blocking(cls, function: Callable[[HostModelRequest, ModelChunks, Cancellation], ModelResponse]) -> ModelHandler:
+    def blocking(cls, run: Callable[[HostModelRequest, ModelChunks, Cancellation], ModelResponse]) -> ModelHandler:
         """A handler that runs to completion on the calling worker."""
-        return cls(function)
+        return cls(run)
 
     @classmethod
-    def asynchronous(cls, function: Callable[[HostModelRequest, ModelChunks, Cancellation], Awaitable[ModelResponse]]) -> ModelHandler:
+    def asynchronous(cls, run: Callable[[HostModelRequest, ModelChunks, Cancellation], Awaitable[ModelResponse]]) -> ModelHandler:
         """An asynchronous handler (usable with the async forms of the calls)."""
-        return cls(function)
+        return cls(run)
 
     def _route(self) -> Route:
-        return lambda _name, args, cancel, rid: self._function(decode(HostModelRequest, args), ModelChunks(rid), cancel)
+        return lambda _name, args, cancel, rid: self._function(decode(HostModelRequest, args), ModelChunks._make(rid), cancel)
 
 
 @dataclass(frozen=True)
@@ -111,14 +116,14 @@ class PolicyCheckHandler:
     _function: Callable[[Any, Cancellation], Any]
 
     @classmethod
-    def blocking(cls, function: Callable[[Any, Cancellation], Any]) -> PolicyCheckHandler:
+    def blocking(cls, run: Callable[[Any, Cancellation], Any]) -> PolicyCheckHandler:
         """A handler that runs to completion on the calling worker."""
-        return cls(function)
+        return cls(run)
 
     @classmethod
-    def asynchronous(cls, function: Callable[[Any, Cancellation], Awaitable[Any]]) -> PolicyCheckHandler:
+    def asynchronous(cls, run: Callable[[Any, Cancellation], Awaitable[Any]]) -> PolicyCheckHandler:
         """An asynchronous handler (usable with the async forms of the calls)."""
-        return cls(function)
+        return cls(run)
 
     def _route(self) -> Route:
         return lambda _name, args, cancel, _id: self._function(args, cancel)
@@ -131,14 +136,14 @@ class PolicyDecisionHandler:
     _function: Callable[[Any, Cancellation], Any]
 
     @classmethod
-    def blocking(cls, function: Callable[[Any, Cancellation], Any]) -> PolicyDecisionHandler:
+    def blocking(cls, run: Callable[[Any, Cancellation], Any]) -> PolicyDecisionHandler:
         """A handler that runs to completion on the calling worker."""
-        return cls(function)
+        return cls(run)
 
     @classmethod
-    def asynchronous(cls, function: Callable[[Any, Cancellation], Awaitable[Any]]) -> PolicyDecisionHandler:
+    def asynchronous(cls, run: Callable[[Any, Cancellation], Awaitable[Any]]) -> PolicyDecisionHandler:
         """An asynchronous handler (usable with the async forms of the calls)."""
-        return cls(function)
+        return cls(run)
 
     def _route(self) -> Route:
         return lambda _name, args, cancel, _id: self._function(args, cancel)
@@ -151,14 +156,14 @@ class StorageHandler:
     _function: Callable[[StorageRequest, Cancellation], Any]
 
     @classmethod
-    def blocking(cls, function: Callable[[StorageRequest, Cancellation], Any]) -> StorageHandler:
+    def blocking(cls, run: Callable[[StorageRequest, Cancellation], Any]) -> StorageHandler:
         """A handler that runs to completion on the calling worker."""
-        return cls(function)
+        return cls(run)
 
     @classmethod
-    def asynchronous(cls, function: Callable[[StorageRequest, Cancellation], Awaitable[Any]]) -> StorageHandler:
+    def asynchronous(cls, run: Callable[[StorageRequest, Cancellation], Awaitable[Any]]) -> StorageHandler:
         """An asynchronous handler (usable with the async forms of the calls)."""
-        return cls(function)
+        return cls(run)
 
     def _route(self) -> Route:
         return lambda _name, args, cancel, _id: self._function(decode(StorageRequest, args), cancel)
@@ -171,14 +176,14 @@ class StorageCloseHandler:
     _function: Callable[[Cancellation], Any]
 
     @classmethod
-    def blocking(cls, function: Callable[[Cancellation], None]) -> StorageCloseHandler:
+    def blocking(cls, run: Callable[[Cancellation], None]) -> StorageCloseHandler:
         """A handler that runs to completion on the calling worker."""
-        return cls(function)
+        return cls(run)
 
     @classmethod
-    def asynchronous(cls, function: Callable[[Cancellation], Awaitable[None]]) -> StorageCloseHandler:
+    def asynchronous(cls, run: Callable[[Cancellation], Awaitable[None]]) -> StorageCloseHandler:
         """An asynchronous handler (usable with the async forms of the calls)."""
-        return cls(function)
+        return cls(run)
 
     def _route(self) -> Route:
         return lambda _name, _args, cancel, _id: self._function(cancel)

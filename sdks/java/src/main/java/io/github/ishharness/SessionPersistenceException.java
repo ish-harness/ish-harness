@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: session history could not be read or written. details: kind, message. */
 public final class SessionPersistenceException extends IshException {
-  /** A SessionPersistence error (code session_history) with its details. */
-  public SessionPersistenceException(String message, SessionPersistenceDetails details) {
-    super(message, "session_history", SessionPersistenceDetails.encode(details));
+  /** A SessionPersistence error (code session_history). */
+  public SessionPersistenceException(String message) {
+    super(message, "session_history");
   }
 
-  SessionPersistenceException(String message, String code, JsonNode details) {
+  /** A SessionPersistence error (code session_history) with its details. */
+  public SessionPersistenceException(String message, SessionPersistenceDetails details) {
+    super(message, "session_history", Json.readMap(Json::asJson).apply(SessionPersistenceDetails.encode(details)));
+  }
+
+  SessionPersistenceException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public SessionPersistenceDetails typedDetails() {
-    return SessionPersistenceDetails.decode(details);
+    return SessionPersistenceDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

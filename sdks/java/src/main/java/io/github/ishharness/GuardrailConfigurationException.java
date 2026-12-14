@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: invalid guardrail configuration. details: kind, message. */
 public final class GuardrailConfigurationException extends IshException {
-  /** A GuardrailConfiguration error (code guardrail_configuration) with its details. */
-  public GuardrailConfigurationException(String message, GuardrailConfigurationDetails details) {
-    super(message, "guardrail_configuration", GuardrailConfigurationDetails.encode(details));
+  /** A GuardrailConfiguration error (code guardrail_configuration). */
+  public GuardrailConfigurationException(String message) {
+    super(message, "guardrail_configuration");
   }
 
-  GuardrailConfigurationException(String message, String code, JsonNode details) {
+  /** A GuardrailConfiguration error (code guardrail_configuration) with its details. */
+  public GuardrailConfigurationException(String message, GuardrailConfigurationDetails details) {
+    super(message, "guardrail_configuration", Json.readMap(Json::asJson).apply(GuardrailConfigurationDetails.encode(details)));
+  }
+
+  GuardrailConfigurationException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public GuardrailConfigurationDetails typedDetails() {
-    return GuardrailConfigurationDetails.decode(details);
+    return GuardrailConfigurationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

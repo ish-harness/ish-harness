@@ -106,7 +106,7 @@ def native_library() -> Any:
 
 
 def _refuse_load(message: str) -> None:
-    raise IshError.from_envelope({{"error": message}})
+    raise IshError._from_envelope({{"error": message}})
 
 
 def _clean(text: str | None) -> str:

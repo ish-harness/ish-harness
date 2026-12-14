@@ -60,9 +60,9 @@ public final class Sandbox implements AutoCloseable {
     return Optional.ofNullable(created).flatMap(created -> created.kernelIsolationBackend());
   }
 
-  /** `root_dir` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> rootDir() {
-    return Optional.ofNullable(created).map(created -> created.rootDir());
+  /** `root_dir` of the creator's answer (known only to the class that created the handle). */
+  public String rootDir() {
+    return Optional.ofNullable(created).map(created -> created.rootDir()).orElseThrow(() -> IshException.library("root_dir is known only to the class that created the handle"));
   }
 
   public SandboxReadFileResponse readFile(SandboxReadFileRequest request) {

@@ -168,6 +168,10 @@ internal static class Codec
 
     internal static JsonElement ToElement(object? value) => Parse(Encode(value));
 
+    /// <summary>The members of a JSON object value (empty for null).</summary>
+    internal static IReadOnlyDictionary<string, JsonElement> ToObject(object? value) =>
+        JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Encode(value), Options) ?? new Dictionary<string, JsonElement>();
+
     internal static T Decode<T>(JsonElement element)
     {
         if (typeof(T) == typeof(JsonElement)) return (T)(object)element;
@@ -326,7 +330,7 @@ internal static class Runtime
     /// <summary>A handler's failure report: compact JSON {"type", "message"} plus "code" and "details" for a typed ISH error.</summary>
     internal static string Report(Exception error)
     {
-        if (error is IshException ish && ish.Code is not null)
+        if (error is IshException ish && ish.Code.Length > 0)
             return $"{{\"type\":{Codec.Encode(ish.GetType().Name)},\"message\":{Codec.Encode(ish.Message)},\"code\":{Codec.Encode(ish.Code)},\"details\":{Codec.Encode(ish.Details)}}}";
         return $"{{\"type\":{Codec.Encode(error.GetType().Name)},\"message\":{Codec.Encode(error.Message)}}}";
     }

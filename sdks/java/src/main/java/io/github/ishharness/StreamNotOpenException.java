@@ -7,17 +7,12 @@ import java.util.*;
 
 /** The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request &lt;request_id&gt;'. Raised through host.state.require (subject http_stream, state missing). */
 public final class StreamNotOpenException extends IshException {
-  /** A StreamNotOpen error (code stream_not_open) with its details. */
-  public StreamNotOpenException(String message, StreamNotOpenDetails details) {
-    super(message, "stream_not_open", StreamNotOpenDetails.encode(details));
+  /** A StreamNotOpen error (code stream_not_open). */
+  public StreamNotOpenException(String message) {
+    super(message, "stream_not_open");
   }
 
-  StreamNotOpenException(String message, String code, JsonNode details) {
+  StreamNotOpenException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
-  }
-
-  /** The details of this error, typed; a member that is absent or of another type stays absent. */
-  public StreamNotOpenDetails typedDetails() {
-    return StreamNotOpenDetails.decode(details);
   }
 }

@@ -12,7 +12,7 @@ public class IshException extends RuntimeException {
   /** How the class of a code is built from an error answer. */
   @FunctionalInterface
   interface Maker {
-    IshException make(String message, String code, JsonNode details);
+    IshException make(String message, String code, Map<String, JsonNode> details);
   }
 
   private static final Map<String, Maker> MAKERS = Map.ofEntries(
@@ -67,44 +67,46 @@ public class IshException extends RuntimeException {
       Map.entry("not_implemented", UnimplementedException::new),
       Map.entry("feature_disabled", FeatureDisabledException::new));
 
-  /** The message of the error (Rust's text verbatim). */
-  public String message() {
-    return getMessage();
-  }
-
-  /** The host exception that caused this error, when a host callback failed. */
-  public Optional<Throwable> cause() {
-    return Optional.ofNullable(getCause());
-  }
-
   /** The class name of the error: `<Type>Exception`, `IshException` for an unknown or absent code. */
   public String type() {
     return getClass().getSimpleName();
   }
 
-  /** The stable machine code, when Rust sent one. */
-  public final Optional<String> code;
+  /** The stable machine code (empty for an error that does not come from Rust). */
+  public final String code;
   /** The details object (an empty object when Rust sent none). */
-  public final JsonNode details;
+  public final Map<String, JsonNode> details;
 
-  /** An error with a message, a code (or none) and details. */
-  public IshException(String message, Optional<String> code, JsonNode details) {
+  /** An error with a message and no code (the code is empty). */
+  public IshException(String message) {
+    this(message, "", Map.of(), null);
+  }
+
+  /** An error with a message and a code. */
+  public IshException(String message, String code) {
+    this(message, code, Map.of(), null);
+  }
+
+  /** An error with a message, a code and details. */
+  public IshException(String message, String code, Map<String, JsonNode> details) {
+    this(message, code, details, null);
+  }
+
+  /** An error with a message, a code, details and the host error that caused it. */
+  public IshException(String message, String code, Map<String, JsonNode> details, Throwable cause) {
     super(message);
+    Optional.ofNullable(cause).ifPresent(this::initCause);
     this.code = code;
-    this.details = details;
+    this.details = Optional.ofNullable(details).orElseGet(Map::of);
   }
 
   /** The typed error of an error answer: the class of its code, Rust's message verbatim. */
   static IshException fromEnvelope(JsonNode envelope) {
     String message = envelope.path("error").asText("native call failed");
-    JsonNode details = Optional.ofNullable(envelope.get("details")).filter(JsonNode::isObject).orElseGet(Json::object);
+    Map<String, JsonNode> details = Optional.ofNullable(envelope.get("details")).filter(JsonNode::isObject).map(Json.readMap(Json::asJson)).orElseGet(Map::of);
     return Json.field(envelope, "code").filter(JsonNode::isTextual).map(JsonNode::asText)
         .map(code -> MAKERS.getOrDefault(code, IshException::new).make(message, code, details))
-        .orElseGet(() -> new IshException(message, Optional.empty(), details));
-  }
-
-  IshException(String message, String code, JsonNode details) {
-    this(message, Optional.of(code), details);
+        .orElseGet(() -> new IshException(message, "", details));
   }
 
   /** A value the codec cannot encode or decode: the catalogue's invalid_argument error with the reason as its details. */
@@ -118,7 +120,7 @@ public class IshException extends RuntimeException {
     return fromEnvelope(envelope);
   }
 
-  /** An error that does not come from Rust (the library cannot be loaded, an ABI mismatch): no code. */
+  /** An error that does not come from Rust (the library cannot be loaded, an ABI mismatch): the empty code. */
   static IshException library(String message) {
     return fromEnvelope(Json.failure(message));
   }
@@ -128,9 +130,9 @@ public class IshException extends RuntimeException {
     ObjectNode report = Json.object();
     report.put("type", error.getClass().getSimpleName());
     report.put("message", Objects.toString(error.getMessage(), ""));
-    Optional.of(error).filter(IshException.class::isInstance).map(IshException.class::cast).ifPresent(typed -> typed.code.ifPresent(code -> {
+    Optional.of(error).filter(IshException.class::isInstance).map(IshException.class::cast).ifPresent(typed -> Optional.of(typed.code).filter(code -> !code.isEmpty()).ifPresent(code -> {
       report.put("code", code);
-      report.set("details", typed.details);
+      report.set("details", Json.mapOf(Json::same).apply(typed.details));
     }));
     return report;
   }

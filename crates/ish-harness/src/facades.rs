@@ -2067,10 +2067,12 @@ impl Sandbox {
         created.kernel_isolation_backend.clone()
     }
 
-    /// `root_dir` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn root_dir(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.root_dir.clone())
+    /// `root_dir` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn root_dir(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.root_dir.clone())
+            .unwrap_or_default()
     }
 
     pub fn read_file(
@@ -3901,40 +3903,52 @@ impl ControlPlaneServer {
         blocking(move || this.close()).await
     }
 
-    /// `url` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn url(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.url.clone())
+    /// `url` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn url(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.url.clone())
+            .unwrap_or_default()
     }
 
-    /// `address` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn address(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.address.clone())
+    /// `address` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn address(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.address.clone())
+            .unwrap_or_default()
     }
 
-    /// `host` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn host(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.host.clone())
+    /// `host` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn host(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.host.clone())
+            .unwrap_or_default()
     }
 
-    /// `port` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn port(&self) -> Option<i64> {
-        let created = self.created.as_ref()?;
-        Some(created.port.clone())
+    /// `port` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn port(&self) -> i64 {
+        self.created
+            .as_ref()
+            .map(|created| created.port.clone())
+            .unwrap_or_default()
     }
 
-    /// `database_path` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn database_path(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.database_path.clone())
+    /// `database_path` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn database_path(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.database_path.clone())
+            .unwrap_or_default()
     }
 
-    /// `workspace` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn workspace(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.workspace.clone())
+    /// `workspace` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn workspace(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.workspace.clone())
+            .unwrap_or_default()
     }
 
     /// `admin_api_key` of the creator's answer (absent for an attached or borrowed handle).
@@ -5297,7 +5311,7 @@ impl BlobTable {
         let id = response
             .handle
             .clone()
-            .ok_or_else(|| Error::new(None, "the creator answered no handle"))?;
+            .ok_or_else(|| Error::library("the creator answered no handle"))?;
         Ok(BlobTable {
             client: client.clone(),
             handle: Arc::new(HandleCell::new(id, true, "BlobTable")),
@@ -5566,10 +5580,12 @@ impl Scratchpad {
         blocking(move || this.close()).await
     }
 
-    /// `node_id` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn node_id(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.node_id.clone())
+    /// `node_id` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn node_id(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.node_id.clone())
+            .unwrap_or_default()
     }
 
     pub fn set(&self, request: ScratchpadSetRequest) -> Result<(), Error> {
@@ -6073,10 +6089,12 @@ impl EventBus {
         blocking(move || this.close()).await
     }
 
-    /// `grammar` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn topic_grammar(&self) -> Option<EventsCreateResponseGrammar> {
-        let created = self.created.as_ref()?;
-        Some(created.grammar.clone())
+    /// `grammar` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn topic_grammar(&self) -> EventsCreateResponseGrammar {
+        self.created
+            .as_ref()
+            .map(|created| created.grammar.clone())
+            .unwrap_or_default()
     }
 
     pub fn publish(&self, request: EventsPublishRequest) -> Result<EventsPublishResponse, Error> {
@@ -6838,10 +6856,12 @@ impl AgentsMdMemory {
         blocking(move || this.close()).await
     }
 
-    /// `path` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn path(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.path.clone())
+    /// `path` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn path(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.path.clone())
+            .unwrap_or_default()
     }
 
     pub fn load(&self, request: AgentsMdLoadRequest) -> Result<AgentsMdLoadResponse, Error> {
@@ -8175,40 +8195,52 @@ impl OTelInterceptor {
         blocking(move || this.close()).await
     }
 
-    /// `endpoint` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn endpoint(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.endpoint.clone())
+    /// `endpoint` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn endpoint(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.endpoint.clone())
+            .unwrap_or_default()
     }
 
-    /// `service_name` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn service_name(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.service_name.clone())
+    /// `service_name` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn service_name(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.service_name.clone())
+            .unwrap_or_default()
     }
 
-    /// `trace_export_data` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn trace_export_data(&self) -> Option<String> {
-        let created = self.created.as_ref()?;
-        Some(created.trace_export_data.clone())
+    /// `trace_export_data` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn trace_export_data(&self) -> String {
+        self.created
+            .as_ref()
+            .map(|created| created.trace_export_data.clone())
+            .unwrap_or_default()
     }
 
-    /// `export_to_memory` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn export_to_memory(&self) -> Option<bool> {
-        let created = self.created.as_ref()?;
-        Some(created.export_to_memory.clone())
+    /// `export_to_memory` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn export_to_memory(&self) -> bool {
+        self.created
+            .as_ref()
+            .map(|created| created.export_to_memory.clone())
+            .unwrap_or_default()
     }
 
-    /// `disabled` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn disabled(&self) -> Option<bool> {
-        let created = self.created.as_ref()?;
-        Some(created.disabled.clone())
+    /// `disabled` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn disabled(&self) -> bool {
+        self.created
+            .as_ref()
+            .map(|created| created.disabled.clone())
+            .unwrap_or_default()
     }
 
-    /// `genai` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn genai(&self) -> Option<bool> {
-        let created = self.created.as_ref()?;
-        Some(created.genai.clone())
+    /// `genai` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn genai(&self) -> bool {
+        self.created
+            .as_ref()
+            .map(|created| created.genai.clone())
+            .unwrap_or_default()
     }
 
     /// `preset` of the creator's answer (absent for an attached or borrowed handle).
@@ -8352,10 +8384,12 @@ impl McpClient {
         blocking(move || this.close()).await
     }
 
-    /// `transport` of the creator's answer (absent for an attached or borrowed handle).
-    pub fn transport(&self) -> Option<McpTransportStartResponseTransport> {
-        let created = self.created.as_ref()?;
-        Some(created.transport.clone())
+    /// `transport` of the creator's answer (the default for an attached or borrowed handle).
+    pub fn transport(&self) -> McpTransportStartResponseTransport {
+        self.created
+            .as_ref()
+            .map(|created| created.transport.clone())
+            .unwrap_or_default()
     }
 
     #[doc = "The server's tools (tools/list, every page)."]

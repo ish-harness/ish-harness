@@ -2004,11 +2004,11 @@ func protocolHostProbes(client *IshClient) (_ map[string]any, closeErr error) {
 		return nil, err
 	}
 	descriptions := []any{}
-	for _, item := range asSlice(asMap(listed.Response["result"])["tools"]) {
+	for _, item := range asSlice(asMap((*listed.Response)["result"])["tools"]) {
 		descriptions = append(descriptions, asMap(item)["description"])
 	}
 	var calledText any
-	if content := asSlice(asMap(called.Response["result"])["content"]); len(content) > 0 {
+	if content := asSlice(asMap((*called.Response)["result"])["content"]); len(content) > 0 {
 		calledText = asMap(content[0])["text"]
 	}
 	stdioHandlers := func(written *strings.Builder) map[string]gen.ToolHandler {

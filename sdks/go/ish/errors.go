@@ -72,17 +72,21 @@ func orEmpty(details map[string]any) map[string]any {
 
 // fromEnvelope is the typed error of an envelope Rust returned: the class of its code, or the base error.
 func fromEnvelope(code, message string, details map[string]any) error {
-	base := &Error{code: code, message: message, details: details}
+	return classOf(message, code, details, nil)
+}
+
+// NewError builds the typed error of a code: what a host raises to report a failure of its own. details may be nil (an empty object) and cause the host error behind it.
+func NewError(message, code string, details map[string]any, cause error) error {
+	return classOf(message, code, details, cause)
+}
+
+func classOf(message, code string, details map[string]any, cause error) error {
+	base := &Error{code: code, message: message, details: details, cause: cause}
 	wrap, ok := errorClasses[code]
 	if !ok {
 		return base
 	}
 	return wrap(base)
-}
-
-// NewError builds the typed error of a code (empty for none): what a host raises to report a failure of its own.
-func NewError(code, message string) error {
-	return fromEnvelope(code, message, nil)
 }
 
 func invalidArgument(err error) error {
@@ -1098,6 +1102,11 @@ func (e *CancelledError) base() *Error {
 	return e.root
 }
 
+// NewCancelledError builds a CancelledError (code stream_cancelled).
+func NewCancelledError(message string) *CancelledError {
+	return &CancelledError{root: &Error{code: "stream_cancelled", message: message}}
+}
+
 // HandlerTimeoutError (handler_timeout): A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'.
 type HandlerTimeoutError struct{ root *Error }
 
@@ -1124,6 +1133,11 @@ func (e *HandlerTimeoutError) Type() string {
 }
 func (e *HandlerTimeoutError) base() *Error {
 	return e.root
+}
+
+// NewHandlerTimeoutError builds a HandlerTimeoutError (code handler_timeout).
+func NewHandlerTimeoutError(message string) *HandlerTimeoutError {
+	return &HandlerTimeoutError{root: &Error{code: "handler_timeout", message: message}}
 }
 
 // AsyncHandlerInSyncCallError (async_handler_in_sync_call): A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers.
@@ -1154,6 +1168,11 @@ func (e *AsyncHandlerInSyncCallError) base() *Error {
 	return e.root
 }
 
+// NewAsyncHandlerInSyncCallError builds a AsyncHandlerInSyncCallError (code async_handler_in_sync_call).
+func NewAsyncHandlerInSyncCallError(message string) *AsyncHandlerInSyncCallError {
+	return &AsyncHandlerInSyncCallError{root: &Error{code: "async_handler_in_sync_call", message: message}}
+}
+
 // StreamHandlerFailedError (stream_handler_failed): The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: <message>'; the run was cancelled because of it.
 type StreamHandlerFailedError struct{ root *Error }
 
@@ -1180,6 +1199,11 @@ func (e *StreamHandlerFailedError) Type() string {
 }
 func (e *StreamHandlerFailedError) base() *Error {
 	return e.root
+}
+
+// NewStreamHandlerFailedError builds a StreamHandlerFailedError (code stream_handler_failed).
+func NewStreamHandlerFailedError(message string) *StreamHandlerFailedError {
+	return &StreamHandlerFailedError{root: &Error{code: "stream_handler_failed", message: message}}
 }
 
 // HostCallbackFailedError (host_callback_failed): A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '<name>': <message>".
@@ -1253,6 +1277,11 @@ func (e *HostCallbackNotRegisteredError) base() *Error {
 	return e.root
 }
 
+// NewHostCallbackNotRegisteredError builds a HostCallbackNotRegisteredError (code host_callback_not_registered).
+func NewHostCallbackNotRegisteredError(message string) *HostCallbackNotRegisteredError {
+	return &HostCallbackNotRegisteredError{root: &Error{code: "host_callback_not_registered", message: message}}
+}
+
 // ClientClosedError (client_closed): A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK.
 type ClientClosedError struct{ root *Error }
 
@@ -1279,6 +1308,11 @@ func (e *ClientClosedError) Type() string {
 }
 func (e *ClientClosedError) base() *Error {
 	return e.root
+}
+
+// NewClientClosedError builds a ClientClosedError (code client_closed).
+func NewClientClosedError(message string) *ClientClosedError {
+	return &ClientClosedError{root: &Error{code: "client_closed", message: message}}
 }
 
 // RunnerClosedError (runner_closed): A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed).
@@ -1309,6 +1343,11 @@ func (e *RunnerClosedError) base() *Error {
 	return e.root
 }
 
+// NewRunnerClosedError builds a RunnerClosedError (code runner_closed).
+func NewRunnerClosedError(message string) *RunnerClosedError {
+	return &RunnerClosedError{root: &Error{code: "runner_closed", message: message}}
+}
+
 // StreamClosedError (stream_closed): A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed).
 type StreamClosedError struct{ root *Error }
 
@@ -1335,6 +1374,11 @@ func (e *StreamClosedError) Type() string {
 }
 func (e *StreamClosedError) base() *Error {
 	return e.root
+}
+
+// NewStreamClosedError builds a StreamClosedError (code stream_closed).
+func NewStreamClosedError(message string) *StreamClosedError {
+	return &StreamClosedError{root: &Error{code: "stream_closed", message: message}}
 }
 
 // StreamNotOpenError (stream_not_open): The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request <request_id>'. Raised through host.state.require (subject http_stream, state missing).
@@ -1365,6 +1409,11 @@ func (e *StreamNotOpenError) base() *Error {
 	return e.root
 }
 
+// NewStreamNotOpenError builds a StreamNotOpenError (code stream_not_open).
+func NewStreamNotOpenError(message string) *StreamNotOpenError {
+	return &StreamNotOpenError{root: &Error{code: "stream_not_open", message: message}}
+}
+
 // HandleClosedError (handle_closed): A call was made on a facade object whose handle the host closed. The error text is '<name> is closed'. Raised through host.state.require (subject handle, state closed, name the object's name).
 type HandleClosedError struct{ root *Error }
 
@@ -1391,6 +1440,11 @@ func (e *HandleClosedError) Type() string {
 }
 func (e *HandleClosedError) base() *Error {
 	return e.root
+}
+
+// NewHandleClosedError builds a HandleClosedError (code handle_closed).
+func NewHandleClosedError(message string) *HandleClosedError {
+	return &HandleClosedError{root: &Error{code: "handle_closed", message: message}}
 }
 
 // StatusLookupNotProvidedError (status_lookup_not_provided): A StatusLookup side effect needs the __ish_status_lookup callback and none was registered.
@@ -1421,6 +1475,11 @@ func (e *StatusLookupNotProvidedError) base() *Error {
 	return e.root
 }
 
+// NewStatusLookupNotProvidedError builds a StatusLookupNotProvidedError (code status_lookup_not_provided).
+func NewStatusLookupNotProvidedError(message string) *StatusLookupNotProvidedError {
+	return &StatusLookupNotProvidedError{root: &Error{code: "status_lookup_not_provided", message: message}}
+}
+
 // McpCatalogError (catalog_page_limit, catalog_cursor_repeated): MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the <n>-page limit'.
 type McpCatalogError struct{ root *Error }
 
@@ -1447,6 +1506,11 @@ func (e *McpCatalogError) Type() string {
 }
 func (e *McpCatalogError) base() *Error {
 	return e.root
+}
+
+// NewMcpCatalogError builds a McpCatalogError (code catalog_page_limit).
+func NewMcpCatalogError(message string) *McpCatalogError {
+	return &McpCatalogError{root: &Error{code: "catalog_page_limit", message: message}}
 }
 
 // LifecycleHookFailedError (lifecycle_hook_failed): agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message.
@@ -1521,6 +1585,11 @@ func (e *ManualReconciliationRequiredError) base() *Error {
 	return e.root
 }
 
+// NewManualReconciliationRequiredError builds a ManualReconciliationRequiredError (code manual_reconciliation_required).
+func NewManualReconciliationRequiredError(message string) *ManualReconciliationRequiredError {
+	return &ManualReconciliationRequiredError{root: &Error{code: "manual_reconciliation_required", message: message}}
+}
+
 // InvalidArgumentError (invalid_argument): A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'.
 type InvalidArgumentError struct{ root *Error }
 
@@ -1547,6 +1616,11 @@ func (e *InvalidArgumentError) Type() string {
 }
 func (e *InvalidArgumentError) base() *Error {
 	return e.root
+}
+
+// NewInvalidArgumentError builds a InvalidArgumentError (code invalid_argument).
+func NewInvalidArgumentError(message string) *InvalidArgumentError {
+	return &InvalidArgumentError{root: &Error{code: "invalid_argument", message: message}}
 }
 
 // InvalidTypeError (invalid_type): A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message.
@@ -1620,6 +1694,11 @@ func (e *RevisionConflictError) base() *Error {
 	return e.root
 }
 
+// NewRevisionConflictError builds a RevisionConflictError (code revision_conflict).
+func NewRevisionConflictError(message string) *RevisionConflictError {
+	return &RevisionConflictError{root: &Error{code: "revision_conflict", message: message}}
+}
+
 // BlobNotFoundError (blob_not_found): data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'.
 type BlobNotFoundError struct{ root *Error }
 
@@ -1646,6 +1725,11 @@ func (e *BlobNotFoundError) Type() string {
 }
 func (e *BlobNotFoundError) base() *Error {
 	return e.root
+}
+
+// NewBlobNotFoundError builds a BlobNotFoundError (code blob_not_found).
+func NewBlobNotFoundError(message string) *BlobNotFoundError {
+	return &BlobNotFoundError{root: &Error{code: "blob_not_found", message: message}}
 }
 
 // ContextKeyNotFoundError (context_key_not_found): context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '<key>' not found in context store"; details.message is "Key '<key>' not found.".
@@ -1805,6 +1889,11 @@ func (e *UnimplementedError) base() *Error {
 	return e.root
 }
 
+// NewUnimplementedError builds a UnimplementedError (code not_implemented).
+func NewUnimplementedError(message string) *UnimplementedError {
+	return &UnimplementedError{root: &Error{code: "not_implemented", message: message}}
+}
+
 // FeatureDisabledError (feature_disabled): The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature.
 type FeatureDisabledError struct{ root *Error }
 
@@ -1831,6 +1920,11 @@ func (e *FeatureDisabledError) Type() string {
 }
 func (e *FeatureDisabledError) base() *Error {
 	return e.root
+}
+
+// NewFeatureDisabledError builds a FeatureDisabledError (code feature_disabled).
+func NewFeatureDisabledError(message string) *FeatureDisabledError {
+	return &FeatureDisabledError{root: &Error{code: "feature_disabled", message: message}}
 }
 
 var errorTypeNames = map[string]string{

@@ -166,20 +166,17 @@ class Emitter(ClassesMixin):
                     fields.append(f"    #[serde(default, skip_serializing_if = \"Option::is_none\")]\n    pub {ident(snake_words(member))}: Option<{ty}>,\n")
                 block.append(f"#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]\n/// The details members of an {c} error.\n"
                              f"pub struct {c}Details {{\n{''.join(fields)}}}\n\n")
-                new_ctor = (f"    /// An {c} error (code {code}) with typed details.\n    pub fn new(message: impl Into<String>, details: {c}Details) -> {name} {{\n"
-                            f"        {name}(Error::with_details(Some({json.dumps(code)}), message, serde_json::to_value(details).unwrap_or(Json::Null)))\n    }}\n\n")
+                new_ctor = (f"    /// An {c} error (code {code}) with typed details.\n    pub fn new(message: impl Into<String>, details: Option<{c}Details>) -> {name} {{\n"
+                            f"        {name}(Error::build(message, {json.dumps(code)}, details.and_then(|d| serde_json::to_value(d).ok()).unwrap_or(Json::Null)))\n    }}\n\n")
                 typed = (f"    /// The typed details; absent or mistyped members read as None.\n    pub fn typed_details(&self) -> {c}Details {{\n"
-                         f"        serde_json::from_value(self.0.details.clone()).unwrap_or_default()\n    }}\n\n")
+                         f"        serde_json::from_value(Json::Object(self.0.details.clone())).unwrap_or_default()\n    }}\n\n")
             else:
                 new_ctor = (f"    /// An {c} error (code {code}).\n    pub fn new(message: impl Into<String>) -> {name} {{\n"
-                            f"        {name}(Error::new(Some({json.dumps(code)}), message))\n    }}\n\n")
+                            f"        {name}(Error::build(message, {json.dumps(code)}, Json::Null))\n    }}\n\n")
                 typed = ""
-            codes = ", ".join(json.dumps(x) for x in v["codes"])
-            block.append(f"impl {name} {{\n{new_ctor}"
-                         f"    /// The error as this class; None when its code belongs to another class.\n    pub fn from_error(error: &Error) -> Option<{name}> {{\n"
-                         f"        (error.r#type() == \"{name}\").then(|| {name}(error.clone()))\n    }}\n\n"
-                         f"    /// The stable codes of this class.\n    pub const CODES: &'static [&'static str] = &[{codes}];\n\n"
-                         f"{typed}}}\n\n")
+            block.append(f"impl TryFrom<Error> for {name} {{\n    type Error = Error;\n\n    /// The error as this class; the error itself when its code belongs to another class.\n    fn try_from(e: Error) -> Result<{name}, Error> {{\n"
+                         f"        if e.r#type() == \"{name}\" {{\n            Ok({name}(e))\n        }} else {{\n            Err(e)\n        }}\n    }}\n}}\n\n")
+            block.append(f"impl {name} {{\n{new_ctor}{typed}}}\n\n")
             class_blocks.append("".join(block))
         return BANNER + f'''#![allow(clippy::all, missing_docs)]
 
@@ -196,9 +193,9 @@ const CODES: &[(&str, &str)] = &[
 /// The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object).
 #[derive(Debug, Clone)]
 pub struct Error {{
-    code: Option<String>,
+    code: String,
     message: String,
-    details: Json,
+    details: serde_json::Map<String, Json>,
     cause: Option<Arc<Error>>,
 }}
 
@@ -215,28 +212,33 @@ impl std::error::Error for Error {{
 }}
 
 {''.join(class_blocks)}impl Error {{
-    /// An error with a code (or none) and a message.
-    pub fn new(code: Option<&str>, message: impl Into<String>) -> Error {{
-        Error::with_details(code, message, Json::Object(Default::default()))
+    /// An error: Rust's message, its stable code, the details object (empty when absent) and the host error that caused it.
+    pub fn new(message: impl Into<String>, code: Option<&str>, details: Option<serde_json::Map<String, Json>>, cause: Option<Error>) -> Error {{
+        Error {{ code: code.unwrap_or_default().to_string(), message: message.into(), details: details.unwrap_or_default(), cause: cause.map(Arc::new) }}
     }}
 
     /// An error with details; details that are not an object are carried as {{"value": <it>}}.
-    pub fn with_details(code: Option<&str>, message: impl Into<String>, details: Json) -> Error {{
+    pub(crate) fn build(message: impl Into<String>, code: &str, details: Json) -> Error {{
         let details = match details {{
-            Json::Object(_) => details,
-            Json::Null => Json::Object(Default::default()),
-            other => serde_json::json!({{"value": other}}),
+            Json::Object(map) => map,
+            Json::Null => Default::default(),
+            other => serde_json::Map::from_iter([("value".to_string(), other)]),
         }};
-        Error {{ code: code.map(str::to_string), message: message.into(), details, cause: None }}
+        Error::new(message, Some(code), Some(details), None)
+    }}
+
+    /// An error the SDK itself raised: it has no code.
+    pub(crate) fn library(message: impl Into<String>) -> Error {{
+        Error::new(message, None, None, None)
     }}
 
     pub(crate) fn invalid_argument(message: impl Into<String>) -> Error {{
-        Error::new(Some("invalid_argument"), message)
+        Error::new(message, Some("invalid_argument"), None, None)
     }}
 
-    /// The stable machine code, when Rust sent one.
-    pub fn code(&self) -> Option<&str> {{
-        self.code.as_deref()
+    /// The stable machine code Rust sent; empty when it sent none.
+    pub fn code(&self) -> &str {{
+        &self.code
     }}
 
     /// Rust's message, verbatim.
@@ -245,7 +247,7 @@ impl std::error::Error for Error {{
     }}
 
     /// The details object ({{}} when Rust sent none).
-    pub fn details(&self) -> &Json {{
+    pub fn details(&self) -> &serde_json::Map<String, Json> {{
         &self.details
     }}
 
@@ -256,21 +258,20 @@ impl std::error::Error for Error {{
 
     /// The class name of the error's code (`<Type>Error`); `IshError` for an unknown or absent code.
     pub fn r#type(&self) -> &'static str {{
-        let code = self.code.as_deref();
-        CODES.iter().find(|row| Some(row.0) == code).map_or("IshError", |row| row.1)
+        CODES.iter().find(|row| row.0 == self.code).map_or("IshError", |row| row.1)
     }}
 
     pub(crate) fn from_envelope(envelope: &Json) -> Error {{
         let message = envelope["error"].as_str().unwrap_or("native call failed");
-        let mut error = Error::new(envelope["code"].as_str(), message);
-        if envelope["details"].is_object() {{
-            error.details = envelope["details"].clone();
+        let mut error = Error::build(message, envelope["code"].as_str().unwrap_or(""), Json::Null);
+        if let Some(details) = envelope["details"].as_object() {{
+            error.details = details.clone();
         }}
         error
     }}
 
     pub(crate) fn with_cause(mut self, session: &Session) -> Error {{
-        if let Some(id) = self.details["callback_id"].as_u64() {{
+        if let Some(id) = self.details.get("callback_id").and_then(Json::as_u64) {{
             self.cause = session.failure(id).map(Arc::new);
         }}
         self
@@ -301,8 +302,8 @@ impl std::error::Error for Error {{
             to_json = "Ok(Json::Null)" if ret == "()" else "serde_json::to_value(value).map_err(|e| Error::invalid_argument(e.to_string()))"
             out.append(doc(h["doc"]))
             out.append(f"#[derive(Clone)]\npub enum {n} {{\n    Blocking(Arc<{fn_ty}>),\n    Async(Arc<{fut_ty}>),\n}}\n\n")
-            out.append(f"impl {n} {{\n    /// A handler that runs to completion on the calling worker.\n    pub fn blocking<F>(f: F) -> Self\n    where\n        F: Fn({sig_owned}) -> Result<{ret}, Error> + Send + Sync + 'static,\n    {{\n        {n}::Blocking(Arc::new(f))\n    }}\n\n"
-                       f"    /// An asynchronous handler (usable with the async forms of the calls).\n    pub fn asynchronous<F, Fut>(f: F) -> Self\n    where\n        F: Fn({sig_owned}) -> Fut + Send + Sync + 'static,\n        Fut: std::future::Future<Output = Result<{ret}, Error>> + Send + 'static,\n    {{\n        {n}::Async(Arc::new(move |{', '.join(f'{p}' for p, _ in params + [('cancel', '')])}| Box::pin(f({', '.join(p for p, _ in params + [('cancel', '')])}))))\n    }}\n\n")
+            out.append(f"impl {n} {{\n    /// A handler that runs to completion on the calling worker.\n    pub fn blocking<F>(run: F) -> Self\n    where\n        F: Fn({sig_owned}) -> Result<{ret}, Error> + Send + Sync + 'static,\n    {{\n        {n}::Blocking(Arc::new(run))\n    }}\n\n"
+                       f"    /// An asynchronous handler (usable with the async forms of the calls).\n    pub fn asynchronous<F, Fut>(run: F) -> Self\n    where\n        F: Fn({sig_owned}) -> Fut + Send + Sync + 'static,\n        Fut: std::future::Future<Output = Result<{ret}, Error>> + Send + 'static,\n    {{\n        {n}::Async(Arc::new(move |{', '.join(f'{p}' for p, _ in params + [('cancel', '')])}| Box::pin(run({', '.join(p for p, _ in params + [('cancel', '')])}))))\n    }}\n\n")
             call_args = ", ".join([p for p, _ in params] + ["cancel"])
             out.append(f"    #[allow(dead_code)]\n    pub(crate) fn work(&self, {args_owned}{', ' if params else ''}cancel: CancellationToken) -> Work {{\n        match self {{\n"
                        f"            {n}::Blocking(f) => Work::Ready(f({call_args}).and_then(|{'value' if ret != '()' else '_value'}| {to_json})),\n"
@@ -483,11 +484,11 @@ use serde_json::Value;
 pub const UNREPRESENTABLE: &str = "runner_unrepresentable";
 
 fn from_value<T: serde::de::DeserializeOwned>(payload: Value) -> Result<T, Error> {
-    serde_json::from_value(payload).map_err(|e| Error::new(Some(UNREPRESENTABLE), e.to_string()))
+    serde_json::from_value(payload).map_err(|e| Error::new(e.to_string(), Some(UNREPRESENTABLE), None, None))
 }
 
 fn into_value<T: serde::Serialize>(response: T) -> Result<Value, Error> {
-    serde_json::to_value(response).map_err(|e| Error::new(None, e.to_string()))
+    serde_json::to_value(response).map_err(|e| Error::new(e.to_string(), None, None, None))
 }
 
 /// The answer of the typed client method of `operation`; None when the SDK has no client method for it.

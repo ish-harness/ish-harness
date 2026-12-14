@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import check_sdk_feature_parity as base  # noqa: E402  (only its lock parsers are used; none of its normalisations)
+import lock_parsers as base  # noqa: E402  (only the lock parsers are used; none of the checkers' normalisations)
 
 ROOT = base.ROOT
 # Rust is the sixth SDK: the crate `ish-harness`, generated from the same surface as the other five.
@@ -478,6 +478,7 @@ class Model:
             self.problems.append(f"{sdk}: unparsed lock line {d.raw!r}")
         self.collapse_java_overloads()
         self.accessors_are_fields()
+        self.normalise_protocol_results()
 
     def accessors_are_fields(self) -> None:
         """A parameterless blocking method returning a value (Go `Code()`, Java `value()`) is the accessor of the field of that name."""
@@ -487,7 +488,18 @@ class Model:
                 m = t.members.pop(mk)
                 fk = ("field", False, mk[2])
                 if fk not in t.members:
-                    t.members[fk] = Member(m.key, "field", m.name, sigs=[Sig((), m.sigs[0].ret, False, False, m.raw[0])], raw=m.raw)
+                    # the accessor's own result type says whether the property is optional (Java `Optional<T>`, Rust `Option<T>`)
+                    optional = bool(re.search(r"(?:->\s*Option<|\bOptional<)", m.raw[0]))
+                    t.members[fk] = Member(m.key, "field", m.name, sigs=[Sig((), m.sigs[0].ret, False, False, m.raw[0])], optional=optional, raw=m.raw)
+
+    def normalise_protocol_results(self) -> None:
+        """A constructor has no result (Go/Rust spell it as a function returning the object); iteration returns the language's own
+        iterator type (the stream itself, a generator, an iterator): the protocol member is compared, not its iterator type."""
+        for t in [*self.types.values(), self.module]:
+            for mk, m in t.members.items():
+                if m.kind == "ctor" or mk[2] in ("iter", "aiter"):
+                    for sig in m.sigs:
+                        sig.ret = "void" if m.kind == "ctor" else "iteration"
 
     def collapse_java_overloads(self) -> None:
         """Java has no default parameters: `f()` and `f(request)` are one method with an optional trailing parameter."""

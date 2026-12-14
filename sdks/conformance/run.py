@@ -1750,7 +1750,7 @@ def main():
     ensure_native_artifacts_current(selected)
     if args.require_surface_complete:
         completed = _tool_run([sys.executable, str(HERE / "public_api_inventory.py")],
-                                   cwd=ROOT, text=True, capture_output=True)
+                                   cwd=ROOT, text=True, capture_output=True)  # the six API locks, recorded with their hashes
         if completed.returncode:
             raise SystemExit(f"public API inventory regeneration failed:\n{completed.stdout}\n{completed.stderr}")
         rustdoc_env = os.environ.copy()
@@ -1785,27 +1785,12 @@ def main():
     if not isinstance(public_api_inventory, dict) or not public_api_inventory.get("required_for_surface_complete"):
         raise SystemExit("capabilities.json must declare the exhaustive public API inventory gate")
     surface_path = HERE / str(public_api_inventory.get("inventory_file", ""))
-    mapping_path = HERE / str(public_api_inventory.get("mapping_file", ""))
-    if not surface_path.is_file() or not mapping_path.is_file():
-        raise SystemExit("public API inventory or mapping file is missing; run public_api_inventory.py")
+    if not surface_path.is_file():
+        raise SystemExit("public API inventory is missing; run public_api_inventory.py")
     api_surface = json.loads(surface_path.read_text())
-    inventory_counts = {
-        "public_type_count": api_surface.get("public_type_count"),
-        "public_member_count": api_surface.get("public_member_count"),
-        "top_level_declaration_count": api_surface.get("top_level_declaration_count"),
-        "api_item_count": api_surface.get("api_item_count"),
-        "parameterized_api_item_count": api_surface.get("parameterized_api_item_count"),
-        "parameter_count": api_surface.get("parameter_count"),
-        "structured_parameter_inventory_complete": api_surface.get("structured_parameter_inventory_complete"),
-        "unmapped_api_item_count": api_surface.get("unmapped_api_item_count"),
-        "unclassified_item_count": api_surface.get("unclassified_item_count"),
-    }
+    inventory_counts = {key: api_surface.get(key) for key in ("api_item_count", "public_type_count", "public_member_count")}
     if any(public_api_inventory.get(key) != value for key, value in inventory_counts.items()):
         raise SystemExit("capabilities.json public API inventory counts are stale; regenerate the inventory")
-    api_map = json.loads(mapping_path.read_text()).get("items", {})
-    current_api_ids = {item.get("id") for item in api_surface.get("api_items", [])}
-    if set(api_map) - current_api_ids:
-        raise SystemExit("public API map contains stale item IDs; regenerate and reconcile the map")
     rust_inventory_config = capabilities.get("rust_public_api_inventory")
     if not isinstance(rust_inventory_config, dict) or not rust_inventory_config.get("required_for_surface_complete"):
         raise SystemExit("capabilities.json must declare the Rust public API inventory gate")
@@ -1923,19 +1908,6 @@ def main():
         return probes
 
     abi_validation_probes = build_abi_validation_probes()
-    portable_mapping_problems = []
-    api_items_by_id = {item.get("id"): item for item in api_surface.get("api_items", [])}
-    for item_id, mapping in api_map.items():
-        if (mapping.get("classification") == "portable"
-                and mapping.get("contract_ids") == ["abi.schema-catalog"]
-                and mapping.get("rust_capability") != "abi.schema"):
-            item = api_items_by_id.get(item_id, {})
-            portable_mapping_problems.append(item.get("public_path", item_id))
-    if portable_mapping_problems:
-        raise SystemExit(
-            "portable API declarations cannot use the ABI schema snapshot as their only behavioral evidence: "
-            + ", ".join(sorted(portable_mapping_problems)[:20])
-        )
     case_ids = [case["id"] for case in suite["cases"]]
     if len(case_ids) != len(set(case_ids)):
         raise SystemExit("cases.json contains duplicate case IDs")
@@ -1947,18 +1919,6 @@ def main():
     feature_ids = [feature["id"] for feature in capabilities["feature_inventory"]]
     if len(feature_ids) != len(set(feature_ids)):
         raise SystemExit("capabilities.json contains duplicate feature family IDs")
-    host_contract_id_set = {
-        feature["id"] for feature in capabilities["feature_inventory"]
-        if feature.get("scope") != "portable" and feature.get("cases")
-    }
-    unknown_host_contracts = {
-        contract_id
-        for mapping in api_map.values()
-        for contract_id in mapping.get("host_contract_ids", [])
-        if contract_id not in host_contract_id_set
-    }
-    if unknown_host_contracts:
-        raise SystemExit(f"public API map references undefined host contracts: {sorted(unknown_host_contracts)}")
     assigned_contracts = set()
     for feature in capabilities["feature_inventory"]:
         feature_contracts = feature.get("contract_ids", [])
@@ -2119,71 +2079,20 @@ def main():
             "complete": linked_complete and feature["differential_status"] == "covered" and matrix_complete
             and bool(feature.get("cases")) and all(case_id in selected_case_ids for case_id in feature["cases"]),
         })
-    api_member_rows = []
-    host_coverage_by_id = {row["id"]: row for row in host_adapter_coverage}
-    for item in api_surface.get("api_items", []):
-        item_id = item.get("id")
-        mapping = api_map.get(item_id, {})
-        classification = mapping.get("classification")
-        if classification == "portable":
-            linked = mapping.get("contract_ids", [])
-            linked_complete = bool(linked) and all(
-                contract_id in coverage_by_id and coverage_by_id[contract_id]["complete"]
-                for contract_id in linked
-            )
-            api_member_rows.append({
-                "id": item_id,
-                "sdk": item.get("sdk"),
-                "public_path": item.get("public_path"),
-                "classification": classification,
-                "contract_ids": linked,
-                "complete": linked_complete,
-            })
-        elif classification == "host-specific":
-            linked_host_contracts = mapping.get("host_contract_ids", [])
-            host_contracts_complete = all(
-                contract_id in host_coverage_by_id and host_coverage_by_id[contract_id]["complete"]
-                for contract_id in linked_host_contracts
-            )
-            complete = bool(mapping.get("reason") and mapping.get("error_behavior") and mapping.get("side_effects"))
-            complete = complete and (not linked_host_contracts or host_contracts_complete)
-            api_member_rows.append({
-                "id": item_id,
-                "sdk": item.get("sdk"),
-                "public_path": item.get("public_path"),
-                "classification": classification,
-                "contract_ids": linked_host_contracts,
-                "complete": complete,
-            })
-        else:
-            api_member_rows.append({
-                "id": item_id,
-                "sdk": item.get("sdk"),
-                "public_path": item.get("public_path"),
-                "classification": classification or "unmapped",
-                "contract_ids": [],
-                "complete": False,
-            })
+    # The unit of the public API is the Rust operation: every SDK declaration is the generated call of one described operation
+    # (sdks/generator/describe/api.json), so a declaration is covered when conformance reached its operation in every SDK.
+    # Operations the description marks `internal` are Rust-to-Rust and exposed by no SDK.
+    described_operations = json.loads((ROOT / "sdks/generator/describe/api.json").read_text())["operations"]
+    reached_by = {sdk: {op for (_case, traced_sdk), rows in TRACES.items() if traced_sdk == sdk for op, _payload in rows}
+                  for sdk in ("python", "typescript", "go", "csharp", "java", "rust")}
+    api_member_rows = [
+        {"id": operation, "classification": "portable", "contract_ids": [], "complete": all(operation in ops for ops in reached_by.values())}
+        for operation, spec in sorted(described_operations.items()) if not spec["internal"]
+    ]
     api_member_coverage_complete = matrix_complete and all(row["complete"] for row in api_member_rows)
     api_member_coverage = {
         "api_item_count": len(api_member_rows),
         "mapped_portable_count": sum(row["classification"] == "portable" for row in api_member_rows),
-        "classified_host_specific_count": sum(row["classification"] == "host-specific" for row in api_member_rows),
-        "host_specific_with_behavior_contract_count": sum(
-            row["classification"] == "host-specific" and bool(row["contract_ids"])
-            for row in api_member_rows
-        ),
-        "host_specific_without_behavior_contract_count": sum(
-            row["classification"] == "host-specific" and not row["contract_ids"]
-            for row in api_member_rows
-        ),
-        "unclassified_count": sum(row["classification"] == "unmapped" for row in api_member_rows),
-        "mapped_portable_without_complete_contract_evidence_count": sum(
-            row["classification"] == "portable" and not row["complete"] for row in api_member_rows
-        ),
-        "incomplete_host_specific_record_count": sum(
-            row["classification"] == "host-specific" and not row["complete"] for row in api_member_rows
-        ),
         "unmapped_or_incomplete_count": sum(not row["complete"] for row in api_member_rows),
         "unmapped_or_incomplete_sample": [row for row in api_member_rows if not row["complete"]][:50],
         "complete": api_member_coverage_complete,
@@ -2269,11 +2178,7 @@ def main():
             "status": public_api_inventory.get("status", "incomplete"),
             "inventory_file": public_api_inventory.get("inventory_file"),
             **inventory_counts,
-            "mapping_entry_count": len(api_map),
-            "complete": api_surface.get("complete_mapping") is True
-                and public_api_inventory.get("status") == "complete"
-                and inventory_counts["unmapped_api_item_count"] == 0
-                and inventory_counts["unclassified_item_count"] == 0,
+            "complete": public_api_inventory.get("status") == "complete" and len(api_surface.get("sdk_locks", {})) == 6,
         },
         "public_api_member_coverage": api_member_coverage,
         "rust_public_api_inventory": {
@@ -2290,9 +2195,6 @@ def main():
             and all(row["complete"] for row in feature_contract_coverage)
             and api_member_coverage_complete
             and public_api_inventory.get("status") == "complete"
-            and api_surface.get("complete_mapping") is True
-            and inventory_counts["unmapped_api_item_count"] == 0
-            and inventory_counts["unclassified_item_count"] == 0
             and rust_api_member_coverage_complete
             and operation_probe_complete,
         "sdk_behavioral_identity_complete": False,
@@ -2301,13 +2203,9 @@ def main():
     identity_gaps: list[str] = []
     if not report["coverage"]["portable_contract_inventory_complete"]:
         identity_gaps.append(
-            "Portable or Rust public API inventory has unmapped or uncovered declarations."
+            "A described operation (the unit of the SDK public API) or a Rust public API declaration is unmapped or not reached by every SDK."
         )
-    if (
-        not report["coverage"]["host_adapter_contracts_complete"]
-        or api_member_coverage["host_specific_without_behavior_contract_count"] > 0
-        or unknown_host_contracts
-    ):
+    if not report["coverage"]["host_adapter_contracts_complete"]:
         identity_gaps.append(
             "Host-specific SDK declarations are classified but are not all linked to executable differential behavior contracts."
         )

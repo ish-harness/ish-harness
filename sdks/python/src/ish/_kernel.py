@@ -74,7 +74,7 @@ def native_library() -> Any:
 
 
 def _refuse_load(message: str) -> None:
-    raise IshError.from_envelope({"error": message})
+    raise IshError._from_envelope({"error": message})
 
 
 def _clean(text: str | None) -> str:
@@ -201,7 +201,7 @@ Route = Callable[[str, Any, Cancellation, int], Any]
 
 
 def _refuse(reason: str) -> typing.NoReturn:
-    raise IshError.from_envelope({"error": reason, "code": "invalid_argument", "details": {"reason": reason}})
+    raise IshError._from_envelope({"error": reason, "code": "invalid_argument", "details": {"reason": reason}})
 
 
 def _default(value: Any) -> Any:
@@ -378,7 +378,7 @@ def _take(library: Any, pointer: int | None) -> str | None:
 
 def _envelope(text: str | None) -> dict[str, Any]:
     if text is None:
-        raise IshError.from_envelope({"error": "native call returned NULL"})
+        raise IshError._from_envelope({"error": "native call returned NULL"})
     return parse(text)
 
 
@@ -392,7 +392,7 @@ def open_envelope(text: str | None, session: Session | None = None) -> Any:
     envelope = _envelope(text)
     if envelope.get("ok") is True:
         return envelope.get("data")
-    raise IshError.from_envelope(envelope, _cause_of(session, envelope))
+    raise IshError._from_envelope(envelope, _cause_of(session, envelope))
 
 
 def native_call(operation: str, payload: str) -> Any:
@@ -408,7 +408,7 @@ def require(subject: str, state: str, name: str | None = None) -> IshError:
         native_call(_ops.HOST_STATE_REQUIRE, encode({key: value for key, value in given.items() if value is not None}))
     except IshError as error:
         return error
-    return IshError.from_envelope({"error": f"{subject} is {state}"})
+    return IshError._from_envelope({"error": f"{subject} is {state}"})
 
 
 # ---- the completion session --------------------------------------------------------------------------------------
@@ -538,7 +538,7 @@ class Session:
         status = native_library().ish_ffi_spawn_completion(entry.encode(), payload.encode(), EVENT(), _NOTIFY, self.pointer(), token.id, timeout_ms, mask)
         if status != 0:
             self.release()
-            raise IshError.from_envelope({"error": f"ish_ffi_spawn_completion failed with status {status}"})
+            raise IshError._from_envelope({"error": f"ish_ffi_spawn_completion failed with status {status}"})
 
 
 _NOTICES = {"__ish_cancel": Session.abandon, "__ish_done": Session.finish}
@@ -653,7 +653,7 @@ def run_handlers(client: Any, operation: str, request: Any, reserved: dict[str, 
 def created_handle(response: Any) -> str:
     """The handle a creator or open call answered."""
     if response.handle is None:
-        raise IshError.from_envelope({"error": "the call answered no handle"})
+        raise IshError._from_envelope({"error": "the call answered no handle"})
     return response.handle
 
 
@@ -736,5 +736,5 @@ def bind(cls: type, client: Any, handle: str, owned: bool, created: Any = None, 
 
 def filled(request: Any, fixed: dict[str, Any], options: Any = None, defaults: tuple = ()) -> Any:
     """A copy of the request with the facade's fixed members and, for members it leaves unset, the facade's option values."""
-    given = {member: getattr(options, option) for member, option in defaults if getattr(request, member) is None}
+    given = {member: getattr(options, option, None) for member, option in defaults if getattr(request, member) is None}
     return dataclasses.replace(request, **{**fixed, **given})

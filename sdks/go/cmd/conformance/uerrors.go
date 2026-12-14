@@ -48,7 +48,7 @@ func errorTypeOfCode(code any) any {
 	if !ok || text == "" {
 		return "IshError"
 	}
-	return errorType(ish.NewError(text, ""))
+	return errorType(ish.NewError("", text, nil, nil))
 }
 
 // uProbe is a scripted host model and one host tool (its arguments and its own cancellation in, the answer or the host
@@ -210,7 +210,7 @@ func cancelCode(c ish.Client) any {
 			select {
 			case <-ctx.Done():
 				sawCancel.Store(true)
-				return "", ish.NewError("stream_cancelled", "operation cancelled")
+				return "", ish.NewError("operation cancelled", "stream_cancelled", nil, nil)
 			case <-time.After(10 * time.Millisecond):
 			}
 		}
@@ -263,7 +263,7 @@ func workflowPendingRaise(c ish.Client) any {
 			"raise_on_pending_approval": raise,
 		})
 		if err != nil {
-			return a_envelope(nil, ish.NewError("invalid_argument", err.Error()))
+			return a_envelope(nil, ish.NewError(err.Error(), "invalid_argument", nil, nil))
 		}
 		return a_envelope(workflow.RunGraph(context.Background(), request, map[string]ish.ToolHandler{}, &gate))
 	}

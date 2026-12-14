@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool. */
 public final class MissingHandleException extends IshException {
-  /** A MissingHandle error (code source_register_missing) with its details. */
-  public MissingHandleException(String message, MissingHandleDetails details) {
-    super(message, "source_register_missing", MissingHandleDetails.encode(details));
+  /** A MissingHandle error (code source_register_missing). */
+  public MissingHandleException(String message) {
+    super(message, "source_register_missing");
   }
 
-  MissingHandleException(String message, String code, JsonNode details) {
+  /** A MissingHandle error (code source_register_missing) with its details. */
+  public MissingHandleException(String message, MissingHandleDetails details) {
+    super(message, "source_register_missing", Json.readMap(Json::asJson).apply(MissingHandleDetails.encode(details)));
+  }
+
+  MissingHandleException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public MissingHandleDetails typedDetails() {
-    return MissingHandleDetails.decode(details);
+    return MissingHandleDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

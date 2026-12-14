@@ -11,11 +11,12 @@ use serde_json::Value;
 pub const UNREPRESENTABLE: &str = "runner_unrepresentable";
 
 fn from_value<T: serde::de::DeserializeOwned>(payload: Value) -> Result<T, Error> {
-    serde_json::from_value(payload).map_err(|e| Error::new(Some(UNREPRESENTABLE), e.to_string()))
+    serde_json::from_value(payload)
+        .map_err(|e| Error::new(e.to_string(), Some(UNREPRESENTABLE), None, None))
 }
 
 fn into_value<T: serde::Serialize>(response: T) -> Result<Value, Error> {
-    serde_json::to_value(response).map_err(|e| Error::new(None, e.to_string()))
+    serde_json::to_value(response).map_err(|e| Error::new(e.to_string(), None, None, None))
 }
 
 /// The answer of the typed client method of `operation`; None when the SDK has no client method for it.
@@ -971,6 +972,26 @@ pub fn call(client: &Client, operation: &str, payload: Value) -> Option<Result<V
                 .and_then(|request| client.events_agent_tools(request))
                 .and_then(into_value),
         ),
+        "events.callback.failure" => Some(
+            from_value::<EventsCallbackFailureRequest>(payload)
+                .and_then(|request| client.events_callback_failure(request))
+                .and_then(into_value),
+        ),
+        "events.callback.plan" => Some(
+            from_value::<EventsCallbackPlanRequest>(payload)
+                .and_then(|request| client.events_callback_plan(request))
+                .and_then(into_value),
+        ),
+        "events.callback.register" => Some(
+            from_value::<EventsCallbackRegisterRequest>(payload)
+                .and_then(|request| client.events_callback_register(request))
+                .and_then(into_value),
+        ),
+        "events.callback.unregister" => Some(
+            from_value::<EventsCallbackUnregisterRequest>(payload)
+                .and_then(|request| client.events_callback_unregister(request))
+                .and_then(into_value),
+        ),
         "events.clear_failures" => Some(
             from_value::<EventsClearFailuresRequest>(payload)
                 .and_then(|request| client.events_clear_failures(request))
@@ -1079,6 +1100,11 @@ pub fn call(client: &Client, operation: &str, payload: Value) -> Option<Result<V
         "events.publish_batch" => Some(
             from_value::<EventsPublishBatchRequest>(payload)
                 .and_then(|request| client.events_publish_batch(request))
+                .and_then(into_value),
+        ),
+        "events.record_failure" => Some(
+            from_value::<EventsRecordFailureRequest>(payload)
+                .and_then(|request| client.events_record_failure(request))
                 .and_then(into_value),
         ),
         "events.subscribe" => Some(
@@ -1571,6 +1597,21 @@ pub fn call(client: &Client, operation: &str, payload: Value) -> Option<Result<V
                 .and_then(|request| client.persistence_session_save_message(request))
                 .and_then(into_value),
         ),
+        "persistence.side_effect.finish" => Some(
+            from_value::<PersistenceSideEffectFinishRequest>(payload)
+                .and_then(|request| client.persistence_side_effect_finish(request))
+                .and_then(into_value),
+        ),
+        "persistence.side_effect.prepare" => Some(
+            from_value::<PersistenceSideEffectPrepareRequest>(payload)
+                .and_then(|request| client.persistence_side_effect_prepare(request))
+                .and_then(into_value),
+        ),
+        "persistence.side_effect.resolve_status" => Some(
+            from_value::<PersistenceSideEffectResolveStatusRequest>(payload)
+                .and_then(|request| client.persistence_side_effect_resolve_status(request))
+                .and_then(into_value),
+        ),
         "persistence.snapshot.claim_resume" => Some(
             from_value::<PersistenceSnapshotClaimResumeRequest>(payload)
                 .and_then(|request| client.persistence_snapshot_claim_resume(request))
@@ -1886,6 +1927,11 @@ pub fn call(client: &Client, operation: &str, payload: Value) -> Option<Result<V
                 .and_then(|request| client.scratchpad_merge(request))
                 .and_then(into_value),
         ),
+        "scratchpad.normalize_entries" => Some(
+            from_value::<ScratchpadNormalizeEntriesRequest>(payload)
+                .and_then(|request| client.scratchpad_normalize_entries(request))
+                .and_then(into_value),
+        ),
         "scratchpad.set" => Some(
             from_value::<ScratchpadSetRequest>(payload)
                 .and_then(|request| client.scratchpad_set(request))
@@ -2146,6 +2192,11 @@ pub fn call(client: &Client, operation: &str, payload: Value) -> Option<Result<V
                 .and_then(|request| client.subagent_guard_check(request))
                 .and_then(into_value),
         ),
+        "subagent.task.format_report" => Some(
+            from_value::<SubagentTaskFormatReportRequest>(payload)
+                .and_then(|request| client.subagent_task_format_report(request))
+                .and_then(into_value),
+        ),
         "subagent.task.normalize" => Some(
             from_value::<SubagentTaskNormalizeRequest>(payload)
                 .and_then(|request| client.subagent_task_normalize(request))
@@ -2159,6 +2210,16 @@ pub fn call(client: &Client, operation: &str, payload: Value) -> Option<Result<V
         "subagent.task.schema" => Some(
             from_value::<SubagentTaskSchemaRequest>(payload)
                 .and_then(|request| client.subagent_task_schema(request))
+                .and_then(into_value),
+        ),
+        "subagent.task.virtualization_plan" => Some(
+            from_value::<SubagentTaskVirtualizationPlanRequest>(payload)
+                .and_then(|request| client.subagent_task_virtualization_plan(request))
+                .and_then(into_value),
+        ),
+        "subagent.task.virtualized_reference" => Some(
+            from_value::<SubagentTaskVirtualizedReferenceRequest>(payload)
+                .and_then(|request| client.subagent_task_virtualized_reference(request))
                 .and_then(into_value),
         ),
         "tool.accepts_secret_path" => Some(

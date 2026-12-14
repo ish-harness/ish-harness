@@ -141,7 +141,7 @@ public static partial class Runner
                     map[name] = Host.ToolHandlerOf((handlerName, _args) => handlerName switch
                     {
                         "tool:dup" => JsonValue.Create("first"),
-                        var other => throw new IshException(null, $"unexpected handler {other}"),
+                        var other => throw new IshException($"unexpected handler {other}"),
                     });
                 }
                 return map;
@@ -348,7 +348,7 @@ public static partial class Runner
             {
                 state.CallbackFailure = "conformance lifecycle failure";
             }
-            throw new IshException(null, "conformance lifecycle failure");
+            throw new IshException("conformance lifecycle failure");
         }
         return null;
     }
@@ -435,7 +435,7 @@ public static partial class Runner
                         return "nested run refused";
                     }
                 case var other:
-                    throw new IshException(null, $"unexpected host subagent invocation for kind {other}");
+                    throw new IshException($"unexpected host subagent invocation for kind {other}");
             }
         }
     }
@@ -510,7 +510,7 @@ public static partial class Runner
                     var value = Js.Str(Js.At(args, "value")) ?? "";
                     lock (state.Gate) state.ToolArguments.Add(JsonValue.Create(value));
                     lock (state.Gate) state.ToolFailureId = 1;
-                    throw new IshException(null, "conformance tool failure");
+                    throw new IshException("conformance tool failure");
                 }
             case "batch_lookup":
                 {
@@ -527,7 +527,7 @@ public static partial class Runner
                     }
                     catch (InvokeError err)
                     {
-                        throw new IshException(null, err.Message);
+                        throw new IshException(err.Message);
                     }
                     var sname = Js.Str(Js.At(norm, "subagent_name")) ?? "";
                     var prompt = Js.Str(Js.At(norm, "prompt")) ?? "";
@@ -563,7 +563,7 @@ public static partial class Runner
             case var other:
                 {
                     _ = state.ToolFlags;
-                    throw new IshException(null, $"Unknown host tool '{other}'");
+                    throw new IshException($"Unknown host tool '{other}'");
                 }
         }
     }

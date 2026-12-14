@@ -122,14 +122,16 @@ class ClassesMixin:
             ft, optional = self.field_ty(self.T[creator["response"]], mf)
             pname = self.go_field(mf["name"])
             nilable = self.nilable(mf["type"])
-            if nilable:
-                ret, expr = ft, f"f.created.{pname}"
-            elif ft.startswith("*"):
-                ret, expr = ft, f"f.created.{pname}"
+            base = self.rty(mf["type"])
+            if not p["optional"]:
+                ret, expr = base, (f"*f.created.{pname}" if ft.startswith("*") else f"f.created.{pname}")
+                none = f"var zero {base}\n\t\treturn zero"
+            elif nilable or ft.startswith("*"):
+                ret, expr, none = ft, f"f.created.{pname}", "return nil"
             else:
-                ret, expr = "*" + ft, f"ptr(f.created.{pname})"
-            out.append(f"// {self.go_field(p['name'])} is `{p['field']}` of the creator's answer (absent for an attached or borrowed handle).\nfunc (f *{n}) {self.go_field(p['name'])}() {ret} {{\n"
-                       f"\tif f.created == nil {{\n\t\treturn {'nil'}\n\t}}\n\treturn {expr}\n}}\n\n")
+                ret, expr, none = "*" + ft, f"ptr(f.created.{pname})", "return nil"
+            out.append(f"// {self.go_field(p['name'])} is `{p['field']}` of the creator's answer (the zero value for an attached or borrowed handle).\nfunc (f *{n}) {self.go_field(p['name'])}() {ret} {{\n"
+                       f"\tif f.created == nil {{\n\t\t{none}\n\t}}\n\treturn {expr}\n}}\n\n")
         for m in f["methods"]:
             out.append(self.facade_method(f, m))
         for c in f["callback_methods"]:
@@ -358,7 +360,7 @@ class ClassesMixin:
         adv = "AgentStreamAdvanceResponse"
         event = self.member(adv, "event")
         event_ty, _ = self.field_ty(self.T[adv], event)
-        if event_ty != "map[string]any":
+        if event_ty != "*map[string]any":
             raise SystemExit(f"stream event type {event_ty}")
         stream_id = lambda struct: self.mname(struct, "stream")  # noqa: E731
         stream_field_opt = lambda struct: self.field_ty(self.T[struct], self.member(struct, "stream"))[0].startswith("*")  # noqa: E731
@@ -548,7 +550,10 @@ func (s *AgentStream) Next() (map[string]any, error) {
 		return nil, err
 	}
 	s.ended.Store(response.''' + self.go_field(event["name"]) + ''' == nil)
-	return response.''' + self.go_field(event["name"]) + ''', nil
+	if response.''' + self.go_field(event["name"]) + ''' == nil {
+		return nil, nil
+	}
+	return *response.''' + self.go_field(event["name"]) + ''', nil
 }
 
 // NextAsync is the async form of Next.

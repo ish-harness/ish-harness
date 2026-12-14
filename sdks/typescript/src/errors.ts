@@ -2,7 +2,7 @@
 // One error hierarchy generated from the catalogue (crates/ish-core/schemas/error-codes.json). The message is Rust's, verbatim.
 
 type JsonObject = { [key: string]: unknown };
-type Factory = (message: string, details: JsonObject | undefined, cause: unknown, code: string | undefined) => IshError;
+type Factory = (message: string) => IshError;
 
 const isObject = (value: unknown): value is JsonObject => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -19,50 +19,36 @@ const KINDS: { [kind: string]: (value: unknown) => boolean } = {
   any: () => true,
 };
 
-/** A details member of the given kind; absent or of another type it is undefined (null counts for `nullable`). */
-const memberOf = (details: unknown, key: string): unknown => (isObject(details) ? details[key] : undefined);
-
-function accepted(value: unknown, kind: string, nullable?: boolean): boolean {
-  return KINDS[kind]!(value) || (nullable === true && value === null);
+/** A details member of the given kind; absent or of another type it is undefined. */
+function detail(details: JsonObject, key: string, kind: string): unknown {
+  const value = details[key];
+  return KINDS[kind]!(value) ? value : undefined;
 }
 
-function detail(details: unknown, key: string, kind: string, nullable?: boolean): unknown {
-  const value = memberOf(details, key);
-  return accepted(value, kind, nullable) ? value : undefined;
+const WIRE: { [member: string]: string } = {"snapshotId": "snapshot_id", "sourceData": "source_data", "inheritedSourceData": "inherited_source_data", "stepName": "step_name", "totalTokens": "total_tokens", "totalCostUsd": "total_cost_usd", "violationType": "violation_type", "toolName": "tool_name", "parameterName": "parameter_name", "callCount": "call_count", "maxDepth": "max_depth", "targetAgent": "target_agent", "callingAgent": "calling_agent", "targetTool": "target_tool", "errorClass": "error_class", "argumentPath": "argument_path"};
+
+/** The wire details (snake_case members) of typed details. */
+function wireOf(details: object | undefined): JsonObject {
+  return Object.fromEntries(Object.entries(details ?? {}).map(([member, value]) => [WIRE[member] ?? member, value]));
 }
 
 /** The base of every error of the SDK: Rust's message verbatim, its stable code, its details (an object, empty when Rust sent none) and, when a host callback failed, the host's own error as the cause. */
 export class IshError extends Error {
-  /** The stable machine code, when Rust sent one. */
-  readonly code: string | undefined;
+  /** The stable machine code; empty when the error has none. */
+  readonly code: string;
   /** The details object ({} when Rust sent none). */
   readonly details: JsonObject;
 
-  constructor(message: string, code?: string, details?: JsonObject, cause?: unknown) {
+  constructor(message: string, code?: string, details?: JsonObject, cause?: Error) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = new.target.name;
-    this.code = code;
+    this.code = code ?? "";
     this.details = detailsOf(details);
   }
 
-  /** The catalogue type of the error's code (`ApprovalRequired`), when it has one. */
-  get type(): string | undefined {
-    return undefined;
-  }
-
-  /** The id of the failed host callback (see host_callback_failed) */
-  get callbackId(): number | undefined {
-    return detail(this.details, "callback_id", "number") as number | undefined;
-  }
-
-  /** The failed callback's kind: tool, host_subagent, step, side_effect, handler, storage, lifecycle, policy or model */
-  get callbackKind(): string | undefined {
-    return detail(this.details, "callback_kind", "string") as string | undefined;
-  }
-
-  /** The failed callback's name (tool, step, handler or lifecycle event), when it has one */
-  get callbackName(): string | null | undefined {
-    return detail(this.details, "callback_name", "string", true) as string | null | undefined;
+  /** The catalogue type of the error's code (`ApprovalRequired`); empty for a code the catalogue does not know. */
+  get type(): string {
+    return "";
   }
 }
 
@@ -90,8 +76,8 @@ export interface ApprovalRequiredDetails {
 
 /** The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: <reason>'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state. */
 export class ApprovalRequiredError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "approval_required") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: ApprovalRequiredDetails) {
+    super(message, "approval_required", wireOf(details));
   }
 
   get type(): string {
@@ -112,51 +98,6 @@ export class ApprovalRequiredError extends IshError {
       state: detail(this.details, "state", "any") as unknown | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `reason` details member. */
-  get reason(): string | undefined {
-    return detail(this.details, "reason", "string") as string | undefined;
-  }
-
-  /** The `snapshot_id` details member. */
-  get snapshotId(): string | undefined {
-    return detail(this.details, "snapshot_id", "string") as string | undefined;
-  }
-
-  /** The `action` details member. */
-  get action(): { [key: string]: unknown } | undefined {
-    return detail(this.details, "action", "object") as { [key: string]: unknown } | undefined;
-  }
-
-  /** The `history` details member. */
-  get history(): unknown[] | undefined {
-    return detail(this.details, "history", "array") as unknown[] | undefined;
-  }
-
-  /** The `source_data` details member. */
-  get sourceData(): { [key: string]: unknown } | undefined {
-    return detail(this.details, "source_data", "object") as { [key: string]: unknown } | undefined;
-  }
-
-  /** The `inherited_source_data` details member. */
-  get inheritedSourceData(): { [key: string]: unknown } | undefined {
-    return detail(this.details, "inherited_source_data", "object") as { [key: string]: unknown } | undefined;
-  }
-
-  /** The `step_name` details member. */
-  get stepName(): string | undefined {
-    return detail(this.details, "step_name", "string") as string | undefined;
-  }
-
-  /** The `state` details member. */
-  get state(): unknown | undefined {
-    return detail(this.details, "state", "any") as unknown | undefined;
-  }
 }
 
 /** The details members of a BudgetExceeded error. */
@@ -173,8 +114,8 @@ export interface BudgetExceededDetails {
 
 /** agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: <reason> (tokens: <n>, cost: $<x.xxxx>)'. details: kind, reason, total_tokens, total_cost_usd. */
 export class BudgetExceededError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "budget_exceeded") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: BudgetExceededDetails) {
+    super(message, "budget_exceeded", wireOf(details));
   }
 
   get type(): string {
@@ -189,26 +130,6 @@ export class BudgetExceededError extends IshError {
       totalTokens: detail(this.details, "total_tokens", "integer") as number | undefined,
       totalCostUsd: detail(this.details, "total_cost_usd", "number") as number | undefined,
     };
-  }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `reason` details member. */
-  get reason(): string | undefined {
-    return detail(this.details, "reason", "string") as string | undefined;
-  }
-
-  /** The `total_tokens` details member. */
-  get totalTokens(): number | undefined {
-    return detail(this.details, "total_tokens", "integer") as number | undefined;
-  }
-
-  /** The `total_cost_usd` details member. */
-  get totalCostUsd(): number | undefined {
-    return detail(this.details, "total_cost_usd", "number") as number | undefined;
   }
 }
 
@@ -226,8 +147,8 @@ export interface GuardrailViolationDetails {
 
 /** agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message. */
 export class GuardrailViolationError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "guardrail_violation") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: GuardrailViolationDetails) {
+    super(message, "guardrail_violation", wireOf(details));
   }
 
   get type(): string {
@@ -243,21 +164,6 @@ export class GuardrailViolationError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `stage` details member. */
-  get stage(): string | undefined {
-    return detail(this.details, "stage", "string") as string | undefined;
-  }
-
-  /** The `violation_type` details member. */
-  get violationType(): string | undefined {
-    return detail(this.details, "violation_type", "string") as string | undefined;
-  }
 }
 
 /** The details members of a GuardrailConfiguration error. */
@@ -270,8 +176,8 @@ export interface GuardrailConfigurationDetails {
 
 /** agent.run: invalid guardrail configuration. details: kind, message. */
 export class GuardrailConfigurationError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "guardrail_configuration") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: GuardrailConfigurationDetails) {
+    super(message, "guardrail_configuration", wireOf(details));
   }
 
   get type(): string {
@@ -285,11 +191,6 @@ export class GuardrailConfigurationError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
 }
 
 /** The details members of a CostConfiguration error. */
@@ -302,8 +203,8 @@ export interface CostConfigurationDetails {
 
 /** agent.run: invalid cost configuration. details: kind, message. */
 export class CostConfigurationError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "cost_configuration") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: CostConfigurationDetails) {
+    super(message, "cost_configuration", wireOf(details));
   }
 
   get type(): string {
@@ -317,11 +218,6 @@ export class CostConfigurationError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
 }
 
 /** The details members of a StructuredOutputConfiguration error. */
@@ -334,8 +230,8 @@ export interface StructuredOutputConfigurationDetails {
 
 /** agent.run: invalid structured output configuration. details: kind, message. */
 export class StructuredOutputConfigurationError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "structured_output_configuration") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: StructuredOutputConfigurationDetails) {
+    super(message, "structured_output_configuration", wireOf(details));
   }
 
   get type(): string {
@@ -349,11 +245,6 @@ export class StructuredOutputConfigurationError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
 }
 
 /** The details members of a SessionPersistence error. */
@@ -366,8 +257,8 @@ export interface SessionPersistenceDetails {
 
 /** agent.run: session history could not be read or written. details: kind, message. */
 export class SessionPersistenceError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "session_history") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: SessionPersistenceDetails) {
+    super(message, "session_history", wireOf(details));
   }
 
   get type(): string {
@@ -381,11 +272,6 @@ export class SessionPersistenceError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
 }
 
 /** The details members of a Trace error. */
@@ -398,8 +284,8 @@ export interface TraceDetails {
 
 /** agent.run: a trace could not be recorded. details: kind='trace', message. */
 export class TraceError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "trace_error") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: TraceDetails) {
+    super(message, "trace_error", wireOf(details));
   }
 
   get type(): string {
@@ -413,11 +299,6 @@ export class TraceError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
 }
 
 /** The details members of a ToolExecution error. */
@@ -430,8 +311,8 @@ export interface ToolExecutionDetails {
 
 /** agent.run: a tool failed fatally. details: kind, message. */
 export class ToolExecutionError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "tool_execution") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: ToolExecutionDetails) {
+    super(message, "tool_execution", wireOf(details));
   }
 
   get type(): string {
@@ -444,11 +325,6 @@ export class ToolExecutionError extends IshError {
       kind: detail(this.details, "kind", "string") as string | undefined,
       message: detail(this.details, "message", "string") as string | undefined,
     };
-  }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
   }
 }
 
@@ -470,8 +346,8 @@ export interface ToolDispatchDetails {
 
 /** agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit). */
 export class ToolDispatchError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "tool_dispatch_error") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: ToolDispatchDetails) {
+    super(message, "tool_dispatch_error", wireOf(details));
   }
 
   get type(): string {
@@ -489,36 +365,6 @@ export class ToolDispatchError extends IshError {
       limit: detail(this.details, "limit", "integer") as number | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `reason` details member. */
-  get reason(): string | undefined {
-    return detail(this.details, "reason", "string") as string | undefined;
-  }
-
-  /** The `tool_name` details member. */
-  get toolName(): string | undefined {
-    return detail(this.details, "tool_name", "string") as string | undefined;
-  }
-
-  /** The `parameter_name` details member. */
-  get parameterName(): string | undefined {
-    return detail(this.details, "parameter_name", "string") as string | undefined;
-  }
-
-  /** The `call_count` details member. */
-  get callCount(): number | undefined {
-    return detail(this.details, "call_count", "integer") as number | undefined;
-  }
-
-  /** The `limit` details member. */
-  get limit(): number | undefined {
-    return detail(this.details, "limit", "integer") as number | undefined;
-  }
 }
 
 /** The details members of a ModelUsage error. */
@@ -533,8 +379,8 @@ export interface ModelUsageDetails {
 
 /** agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message. */
 export class ModelUsageError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "model_usage_error") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: ModelUsageDetails) {
+    super(message, "model_usage_error", wireOf(details));
   }
 
   get type(): string {
@@ -549,16 +395,6 @@ export class ModelUsageError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `reason` details member. */
-  get reason(): string | undefined {
-    return detail(this.details, "reason", "string") as string | undefined;
-  }
 }
 
 /** The details members of a ModelFailure error. */
@@ -571,8 +407,8 @@ export interface ModelFailureDetails {
 
 /** agent.run: the model backend failed. details: kind, message. */
 export class ModelFailureError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "model_failure") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: ModelFailureDetails) {
+    super(message, "model_failure", wireOf(details));
   }
 
   get type(): string {
@@ -585,11 +421,6 @@ export class ModelFailureError extends IshError {
       kind: detail(this.details, "kind", "string") as string | undefined,
       message: detail(this.details, "message", "string") as string | undefined,
     };
-  }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
   }
 }
 
@@ -605,8 +436,8 @@ export interface CheckpointDetails {
 
 /** agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message. */
 export class CheckpointError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "checkpoint_error") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: CheckpointDetails) {
+    super(message, "checkpoint_error", wireOf(details));
   }
 
   get type(): string {
@@ -620,16 +451,6 @@ export class CheckpointError extends IshError {
       reason: detail(this.details, "reason", "string") as string | undefined,
       message: detail(this.details, "message", "string") as string | undefined,
     };
-  }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `reason` details member. */
-  get reason(): string | undefined {
-    return detail(this.details, "reason", "string") as string | undefined;
   }
 }
 
@@ -645,8 +466,8 @@ export interface RecursionDepthExceededDetails {
 
 /** A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth <depth> exceeded max_depth=<max_depth>. Delegation chain: <a -> b>'. details: depth, max_depth, chain. */
 export class RecursionDepthExceededError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "subagent_depth_exceeded") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: RecursionDepthExceededDetails) {
+    super(message, "subagent_depth_exceeded", wireOf(details));
   }
 
   get type(): string {
@@ -660,21 +481,6 @@ export class RecursionDepthExceededError extends IshError {
       maxDepth: detail(this.details, "max_depth", "integer") as number | undefined,
       chain: detail(this.details, "chain", "array") as unknown[] | undefined,
     };
-  }
-
-  /** The `depth` details member. */
-  get depth(): number | undefined {
-    return detail(this.details, "depth", "integer") as number | undefined;
-  }
-
-  /** The `max_depth` details member. */
-  get maxDepth(): number | undefined {
-    return detail(this.details, "max_depth", "integer") as number | undefined;
-  }
-
-  /** The `chain` details member. */
-  get chain(): unknown[] | undefined {
-    return detail(this.details, "chain", "array") as unknown[] | undefined;
   }
 }
 
@@ -692,8 +498,8 @@ export interface CircularDelegationDetails {
 
 /** A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: <a -> b -> a>'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it. */
 export class CircularDelegationError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "subagent_cycle") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: CircularDelegationDetails) {
+    super(message, "subagent_cycle", wireOf(details));
   }
 
   get type(): string {
@@ -709,26 +515,6 @@ export class CircularDelegationError extends IshError {
       targetAgent: detail(this.details, "target_agent", "string") as string | undefined,
     };
   }
-
-  /** The `depth` details member. */
-  get depth(): number | undefined {
-    return detail(this.details, "depth", "integer") as number | undefined;
-  }
-
-  /** The `max_depth` details member. */
-  get maxDepth(): number | undefined {
-    return detail(this.details, "max_depth", "integer") as number | undefined;
-  }
-
-  /** The `chain` details member. */
-  get chain(): unknown[] | undefined {
-    return detail(this.details, "chain", "array") as unknown[] | undefined;
-  }
-
-  /** The `target_agent` details member. */
-  get targetAgent(): string | undefined {
-    return detail(this.details, "target_agent", "string") as string | undefined;
-  }
 }
 
 /** The details members of a InvalidDelegation error. */
@@ -743,8 +529,8 @@ export interface InvalidDelegationDetails {
 
 /** A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: <reason>'). details: depth, max_depth, chain. */
 export class InvalidDelegationError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "invalid_delegation") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: InvalidDelegationDetails) {
+    super(message, "invalid_delegation", wireOf(details));
   }
 
   get type(): string {
@@ -758,21 +544,6 @@ export class InvalidDelegationError extends IshError {
       maxDepth: detail(this.details, "max_depth", "integer") as number | undefined,
       chain: detail(this.details, "chain", "array") as unknown[] | undefined,
     };
-  }
-
-  /** The `depth` details member. */
-  get depth(): number | undefined {
-    return detail(this.details, "depth", "integer") as number | undefined;
-  }
-
-  /** The `max_depth` details member. */
-  get maxDepth(): number | undefined {
-    return detail(this.details, "max_depth", "integer") as number | undefined;
-  }
-
-  /** The `chain` details member. */
-  get chain(): unknown[] | undefined {
-    return detail(this.details, "chain", "array") as unknown[] | undefined;
   }
 }
 
@@ -798,8 +569,8 @@ export interface DataPlanePolicyViolationDetails {
 
 /** agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. */
 export class DataPlanePolicyViolationError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "host_handle_access_denied") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: DataPlanePolicyViolationDetails) {
+    super(message, "host_handle_access_denied", wireOf(details));
   }
 
   get type(): string {
@@ -818,41 +589,6 @@ export class DataPlanePolicyViolationError extends IshError {
       errorClass: detail(this.details, "error_class", "string") as string | undefined,
       message: detail(this.details, "message", "string") as string | undefined,
     };
-  }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `access` details member. */
-  get access(): string | undefined {
-    return detail(this.details, "access", "string") as string | undefined;
-  }
-
-  /** The `calling_agent` details member. */
-  get callingAgent(): string | undefined {
-    return detail(this.details, "calling_agent", "string") as string | undefined;
-  }
-
-  /** The `target_tool` details member. */
-  get targetTool(): string | undefined {
-    return detail(this.details, "target_tool", "string") as string | undefined;
-  }
-
-  /** The `resource` details member. */
-  get resource(): string | undefined {
-    return detail(this.details, "resource", "string") as string | undefined;
-  }
-
-  /** The `handle` details member. */
-  get handle(): string | undefined {
-    return detail(this.details, "handle", "string") as string | undefined;
-  }
-
-  /** The `error_class` details member. */
-  get errorClass(): string | undefined {
-    return detail(this.details, "error_class", "string") as string | undefined;
   }
 }
 
@@ -874,8 +610,8 @@ export interface MissingHandleDetails {
 
 /** agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool. */
 export class MissingHandleError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "source_register_missing") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: MissingHandleDetails) {
+    super(message, "source_register_missing", wireOf(details));
   }
 
   get type(): string {
@@ -892,31 +628,6 @@ export class MissingHandleError extends IshError {
       errorClass: detail(this.details, "error_class", "string") as string | undefined,
       message: detail(this.details, "message", "string") as string | undefined,
     };
-  }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `resolution` details member. */
-  get resolution(): string | undefined {
-    return detail(this.details, "resolution", "string") as string | undefined;
-  }
-
-  /** The `reference` details member. */
-  get reference(): string | undefined {
-    return detail(this.details, "reference", "string") as string | undefined;
-  }
-
-  /** The `target_tool` details member. */
-  get targetTool(): string | undefined {
-    return detail(this.details, "target_tool", "string") as string | undefined;
-  }
-
-  /** The `error_class` details member. */
-  get errorClass(): string | undefined {
-    return detail(this.details, "error_class", "string") as string | undefined;
   }
 }
 
@@ -938,8 +649,8 @@ export interface AmbiguityDetails {
 
 /** agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources. */
 export class AmbiguityError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "source_register_ambiguous_local") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: AmbiguityDetails) {
+    super(message, "source_register_ambiguous_local", wireOf(details));
   }
 
   get type(): string {
@@ -957,31 +668,6 @@ export class AmbiguityError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `resolution` details member. */
-  get resolution(): string | undefined {
-    return detail(this.details, "resolution", "string") as string | undefined;
-  }
-
-  /** The `reference` details member. */
-  get reference(): string | undefined {
-    return detail(this.details, "reference", "string") as string | undefined;
-  }
-
-  /** The `sources` details member. */
-  get sources(): unknown[] | undefined {
-    return detail(this.details, "sources", "array") as unknown[] | undefined;
-  }
-
-  /** The `error_class` details member. */
-  get errorClass(): string | undefined {
-    return detail(this.details, "error_class", "string") as string | undefined;
-  }
 }
 
 /** The details members of a DataPlanePolicy error. */
@@ -996,8 +682,8 @@ export interface DataPlanePolicyDetails {
 
 /** agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message. */
 export class DataPlanePolicyError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "source_register_policy_error") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: DataPlanePolicyDetails) {
+    super(message, "source_register_policy_error", wireOf(details));
   }
 
   get type(): string {
@@ -1011,16 +697,6 @@ export class DataPlanePolicyError extends IshError {
       resolution: detail(this.details, "resolution", "string") as string | undefined,
       message: detail(this.details, "message", "string") as string | undefined,
     };
-  }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `resolution` details member. */
-  get resolution(): string | undefined {
-    return detail(this.details, "resolution", "string") as string | undefined;
   }
 }
 
@@ -1040,8 +716,8 @@ export interface SecurityPolicyDetails {
 
 /** agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it). */
 export class SecurityPolicyError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "security_policy_violation") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: SecurityPolicyDetails) {
+    super(message, "security_policy_violation", wireOf(details));
   }
 
   get type(): string {
@@ -1058,32 +734,12 @@ export class SecurityPolicyError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
-
-  /** The `target_tool` details member. */
-  get targetTool(): string | undefined {
-    return detail(this.details, "target_tool", "string") as string | undefined;
-  }
-
-  /** The `argument_path` details member. */
-  get argumentPath(): string | undefined {
-    return detail(this.details, "argument_path", "string") as string | undefined;
-  }
-
-  /** The `marker` details member. */
-  get marker(): string | undefined {
-    return detail(this.details, "marker", "string") as string | undefined;
-  }
 }
 
 /** The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'. */
 export class CancelledError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "stream_cancelled") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "stream_cancelled");
   }
 
   get type(): string {
@@ -1093,8 +749,8 @@ export class CancelledError extends IshError {
 
 /** A completion-mode host callback did not complete within its deadline (callback_timeout_ms or options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'. */
 export class HandlerTimeoutError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "handler_timeout") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "handler_timeout");
   }
 
   get type(): string {
@@ -1104,8 +760,8 @@ export class HandlerTimeoutError extends IshError {
 
 /** A host handler answered a blocking call with a pending awaitable (a promise, coroutine or unfinished future). A blocking call serves its handlers synchronously, so the host rejects the request with ish_ffi_callback_reject_async and the call ends with this code; use the asynchronous form of the call for asynchronous handlers. */
 export class AsyncHandlerInSyncCallError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "async_handler_in_sync_call") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "async_handler_in_sync_call");
   }
 
   get type(): string {
@@ -1115,8 +771,8 @@ export class AsyncHandlerInSyncCallError extends IshError {
 
 /** The host reported through ish_ffi_cancellation_token_fail that a stream or event handler failed. The error text is 'StreamHandlerFailed: <message>'; the run was cancelled because of it. */
 export class StreamHandlerFailedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "stream_handler_failed") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "stream_handler_failed");
   }
 
   get type(): string {
@@ -1132,8 +788,8 @@ export interface HostCallbackFailedDetails {
 
 /** A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '<name>': <message>". */
 export class HostCallbackFailedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "host_callback_failed") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: HostCallbackFailedDetails) {
+    super(message, "host_callback_failed", wireOf(details));
   }
 
   get type(): string {
@@ -1150,8 +806,8 @@ export class HostCallbackFailedError extends IshError {
 
 /** A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '<name>'", "no callback registered for workflow step '<handler>'"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method ("no host handler for <name>", "host subagent '<name>' is not registered", "host persistence does not implement <hook>", "the connector does not implement <method>"). */
 export class HostCallbackNotRegisteredError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "host_callback_not_registered") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "host_callback_not_registered");
   }
 
   get type(): string {
@@ -1161,8 +817,8 @@ export class HostCallbackNotRegisteredError extends IshError {
 
 /** A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK. */
 export class ClientClosedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "client_closed") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "client_closed");
   }
 
   get type(): string {
@@ -1172,8 +828,8 @@ export class ClientClosedError extends IshError {
 
 /** A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed). */
 export class RunnerClosedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "runner_closed") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "runner_closed");
   }
 
   get type(): string {
@@ -1183,8 +839,8 @@ export class RunnerClosedError extends IshError {
 
 /** A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed). */
 export class StreamClosedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "stream_closed") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "stream_closed");
   }
 
   get type(): string {
@@ -1194,8 +850,8 @@ export class StreamClosedError extends IshError {
 
 /** The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request <request_id>'. Raised through host.state.require (subject http_stream, state missing). */
 export class StreamNotOpenError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "stream_not_open") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "stream_not_open");
   }
 
   get type(): string {
@@ -1205,8 +861,8 @@ export class StreamNotOpenError extends IshError {
 
 /** A call was made on a facade object whose handle the host closed. The error text is '<name> is closed'. Raised through host.state.require (subject handle, state closed, name the object's name). */
 export class HandleClosedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "handle_closed") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "handle_closed");
   }
 
   get type(): string {
@@ -1216,8 +872,8 @@ export class HandleClosedError extends IshError {
 
 /** A StatusLookup side effect needs the __ish_status_lookup callback and none was registered. */
 export class StatusLookupNotProvidedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "status_lookup_not_provided") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "status_lookup_not_provided");
   }
 
   get type(): string {
@@ -1227,8 +883,8 @@ export class StatusLookupNotProvidedError extends IshError {
 
 /** MCP catalog pagination reached its page limit (mcp.client.catalog_continue with pages_returned at max_catalog_pages, or an MCP client listing a catalog). The error text is 'MCP catalog exceeded the <n>-page limit'. */
 export class McpCatalogError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "catalog_page_limit") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "catalog_page_limit");
   }
 
   get type(): string {
@@ -1246,8 +902,8 @@ export interface LifecycleHookFailedDetails {
 
 /** agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message. */
 export class LifecycleHookFailedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "lifecycle_hook_failed") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: LifecycleHookFailedDetails) {
+    super(message, "lifecycle_hook_failed", wireOf(details));
   }
 
   get type(): string {
@@ -1261,17 +917,12 @@ export class LifecycleHookFailedError extends IshError {
       message: detail(this.details, "message", "string") as string | undefined,
     };
   }
-
-  /** The `kind` details member. */
-  get kind(): string | undefined {
-    return detail(this.details, "kind", "string") as string | undefined;
-  }
 }
 
 /** A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message. */
 export class ManualReconciliationRequiredError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "manual_reconciliation_required") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "manual_reconciliation_required");
   }
 
   get type(): string {
@@ -1281,8 +932,8 @@ export class ManualReconciliationRequiredError extends IshError {
 
 /** A request argument was rejected: an invalid capacity or limit ('capacity must be a non-negative integer in range', 'limit must be a non-negative integer in range'), an unsupported persistence mode or overflow policy ('unsupported persistence mode ...'), or an eval.run.list limit outside 1..1000, an integer argument of a context.* / document_index.* operation ('... must be a non-negative integer ...'), or a quota of events.durable_mailbox.open ('<name> must be a non-negative integer in range'). A control_plane.start option (port, host, workspace, admin_api_key), a control_plane.stop timeout_ms or an unknown control_plane.status handle is also rejected with it. A missing or empty step_key ('step_key is required') of ish_ffi_workflow_callback_step_run[_completion], workflow.callback_step.prepare or workflow.callback_step.finish is too. Raised by persistence.create, persistence.trace.list, persistence.workflow.list, eval.run.list, the context.* and document_index.* operations and ish_ffi_persistence_open_connector[_completion]. A required argument of a portable helper operation that is missing or null ('<operation> requires <argument>') is rejected with it, and so is persistence.snapshot.reconcile_resume without snapshot_id, resolution or process_stopped, or with a resolution other than 'retry' or 'completed'. */
 export class InvalidArgumentError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "invalid_argument") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "invalid_argument");
   }
 
   get type(): string {
@@ -1298,8 +949,8 @@ export interface InvalidTypeDetails {
 
 /** A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message. */
 export class InvalidTypeError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "invalid_type") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: InvalidTypeDetails) {
+    super(message, "invalid_type", wireOf(details));
   }
 
   get type(): string {
@@ -1316,8 +967,8 @@ export class InvalidTypeError extends IshError {
 
 /** A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '. */
 export class RevisionConflictError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "revision_conflict") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "revision_conflict");
   }
 
   get type(): string {
@@ -1327,8 +978,8 @@ export class RevisionConflictError extends IshError {
 
 /** data.blob.get: the blob table holds no blob under the reference. The error text is 'Blob reference not found'. */
 export class BlobNotFoundError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "blob_not_found") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "blob_not_found");
   }
 
   get type(): string {
@@ -1344,8 +995,8 @@ export interface ContextKeyNotFoundDetails {
 
 /** context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '<key>' not found in context store"; details.message is "Key '<key>' not found.". */
 export class ContextKeyNotFoundError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "context_key_not_found") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: ContextKeyNotFoundDetails) {
+    super(message, "context_key_not_found", wireOf(details));
   }
 
   get type(): string {
@@ -1368,8 +1019,8 @@ export interface FileNotFoundDetails {
 
 /** context.file.read: the artifact does not exist ("Artifact '<name>' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: <message>', details.message is the bare message). */
 export class FileNotFoundError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "file_not_found") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: FileNotFoundDetails) {
+    super(message, "file_not_found", wireOf(details));
   }
 
   get type(): string {
@@ -1392,8 +1043,8 @@ export interface PermissionDeniedDetails {
 
 /** skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: <message>'; details.message is the bare message. */
 export class PermissionDeniedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "permission_denied") {
-    super(message, code, details, cause);
+  constructor(message: string, details?: PermissionDeniedDetails) {
+    super(message, "permission_denied", wireOf(details));
   }
 
   get type(): string {
@@ -1410,8 +1061,8 @@ export class PermissionDeniedError extends IshError {
 
 /** The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '<scheme>' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead. */
 export class UnimplementedError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "not_implemented") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "not_implemented");
   }
 
   get type(): string {
@@ -1421,8 +1072,8 @@ export class UnimplementedError extends IshError {
 
 /** The operation belongs to a cargo feature this ish-core build left out: control_plane.start / control_plane.status / control_plane.stop on a library built without the `server` feature. */
 export class FeatureDisabledError extends IshError {
-  constructor(message: string, details?: JsonObject, cause?: unknown, code: string = "feature_disabled") {
-    super(message, code, details, cause);
+  constructor(message: string) {
+    super(message, "feature_disabled");
   }
 
   get type(): string {
@@ -1431,64 +1082,68 @@ export class FeatureDisabledError extends IshError {
 }
 
 const FACTORIES: { [code: string]: Factory } = {
-  approval_required: (message, details, cause, code) => new ApprovalRequiredError(message, details, cause, code),
-  budget_exceeded: (message, details, cause, code) => new BudgetExceededError(message, details, cause, code),
-  guardrail_violation: (message, details, cause, code) => new GuardrailViolationError(message, details, cause, code),
-  guardrail_configuration: (message, details, cause, code) => new GuardrailConfigurationError(message, details, cause, code),
-  cost_configuration: (message, details, cause, code) => new CostConfigurationError(message, details, cause, code),
-  structured_output_configuration: (message, details, cause, code) => new StructuredOutputConfigurationError(message, details, cause, code),
-  session_history: (message, details, cause, code) => new SessionPersistenceError(message, details, cause, code),
-  trace_error: (message, details, cause, code) => new TraceError(message, details, cause, code),
-  tool_execution: (message, details, cause, code) => new ToolExecutionError(message, details, cause, code),
-  tool_dispatch_error: (message, details, cause, code) => new ToolDispatchError(message, details, cause, code),
-  model_usage_error: (message, details, cause, code) => new ModelUsageError(message, details, cause, code),
-  model_failure: (message, details, cause, code) => new ModelFailureError(message, details, cause, code),
-  checkpoint_error: (message, details, cause, code) => new CheckpointError(message, details, cause, code),
-  subagent_depth_exceeded: (message, details, cause, code) => new RecursionDepthExceededError(message, details, cause, code),
-  subagent_cycle: (message, details, cause, code) => new CircularDelegationError(message, details, cause, code),
-  invalid_delegation: (message, details, cause, code) => new InvalidDelegationError(message, details, cause, code),
-  host_handle_access_denied: (message, details, cause, code) => new DataPlanePolicyViolationError(message, details, cause, code),
-  data_plane_policy_violation: (message, details, cause, code) => new DataPlanePolicyViolationError(message, details, cause, code),
-  source_register_missing: (message, details, cause, code) => new MissingHandleError(message, details, cause, code),
-  missing_handle: (message, details, cause, code) => new MissingHandleError(message, details, cause, code),
-  source_register_ambiguous_local: (message, details, cause, code) => new AmbiguityError(message, details, cause, code),
-  source_register_ambiguous_inherited: (message, details, cause, code) => new AmbiguityError(message, details, cause, code),
-  ambiguity: (message, details, cause, code) => new AmbiguityError(message, details, cause, code),
-  source_register_policy_error: (message, details, cause, code) => new DataPlanePolicyError(message, details, cause, code),
-  security_policy_violation: (message, details, cause, code) => new SecurityPolicyError(message, details, cause, code),
-  stream_cancelled: (message, details, cause, code) => new CancelledError(message, details, cause, code),
-  handler_timeout: (message, details, cause, code) => new HandlerTimeoutError(message, details, cause, code),
-  async_handler_in_sync_call: (message, details, cause, code) => new AsyncHandlerInSyncCallError(message, details, cause, code),
-  stream_handler_failed: (message, details, cause, code) => new StreamHandlerFailedError(message, details, cause, code),
-  host_callback_failed: (message, details, cause, code) => new HostCallbackFailedError(message, details, cause, code),
-  host_callback_not_registered: (message, details, cause, code) => new HostCallbackNotRegisteredError(message, details, cause, code),
-  client_closed: (message, details, cause, code) => new ClientClosedError(message, details, cause, code),
-  runner_closed: (message, details, cause, code) => new RunnerClosedError(message, details, cause, code),
-  stream_closed: (message, details, cause, code) => new StreamClosedError(message, details, cause, code),
-  stream_not_open: (message, details, cause, code) => new StreamNotOpenError(message, details, cause, code),
-  handle_closed: (message, details, cause, code) => new HandleClosedError(message, details, cause, code),
-  status_lookup_not_provided: (message, details, cause, code) => new StatusLookupNotProvidedError(message, details, cause, code),
-  catalog_page_limit: (message, details, cause, code) => new McpCatalogError(message, details, cause, code),
-  catalog_cursor_repeated: (message, details, cause, code) => new McpCatalogError(message, details, cause, code),
-  lifecycle_hook_failed: (message, details, cause, code) => new LifecycleHookFailedError(message, details, cause, code),
-  manual_reconciliation_required: (message, details, cause, code) => new ManualReconciliationRequiredError(message, details, cause, code),
-  invalid_argument: (message, details, cause, code) => new InvalidArgumentError(message, details, cause, code),
-  invalid_type: (message, details, cause, code) => new InvalidTypeError(message, details, cause, code),
-  revision_conflict: (message, details, cause, code) => new RevisionConflictError(message, details, cause, code),
-  blob_not_found: (message, details, cause, code) => new BlobNotFoundError(message, details, cause, code),
-  context_key_not_found: (message, details, cause, code) => new ContextKeyNotFoundError(message, details, cause, code),
-  file_not_found: (message, details, cause, code) => new FileNotFoundError(message, details, cause, code),
-  permission_denied: (message, details, cause, code) => new PermissionDeniedError(message, details, cause, code),
-  not_implemented: (message, details, cause, code) => new UnimplementedError(message, details, cause, code),
-  feature_disabled: (message, details, cause, code) => new FeatureDisabledError(message, details, cause, code),
+  approval_required: (message) => new ApprovalRequiredError(message),
+  budget_exceeded: (message) => new BudgetExceededError(message),
+  guardrail_violation: (message) => new GuardrailViolationError(message),
+  guardrail_configuration: (message) => new GuardrailConfigurationError(message),
+  cost_configuration: (message) => new CostConfigurationError(message),
+  structured_output_configuration: (message) => new StructuredOutputConfigurationError(message),
+  session_history: (message) => new SessionPersistenceError(message),
+  trace_error: (message) => new TraceError(message),
+  tool_execution: (message) => new ToolExecutionError(message),
+  tool_dispatch_error: (message) => new ToolDispatchError(message),
+  model_usage_error: (message) => new ModelUsageError(message),
+  model_failure: (message) => new ModelFailureError(message),
+  checkpoint_error: (message) => new CheckpointError(message),
+  subagent_depth_exceeded: (message) => new RecursionDepthExceededError(message),
+  subagent_cycle: (message) => new CircularDelegationError(message),
+  invalid_delegation: (message) => new InvalidDelegationError(message),
+  host_handle_access_denied: (message) => new DataPlanePolicyViolationError(message),
+  data_plane_policy_violation: (message) => new DataPlanePolicyViolationError(message),
+  source_register_missing: (message) => new MissingHandleError(message),
+  missing_handle: (message) => new MissingHandleError(message),
+  source_register_ambiguous_local: (message) => new AmbiguityError(message),
+  source_register_ambiguous_inherited: (message) => new AmbiguityError(message),
+  ambiguity: (message) => new AmbiguityError(message),
+  source_register_policy_error: (message) => new DataPlanePolicyError(message),
+  security_policy_violation: (message) => new SecurityPolicyError(message),
+  stream_cancelled: (message) => new CancelledError(message),
+  handler_timeout: (message) => new HandlerTimeoutError(message),
+  async_handler_in_sync_call: (message) => new AsyncHandlerInSyncCallError(message),
+  stream_handler_failed: (message) => new StreamHandlerFailedError(message),
+  host_callback_failed: (message) => new HostCallbackFailedError(message),
+  host_callback_not_registered: (message) => new HostCallbackNotRegisteredError(message),
+  client_closed: (message) => new ClientClosedError(message),
+  runner_closed: (message) => new RunnerClosedError(message),
+  stream_closed: (message) => new StreamClosedError(message),
+  stream_not_open: (message) => new StreamNotOpenError(message),
+  handle_closed: (message) => new HandleClosedError(message),
+  status_lookup_not_provided: (message) => new StatusLookupNotProvidedError(message),
+  catalog_page_limit: (message) => new McpCatalogError(message),
+  catalog_cursor_repeated: (message) => new McpCatalogError(message),
+  lifecycle_hook_failed: (message) => new LifecycleHookFailedError(message),
+  manual_reconciliation_required: (message) => new ManualReconciliationRequiredError(message),
+  invalid_argument: (message) => new InvalidArgumentError(message),
+  invalid_type: (message) => new InvalidTypeError(message),
+  revision_conflict: (message) => new RevisionConflictError(message),
+  blob_not_found: (message) => new BlobNotFoundError(message),
+  context_key_not_found: (message) => new ContextKeyNotFoundError(message),
+  file_not_found: (message) => new FileNotFoundError(message),
+  permission_denied: (message) => new PermissionDeniedError(message),
+  not_implemented: (message) => new UnimplementedError(message),
+  feature_disabled: (message) => new FeatureDisabledError(message),
 };
 
-const plain: Factory = (message, details, cause, code) => new IshError(message, code, details, cause);
 const textOf = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
-/** The typed error of a response envelope Rust returned (or the error of a call that never reached it): the class of its code, Rust's message verbatim. */
+/** The error of a code: the catalogue class of the code, or the base error. */
+function errorOf(message: string, code: string): IshError {
+  return FACTORIES[code]?.(message) ?? new IshError(message, code);
+}
+
+/** @internal The typed error of a response envelope Rust returned (or the error of a call that never reached it): the class of its code, Rust's message verbatim. */
 export function fromEnvelope(envelope: { error?: unknown; code?: unknown; details?: unknown }, cause?: unknown): IshError {
-  const code = textOf(envelope.code);
-  const message = textOf(envelope.error) ?? "native call failed";
-  return (FACTORIES[code ?? ""] ?? plain)(message, envelope.details as JsonObject | undefined, cause, code);
+  const code = textOf(envelope.code) ?? "";
+  const error = errorOf(textOf(envelope.error) ?? "native call failed", code);
+  return Object.assign(error, { code, details: detailsOf(envelope.details) }, cause === undefined ? {} : { cause });
 }

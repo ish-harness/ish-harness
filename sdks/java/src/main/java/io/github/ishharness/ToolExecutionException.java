@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: a tool failed fatally. details: kind, message. */
 public final class ToolExecutionException extends IshException {
-  /** A ToolExecution error (code tool_execution) with its details. */
-  public ToolExecutionException(String message, ToolExecutionDetails details) {
-    super(message, "tool_execution", ToolExecutionDetails.encode(details));
+  /** A ToolExecution error (code tool_execution). */
+  public ToolExecutionException(String message) {
+    super(message, "tool_execution");
   }
 
-  ToolExecutionException(String message, String code, JsonNode details) {
+  /** A ToolExecution error (code tool_execution) with its details. */
+  public ToolExecutionException(String message, ToolExecutionDetails details) {
+    super(message, "tool_execution", Json.readMap(Json::asJson).apply(ToolExecutionDetails.encode(details)));
+  }
+
+  ToolExecutionException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public ToolExecutionDetails typedDetails() {
-    return ToolExecutionDetails.decode(details);
+    return ToolExecutionDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

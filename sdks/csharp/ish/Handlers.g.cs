@@ -16,12 +16,12 @@ public sealed class ToolHandler
     }
 
     /// <summary>A handler that runs to completion on the calling worker.</summary>
-    public static ToolHandler Blocking(Func<string, JsonElement, CancellationToken, JsonElement> f) =>
+    public static ToolHandler Blocking(Func<string, JsonElement, CancellationToken, JsonElement> run) =>
         new((name, arguments, cancel) =>
             {
                 try
                 {
-                    return Task.FromResult(f(name, arguments, cancel));
+                    return Task.FromResult(run(name, arguments, cancel));
                 }
                 catch (Exception error)
                 {
@@ -30,7 +30,7 @@ public sealed class ToolHandler
             });
 
     /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>
-    public static ToolHandler Asynchronous(Func<string, JsonElement, CancellationToken, Task<JsonElement>> f) => new(f);
+    public static ToolHandler Asynchronous(Func<string, JsonElement, CancellationToken, Task<JsonElement>> run) => new(run);
 
     internal Task<string> Work(string name, JsonElement arguments, CancellationToken cancel)
     {
@@ -88,7 +88,7 @@ public sealed class StreamHandler
     }
 
     /// <summary>A handler that runs to completion on the calling worker.</summary>
-    public static StreamHandler Blocking(Action<IReadOnlyDictionary<string, JsonElement>, CancellationToken> f) =>
+    public static StreamHandler Blocking(Action<IReadOnlyDictionary<string, JsonElement>, CancellationToken> run) =>
         new((@event, cancel) =>
             {
                 try
@@ -103,7 +103,7 @@ public sealed class StreamHandler
             });
 
     /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>
-    public static StreamHandler Asynchronous(Func<IReadOnlyDictionary<string, JsonElement>, CancellationToken, Task> f) => new(f);
+    public static StreamHandler Asynchronous(Func<IReadOnlyDictionary<string, JsonElement>, CancellationToken, Task> run) => new(run);
 
     internal Task<string> Work(IReadOnlyDictionary<string, JsonElement> @event, CancellationToken cancel)
     {
@@ -143,12 +143,12 @@ public sealed class LifecycleHandler
     }
 
     /// <summary>A handler that runs to completion on the calling worker.</summary>
-    public static LifecycleHandler Blocking(Func<LifecycleRequest, CancellationToken, JsonElement> f) =>
+    public static LifecycleHandler Blocking(Func<LifecycleRequest, CancellationToken, JsonElement> run) =>
         new((request, cancel) =>
             {
                 try
                 {
-                    return Task.FromResult(f(request, cancel));
+                    return Task.FromResult(run(request, cancel));
                 }
                 catch (Exception error)
                 {
@@ -157,7 +157,7 @@ public sealed class LifecycleHandler
             });
 
     /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>
-    public static LifecycleHandler Asynchronous(Func<LifecycleRequest, CancellationToken, Task<JsonElement>> f) => new(f);
+    public static LifecycleHandler Asynchronous(Func<LifecycleRequest, CancellationToken, Task<JsonElement>> run) => new(run);
 
     internal Task<string> Work(LifecycleRequest request, CancellationToken cancel)
     {
@@ -193,12 +193,12 @@ public sealed class ModelHandler
     }
 
     /// <summary>A handler that runs to completion on the calling worker.</summary>
-    public static ModelHandler Blocking(Func<HostModelRequest, ModelChunks, CancellationToken, ModelResponse> f) =>
+    public static ModelHandler Blocking(Func<HostModelRequest, ModelChunks, CancellationToken, ModelResponse> run) =>
         new((request, chunks, cancel) =>
             {
                 try
                 {
-                    return Task.FromResult(f(request, chunks, cancel));
+                    return Task.FromResult(run(request, chunks, cancel));
                 }
                 catch (Exception error)
                 {
@@ -207,7 +207,7 @@ public sealed class ModelHandler
             });
 
     /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>
-    public static ModelHandler Asynchronous(Func<HostModelRequest, ModelChunks, CancellationToken, Task<ModelResponse>> f) => new(f);
+    public static ModelHandler Asynchronous(Func<HostModelRequest, ModelChunks, CancellationToken, Task<ModelResponse>> run) => new(run);
 
     internal Task<string> Work(HostModelRequest request, ModelChunks chunks, CancellationToken cancel)
     {
@@ -243,12 +243,12 @@ public sealed class PolicyCheckHandler
     }
 
     /// <summary>A handler that runs to completion on the calling worker.</summary>
-    public static PolicyCheckHandler Blocking(Func<JsonElement, CancellationToken, JsonElement> f) =>
+    public static PolicyCheckHandler Blocking(Func<JsonElement, CancellationToken, JsonElement> run) =>
         new((request, cancel) =>
             {
                 try
                 {
-                    return Task.FromResult(f(request, cancel));
+                    return Task.FromResult(run(request, cancel));
                 }
                 catch (Exception error)
                 {
@@ -257,7 +257,7 @@ public sealed class PolicyCheckHandler
             });
 
     /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>
-    public static PolicyCheckHandler Asynchronous(Func<JsonElement, CancellationToken, Task<JsonElement>> f) => new(f);
+    public static PolicyCheckHandler Asynchronous(Func<JsonElement, CancellationToken, Task<JsonElement>> run) => new(run);
 
     internal Task<string> Work(JsonElement request, CancellationToken cancel)
     {
@@ -293,12 +293,12 @@ public sealed class PolicyDecisionHandler
     }
 
     /// <summary>A handler that runs to completion on the calling worker.</summary>
-    public static PolicyDecisionHandler Blocking(Func<JsonElement, CancellationToken, JsonElement> f) =>
+    public static PolicyDecisionHandler Blocking(Func<JsonElement, CancellationToken, JsonElement> run) =>
         new((request, cancel) =>
             {
                 try
                 {
-                    return Task.FromResult(f(request, cancel));
+                    return Task.FromResult(run(request, cancel));
                 }
                 catch (Exception error)
                 {
@@ -307,7 +307,7 @@ public sealed class PolicyDecisionHandler
             });
 
     /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>
-    public static PolicyDecisionHandler Asynchronous(Func<JsonElement, CancellationToken, Task<JsonElement>> f) => new(f);
+    public static PolicyDecisionHandler Asynchronous(Func<JsonElement, CancellationToken, Task<JsonElement>> run) => new(run);
 
     internal Task<string> Work(JsonElement request, CancellationToken cancel)
     {
@@ -343,12 +343,12 @@ public sealed class StorageHandler
     }
 
     /// <summary>A handler that runs to completion on the calling worker.</summary>
-    public static StorageHandler Blocking(Func<StorageRequest, CancellationToken, JsonElement> f) =>
+    public static StorageHandler Blocking(Func<StorageRequest, CancellationToken, JsonElement> run) =>
         new((request, cancel) =>
             {
                 try
                 {
-                    return Task.FromResult(f(request, cancel));
+                    return Task.FromResult(run(request, cancel));
                 }
                 catch (Exception error)
                 {
@@ -357,7 +357,7 @@ public sealed class StorageHandler
             });
 
     /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>
-    public static StorageHandler Asynchronous(Func<StorageRequest, CancellationToken, Task<JsonElement>> f) => new(f);
+    public static StorageHandler Asynchronous(Func<StorageRequest, CancellationToken, Task<JsonElement>> run) => new(run);
 
     internal Task<string> Work(StorageRequest request, CancellationToken cancel)
     {
@@ -393,7 +393,7 @@ public sealed class StorageCloseHandler
     }
 
     /// <summary>A handler that runs to completion on the calling worker.</summary>
-    public static StorageCloseHandler Blocking(Action<CancellationToken> f) =>
+    public static StorageCloseHandler Blocking(Action<CancellationToken> run) =>
         new((cancel) =>
             {
                 try
@@ -408,7 +408,7 @@ public sealed class StorageCloseHandler
             });
 
     /// <summary>An asynchronous handler (usable with the async forms of the calls).</summary>
-    public static StorageCloseHandler Asynchronous(Func<CancellationToken, Task> f) => new(f);
+    public static StorageCloseHandler Asynchronous(Func<CancellationToken, Task> run) => new(run);
 
     internal Task<string> Work(CancellationToken cancel)
     {

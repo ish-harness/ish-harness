@@ -62,14 +62,14 @@ public static partial class Runner
         {
             if (name != "callback_lifecycle")
             {
-                throw new IshException(null, "unexpected workflow callback name");
+                throw new IshException("unexpected workflow callback name");
             }
             lock (state.Gate)
             {
                 state.Calls += 1;
                 if (state.Calls == 1)
                 {
-                    throw new IshException(null, "retry once");
+                    throw new IshException("retry once");
                 }
             }
             return Js.Obj(("answer", 42));
@@ -129,7 +129,7 @@ public static partial class Runner
             var output = Js.Clone(probe.Output);
             if (output is null)
             {
-                throw new IshException(null, "boom");
+                throw new IshException("boom");
             }
             return output;
         });
@@ -447,7 +447,7 @@ public static partial class Runner
                     return Host.ToJson(policy.UnmaskWithEngine(request, handler));
                 }
                 default:
-                    throw new IshException(null, $"not a policy engine operation: {op}");
+                    throw new IshException($"not a policy engine operation: {op}");
             }
         }
         catch (IshException error)

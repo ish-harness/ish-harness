@@ -1368,7 +1368,7 @@ public final class Dispatch {
     try {
       return decoder.apply(payload);
     } catch (IshException error) {
-      throw new IshException(error.getMessage(), Optional.of(UNREPRESENTABLE), error.details);
+      throw new IshException(error.getMessage(), UNREPRESENTABLE, error.details);
     }
   }
 
@@ -1570,6 +1570,10 @@ public final class Dispatch {
       case "eval.suite" -> EvalSuiteResponse.encode(client.evalSuite(representable(EvalSuiteRequest::decode, payload)));
       case "eval.validate_cases" -> EvalValidateCasesResponse.encode(client.evalValidateCases(representable(EvalValidateCasesRequest::decode, payload)));
       case "events.agent_tools" -> EventsAgentToolsResponse.encode(client.eventsAgentTools(representable(EventsAgentToolsRequest::decode, payload)));
+      case "events.callback.failure" -> EventsCallbackFailureResponse.encode(client.eventsCallbackFailure(representable(EventsCallbackFailureRequest::decode, payload)));
+      case "events.callback.plan" -> EventsCallbackPlanResponse.encode(client.eventsCallbackPlan(representable(EventsCallbackPlanRequest::decode, payload)));
+      case "events.callback.register" -> EventsCallbackRegisterResponse.encode(client.eventsCallbackRegister(representable(EventsCallbackRegisterRequest::decode, payload)));
+      case "events.callback.unregister" -> EventsCallbackUnregisterResponse.encode(client.eventsCallbackUnregister(representable(EventsCallbackUnregisterRequest::decode, payload)));
       case "events.clear_failures" -> EventsClearFailuresResponse.encode(client.eventsClearFailures(representable(EventsClearFailuresRequest::decode, payload)));
       case "events.clear_history" -> EventsClearHistoryResponse.encode(client.eventsClearHistory(representable(EventsClearHistoryRequest::decode, payload)));
       case "events.create" -> EventsCreateResponse.encode(client.eventsCreate(representable(EventsCreateRequest::decode, payload)));
@@ -1592,6 +1596,7 @@ public final class Dispatch {
       case "events.poll" -> EventsPollResponse.encode(client.eventsPoll(representable(EventsPollRequest::decode, payload)));
       case "events.publish" -> EventsPublishResponse.encode(client.eventsPublish(representable(EventsPublishRequest::decode, payload)));
       case "events.publish_batch" -> EventsPublishBatchResponse.encode(client.eventsPublishBatch(representable(EventsPublishBatchRequest::decode, payload)));
+      case "events.record_failure" -> EventsRecordFailureResponse.encode(client.eventsRecordFailure(representable(EventsRecordFailureRequest::decode, payload)));
       case "events.subscribe" -> EventsSubscribeResponse.encode(client.eventsSubscribe(representable(EventsSubscribeRequest::decode, payload)));
       case "events.tool_action" -> EventsToolActionResponse.encode(client.eventsToolAction(representable(EventsToolActionRequest::decode, payload)));
       case "events.unsubscribe" -> EventsUnsubscribeResponse.encode(client.eventsUnsubscribe(representable(EventsUnsubscribeRequest::decode, payload)));
@@ -1690,6 +1695,9 @@ public final class Dispatch {
       case "persistence.ring_buffer_stats" -> PersistenceRingBufferStatsResponse.encode(client.persistenceRingBufferStats(representable(PersistenceRingBufferStatsRequest::decode, payload)));
       case "persistence.session.get_messages" -> PersistenceSessionGetMessagesResponse.encode(client.persistenceSessionGetMessages(representable(PersistenceSessionGetMessagesRequest::decode, payload)));
       case "persistence.session.save_message" -> PersistenceSessionSaveMessageResponse.encode(client.persistenceSessionSaveMessage(representable(PersistenceSessionSaveMessageRequest::decode, payload)));
+      case "persistence.side_effect.finish" -> PersistenceSideEffectFinishResponse.encode(client.persistenceSideEffectFinish(representable(PersistenceSideEffectFinishRequest::decode, payload)));
+      case "persistence.side_effect.prepare" -> PersistenceSideEffectPrepareResponse.encode(client.persistenceSideEffectPrepare(representable(PersistenceSideEffectPrepareRequest::decode, payload)));
+      case "persistence.side_effect.resolve_status" -> PersistenceSideEffectResolveStatusResponse.encode(client.persistenceSideEffectResolveStatus(representable(PersistenceSideEffectResolveStatusRequest::decode, payload)));
       case "persistence.snapshot.claim_resume" -> PersistenceSnapshotClaimResumeResponse.encode(client.persistenceSnapshotClaimResume(representable(PersistenceSnapshotClaimResumeRequest::decode, payload)));
       case "persistence.snapshot.finish_resume" -> PersistenceSnapshotFinishResumeResponse.encode(client.persistenceSnapshotFinishResume(representable(PersistenceSnapshotFinishResumeRequest::decode, payload)));
       case "persistence.snapshot.get" -> PersistenceSnapshotGetResponse.encode(client.persistenceSnapshotGet(representable(PersistenceSnapshotGetRequest::decode, payload)));
@@ -1753,6 +1761,7 @@ public final class Dispatch {
       case "scratchpad.export" -> ScratchpadExportResponse.encode(client.scratchpadExport(representable(ScratchpadExportRequest::decode, payload)));
       case "scratchpad.get" -> ScratchpadGetResponse.encode(client.scratchpadGet(representable(ScratchpadGetRequest::decode, payload)));
       case "scratchpad.merge" -> ScratchpadMergeResponse.encode(client.scratchpadMerge(representable(ScratchpadMergeRequest::decode, payload)));
+      case "scratchpad.normalize_entries" -> ScratchpadNormalizeEntriesResponse.encode(client.scratchpadNormalizeEntries(representable(ScratchpadNormalizeEntriesRequest::decode, payload)));
       case "scratchpad.set" -> ScratchpadSetResponse.encode(client.scratchpadSet(representable(ScratchpadSetRequest::decode, payload)));
       case "security.check_domain" -> SecurityCheckDomainResponse.encode(client.securityCheckDomain(representable(SecurityCheckDomainRequest::decode, payload)));
       case "security.find_forged_secret" -> SecurityFindForgedSecretResponse.encode(client.securityFindForgedSecret(representable(SecurityFindForgedSecretRequest::decode, payload)));
@@ -1805,9 +1814,12 @@ public final class Dispatch {
       case "stream.demand.validate" -> StreamDemandValidateResponse.encode(client.streamDemandValidate(representable(StreamDemandValidateRequest::decode, payload)));
       case "subagent.definition.normalize" -> SubagentDefinitionNormalizeResponse.encode(client.subagentDefinitionNormalize(representable(SubagentDefinitionNormalizeRequest::decode, payload)));
       case "subagent.guard.check" -> SubagentGuardCheckResponse.encode(client.subagentGuardCheck(representable(SubagentGuardCheckRequest::decode, payload)));
+      case "subagent.task.format_report" -> SubagentTaskFormatReportResponse.encode(client.subagentTaskFormatReport(representable(SubagentTaskFormatReportRequest::decode, payload)));
       case "subagent.task.normalize" -> SubagentTaskNormalizeResponse.encode(client.subagentTaskNormalize(representable(SubagentTaskNormalizeRequest::decode, payload)));
       case "subagent.task.prepare" -> SubagentTaskPrepareResponse.encode(client.subagentTaskPrepare(representable(SubagentTaskPrepareRequest::decode, payload)));
       case "subagent.task.schema" -> SubagentTaskSchemaResponse.encode(client.subagentTaskSchema(representable(SubagentTaskSchemaRequest::decode, payload)));
+      case "subagent.task.virtualization_plan" -> SubagentTaskVirtualizationPlanResponse.encode(client.subagentTaskVirtualizationPlan(representable(SubagentTaskVirtualizationPlanRequest::decode, payload)));
+      case "subagent.task.virtualized_reference" -> SubagentTaskVirtualizedReferenceResponse.encode(client.subagentTaskVirtualizedReference(representable(SubagentTaskVirtualizedReferenceRequest::decode, payload)));
       case "tool.accepts_secret_path" -> ToolAcceptsSecretPathResponse.encode(client.toolAcceptsSecretPath(representable(ToolAcceptsSecretPathRequest::decode, payload)));
       case "tool.execution_metadata.normalize" -> ToolExecutionMetadataNormalizeResponse.encode(client.toolExecutionMetadataNormalize(representable(ToolExecutionMetadataNormalizeRequest::decode, payload)));
       case "tool.from_descriptors" -> ToolFromDescriptorsResponse.encode(client.toolFromDescriptors(representable(ToolFromDescriptorsRequest::decode, payload)));

@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message. */
 public final class GuardrailViolationException extends IshException {
-  /** A GuardrailViolation error (code guardrail_violation) with its details. */
-  public GuardrailViolationException(String message, GuardrailViolationDetails details) {
-    super(message, "guardrail_violation", GuardrailViolationDetails.encode(details));
+  /** A GuardrailViolation error (code guardrail_violation). */
+  public GuardrailViolationException(String message) {
+    super(message, "guardrail_violation");
   }
 
-  GuardrailViolationException(String message, String code, JsonNode details) {
+  /** A GuardrailViolation error (code guardrail_violation) with its details. */
+  public GuardrailViolationException(String message, GuardrailViolationDetails details) {
+    super(message, "guardrail_violation", Json.readMap(Json::asJson).apply(GuardrailViolationDetails.encode(details)));
+  }
+
+  GuardrailViolationException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public GuardrailViolationDetails typedDetails() {
-    return GuardrailViolationDetails.decode(details);
+    return GuardrailViolationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

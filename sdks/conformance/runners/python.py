@@ -1169,7 +1169,7 @@ def run_case():
             # The SDK keeps the host error that failed the run as the error's cause.
             raised_callback_id = 1 if err.cause is not None else None
             raised_error = True
-            raised_code = err.code
+            raised_code = (err.code or None)
             error_message = err.message
 
     if kind == "context_result_publication" and not failed:
@@ -3217,7 +3217,7 @@ def run_case():
                     row["output"] = _c3_at(payload, "output_payload")
                     rows[key] = row
                     return _c3_at(payload, "absent")
-                raise IshError(f"unknown workflow adapter callback {method}")
+                raise IshError(f"unknown workflow adapter callback {method}", "host_callback_failed")
 
         adapter = StorageHandler.blocking(_c3_adapter)
         adapter_store = client().open_persistence_connector(

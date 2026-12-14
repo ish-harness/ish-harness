@@ -5299,6 +5299,13 @@ export interface ModelConfig {
   [extra: string]: unknown;
 }
 
+export namespace ModelConfig {
+  /** The value naming only its `name` (the schema's string shorthand): Rust resolves the rest. */
+  export function fromName(value: string): ModelConfig {
+    return { name: value };
+  }
+}
+
 export interface ModelConfigCostRateProvenance {
   source?: string;
   revision?: string;

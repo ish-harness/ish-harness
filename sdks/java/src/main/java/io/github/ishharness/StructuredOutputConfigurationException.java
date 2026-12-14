@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: invalid structured output configuration. details: kind, message. */
 public final class StructuredOutputConfigurationException extends IshException {
-  /** A StructuredOutputConfiguration error (code structured_output_configuration) with its details. */
-  public StructuredOutputConfigurationException(String message, StructuredOutputConfigurationDetails details) {
-    super(message, "structured_output_configuration", StructuredOutputConfigurationDetails.encode(details));
+  /** A StructuredOutputConfiguration error (code structured_output_configuration). */
+  public StructuredOutputConfigurationException(String message) {
+    super(message, "structured_output_configuration");
   }
 
-  StructuredOutputConfigurationException(String message, String code, JsonNode details) {
+  /** A StructuredOutputConfiguration error (code structured_output_configuration) with its details. */
+  public StructuredOutputConfigurationException(String message, StructuredOutputConfigurationDetails details) {
+    super(message, "structured_output_configuration", Json.readMap(Json::asJson).apply(StructuredOutputConfigurationDetails.encode(details)));
+  }
+
+  StructuredOutputConfigurationException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public StructuredOutputConfigurationDetails typedDetails() {
-    return StructuredOutputConfigurationDetails.decode(details);
+    return StructuredOutputConfigurationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

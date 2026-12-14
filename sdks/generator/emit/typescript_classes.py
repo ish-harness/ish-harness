@@ -66,12 +66,20 @@ class ClassesMixin:
         creator = f["creator"]
         what = f["handle_kind"] or "uses the handle of " + str(f["owner_kind"])
         out.append(doc(f"The {n} class: {what}.") + f"export class {n} {{\n")
-        out.append("  private constructor(\n    private readonly client: Client,\n    private readonly cell: HandleCell,\n")
-        out.append(f"    private readonly options: {n}Options,\n" if has_opts else "")
-        out.append(f"    private readonly created: {creator['response']} | undefined,\n" if f["properties"] else "")
-        out.append("    private engine: ToolHandler | undefined,\n" if f["host_engine"] else "")
-        out.append("  ) {}\n\n")
-        opts_param = f", options: {n}Options = {{}}" if has_opts else ""
+        stateless = not f["handle_kind"] and not f["uses_handle"] and not creator
+        if stateless:
+            assert not f["properties"], n
+            out.append(f"  private readonly cell: HandleCell;\n" + ("  private engine: ToolHandler | undefined = undefined;\n" if f["host_engine"] else "") + "\n")
+            out.append(f"  /** A {n} over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */\n"
+                       f"  constructor(private readonly client: Client{', private readonly options: ' + n + 'Options' if has_opts else ''}) {{\n"
+                       f"    this.cell = new HandleCell(client.core, \"\", false, {lit(n)});\n  }}\n\n")
+        else:
+            out.append("  private constructor(\n    private readonly client: Client,\n    private readonly cell: HandleCell,\n")
+            out.append(f"    private readonly options: {n}Options,\n" if has_opts else "")
+            out.append(f"    private readonly created: {creator['response']} | undefined,\n" if f["properties"] else "")
+            out.append("    private engine: ToolHandler | undefined,\n" if f["host_engine"] else "")
+            out.append("  ) {}\n\n")
+        opts_param = f", options: {n}Options" if has_opts else ""
         ctor_args = lambda owned, created: (f"client, new HandleCell(client.core, {{h}}, {owned}, {lit(n)}), " + ("options, " if has_opts else "")
                                             + (created + ", " if f["properties"] else "") + ("undefined, " if f["host_engine"] else "")).rstrip(", ")
         if creator:
@@ -88,9 +96,6 @@ class ClassesMixin:
         if f["handle_kind"]:
             out.append(f"  /** Wraps a handle the host already holds; `close` releases it. */\n  static attach(client: Client, handle: string{opts_param}): {n} {{\n"
                        f"    return new {n}({ctor_args('true', 'undefined').format(h='handle')});\n  }}\n\n")
-        if not f["handle_kind"] and not f["uses_handle"] and not creator:
-            out.append(f"  /** A {n} over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */\n  static borrow(client: Client{opts_param}): {n} {{\n"
-                       f"    return new {n}({ctor_args('false', 'undefined').format(h=chr(34)*2)});\n  }}\n\n")
         if f["uses_handle"]:
             out.append(f"  /** Borrows a handle another class owns; `close` never releases it. */\n  static borrow(client: Client, handle: string{opts_param}): {n} {{\n"
                        f"    return new {n}({ctor_args('false', 'undefined').format(h='handle')});\n  }}\n\n")
@@ -101,9 +106,11 @@ class ClassesMixin:
             out.append(f"  /** Installs the `{f['host_engine']}` handler the `*WithEngine` methods use when given none. */\n  withEngine(engine: ToolHandler): {n} {{\n    this.engine = engine;\n    return this;\n  }}\n\n")
         for p in f["properties"]:
             mf = self.member(creator["response"], p["field"])
-            ty, _ = self.field_ty(self.T[creator["response"]], mf)
-            out.append(f"  /** `{p['field']}` of the creator's answer (absent for an attached or borrowed handle). */\n  get {camel(p['name'])}(): {ty} | undefined {{\n"
-                       f"    return {self.access('this.created?', mf['key']).replace('?.', '?.') if prop(mf['key']) == mf['key'] else 'this.created?.[' + lit(mf['key']) + ']'};\n  }}\n\n")
+            ty = self.tty(p["type"])
+            read = self.access('this.created?', mf['key']) if prop(mf['key']) == mf['key'] else 'this.created?.[' + lit(mf['key']) + ']'
+            shown = f"{ty} | undefined" if p["optional"] else ty
+            out.append(f"  /** `{p['field']}` of the creator's answer. */\n  get {camel(p['name'])}(): {shown} {{\n"
+                       f"    return {read + ' ?? undefined' if p['optional'] else f'{read} as {ty}'};\n  }}\n\n")
         for m in f["methods"]:
             out.append(self.facade_method(f, m))
         for c in f["callback_methods"]:
@@ -229,12 +236,7 @@ class ClassesMixin:
             methods.append(self.call_pair(m["name"], m["doc"], self.req_param(m["request"]), rt,
                                           f"    const response = this.client.call({lit(m['op'])}, {filled}) as {rs};\n",
                                           f"    const response = (await this.client.callAsync({lit(m['op'])}, {filled})) as {rs};\n", ack, extract))
-        opened = []
-        for f in self.T[c["response"]]["fields"]:
-            if f["key"] != "handle":
-                ty, _ = self.field_ty(self.T[c["response"]], f)
-                opened.append(f"  /** `{f['key']}` of the open answer. */\n  get {camel(f['name'])}(): {ty} | undefined {{\n    return this.opened[{lit(f['key'])}] as {ty} | undefined;\n  }}\n\n")
-        return (doc(c["doc"]) + f"export class {n} {{\n  /** @internal */\n  constructor(\n    private readonly client: Client,\n    private readonly cell: HandleCell,\n    private readonly opened: {c['response']},\n  ) {{}}\n\n" + "".join(opened) +
+        return (doc(c["doc"]) + f"export class {n} {{\n  /** @internal */\n  constructor(\n    private readonly client: Client,\n    private readonly cell: HandleCell,\n    private readonly response: {c['response']},\n  ) {{}}\n\n  /** The typed open response, as Rust answered the open call. */\n  get opened(): {c['response']} {{\n    return this.response;\n  }}\n\n" +
                 "  /** The handle of the opened object. */\n  handleId(): string {\n    return this.cell.id();\n  }\n\n"
                 "  /** Releases the handle; Rust ends the host session with its closed notice. Idempotent. */\n  close(): void {\n    this.cell.close();\n  }\n\n"
                 "  /** The asynchronous counterpart of `close`. */\n  async closeAsync(): Promise<void> {\n    await this.cell.closeAsync();\n  }\n\n" + "".join(methods).rstrip() + "\n}\n\n")
@@ -246,7 +248,7 @@ class ClassesMixin:
         key = prop(names_field["key"])
         body = (f"    this.requireOpen();\n{fixed}"
                 f"    const session = new Session(this.core, new Map(), tableRoute(handlers), [{lit(c['close_notice'])}]);\n"
-                f"    const response = this.retain({lit(c['entry'])}, {{ ...request, {key}: namesOf(handlers, {json.dumps(h.get('undeclared', []))}) }}, session) as unknown as {c['response']};\n"
+                f"    const response = this.retain({lit(c['entry'])}, {{ ...request, {key}: namesOf(handlers, {json.dumps(h.get('unlisted', []))}) }}, session) as unknown as {c['response']};\n"
                 f"    return new {c['name']}(this, new HandleCell(this.core, response.handle, true, {lit(c['name'])}), response);\n")
         n = camel(c["open"])
         return (f"  /** {c['doc']} The handlers' names are the request's `{h['names_field']}`. */\n  {n}(request: {c['request']}, handlers: {{ [name: string]: ToolHandler }}): {c['name']} {{\n{body}  }}\n\n"
@@ -339,7 +341,7 @@ function hostModels(request: AgentRunRequest, handlers: AgentHandlers): JsonObje
   return given.map(([field]) => ({{ field, host_provider: true, config: request.model !== undefined }}));
 }}
 
-/** The request `agent.request.compose` is given: the request and the host facts (the primitives, the persistence hooks, the host models). */
+/** @internal The request `agent.request.compose` is given: the request and the host facts (the primitives, the persistence hooks, the host models). */
 export function composeInput(request: AgentRunRequest, handlers: AgentHandlers): JsonObject {{
   const models = hostModels(request, handlers);
   const host = {{
@@ -351,7 +353,7 @@ export function composeInput(request: AgentRunRequest, handlers: AgentHandlers):
   return {{ request, host }};
 }}
 
-/** The handlers of a composed run: Rust's answer names the order of the primitives; the table is built by zipping it with what was sent. */
+/** @internal The handlers of a composed run: Rust's answer names the order of the primitives; the table is built by zipping it with what was sent. */
 export interface Composed {{ request: JsonObject; routes: Handlers; mask: number }}
 
 const CALLBACKS: [string, string, number][] = [
@@ -366,7 +368,7 @@ function reserved(name: string, routes: Handlers | undefined, field: string, sub
   return routes === undefined || Object.keys(routes).length === 0 ? {{}} : {{ [name]: {{ route: () => selectedRoute(routes, field, subject) }} }};
 }}
 
-/** The call Rust's composed request describes: its request, the handlers it serves by callback name and the callback kinds it announces. */
+/** @internal The call Rust's composed request describes: its request, the handlers it serves by callback name and the callback kinds it announces. */
 export function composeAgent(composed: JsonObject, handlers: AgentHandlers): Composed {{
   const order = listOf(composed["primitive_order"] as unknown[]).map(String);
 @@LISTS@@

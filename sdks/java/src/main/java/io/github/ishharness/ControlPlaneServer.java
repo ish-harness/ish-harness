@@ -55,34 +55,34 @@ public final class ControlPlaneServer implements AutoCloseable {
     });
   }
 
-  /** `url` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> url() {
-    return Optional.ofNullable(created).map(created -> created.url());
+  /** `url` of the creator's answer (known only to the class that created the handle). */
+  public String url() {
+    return Optional.ofNullable(created).map(created -> created.url()).orElseThrow(() -> IshException.library("url is known only to the class that created the handle"));
   }
 
-  /** `address` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> address() {
-    return Optional.ofNullable(created).map(created -> created.address());
+  /** `address` of the creator's answer (known only to the class that created the handle). */
+  public String address() {
+    return Optional.ofNullable(created).map(created -> created.address()).orElseThrow(() -> IshException.library("address is known only to the class that created the handle"));
   }
 
-  /** `host` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> host() {
-    return Optional.ofNullable(created).map(created -> created.host());
+  /** `host` of the creator's answer (known only to the class that created the handle). */
+  public String host() {
+    return Optional.ofNullable(created).map(created -> created.host()).orElseThrow(() -> IshException.library("host is known only to the class that created the handle"));
   }
 
-  /** `port` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<Long> port() {
-    return Optional.ofNullable(created).map(created -> created.port());
+  /** `port` of the creator's answer (known only to the class that created the handle). */
+  public Long port() {
+    return Optional.ofNullable(created).map(created -> created.port()).orElseThrow(() -> IshException.library("port is known only to the class that created the handle"));
   }
 
-  /** `database_path` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> databasePath() {
-    return Optional.ofNullable(created).map(created -> created.databasePath());
+  /** `database_path` of the creator's answer (known only to the class that created the handle). */
+  public String databasePath() {
+    return Optional.ofNullable(created).map(created -> created.databasePath()).orElseThrow(() -> IshException.library("database_path is known only to the class that created the handle"));
   }
 
-  /** `workspace` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<String> workspace() {
-    return Optional.ofNullable(created).map(created -> created.workspace());
+  /** `workspace` of the creator's answer (known only to the class that created the handle). */
+  public String workspace() {
+    return Optional.ofNullable(created).map(created -> created.workspace()).orElseThrow(() -> IshException.library("workspace is known only to the class that created the handle"));
   }
 
   /** `admin_api_key` of the creator's answer (absent for an attached or borrowed handle). */

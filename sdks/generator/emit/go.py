@@ -113,6 +113,8 @@ class Emitter(ClassesMixin):
         base = self.rty(f["type"])
         optional = self.field_optional(struct, f)
         if self.nilable(f["type"]):
+            if f["required"] and f["nullable"] and not struct.get("all_optional"):
+                return "*" + base, optional  # a required nullable member: nil marshals as Rust's explicit null, and the member is optional as in every SDK
             return base, optional
         if optional or (struct["name"], f["key"]) in self.recursive:
             return "*" + base, optional
@@ -321,17 +323,21 @@ func orEmpty(details map[string]any) map[string]any {
 
 // fromEnvelope is the typed error of an envelope Rust returned: the class of its code, or the base error.
 func fromEnvelope(code, message string, details map[string]any) error {
-	base := &Error{code: code, message: message, details: details}
+	return classOf(message, code, details, nil)
+}
+
+// NewError builds the typed error of a code: what a host raises to report a failure of its own. details may be nil (an empty object) and cause the host error behind it.
+func NewError(message, code string, details map[string]any, cause error) error {
+	return classOf(message, code, details, cause)
+}
+
+func classOf(message, code string, details map[string]any, cause error) error {
+	base := &Error{code: code, message: message, details: details, cause: cause}
 	wrap, ok := errorClasses[code]
 	if !ok {
 		return base
 	}
 	return wrap(base)
-}
-
-// NewError builds the typed error of a code (empty for none): what a host raises to report a failure of its own.
-func NewError(code, message string) error {
-	return fromEnvelope(code, message, nil)
 }
 
 func invalidArgument(err error) error {
@@ -378,6 +384,9 @@ func detailsOf[D any](e *Error) D {
                            f"func New{cls}(message string, details {c}Details) *{cls} {{\n\treturn &{cls}{{root: &Error{{code: {json.dumps(v['codes'][0])}, message: message, details: detailsMap(details)}}}}\n}}\n\n"
                            f"// TypedDetails reads the details of the error; an absent or mistyped member stays absent.\n"
                            f"func (e *{cls}) TypedDetails() {c}Details {{\n\treturn detailsOf[{c}Details](e.root)\n}}\n\n")
+            else:
+                out.append(f"// New{cls} builds a {cls} (code {v['codes'][0]}).\n"
+                           f"func New{cls}(message string) *{cls} {{\n\treturn &{cls}{{root: &Error{{code: {json.dumps(v['codes'][0])}, message: message}}}}\n}}\n\n")
         names = "".join(f"\t{json.dumps(code)}: {json.dumps(cls + 'Error')},\n" for code, cls in e["codes"].items())
         out.append(f"var errorTypeNames = map[string]string{{\n{names}}}\n\n")
         wrap_rows = "".join(f"\t{json.dumps(code)}: classWrap{cls},\n" for code, cls in e["codes"].items())

@@ -202,7 +202,11 @@ class ClassesMixin:
             base = self.jty(mf["type"])
             acc = f"created.{ident(mf['name'])}()"
             expr = f"Optional.ofNullable(created).flatMap(created -> {acc})" if optional else f"Optional.ofNullable(created).map(created -> {acc})"
-            body.append(f"  /** `{p['field']}` of the creator's answer (absent for an attached or borrowed handle). */\n  public Optional<{base}> {ident(p['name'])}() {{\n    return {expr};\n  }}\n\n")
+            if p["optional"]:
+                body.append(f"  /** `{p['field']}` of the creator's answer (absent for an attached or borrowed handle). */\n  public Optional<{base}> {ident(p['name'])}() {{\n    return {expr};\n  }}\n\n")
+            else:
+                body.append(f"  /** `{p['field']}` of the creator's answer (known only to the class that created the handle). */\n  public {base} {ident(p['name'])}() {{\n"
+                            f"    return {expr}.orElseThrow(() -> IshException.library(\"{p['name']} is known only to the class that created the handle\"));\n  }}\n\n")
         for m in f["methods"]:
             body.append(self.facade_method(f, m, has_opts))
         for c in f["callback_methods"]:

@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources. */
 public final class AmbiguityException extends IshException {
-  /** A Ambiguity error (code source_register_ambiguous_local) with its details. */
-  public AmbiguityException(String message, AmbiguityDetails details) {
-    super(message, "source_register_ambiguous_local", AmbiguityDetails.encode(details));
+  /** A Ambiguity error (code source_register_ambiguous_local). */
+  public AmbiguityException(String message) {
+    super(message, "source_register_ambiguous_local");
   }
 
-  AmbiguityException(String message, String code, JsonNode details) {
+  /** A Ambiguity error (code source_register_ambiguous_local) with its details. */
+  public AmbiguityException(String message, AmbiguityDetails details) {
+    super(message, "source_register_ambiguous_local", Json.readMap(Json::asJson).apply(AmbiguityDetails.encode(details)));
+  }
+
+  AmbiguityException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public AmbiguityDetails typedDetails() {
-    return AmbiguityDetails.decode(details);
+    return AmbiguityDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

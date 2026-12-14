@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Shared evidence for the generated Go, C# and Java SDKs.
+"""Shared evidence for the generated SDKs.
 
-sdks/go, sdks/csharp and sdks/java are produced by sdks/generator from the Rust-owned specs; they contain no
-hand-written behaviour except a capped kernel. "Generated" is not taken on trust: wrapper-only, signature parity, the
-public API inventory and the size cap apply to Go, C# and Java exactly as to Python and TypeScript. ``verify()`` adds:
+All six SDKs (sdks/python, sdks/typescript, sdks/go, sdks/csharp, sdks/java and the crate crates/ish-harness) are produced by
+sdks/generator from the Rust-owned description and contain no hand-written line. "Generated" is not taken on trust: wrapper-only,
+signature parity, the public API inventory and the size cap apply to every SDK. ``verify()`` adds:
 
-1. sdks/generator/check_generated.py passes (checked-in output equals generator output, a generated banner on every
-   non-kernel source file, kernel line budgets, no operation name in a kernel), and
-2. each SDK's generated operation table is exactly the Rust ABI manifest (no missing and no extra operation).
+1. sdks/generator/check_generated.py passes (checked-in output equals generator output, a generated banner on every source
+   file, the loader and native-binding files spell no operation name), and
+2. each SDK's generated sources spell exactly the Rust ABI manifest's operations (no missing, no extra, the same
+   unreached internal operations everywhere): the per-SDK literal scan of check_sdk_ops_generated.py.
 
 Gates call ``verify()`` and print ``SUMMARY`` so the retirement is visible in their output.
 """
@@ -21,18 +22,33 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GENERATED_SDKS = ("go", "csharp", "java")
 CHECK_GENERATED = ROOT / "sdks/generator/check_generated.py"
 MANIFEST = ROOT / "sdks/c/abi/operations.json"
-OP_TABLES = {
-    "go": ROOT / "sdks/go/ish/ops_const_gen.go",
-    "csharp": ROOT / "sdks/csharp/ish/OpNames.g.cs",
-    "java": ROOT / "sdks/java/src/main/java/io/github/ishharness/OpNames.java",
+DESCRIPTION = ROOT / "sdks/generator/describe/api.json"
+EXCLUDED_PARTS = {"node_modules", "bin", "obj", "target", "dist", ".venv", "build", "cmd", "tests", "test", "__pycache__"}
+# sdk -> (source root, glob)
+SOURCES = {
+    "python": ("sdks/python/src/ish", "*.py"),
+    "typescript": ("sdks/typescript/src", "*.ts"),
+    "go": ("sdks/go/ish", "*.go"),
+    "csharp": ("sdks/csharp/ish", "*.cs"),
+    "java": ("sdks/java/src/main/java", "*.java"),
+    "rust": ("crates/ish-harness/src", "*.rs"),
 }
-OP_LITERAL = re.compile(r'"([a-z0-9_]+(?:\.[a-z0-9_]+)+)"')
-SUMMARY = ("go, csharp and java are generated SDKs: every file is generated except the budgeted kernel, enforced by "
-           "sdks/generator/check_generated.py (generated banner on every non-kernel file, kernel budget, no operation "
-           "names in the kernel) and an operation table equal to the Rust manifest")
+LITERAL = re.compile(r"""["'`]([a-z_0-9]+(?:\.[a-z_0-9]+)+)["'`]""")
+
+
+def spelled(sdk: str, namespaces: set[str]) -> set[str]:
+    root, pattern = SOURCES[sdk]
+    names: set[str] = set()
+    for path in sorted((ROOT / root).rglob(pattern)):
+        if EXCLUDED_PARTS & set(path.relative_to(ROOT / root).parts):
+            continue
+        names |= {m.group(1) for m in LITERAL.finditer(path.read_text(encoding="utf-8", errors="ignore")) if m.group(1).split(".")[0] in namespaces}
+    return names
+SUMMARY = ("python, typescript, go, csharp, java and rust are generated SDKs: every file is generated, enforced by "
+           "sdks/generator/check_generated.py (generated banner on every file, no operation names in the loader and native "
+           "binding) and by operation tables equal to the Rust manifest (check_sdk_ops_generated.py)")
 
 
 def verify() -> list[str]:
@@ -41,16 +57,29 @@ def verify() -> list[str]:
     completed = subprocess.run([sys.executable, str(CHECK_GENERATED)], cwd=ROOT, capture_output=True, text=True)
     if completed.returncode:
         problems.append("sdks/generator/check_generated.py failed:\n" + (completed.stdout + completed.stderr).strip())
-    manifest = set(json.loads(MANIFEST.read_text(encoding="utf-8"))["operations"])
-    for sdk, table in OP_TABLES.items():
-        if not table.is_file():
-            problems.append(f"{sdk}: generated operation table {table.relative_to(ROOT)} is missing")
-            continue
-        names = set(OP_LITERAL.findall(table.read_text(encoding="utf-8")))
-        if names != manifest:
-            problems.append(f"{sdk}: operation table differs from the Rust manifest "
-                            f"(missing {sorted(manifest - names)[:5]}, extra {sorted(names - manifest)[:5]})")
-    return problems
+    return [*problems, *operation_problems()]
+
+
+def operation_problems() -> list[str]:
+    """Problems with the operation set each SDK spells (empty when every SDK spells exactly the manifest)."""
+    operations = set(json.loads(MANIFEST.read_text(encoding="utf-8"))["operations"])
+    namespaces = {op.split(".")[0] for op in operations}
+    described = json.loads(DESCRIPTION.read_text(encoding="utf-8"))["operations"]
+    if set(described) != operations:
+        return ["the description's operations differ from the manifest"]
+    internal = {op for op, spec in described.items() if spec["internal"]}
+    failures: list[str] = []
+    unreached: dict[str, set[str]] = {}
+    for sdk in SOURCES:
+        names = spelled(sdk, namespaces)
+        for name in sorted(names - operations):
+            failures.append(f"{sdk}: spells operation '{name}', which is not in the Rust manifest")
+        unreached[sdk] = operations - names
+        for name in sorted(unreached[sdk] - internal):
+            failures.append(f"{sdk}: operation '{name}' is in the manifest, is not internal and is not spelled by the SDK")
+    if len({frozenset(v) for v in unreached.values()}) > 1:
+        failures.append("the SDKs do not reach the same operations: " + "; ".join(f"{sdk} misses {len(v)}" for sdk, v in unreached.items()))
+    return failures
 
 
 def main() -> int:

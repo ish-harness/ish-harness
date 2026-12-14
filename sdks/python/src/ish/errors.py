@@ -10,20 +10,21 @@ from typing import Any, ClassVar
 
 
 class IshError(Exception):
-    """The one base error of the SDK: Rust's message verbatim, its stable code, its details (a JSON object) and the host error that caused it."""
+    """The one base error of the SDK: Rust's message verbatim, its stable code (empty when it has none), its details (a JSON object, empty when none) and the host error that caused it."""
 
     message: str
-    code: str | None
+    code: str
     details: dict[str, Any]
     cause: BaseException | None
-    codes: ClassVar[tuple[str, ...]] = ()
+    _codes: ClassVar[tuple[str, ...]] = ()
     _details_type: ClassVar[type | None] = None
     _details_kinds: ClassVar[dict[str, tuple]] = {}
+    _details_keys: ClassVar[dict[str, str]] = {}
 
-    def __init__(self, message: str, code: str | None = None, details: dict[str, Any] | None = None, cause: BaseException | None = None) -> None:
+    def __init__(self, message: str, code: str = "", details: dict[str, Any] | None = None, cause: BaseException | None = None) -> None:
         super().__init__(message)
         self.message = message
-        self.code = code if code is not None else next(iter(self.codes), None)
+        self.code = code
         self.details = details if details is not None else {}
         self.cause = cause
         self.__cause__ = cause
@@ -34,11 +35,16 @@ class IshError(Exception):
         return type(self).__name__
 
     @classmethod
-    def from_envelope(cls, envelope: dict[str, Any], cause: BaseException | None = None) -> IshError:
+    def _from_envelope(cls, envelope: dict[str, Any], cause: BaseException | None = None) -> IshError:
         """The typed error of a failure envelope `{"error", "code", "details"}`; an unknown code is the base error."""
         kind = _CLASSES.get(envelope.get("code"), IshError)
         details = envelope.get("details")
-        return kind(envelope.get("error", "native call failed"), envelope.get("code"), details if isinstance(details, dict) else {}, cause)
+        error = kind.__new__(kind)
+        IshError.__init__(error, envelope.get("error", "native call failed"), envelope.get("code") or "", details if isinstance(details, dict) else {}, cause)
+        return error
+
+    def _wire_details(self, details: Any) -> dict[str, Any]:
+        return {self._details_keys[name]: value for name, value in vars(details).items() if value is not None} if details is not None else {}
 
     def _typed_details(self) -> Any:
         given = {name: value for name, value in self.details.items() if isinstance(value, self._details_kinds.get(name, ()))}
@@ -68,59 +74,18 @@ class ApprovalRequiredError(IshError):
     (the $SOURCE_DATA registers); for a workflow run also step_name and state.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('approval_required',)
+    _codes: ClassVar[tuple[str, ...]] = ('approval_required',)
 
     _details_type: ClassVar[type | None] = ApprovalRequiredDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "reason": (str,), "snapshot_id": (str,), "action": (dict,), "history": (list,), "source_data": (dict,), "inherited_source_data": (dict,), "step_name": (str,), "state": (object,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "reason": "reason", "snapshot_id": "snapshot_id", "action": "action", "history": "history", "source_data": "source_data", "inherited_source_data": "inherited_source_data", "step_name": "step_name", "state": "state"}
+
+    def __init__(self, message: str, details: ApprovalRequiredDetails | None = None) -> None:
+        IshError.__init__(self, message, 'approval_required', self._wire_details(details))
 
     def typed_details(self) -> ApprovalRequiredDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def reason(self) -> str | None:
-        """The `reason` details member."""
-        return self.typed_details().reason
-
-    @property
-    def snapshot_id(self) -> str | None:
-        """The `snapshot_id` details member."""
-        return self.typed_details().snapshot_id
-
-    @property
-    def action(self) -> dict[str, Any] | None:
-        """The `action` details member."""
-        return self.typed_details().action
-
-    @property
-    def history(self) -> list[Any] | None:
-        """The `history` details member."""
-        return self.typed_details().history
-
-    @property
-    def source_data(self) -> dict[str, Any] | None:
-        """The `source_data` details member."""
-        return self.typed_details().source_data
-
-    @property
-    def inherited_source_data(self) -> dict[str, Any] | None:
-        """The `inherited_source_data` details member."""
-        return self.typed_details().inherited_source_data
-
-    @property
-    def step_name(self) -> str | None:
-        """The `step_name` details member."""
-        return self.typed_details().step_name
-
-    @property
-    def state(self) -> Any | None:
-        """The `state` details member."""
-        return self.typed_details().state
 
 
 @dataclass(kw_only=True)
@@ -138,34 +103,18 @@ class BudgetExceededError(IshError):
     cost: $<x.xxxx>)'. details: kind, reason, total_tokens, total_cost_usd.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('budget_exceeded',)
+    _codes: ClassVar[tuple[str, ...]] = ('budget_exceeded',)
 
     _details_type: ClassVar[type | None] = BudgetExceededDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "reason": (str,), "total_tokens": (int,), "total_cost_usd": (int, float)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "reason": "reason", "total_tokens": "total_tokens", "total_cost_usd": "total_cost_usd"}
+
+    def __init__(self, message: str, details: BudgetExceededDetails | None = None) -> None:
+        IshError.__init__(self, message, 'budget_exceeded', self._wire_details(details))
 
     def typed_details(self) -> BudgetExceededDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def reason(self) -> str | None:
-        """The `reason` details member."""
-        return self.typed_details().reason
-
-    @property
-    def total_tokens(self) -> int | None:
-        """The `total_tokens` details member."""
-        return self.typed_details().total_tokens
-
-    @property
-    def total_cost_usd(self) -> float | None:
-        """The `total_cost_usd` details member."""
-        return self.typed_details().total_cost_usd
 
 
 @dataclass(kw_only=True)
@@ -181,29 +130,18 @@ class GuardrailViolationDetails:
 class GuardrailViolationError(IshError):
     """agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message."""
 
-    codes: ClassVar[tuple[str, ...]] = ('guardrail_violation',)
+    _codes: ClassVar[tuple[str, ...]] = ('guardrail_violation',)
 
     _details_type: ClassVar[type | None] = GuardrailViolationDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "stage": (str,), "violation_type": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "stage": "stage", "violation_type": "violation_type", "message": "message"}
+
+    def __init__(self, message: str, details: GuardrailViolationDetails | None = None) -> None:
+        IshError.__init__(self, message, 'guardrail_violation', self._wire_details(details))
 
     def typed_details(self) -> GuardrailViolationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def stage(self) -> str | None:
-        """The `stage` details member."""
-        return self.typed_details().stage
-
-    @property
-    def violation_type(self) -> str | None:
-        """The `violation_type` details member."""
-        return self.typed_details().violation_type
 
 
 @dataclass(kw_only=True)
@@ -217,19 +155,18 @@ class GuardrailConfigurationDetails:
 class GuardrailConfigurationError(IshError):
     """agent.run: invalid guardrail configuration. details: kind, message."""
 
-    codes: ClassVar[tuple[str, ...]] = ('guardrail_configuration',)
+    _codes: ClassVar[tuple[str, ...]] = ('guardrail_configuration',)
 
     _details_type: ClassVar[type | None] = GuardrailConfigurationDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "message": "message"}
+
+    def __init__(self, message: str, details: GuardrailConfigurationDetails | None = None) -> None:
+        IshError.__init__(self, message, 'guardrail_configuration', self._wire_details(details))
 
     def typed_details(self) -> GuardrailConfigurationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -243,19 +180,18 @@ class CostConfigurationDetails:
 class CostConfigurationError(IshError):
     """agent.run: invalid cost configuration. details: kind, message."""
 
-    codes: ClassVar[tuple[str, ...]] = ('cost_configuration',)
+    _codes: ClassVar[tuple[str, ...]] = ('cost_configuration',)
 
     _details_type: ClassVar[type | None] = CostConfigurationDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "message": "message"}
+
+    def __init__(self, message: str, details: CostConfigurationDetails | None = None) -> None:
+        IshError.__init__(self, message, 'cost_configuration', self._wire_details(details))
 
     def typed_details(self) -> CostConfigurationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -269,19 +205,18 @@ class StructuredOutputConfigurationDetails:
 class StructuredOutputConfigurationError(IshError):
     """agent.run: invalid structured output configuration. details: kind, message."""
 
-    codes: ClassVar[tuple[str, ...]] = ('structured_output_configuration',)
+    _codes: ClassVar[tuple[str, ...]] = ('structured_output_configuration',)
 
     _details_type: ClassVar[type | None] = StructuredOutputConfigurationDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "message": "message"}
+
+    def __init__(self, message: str, details: StructuredOutputConfigurationDetails | None = None) -> None:
+        IshError.__init__(self, message, 'structured_output_configuration', self._wire_details(details))
 
     def typed_details(self) -> StructuredOutputConfigurationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -295,19 +230,18 @@ class SessionPersistenceDetails:
 class SessionPersistenceError(IshError):
     """agent.run: session history could not be read or written. details: kind, message."""
 
-    codes: ClassVar[tuple[str, ...]] = ('session_history',)
+    _codes: ClassVar[tuple[str, ...]] = ('session_history',)
 
     _details_type: ClassVar[type | None] = SessionPersistenceDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "message": "message"}
+
+    def __init__(self, message: str, details: SessionPersistenceDetails | None = None) -> None:
+        IshError.__init__(self, message, 'session_history', self._wire_details(details))
 
     def typed_details(self) -> SessionPersistenceDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -321,19 +255,18 @@ class TraceDetails:
 class TraceError(IshError):
     """agent.run: a trace could not be recorded. details: kind='trace', message."""
 
-    codes: ClassVar[tuple[str, ...]] = ('trace_error',)
+    _codes: ClassVar[tuple[str, ...]] = ('trace_error',)
 
     _details_type: ClassVar[type | None] = TraceDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "message": "message"}
+
+    def __init__(self, message: str, details: TraceDetails | None = None) -> None:
+        IshError.__init__(self, message, 'trace_error', self._wire_details(details))
 
     def typed_details(self) -> TraceDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -347,19 +280,18 @@ class ToolExecutionDetails:
 class ToolExecutionError(IshError):
     """agent.run: a tool failed fatally. details: kind, message."""
 
-    codes: ClassVar[tuple[str, ...]] = ('tool_execution',)
+    _codes: ClassVar[tuple[str, ...]] = ('tool_execution',)
 
     _details_type: ClassVar[type | None] = ToolExecutionDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "message": "message"}
+
+    def __init__(self, message: str, details: ToolExecutionDetails | None = None) -> None:
+        IshError.__init__(self, message, 'tool_execution', self._wire_details(details))
 
     def typed_details(self) -> ToolExecutionDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -380,44 +312,18 @@ class ToolDispatchError(IshError):
     its fields (tool_name, parameter_name, call_count, limit).
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('tool_dispatch_error',)
+    _codes: ClassVar[tuple[str, ...]] = ('tool_dispatch_error',)
 
     _details_type: ClassVar[type | None] = ToolDispatchDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "reason": (str,), "tool_name": (str,), "parameter_name": (str,), "call_count": (int,), "limit": (int,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "reason": "reason", "tool_name": "tool_name", "parameter_name": "parameter_name", "call_count": "call_count", "limit": "limit"}
+
+    def __init__(self, message: str, details: ToolDispatchDetails | None = None) -> None:
+        IshError.__init__(self, message, 'tool_dispatch_error', self._wire_details(details))
 
     def typed_details(self) -> ToolDispatchDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def reason(self) -> str | None:
-        """The `reason` details member."""
-        return self.typed_details().reason
-
-    @property
-    def tool_name(self) -> str | None:
-        """The `tool_name` details member."""
-        return self.typed_details().tool_name
-
-    @property
-    def parameter_name(self) -> str | None:
-        """The `parameter_name` details member."""
-        return self.typed_details().parameter_name
-
-    @property
-    def call_count(self) -> int | None:
-        """The `call_count` details member."""
-        return self.typed_details().call_count
-
-    @property
-    def limit(self) -> int | None:
-        """The `limit` details member."""
-        return self.typed_details().limit
 
 
 @dataclass(kw_only=True)
@@ -434,24 +340,18 @@ class ModelUsageError(IshError):
     message.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('model_usage_error',)
+    _codes: ClassVar[tuple[str, ...]] = ('model_usage_error',)
 
     _details_type: ClassVar[type | None] = ModelUsageDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "reason": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "reason": "reason", "message": "message"}
+
+    def __init__(self, message: str, details: ModelUsageDetails | None = None) -> None:
+        IshError.__init__(self, message, 'model_usage_error', self._wire_details(details))
 
     def typed_details(self) -> ModelUsageDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def reason(self) -> str | None:
-        """The `reason` details member."""
-        return self.typed_details().reason
 
 
 @dataclass(kw_only=True)
@@ -465,19 +365,18 @@ class ModelFailureDetails:
 class ModelFailureError(IshError):
     """agent.run: the model backend failed. details: kind, message."""
 
-    codes: ClassVar[tuple[str, ...]] = ('model_failure',)
+    _codes: ClassVar[tuple[str, ...]] = ('model_failure',)
 
     _details_type: ClassVar[type | None] = ModelFailureDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "message": "message"}
+
+    def __init__(self, message: str, details: ModelFailureDetails | None = None) -> None:
+        IshError.__init__(self, message, 'model_failure', self._wire_details(details))
 
     def typed_details(self) -> ModelFailureDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
 
 
 @dataclass(kw_only=True)
@@ -494,24 +393,18 @@ class CheckpointError(IshError):
     missing_logger, execution), message.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('checkpoint_error',)
+    _codes: ClassVar[tuple[str, ...]] = ('checkpoint_error',)
 
     _details_type: ClassVar[type | None] = CheckpointDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "reason": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "reason": "reason", "message": "message"}
+
+    def __init__(self, message: str, details: CheckpointDetails | None = None) -> None:
+        IshError.__init__(self, message, 'checkpoint_error', self._wire_details(details))
 
     def typed_details(self) -> CheckpointDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def reason(self) -> str | None:
-        """The `reason` details member."""
-        return self.typed_details().reason
 
 
 @dataclass(kw_only=True)
@@ -529,29 +422,18 @@ class RecursionDepthExceededError(IshError):
     chain.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('subagent_depth_exceeded',)
+    _codes: ClassVar[tuple[str, ...]] = ('subagent_depth_exceeded',)
 
     _details_type: ClassVar[type | None] = RecursionDepthExceededDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"depth": (int,), "max_depth": (int,), "chain": (list,)}
+    _details_keys: ClassVar[dict[str, str]] = {"depth": "depth", "max_depth": "max_depth", "chain": "chain"}
+
+    def __init__(self, message: str, details: RecursionDepthExceededDetails | None = None) -> None:
+        IshError.__init__(self, message, 'subagent_depth_exceeded', self._wire_details(details))
 
     def typed_details(self) -> RecursionDepthExceededDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def depth(self) -> int | None:
-        """The `depth` details member."""
-        return self.typed_details().depth
-
-    @property
-    def max_depth(self) -> int | None:
-        """The `max_depth` details member."""
-        return self.typed_details().max_depth
-
-    @property
-    def chain(self) -> list[Any] | None:
-        """The `chain` details member."""
-        return self.typed_details().chain
 
 
 @dataclass(kw_only=True)
@@ -570,34 +452,18 @@ class CircularDelegationError(IshError):
     agent whose delegation closed the cycle) when Rust's guard refused it.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('subagent_cycle',)
+    _codes: ClassVar[tuple[str, ...]] = ('subagent_cycle',)
 
     _details_type: ClassVar[type | None] = CircularDelegationDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"depth": (int,), "max_depth": (int,), "chain": (list,), "target_agent": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"depth": "depth", "max_depth": "max_depth", "chain": "chain", "target_agent": "target_agent"}
+
+    def __init__(self, message: str, details: CircularDelegationDetails | None = None) -> None:
+        IshError.__init__(self, message, 'subagent_cycle', self._wire_details(details))
 
     def typed_details(self) -> CircularDelegationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def depth(self) -> int | None:
-        """The `depth` details member."""
-        return self.typed_details().depth
-
-    @property
-    def max_depth(self) -> int | None:
-        """The `max_depth` details member."""
-        return self.typed_details().max_depth
-
-    @property
-    def chain(self) -> list[Any] | None:
-        """The `chain` details member."""
-        return self.typed_details().chain
-
-    @property
-    def target_agent(self) -> str | None:
-        """The `target_agent` details member."""
-        return self.typed_details().target_agent
 
 
 @dataclass(kw_only=True)
@@ -614,29 +480,18 @@ class InvalidDelegationError(IshError):
     depth, max_depth, chain.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('invalid_delegation',)
+    _codes: ClassVar[tuple[str, ...]] = ('invalid_delegation',)
 
     _details_type: ClassVar[type | None] = InvalidDelegationDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"depth": (int,), "max_depth": (int,), "chain": (list,)}
+    _details_keys: ClassVar[dict[str, str]] = {"depth": "depth", "max_depth": "max_depth", "chain": "chain"}
+
+    def __init__(self, message: str, details: InvalidDelegationDetails | None = None) -> None:
+        IshError.__init__(self, message, 'invalid_delegation', self._wire_details(details))
 
     def typed_details(self) -> InvalidDelegationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def depth(self) -> int | None:
-        """The `depth` details member."""
-        return self.typed_details().depth
-
-    @property
-    def max_depth(self) -> int | None:
-        """The `max_depth` details member."""
-        return self.typed_details().max_depth
-
-    @property
-    def chain(self) -> list[Any] | None:
-        """The `chain` details member."""
-        return self.typed_details().chain
 
 
 @dataclass(kw_only=True)
@@ -658,49 +513,18 @@ class DataPlanePolicyViolationError(IshError):
     calling_agent, target_tool, resource, handle.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('host_handle_access_denied', 'data_plane_policy_violation')
+    _codes: ClassVar[tuple[str, ...]] = ('host_handle_access_denied', 'data_plane_policy_violation')
 
     _details_type: ClassVar[type | None] = DataPlanePolicyViolationDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "access": (str,), "calling_agent": (str,), "target_tool": (str,), "resource": (str,), "handle": (str,), "error_class": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "access": "access", "calling_agent": "calling_agent", "target_tool": "target_tool", "resource": "resource", "handle": "handle", "error_class": "error_class", "message": "message"}
+
+    def __init__(self, message: str, details: DataPlanePolicyViolationDetails | None = None) -> None:
+        IshError.__init__(self, message, 'host_handle_access_denied', self._wire_details(details))
 
     def typed_details(self) -> DataPlanePolicyViolationDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def access(self) -> str | None:
-        """The `access` details member."""
-        return self.typed_details().access
-
-    @property
-    def calling_agent(self) -> str | None:
-        """The `calling_agent` details member."""
-        return self.typed_details().calling_agent
-
-    @property
-    def target_tool(self) -> str | None:
-        """The `target_tool` details member."""
-        return self.typed_details().target_tool
-
-    @property
-    def resource(self) -> str | None:
-        """The `resource` details member."""
-        return self.typed_details().resource
-
-    @property
-    def handle(self) -> str | None:
-        """The `handle` details member."""
-        return self.typed_details().handle
-
-    @property
-    def error_class(self) -> str | None:
-        """The `error_class` details member."""
-        return self.typed_details().error_class
 
 
 @dataclass(kw_only=True)
@@ -720,39 +544,18 @@ class MissingHandleError(IshError):
     resolution='missing', reference, target_tool.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('source_register_missing', 'missing_handle')
+    _codes: ClassVar[tuple[str, ...]] = ('source_register_missing', 'missing_handle')
 
     _details_type: ClassVar[type | None] = MissingHandleDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "resolution": (str,), "reference": (str,), "target_tool": (str,), "error_class": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "resolution": "resolution", "reference": "reference", "target_tool": "target_tool", "error_class": "error_class", "message": "message"}
+
+    def __init__(self, message: str, details: MissingHandleDetails | None = None) -> None:
+        IshError.__init__(self, message, 'source_register_missing', self._wire_details(details))
 
     def typed_details(self) -> MissingHandleDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def resolution(self) -> str | None:
-        """The `resolution` details member."""
-        return self.typed_details().resolution
-
-    @property
-    def reference(self) -> str | None:
-        """The `reference` details member."""
-        return self.typed_details().reference
-
-    @property
-    def target_tool(self) -> str | None:
-        """The `target_tool` details member."""
-        return self.typed_details().target_tool
-
-    @property
-    def error_class(self) -> str | None:
-        """The `error_class` details member."""
-        return self.typed_details().error_class
 
 
 @dataclass(kw_only=True)
@@ -772,39 +575,18 @@ class AmbiguityError(IshError):
     kind='source_register_resolution', resolution='ambiguous_local', reference, sources.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('source_register_ambiguous_local', 'source_register_ambiguous_inherited', 'ambiguity')
+    _codes: ClassVar[tuple[str, ...]] = ('source_register_ambiguous_local', 'source_register_ambiguous_inherited', 'ambiguity')
 
     _details_type: ClassVar[type | None] = AmbiguityDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "resolution": (str,), "reference": (str,), "sources": (list,), "error_class": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "resolution": "resolution", "reference": "reference", "sources": "sources", "error_class": "error_class", "message": "message"}
+
+    def __init__(self, message: str, details: AmbiguityDetails | None = None) -> None:
+        IshError.__init__(self, message, 'source_register_ambiguous_local', self._wire_details(details))
 
     def typed_details(self) -> AmbiguityDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def resolution(self) -> str | None:
-        """The `resolution` details member."""
-        return self.typed_details().resolution
-
-    @property
-    def reference(self) -> str | None:
-        """The `reference` details member."""
-        return self.typed_details().reference
-
-    @property
-    def sources(self) -> list[Any] | None:
-        """The `sources` details member."""
-        return self.typed_details().sources
-
-    @property
-    def error_class(self) -> str | None:
-        """The `error_class` details member."""
-        return self.typed_details().error_class
 
 
 @dataclass(kw_only=True)
@@ -821,24 +603,18 @@ class DataPlanePolicyError(IshError):
     kind='source_register_resolution', resolution='policy_error', message.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('source_register_policy_error',)
+    _codes: ClassVar[tuple[str, ...]] = ('source_register_policy_error',)
 
     _details_type: ClassVar[type | None] = DataPlanePolicyDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "resolution": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "resolution": "resolution", "message": "message"}
+
+    def __init__(self, message: str, details: DataPlanePolicyDetails | None = None) -> None:
+        IshError.__init__(self, message, 'source_register_policy_error', self._wire_details(details))
 
     def typed_details(self) -> DataPlanePolicyDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def resolution(self) -> str | None:
-        """The `resolution` details member."""
-        return self.typed_details().resolution
 
 
 @dataclass(kw_only=True)
@@ -859,34 +635,18 @@ class SecurityPolicyError(IshError):
     'SecurityPolicyError'; details.message repeats it).
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('security_policy_violation',)
+    _codes: ClassVar[tuple[str, ...]] = ('security_policy_violation',)
 
     _details_type: ClassVar[type | None] = SecurityPolicyDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "target_tool": (str,), "argument_path": (str,), "marker": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "target_tool": "target_tool", "argument_path": "argument_path", "marker": "marker", "message": "message"}
+
+    def __init__(self, message: str, details: SecurityPolicyDetails | None = None) -> None:
+        IshError.__init__(self, message, 'security_policy_violation', self._wire_details(details))
 
     def typed_details(self) -> SecurityPolicyDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
-
-    @property
-    def target_tool(self) -> str | None:
-        """The `target_tool` details member."""
-        return self.typed_details().target_tool
-
-    @property
-    def argument_path(self) -> str | None:
-        """The `argument_path` details member."""
-        return self.typed_details().argument_path
-
-    @property
-    def marker(self) -> str | None:
-        """The `marker` details member."""
-        return self.typed_details().marker
 
 
 class CancelledError(IshError):
@@ -896,7 +656,10 @@ class CancelledError(IshError):
     cancelled'.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('stream_cancelled',)
+    _codes: ClassVar[tuple[str, ...]] = ('stream_cancelled',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'stream_cancelled')
 
 
 class HandlerTimeoutError(IshError):
@@ -904,7 +667,10 @@ class HandlerTimeoutError(IshError):
     options.handler_timeout_ms). The error text starts with 'HandlerTimeout:'.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('handler_timeout',)
+    _codes: ClassVar[tuple[str, ...]] = ('handler_timeout',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'handler_timeout')
 
 
 class AsyncHandlerInSyncCallError(IshError):
@@ -914,7 +680,10 @@ class AsyncHandlerInSyncCallError(IshError):
     asynchronous handlers.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('async_handler_in_sync_call',)
+    _codes: ClassVar[tuple[str, ...]] = ('async_handler_in_sync_call',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'async_handler_in_sync_call')
 
 
 class StreamHandlerFailedError(IshError):
@@ -922,7 +691,10 @@ class StreamHandlerFailedError(IshError):
     text is 'StreamHandlerFailed: <message>'; the run was cancelled because of it.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('stream_handler_failed',)
+    _codes: ClassVar[tuple[str, ...]] = ('stream_handler_failed',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'stream_handler_failed')
 
 
 @dataclass(kw_only=True)
@@ -944,10 +716,14 @@ class HostCallbackFailedError(IshError):
     the text "Error executing tool '<name>': <message>".
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('host_callback_failed',)
+    _codes: ClassVar[tuple[str, ...]] = ('host_callback_failed',)
 
     _details_type: ClassVar[type | None] = HostCallbackFailedDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"message": "message"}
+
+    def __init__(self, message: str, details: HostCallbackFailedDetails | None = None) -> None:
+        IshError.__init__(self, message, 'host_callback_failed', self._wire_details(details))
 
     def typed_details(self) -> HostCallbackFailedDetails:
         """The typed details; absent or mistyped members read as None."""
@@ -964,7 +740,10 @@ class HostCallbackNotRegisteredError(IshError):
     registered", "host persistence does not implement <hook>", "the connector does not implement <method>").
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('host_callback_not_registered',)
+    _codes: ClassVar[tuple[str, ...]] = ('host_callback_not_registered',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'host_callback_not_registered')
 
 
 class ClientClosedError(IshError):
@@ -973,7 +752,10 @@ class ClientClosedError(IshError):
     the error, so it is the same in every SDK.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('client_closed',)
+    _codes: ClassVar[tuple[str, ...]] = ('client_closed',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'client_closed')
 
 
 class RunnerClosedError(IshError):
@@ -981,7 +763,10 @@ class RunnerClosedError(IshError):
     host.state.require (subject runner, state closed).
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('runner_closed',)
+    _codes: ClassVar[tuple[str, ...]] = ('runner_closed',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'runner_closed')
 
 
 class StreamClosedError(IshError):
@@ -990,7 +775,10 @@ class StreamClosedError(IshError):
     state closed).
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('stream_closed',)
+    _codes: ClassVar[tuple[str, ...]] = ('stream_closed',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'stream_closed')
 
 
 class StreamNotOpenError(IshError):
@@ -999,7 +787,10 @@ class StreamNotOpenError(IshError):
     missing).
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('stream_not_open',)
+    _codes: ClassVar[tuple[str, ...]] = ('stream_not_open',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'stream_not_open')
 
 
 class HandleClosedError(IshError):
@@ -1007,13 +798,19 @@ class HandleClosedError(IshError):
     Raised through host.state.require (subject handle, state closed, name the object's name).
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('handle_closed',)
+    _codes: ClassVar[tuple[str, ...]] = ('handle_closed',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'handle_closed')
 
 
 class StatusLookupNotProvidedError(IshError):
     """A StatusLookup side effect needs the __ish_status_lookup callback and none was registered."""
 
-    codes: ClassVar[tuple[str, ...]] = ('status_lookup_not_provided',)
+    _codes: ClassVar[tuple[str, ...]] = ('status_lookup_not_provided',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'status_lookup_not_provided')
 
 
 class McpCatalogError(IshError):
@@ -1022,7 +819,10 @@ class McpCatalogError(IshError):
     <n>-page limit'.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('catalog_page_limit', 'catalog_cursor_repeated')
+    _codes: ClassVar[tuple[str, ...]] = ('catalog_page_limit', 'catalog_cursor_repeated')
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'catalog_page_limit')
 
 
 @dataclass(kw_only=True)
@@ -1038,19 +838,18 @@ class LifecycleHookFailedError(IshError):
     text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('lifecycle_hook_failed',)
+    _codes: ClassVar[tuple[str, ...]] = ('lifecycle_hook_failed',)
 
     _details_type: ClassVar[type | None] = LifecycleHookFailedDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"kind": (str,), "message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"kind": "kind", "message": "message"}
+
+    def __init__(self, message: str, details: LifecycleHookFailedDetails | None = None) -> None:
+        IshError.__init__(self, message, 'lifecycle_hook_failed', self._wire_details(details))
 
     def typed_details(self) -> LifecycleHookFailedDetails:
         """The typed details; absent or mistyped members read as None."""
         return self._typed_details()
-
-    @property
-    def kind(self) -> str | None:
-        """The `kind` details member."""
-        return self.typed_details().kind
 
 
 class ManualReconciliationRequiredError(IshError):
@@ -1059,7 +858,10 @@ class ManualReconciliationRequiredError(IshError):
     carries the 'Manual reconciliation required for intent ...' message.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('manual_reconciliation_required',)
+    _codes: ClassVar[tuple[str, ...]] = ('manual_reconciliation_required',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'manual_reconciliation_required')
 
 
 class InvalidArgumentError(IshError):
@@ -1079,7 +881,10 @@ class InvalidArgumentError(IshError):
     resolution other than 'retry' or 'completed'.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('invalid_argument',)
+    _codes: ClassVar[tuple[str, ...]] = ('invalid_argument',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'invalid_argument')
 
 
 @dataclass(kw_only=True)
@@ -1095,10 +900,14 @@ class InvalidTypeError(IshError):
     its 'TypeError: ' prefix; details.message is the bare message.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('invalid_type',)
+    _codes: ClassVar[tuple[str, ...]] = ('invalid_type',)
 
     _details_type: ClassVar[type | None] = InvalidTypeDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"message": "message"}
+
+    def __init__(self, message: str, details: InvalidTypeDetails | None = None) -> None:
+        IshError.__init__(self, message, 'invalid_type', self._wire_details(details))
 
     def typed_details(self) -> InvalidTypeDetails:
         """The typed details; absent or mistyped members read as None."""
@@ -1110,7 +919,10 @@ class RevisionConflictError(IshError):
     'Conflict on key '.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('revision_conflict',)
+    _codes: ClassVar[tuple[str, ...]] = ('revision_conflict',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'revision_conflict')
 
 
 class BlobNotFoundError(IshError):
@@ -1118,7 +930,10 @@ class BlobNotFoundError(IshError):
     found'.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('blob_not_found',)
+    _codes: ClassVar[tuple[str, ...]] = ('blob_not_found',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'blob_not_found')
 
 
 @dataclass(kw_only=True)
@@ -1133,10 +948,14 @@ class ContextKeyNotFoundError(IshError):
     "Key '<key>' not found in context store"; details.message is "Key '<key>' not found.".
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('context_key_not_found',)
+    _codes: ClassVar[tuple[str, ...]] = ('context_key_not_found',)
 
     _details_type: ClassVar[type | None] = ContextKeyNotFoundDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"message": "message"}
+
+    def __init__(self, message: str, details: ContextKeyNotFoundDetails | None = None) -> None:
+        IshError.__init__(self, message, 'context_key_not_found', self._wire_details(details))
 
     def typed_details(self) -> ContextKeyNotFoundDetails:
         """The typed details; absent or mistyped members read as None."""
@@ -1156,10 +975,14 @@ class FileNotFoundError(IshError):
     details.message is the bare message).
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('file_not_found',)
+    _codes: ClassVar[tuple[str, ...]] = ('file_not_found',)
 
     _details_type: ClassVar[type | None] = FileNotFoundDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"message": "message"}
+
+    def __init__(self, message: str, details: FileNotFoundDetails | None = None) -> None:
+        IshError.__init__(self, message, 'file_not_found', self._wire_details(details))
 
     def typed_details(self) -> FileNotFoundDetails:
         """The typed details; absent or mistyped members read as None."""
@@ -1178,10 +1001,14 @@ class PermissionDeniedError(IshError):
     <message>'; details.message is the bare message.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('permission_denied',)
+    _codes: ClassVar[tuple[str, ...]] = ('permission_denied',)
 
     _details_type: ClassVar[type | None] = PermissionDeniedDetails
     _details_kinds: ClassVar[dict[str, tuple]] = {"message": (str,)}
+    _details_keys: ClassVar[dict[str, str]] = {"message": "message"}
+
+    def __init__(self, message: str, details: PermissionDeniedDetails | None = None) -> None:
+        IshError.__init__(self, message, 'permission_denied', self._wire_details(details))
 
     def typed_details(self) -> PermissionDeniedDetails:
         """The typed details; absent or mistyped members read as None."""
@@ -1195,7 +1022,10 @@ class UnimplementedError(IshError):
     persistence object instead.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('not_implemented',)
+    _codes: ClassVar[tuple[str, ...]] = ('not_implemented',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'not_implemented')
 
 
 class FeatureDisabledError(IshError):
@@ -1203,7 +1033,10 @@ class FeatureDisabledError(IshError):
     control_plane.status / control_plane.stop on a library built without the `server` feature.
     """
 
-    codes: ClassVar[tuple[str, ...]] = ('feature_disabled',)
+    _codes: ClassVar[tuple[str, ...]] = ('feature_disabled',)
+
+    def __init__(self, message: str) -> None:
+        IshError.__init__(self, message, 'feature_disabled')
 
 
 _CLASSES = {

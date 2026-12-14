@@ -7,17 +7,22 @@ import java.util.*;
 
 /** context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message). */
 public final class FileNotFoundException extends IshException {
-  /** A FileNotFound error (code file_not_found) with its details. */
-  public FileNotFoundException(String message, FileNotFoundDetails details) {
-    super(message, "file_not_found", FileNotFoundDetails.encode(details));
+  /** A FileNotFound error (code file_not_found). */
+  public FileNotFoundException(String message) {
+    super(message, "file_not_found");
   }
 
-  FileNotFoundException(String message, String code, JsonNode details) {
+  /** A FileNotFound error (code file_not_found) with its details. */
+  public FileNotFoundException(String message, FileNotFoundDetails details) {
+    super(message, "file_not_found", Json.readMap(Json::asJson).apply(FileNotFoundDetails.encode(details)));
+  }
+
+  FileNotFoundException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public FileNotFoundDetails typedDetails() {
-    return FileNotFoundDetails.decode(details);
+    return FileNotFoundDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

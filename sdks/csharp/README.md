@@ -19,7 +19,7 @@ Open a client and call any Rust operation through its typed method. This needs n
 ```csharp
 using Ish.Harness;
 
-using var client = Client.Open();
+using var client = Client.Open(new ClientOptions());
 var digest = client.CryptoSha256(new CryptoSha256Request { Text = "hello" });
 Console.WriteLine(digest.Sha256);
 ```
@@ -30,7 +30,7 @@ Run an agent with a host tool. This needs a configured model provider (here Open
 using System.Text.Json;
 using Ish.Harness;
 
-using var client = Client.Open();
+using var client = Client.Open(new ClientOptions());
 
 var lookup = new HostTool
 {

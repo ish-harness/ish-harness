@@ -7,17 +7,22 @@ import java.util.*;
 
 /** A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it. */
 public final class CircularDelegationException extends IshException {
-  /** A CircularDelegation error (code subagent_cycle) with its details. */
-  public CircularDelegationException(String message, CircularDelegationDetails details) {
-    super(message, "subagent_cycle", CircularDelegationDetails.encode(details));
+  /** A CircularDelegation error (code subagent_cycle). */
+  public CircularDelegationException(String message) {
+    super(message, "subagent_cycle");
   }
 
-  CircularDelegationException(String message, String code, JsonNode details) {
+  /** A CircularDelegation error (code subagent_cycle) with its details. */
+  public CircularDelegationException(String message, CircularDelegationDetails details) {
+    super(message, "subagent_cycle", Json.readMap(Json::asJson).apply(CircularDelegationDetails.encode(details)));
+  }
+
+  CircularDelegationException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public CircularDelegationDetails typedDetails() {
-    return CircularDelegationDetails.decode(details);
+    return CircularDelegationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

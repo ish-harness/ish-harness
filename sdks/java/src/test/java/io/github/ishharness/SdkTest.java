@@ -41,7 +41,7 @@ class SdkTest {
     assertTrue(c.isClosed());
     ClientClosedException error = assertInstanceOf(ClientClosedException.class,
         assertThrows(IshException.class, () -> c.cryptoSha256(CryptoSha256Request.builder().build())));
-    assertEquals(Optional.of("client_closed"), error.code);
+    assertEquals("client_closed", error.code);
     assertEquals("the ISH client is closed", error.getMessage());
   }
 
@@ -50,7 +50,7 @@ class SdkTest {
     Client c = client();
     AgentRunRequest nan = AgentRunRequest.builder().timeout(Double.NaN).build();
     IshException error = assertThrows(IshException.class, () -> c.agentRun(nan, AgentHandlers.builder().build(), null));
-    assertEquals(Optional.of("invalid_argument"), error.code);
+    assertEquals("invalid_argument", error.code);
     AgentRunRequest bad = AgentRunRequest.builder().toolErrors(new AgentRunRequestToolErrors("bogus")).build();
     error = assertThrows(IshException.class, () -> c.agentRun(bad, AgentHandlers.builder().build(), null));
     assertTrue(error.getMessage().contains("tool_errors must be"), error.getMessage());
@@ -65,7 +65,7 @@ class SdkTest {
     scratch.close();
     IshException error = assertThrows(IshException.class, scratch::handleId);
     assertInstanceOf(HandleClosedException.class, error);
-    assertEquals(Optional.of("handle_closed"), error.code);
+    assertEquals("handle_closed", error.code);
   }
 
   @Test
@@ -127,7 +127,7 @@ class SdkTest {
     AgentHandlers handlers = AgentHandlers.builder().tools(List.of(echo(tool))).model(hostModel(new AtomicInteger())).build();
     AgentRunRequest request = AgentRunRequest.builder().userPrompt("x").toolErrors(AgentRunRequestToolErrors.RAISE).build();
     IshException error = assertThrows(IshException.class, () -> c.agentRun(request, handlers, null));
-    assertEquals(Optional.of("host_callback_failed"), error.code);
+    assertEquals("host_callback_failed", error.code);
     assertTrue(error.getMessage().contains("boom"), error.getMessage());
     assertEquals("boom", error.getCause().getMessage());
   }

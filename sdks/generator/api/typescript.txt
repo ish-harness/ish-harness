@@ -102,8 +102,8 @@ index: ACPServer.static create(client: Client, request: AcpCreateRequest): ACPSe
 index: ACPServer.static createAsync(client: Client, request: AcpCreateRequest): Promise<ACPServer>
 index: AGUIEvent.close(): void
 index: AGUIEvent.closeAsync(): Promise<void>
+index: AGUIEvent.constructor(client: Client, options: AGUIEventOptions)
 index: AGUIEvent.handleId(): string
-index: AGUIEvent.static borrow(client: Client, options?: AGUIEventOptions): AGUIEvent
 index: AGUIEvent.toSse(request: AguiEventSseRequest): AguiEventSseResponse
 index: AGUIEvent.toSseAsync(request: AguiEventSseRequest): Promise<AguiEventSseResponse>
 index: AGUIEvent.validate(request: AguiEventValidateRequest): AguiEventValidateResponse
@@ -175,7 +175,6 @@ index: AcpServeRpcResponse.response: unknown
 index: AcpSessionStatusRequest.handle?: string
 index: AcpSessionStatusRequest.session_id?: string
 index: AcpSessionStatusResponse.status: string | null
-index: AgentHandlers.constructor(init?: Partial<AgentHandlers>)
 index: AgentHandlers.draftModel?: ModelHandler
 index: AgentHandlers.hostPersistence: { [name: string]: ToolHandler; }
 index: AgentHandlers.hostSubagents: HostSubagent[]
@@ -214,15 +213,7 @@ index: AgentHttpServer.address(request: HttpServerAddressRequest): HttpServerAdd
 index: AgentHttpServer.addressAsync(request: HttpServerAddressRequest): Promise<HttpServerAddressResponse>
 index: AgentHttpServer.close(): void
 index: AgentHttpServer.closeAsync(): Promise<void>
-index: AgentHttpServer.get handlerDeadlineMs(): number | undefined
-index: AgentHttpServer.get handlerTimeoutMs(): number | undefined
-index: AgentHttpServer.get host(): string | undefined
-index: AgentHttpServer.get keepaliveSeconds(): number | undefined
-index: AgentHttpServer.get maxBodyBytes(): number | undefined
-index: AgentHttpServer.get port(): number | undefined
-index: AgentHttpServer.get publicBaseUrl(): string | null | undefined
-index: AgentHttpServer.get requestTimeoutSeconds(): number | undefined
-index: AgentHttpServer.get webhookUrl(): string | null | undefined
+index: AgentHttpServer.get opened(): HttpServerOpenResponse
 index: AgentHttpServer.handleId(): string
 index: AgentHttpServer.start(request: HttpServerStartRequest): HttpServerStartResponse
 index: AgentHttpServer.startAsync(request: HttpServerStartRequest): Promise<HttpServerStartResponse>
@@ -498,7 +489,7 @@ index: AgentsMdMemory.appendPitfall(request: AgentsMdAppendPitfallRequest): void
 index: AgentsMdMemory.appendPitfallAsync(request: AgentsMdAppendPitfallRequest): Promise<void>
 index: AgentsMdMemory.close(): void
 index: AgentsMdMemory.closeAsync(): Promise<void>
-index: AgentsMdMemory.get path(): string | undefined
+index: AgentsMdMemory.get path(): string
 index: AgentsMdMemory.handleId(): string
 index: AgentsMdMemory.load(request: AgentsMdLoadRequest): AgentsMdLoadResponse
 index: AgentsMdMemory.loadAsync(request: AgentsMdLoadRequest): Promise<AgentsMdLoadResponse>
@@ -580,12 +571,7 @@ index: AmbiguityDetails.message?: string
 index: AmbiguityDetails.reference?: string
 index: AmbiguityDetails.resolution?: string
 index: AmbiguityDetails.sources?: unknown[]
-index: AmbiguityError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: AmbiguityError.get errorClass(): string | undefined
-index: AmbiguityError.get kind(): string | undefined
-index: AmbiguityError.get reference(): string | undefined
-index: AmbiguityError.get resolution(): string | undefined
-index: AmbiguityError.get sources(): unknown[] | undefined
+index: AmbiguityError.constructor(message: string, details?: AmbiguityDetails)
 index: AmbiguityError.get type(): string
 index: AmbiguityError.typedDetails(): AmbiguityDetails
 index: ApprovalActionsIndexRequest.approved_actions?: { [key: string]: unknown; }[]
@@ -603,16 +589,7 @@ index: ApprovalRequiredDetails.snapshotId?: string
 index: ApprovalRequiredDetails.sourceData?: { [key: string]: unknown; }
 index: ApprovalRequiredDetails.state?: unknown
 index: ApprovalRequiredDetails.stepName?: string
-index: ApprovalRequiredError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: ApprovalRequiredError.get action(): { [key: string]: unknown; } | undefined
-index: ApprovalRequiredError.get history(): unknown[] | undefined
-index: ApprovalRequiredError.get inheritedSourceData(): { [key: string]: unknown; } | undefined
-index: ApprovalRequiredError.get kind(): string | undefined
-index: ApprovalRequiredError.get reason(): string | undefined
-index: ApprovalRequiredError.get snapshotId(): string | undefined
-index: ApprovalRequiredError.get sourceData(): { [key: string]: unknown; } | undefined
-index: ApprovalRequiredError.get state(): unknown | undefined
-index: ApprovalRequiredError.get stepName(): string | undefined
+index: ApprovalRequiredError.constructor(message: string, details?: ApprovalRequiredDetails)
 index: ApprovalRequiredError.get type(): string
 index: ApprovalRequiredError.typedDetails(): ApprovalRequiredDetails
 index: ApprovalResumeBeginRequest.approved?: boolean
@@ -780,8 +757,7 @@ index: AsyncDelegationFleet.close(): void
 index: AsyncDelegationFleet.closeAsync(): Promise<void>
 index: AsyncDelegationFleet.drain(request: AsyncFleetDrainRequest): AsyncFleetDrainResponse
 index: AsyncDelegationFleet.drainAsync(request: AsyncFleetDrainRequest): Promise<AsyncFleetDrainResponse>
-index: AsyncDelegationFleet.get maxConcurrency(): number | null | undefined
-index: AsyncDelegationFleet.get storeHandle(): string | undefined
+index: AsyncDelegationFleet.get opened(): AsyncJobsOpenFleetResponse
 index: AsyncDelegationFleet.get(request: AsyncFleetGetRequest): AsyncFleetGetResponse
 index: AsyncDelegationFleet.getAsync(request: AsyncFleetGetRequest): Promise<AsyncFleetGetResponse>
 index: AsyncDelegationFleet.handleId(): string
@@ -864,7 +840,7 @@ index: AsyncFleetToolDefinitionsResponseToolsItem.name: string
 index: AsyncFleetToolDefinitionsResponseToolsItem.operation: string
 index: AsyncFleetToolDefinitionsResponseToolsItem.parameters: { [key: string]: unknown; }
 index: AsyncFleetToolDefinitionsResponseToolsItem.result_text_field: string
-index: AsyncHandlerInSyncCallError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: AsyncHandlerInSyncCallError.constructor(message: string)
 index: AsyncHandlerInSyncCallError.get type(): string
 index: AsyncJob.[extra: string]: unknown
 index: AsyncJob.completed_at: number | null
@@ -1144,7 +1120,7 @@ index: BM25Index.static create(client: Client, request: Bm25CreateRequest): BM25
 index: BM25Index.static createAsync(client: Client, request: Bm25CreateRequest): Promise<BM25Index>
 index: BM25Index.tokenize(request: Bm25TokenizeRequest): Bm25TokenizeResponse
 index: BM25Index.tokenizeAsync(request: Bm25TokenizeRequest): Promise<Bm25TokenizeResponse>
-index: BlobNotFoundError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: BlobNotFoundError.constructor(message: string)
 index: BlobNotFoundError.get type(): string
 index: BlobTable.cacheStats(request: DataBlobCacheStatsRequest): DataBlobCacheStatsResponse
 index: BlobTable.cacheStatsAsync(request: DataBlobCacheStatsRequest): Promise<DataBlobCacheStatsResponse>
@@ -1213,11 +1189,7 @@ index: BudgetExceededDetails.kind?: string
 index: BudgetExceededDetails.reason?: string
 index: BudgetExceededDetails.totalCostUsd?: number
 index: BudgetExceededDetails.totalTokens?: number
-index: BudgetExceededError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: BudgetExceededError.get kind(): string | undefined
-index: BudgetExceededError.get reason(): string | undefined
-index: BudgetExceededError.get totalCostUsd(): number | undefined
-index: BudgetExceededError.get totalTokens(): number | undefined
+index: BudgetExceededError.constructor(message: string, details?: BudgetExceededDetails)
 index: BudgetExceededError.get type(): string
 index: BudgetExceededError.typedDetails(): BudgetExceededDetails
 index: CallWithHandlersRequest.operation?: CallWithHandlersRequestOperation
@@ -1230,7 +1202,7 @@ index: CallWithHandlersRequestOperation.readonly DATA_POLICY_ENGINE_UNMASK: "dat
 index: CallWithHandlersRequestOperation.readonly MCP_SERVER_HANDLE: "mcp.server.handle"
 index: CallWithHandlersRequestOperation.readonly MCP_SERVER_SERVE_STDIO: "mcp.server.serve_stdio"
 index: CallWithHandlersResponse.[extra: string]: unknown
-index: CancelledError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: CancelledError.constructor(message: string)
 index: CancelledError.get type(): string
 index: ChatMessage.[extra: string]: unknown
 index: ChatMessage.content?: string | null
@@ -1241,20 +1213,14 @@ index: ChatMessage.tool_calls?: ToolCall[] | null
 index: CheckpointDetails.kind?: string
 index: CheckpointDetails.message?: string
 index: CheckpointDetails.reason?: string
-index: CheckpointError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: CheckpointError.get kind(): string | undefined
-index: CheckpointError.get reason(): string | undefined
+index: CheckpointError.constructor(message: string, details?: CheckpointDetails)
 index: CheckpointError.get type(): string
 index: CheckpointError.typedDetails(): CheckpointDetails
 index: CircularDelegationDetails.chain?: unknown[]
 index: CircularDelegationDetails.depth?: number
 index: CircularDelegationDetails.maxDepth?: number
 index: CircularDelegationDetails.targetAgent?: string
-index: CircularDelegationError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: CircularDelegationError.get chain(): unknown[] | undefined
-index: CircularDelegationError.get depth(): number | undefined
-index: CircularDelegationError.get maxDepth(): number | undefined
-index: CircularDelegationError.get targetAgent(): string | undefined
+index: CircularDelegationError.constructor(message: string, details?: CircularDelegationDetails)
 index: CircularDelegationError.get type(): string
 index: CircularDelegationError.typedDetails(): CircularDelegationDetails
 index: Client.a2aClear(request: A2aClearRequest): A2aClearResponse
@@ -1645,6 +1611,14 @@ index: Client.evalValidateCases(request: EvalValidateCasesRequest): EvalValidate
 index: Client.evalValidateCasesAsync(request: EvalValidateCasesRequest): Promise<EvalValidateCasesResponse>
 index: Client.eventsAgentTools(request: EventsAgentToolsRequest): EventsAgentToolsResponse
 index: Client.eventsAgentToolsAsync(request: EventsAgentToolsRequest): Promise<EventsAgentToolsResponse>
+index: Client.eventsCallbackFailure(request: EventsCallbackFailureRequest): EventsCallbackFailureResponse
+index: Client.eventsCallbackFailureAsync(request: EventsCallbackFailureRequest): Promise<EventsCallbackFailureResponse>
+index: Client.eventsCallbackPlan(request: EventsCallbackPlanRequest): EventsCallbackPlanResponse
+index: Client.eventsCallbackPlanAsync(request: EventsCallbackPlanRequest): Promise<EventsCallbackPlanResponse>
+index: Client.eventsCallbackRegister(request: EventsCallbackRegisterRequest): EventsCallbackRegisterResponse
+index: Client.eventsCallbackRegisterAsync(request: EventsCallbackRegisterRequest): Promise<EventsCallbackRegisterResponse>
+index: Client.eventsCallbackUnregister(request: EventsCallbackUnregisterRequest): EventsCallbackUnregisterResponse
+index: Client.eventsCallbackUnregisterAsync(request: EventsCallbackUnregisterRequest): Promise<EventsCallbackUnregisterResponse>
 index: Client.eventsClearFailures(request: EventsClearFailuresRequest): EventsClearFailuresResponse
 index: Client.eventsClearFailuresAsync(request: EventsClearFailuresRequest): Promise<EventsClearFailuresResponse>
 index: Client.eventsClearHistory(request: EventsClearHistoryRequest): EventsClearHistoryResponse
@@ -1689,6 +1663,8 @@ index: Client.eventsPublish(request: EventsPublishRequest): EventsPublishRespons
 index: Client.eventsPublishAsync(request: EventsPublishRequest): Promise<EventsPublishResponse>
 index: Client.eventsPublishBatch(request: EventsPublishBatchRequest): EventsPublishBatchResponse
 index: Client.eventsPublishBatchAsync(request: EventsPublishBatchRequest): Promise<EventsPublishBatchResponse>
+index: Client.eventsRecordFailure(request: EventsRecordFailureRequest): EventsRecordFailureResponse
+index: Client.eventsRecordFailureAsync(request: EventsRecordFailureRequest): Promise<EventsRecordFailureResponse>
 index: Client.eventsSubscribe(request: EventsSubscribeRequest): EventsSubscribeResponse
 index: Client.eventsSubscribeAsync(request: EventsSubscribeRequest): Promise<EventsSubscribeResponse>
 index: Client.eventsToolAction(request: EventsToolActionRequest): EventsToolActionResponse
@@ -1892,6 +1868,12 @@ index: Client.persistenceSessionGetMessages(request: PersistenceSessionGetMessag
 index: Client.persistenceSessionGetMessagesAsync(request: PersistenceSessionGetMessagesRequest): Promise<PersistenceSessionGetMessagesResponse>
 index: Client.persistenceSessionSaveMessage(request: PersistenceSessionSaveMessageRequest): PersistenceSessionSaveMessageResponse
 index: Client.persistenceSessionSaveMessageAsync(request: PersistenceSessionSaveMessageRequest): Promise<PersistenceSessionSaveMessageResponse>
+index: Client.persistenceSideEffectFinish(request: PersistenceSideEffectFinishRequest): PersistenceSideEffectFinishResponse
+index: Client.persistenceSideEffectFinishAsync(request: PersistenceSideEffectFinishRequest): Promise<PersistenceSideEffectFinishResponse>
+index: Client.persistenceSideEffectPrepare(request: PersistenceSideEffectPrepareRequest): PersistenceSideEffectPrepareResponse
+index: Client.persistenceSideEffectPrepareAsync(request: PersistenceSideEffectPrepareRequest): Promise<PersistenceSideEffectPrepareResponse>
+index: Client.persistenceSideEffectResolveStatus(request: PersistenceSideEffectResolveStatusRequest): PersistenceSideEffectResolveStatusResponse
+index: Client.persistenceSideEffectResolveStatusAsync(request: PersistenceSideEffectResolveStatusRequest): Promise<PersistenceSideEffectResolveStatusResponse>
 index: Client.persistenceSnapshotClaimResume(request: PersistenceSnapshotClaimResumeRequest): PersistenceSnapshotClaimResumeResponse
 index: Client.persistenceSnapshotClaimResumeAsync(request: PersistenceSnapshotClaimResumeRequest): Promise<PersistenceSnapshotClaimResumeResponse>
 index: Client.persistenceSnapshotFinishResume(request: PersistenceSnapshotFinishResumeRequest): PersistenceSnapshotFinishResumeResponse
@@ -2018,6 +2000,8 @@ index: Client.scratchpadGet(request: ScratchpadGetRequest): ScratchpadGetRespons
 index: Client.scratchpadGetAsync(request: ScratchpadGetRequest): Promise<ScratchpadGetResponse>
 index: Client.scratchpadMerge(request: ScratchpadMergeRequest): ScratchpadMergeResponse
 index: Client.scratchpadMergeAsync(request: ScratchpadMergeRequest): Promise<ScratchpadMergeResponse>
+index: Client.scratchpadNormalizeEntries(request: ScratchpadNormalizeEntriesRequest): ScratchpadNormalizeEntriesResponse
+index: Client.scratchpadNormalizeEntriesAsync(request: ScratchpadNormalizeEntriesRequest): Promise<ScratchpadNormalizeEntriesResponse>
 index: Client.scratchpadSet(request: ScratchpadSetRequest): ScratchpadSetResponse
 index: Client.scratchpadSetAsync(request: ScratchpadSetRequest): Promise<ScratchpadSetResponse>
 index: Client.securityCheckDomain(request: SecurityCheckDomainRequest): SecurityCheckDomainResponse
@@ -2114,8 +2098,8 @@ index: Client.sqliteDsnParse(request: SqliteDsnParseRequest): SqliteDsnParseResp
 index: Client.sqliteDsnParseAsync(request: SqliteDsnParseRequest): Promise<SqliteDsnParseResponse>
 index: Client.sqlitePathIsMemory(request: SqlitePathIsMemoryRequest): SqlitePathIsMemoryResponse
 index: Client.sqlitePathIsMemoryAsync(request: SqlitePathIsMemoryRequest): Promise<SqlitePathIsMemoryResponse>
-index: Client.static open(options?: ClientOptions): Client
-index: Client.static openAsync(options?: ClientOptions): Promise<Client>
+index: Client.static open(options: ClientOptions): Client
+index: Client.static openAsync(options: ClientOptions): Promise<Client>
 index: Client.storageCallbackPlan(request: StorageCallbackPlanRequest): StorageCallbackPlanResponse
 index: Client.storageCallbackPlanAsync(request: StorageCallbackPlanRequest): Promise<StorageCallbackPlanResponse>
 index: Client.streamDemandValidate(request: StreamDemandValidateRequest): StreamDemandValidateResponse
@@ -2124,12 +2108,18 @@ index: Client.subagentDefinitionNormalize(request: SubagentDefinitionNormalizeRe
 index: Client.subagentDefinitionNormalizeAsync(request: SubagentDefinitionNormalizeRequest): Promise<SubagentDefinitionNormalizeResponse>
 index: Client.subagentGuardCheck(request: SubagentGuardCheckRequest): SubagentGuardCheckResponse
 index: Client.subagentGuardCheckAsync(request: SubagentGuardCheckRequest): Promise<SubagentGuardCheckResponse>
+index: Client.subagentTaskFormatReport(request: SubagentTaskFormatReportRequest): SubagentTaskFormatReportResponse
+index: Client.subagentTaskFormatReportAsync(request: SubagentTaskFormatReportRequest): Promise<SubagentTaskFormatReportResponse>
 index: Client.subagentTaskNormalize(request: SubagentTaskNormalizeRequest): SubagentTaskNormalizeResponse
 index: Client.subagentTaskNormalizeAsync(request: SubagentTaskNormalizeRequest): Promise<SubagentTaskNormalizeResponse>
 index: Client.subagentTaskPrepare(request: SubagentTaskPrepareRequest): SubagentTaskPrepareResponse
 index: Client.subagentTaskPrepareAsync(request: SubagentTaskPrepareRequest): Promise<SubagentTaskPrepareResponse>
 index: Client.subagentTaskSchema(request: SubagentTaskSchemaRequest): SubagentTaskSchemaResponse
 index: Client.subagentTaskSchemaAsync(request: SubagentTaskSchemaRequest): Promise<SubagentTaskSchemaResponse>
+index: Client.subagentTaskVirtualizationPlan(request: SubagentTaskVirtualizationPlanRequest): SubagentTaskVirtualizationPlanResponse
+index: Client.subagentTaskVirtualizationPlanAsync(request: SubagentTaskVirtualizationPlanRequest): Promise<SubagentTaskVirtualizationPlanResponse>
+index: Client.subagentTaskVirtualizedReference(request: SubagentTaskVirtualizedReferenceRequest): SubagentTaskVirtualizedReferenceResponse
+index: Client.subagentTaskVirtualizedReferenceAsync(request: SubagentTaskVirtualizedReferenceRequest): Promise<SubagentTaskVirtualizedReferenceResponse>
 index: Client.toolAcceptsSecretPath(request: ToolAcceptsSecretPathRequest): ToolAcceptsSecretPathResponse
 index: Client.toolAcceptsSecretPathAsync(request: ToolAcceptsSecretPathRequest): Promise<ToolAcceptsSecretPathResponse>
 index: Client.toolExecutionMetadataNormalize(request: ToolExecutionMetadataNormalizeRequest): ToolExecutionMetadataNormalizeResponse
@@ -2204,20 +2194,17 @@ index: Client.workflowStepInputMatches(request: WorkflowStepInputMatchesRequest)
 index: Client.workflowStepInputMatchesAsync(request: WorkflowStepInputMatchesRequest): Promise<WorkflowStepInputMatchesResponse>
 index: Client.workflowStepKey(request: WorkflowStepKeyRequest): WorkflowStepKeyResponse
 index: Client.workflowStepKeyAsync(request: WorkflowStepKeyRequest): Promise<WorkflowStepKeyResponse>
-index: ClientClosedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: ClientClosedError.constructor(message: string)
 index: ClientClosedError.get type(): string
 index: ClientOptions.nativeLibrary?: string
 index: CodeEvaluator.agentTools(request: SandboxToolsRequest): SandboxToolsResponse
 index: CodeEvaluator.agentToolsAsync(request: SandboxToolsRequest): Promise<SandboxToolsResponse>
 index: CodeEvaluator.close(): void
 index: CodeEvaluator.closeAsync(): Promise<void>
+index: CodeEvaluator.constructor(client: Client)
 index: CodeEvaluator.evalCode(request: SandboxEvalExpressionRequest): SandboxEvalExpressionResponse
 index: CodeEvaluator.evalCodeAsync(request: SandboxEvalExpressionRequest): Promise<SandboxEvalExpressionResponse>
 index: CodeEvaluator.handleId(): string
-index: CodeEvaluator.static borrow(client: Client): CodeEvaluator
-index: Composed.mask: number
-index: Composed.request: JsonObject
-index: Composed.routes: Handlers
 index: ConditionAll.all?: Condition[]
 index: ConditionAny.any?: Condition[]
 index: ConditionCompare.op?: ConditionCompareOp
@@ -2300,8 +2287,8 @@ index: ContextCompactor.close(): void
 index: ContextCompactor.closeAsync(): Promise<void>
 index: ContextCompactor.compact(request: ContextCompactMessagesRequest): unknown
 index: ContextCompactor.compactAsync(request: ContextCompactMessagesRequest): Promise<unknown>
+index: ContextCompactor.constructor(client: Client)
 index: ContextCompactor.handleId(): string
-index: ContextCompactor.static borrow(client: Client): ContextCompactor
 index: ContextCreateRequest.blackboard_only?: boolean | null
 index: ContextCreateRequest.document_full_read_chars?: number | null
 index: ContextCreateRequest.document_max_output_chars?: number | null
@@ -2399,7 +2386,7 @@ index: ContextHasRequest.handle?: string
 index: ContextHasRequest.key?: string
 index: ContextHasResponse.exists: boolean
 index: ContextKeyNotFoundDetails.message?: string
-index: ContextKeyNotFoundError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: ContextKeyNotFoundError.constructor(message: string, details?: ContextKeyNotFoundDetails)
 index: ContextKeyNotFoundError.get type(): string
 index: ContextKeyNotFoundError.typedDetails(): ContextKeyNotFoundDetails
 index: ContextListFormattedRequest.handle?: string
@@ -2422,10 +2409,10 @@ index: ContextOffloadOutputResponse.[extra: string]: unknown
 index: ContextOffloadOutputResponse.offloaded: string | null
 index: ContextOffloader.close(): void
 index: ContextOffloader.closeAsync(): Promise<void>
+index: ContextOffloader.constructor(client: Client)
 index: ContextOffloader.handleId(): string
 index: ContextOffloader.offload(request: ContextOffloadOutputRequest): ContextOffloadOutputResponse
 index: ContextOffloader.offloadAsync(request: ContextOffloadOutputRequest): Promise<ContextOffloadOutputResponse>
-index: ContextOffloader.static borrow(client: Client): ContextOffloader
 index: ContextPatchRequest.author?: string
 index: ContextPatchRequest.content?: unknown
 index: ContextPatchRequest.expected_rev?: number | null
@@ -2585,13 +2572,13 @@ index: ContextToolActionRequestTool.readonly WRITE_CONTEXT: "write_context"
 index: ContextToolActionResponse.output: string
 index: ControlPlaneServer.close(): void
 index: ControlPlaneServer.closeAsync(): Promise<void>
-index: ControlPlaneServer.get address(): string | undefined
+index: ControlPlaneServer.get address(): string
 index: ControlPlaneServer.get adminApiKey(): string | undefined
-index: ControlPlaneServer.get databasePath(): string | undefined
-index: ControlPlaneServer.get host(): string | undefined
-index: ControlPlaneServer.get port(): number | undefined
-index: ControlPlaneServer.get url(): string | undefined
-index: ControlPlaneServer.get workspace(): string | undefined
+index: ControlPlaneServer.get databasePath(): string
+index: ControlPlaneServer.get host(): string
+index: ControlPlaneServer.get port(): number
+index: ControlPlaneServer.get url(): string
+index: ControlPlaneServer.get workspace(): string
 index: ControlPlaneServer.handleId(): string
 index: ControlPlaneServer.static attach(client: Client, handle: string): ControlPlaneServer
 index: ControlPlaneServer.static create(client: Client, request: ControlPlaneStartRequest): ControlPlaneServer
@@ -2635,8 +2622,7 @@ index: ControlPlaneStopResult.drained: boolean
 index: ControlPlaneStopResult.stopped: boolean
 index: CostConfigurationDetails.kind?: string
 index: CostConfigurationDetails.message?: string
-index: CostConfigurationError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: CostConfigurationError.get kind(): string | undefined
+index: CostConfigurationError.constructor(message: string, details?: CostConfigurationDetails)
 index: CostConfigurationError.get type(): string
 index: CostConfigurationError.typedDetails(): CostConfigurationDetails
 index: CryptoInfoRequest.[extra: string]: unknown
@@ -2827,9 +2813,7 @@ index: DataPlanePolicy.withEngine(engine: ToolHandler): DataPlanePolicy
 index: DataPlanePolicyDetails.kind?: string
 index: DataPlanePolicyDetails.message?: string
 index: DataPlanePolicyDetails.resolution?: string
-index: DataPlanePolicyError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: DataPlanePolicyError.get kind(): string | undefined
-index: DataPlanePolicyError.get resolution(): string | undefined
+index: DataPlanePolicyError.constructor(message: string, details?: DataPlanePolicyDetails)
 index: DataPlanePolicyError.get type(): string
 index: DataPlanePolicyError.typedDetails(): DataPlanePolicyDetails
 index: DataPlanePolicyViolationDetails.access?: string
@@ -2840,14 +2824,7 @@ index: DataPlanePolicyViolationDetails.kind?: string
 index: DataPlanePolicyViolationDetails.message?: string
 index: DataPlanePolicyViolationDetails.resource?: string
 index: DataPlanePolicyViolationDetails.targetTool?: string
-index: DataPlanePolicyViolationError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: DataPlanePolicyViolationError.get access(): string | undefined
-index: DataPlanePolicyViolationError.get callingAgent(): string | undefined
-index: DataPlanePolicyViolationError.get errorClass(): string | undefined
-index: DataPlanePolicyViolationError.get handle(): string | undefined
-index: DataPlanePolicyViolationError.get kind(): string | undefined
-index: DataPlanePolicyViolationError.get resource(): string | undefined
-index: DataPlanePolicyViolationError.get targetTool(): string | undefined
+index: DataPlanePolicyViolationError.constructor(message: string, details?: DataPlanePolicyViolationDetails)
 index: DataPlanePolicyViolationError.get type(): string
 index: DataPlanePolicyViolationError.typedDetails(): DataPlanePolicyViolationDetails
 index: DataPolicyCheckRequest.agent_name?: string
@@ -2910,10 +2887,10 @@ index: DataPolicySanitizeRequest.payload?: string
 index: DataPolicySanitizeResponse.sanitized: string
 index: DecisionsClient.close(): void
 index: DecisionsClient.closeAsync(): Promise<void>
+index: DecisionsClient.constructor(client: Client, options: DecisionsClientOptions)
 index: DecisionsClient.decide(request: ModelDecideRequest): ModelDecideResponse
 index: DecisionsClient.decideAsync(request: ModelDecideRequest): Promise<ModelDecideResponse>
 index: DecisionsClient.handleId(): string
-index: DecisionsClient.static borrow(client: Client, options?: DecisionsClientOptions): DecisionsClient
 index: DecisionsClientOptions.apiKey?: string
 index: DecisionsClientOptions.baseUrl?: string
 index: DecisionsClientOptions.model?: string
@@ -3024,9 +3001,9 @@ index: DurableWorkflow.runHostStep(request: WorkflowCallbackStepRunRequest, hand
 index: DurableWorkflow.runHostStepAsync(request: WorkflowCallbackStepRunRequest, handler: ToolHandler, signal?: AbortSignal): Promise<WorkflowCallbackStepRunResponse>
 index: DurableWorkflow.runStep(request: WorkflowRunStepRequest): WorkflowRunStepResponse
 index: DurableWorkflow.runStepAsync(request: WorkflowRunStepRequest): Promise<WorkflowRunStepResponse>
-index: DurableWorkflow.static borrow(client: Client, handle: string, options?: DurableWorkflowOptions): DurableWorkflow
-index: DurableWorkflow.static create(client: Client, request: PersistenceCreateRequest, options?: DurableWorkflowOptions): DurableWorkflow
-index: DurableWorkflow.static createAsync(client: Client, request: PersistenceCreateRequest, options?: DurableWorkflowOptions): Promise<DurableWorkflow>
+index: DurableWorkflow.static borrow(client: Client, handle: string, options: DurableWorkflowOptions): DurableWorkflow
+index: DurableWorkflow.static create(client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions): DurableWorkflow
+index: DurableWorkflow.static createAsync(client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions): Promise<DurableWorkflow>
 index: DurableWorkflow.stepKey(request: WorkflowStepKeyRequest): WorkflowStepKeyResponse
 index: DurableWorkflow.stepKeyAsync(request: WorkflowStepKeyRequest): Promise<WorkflowStepKeyResponse>
 index: DurableWorkflow.steps(request: PersistenceWorkflowStepsRequest): PersistenceWorkflowStepsResponse
@@ -3322,6 +3299,7 @@ index: EvaluationClient.claimRun(request: EvalRunClaimRequest): EvalRunClaimResp
 index: EvaluationClient.claimRunAsync(request: EvalRunClaimRequest): Promise<EvalRunClaimResponse>
 index: EvaluationClient.close(): void
 index: EvaluationClient.closeAsync(): Promise<void>
+index: EvaluationClient.constructor(client: Client)
 index: EvaluationClient.diff(request: EvalDiffRequest): EvalDiffResponse
 index: EvaluationClient.diffAsync(request: EvalDiffRequest): Promise<EvalDiffResponse>
 index: EvaluationClient.evaluateCase(request: EvalCaseRequest): EvalCaseResponse
@@ -3353,7 +3331,6 @@ index: EvaluationClient.saveClaimedRun(request: EvalRunSaveClaimedRequest): Eval
 index: EvaluationClient.saveClaimedRunAsync(request: EvalRunSaveClaimedRequest): Promise<EvalRunSaveClaimedResponse>
 index: EvaluationClient.saveRun(request: EvalRunSaveRequest): EvalRunSaveResponse
 index: EvaluationClient.saveRunAsync(request: EvalRunSaveRequest): Promise<EvalRunSaveResponse>
-index: EvaluationClient.static borrow(client: Client): EvaluationClient
 index: EvaluationClient.validateCases(request: EvalValidateCasesRequest): EvalValidateCasesResponse
 index: EvaluationClient.validateCasesAsync(request: EvalValidateCasesRequest): Promise<EvalValidateCasesResponse>
 index: EventBus.agentTools(request: EventsAgentToolsRequest): EventsAgentToolsResponse
@@ -3368,7 +3345,7 @@ index: EventBus.close(): void
 index: EventBus.closeAsync(): Promise<void>
 index: EventBus.deliveryFailures(request: EventsFailuresRequest): EventsFailuresResponse
 index: EventBus.deliveryFailuresAsync(request: EventsFailuresRequest): Promise<EventsFailuresResponse>
-index: EventBus.get topicGrammar(): EventsCreateResponseGrammar | undefined
+index: EventBus.get topicGrammar(): EventsCreateResponseGrammar
 index: EventBus.handleId(): string
 index: EventBus.history(request: EventsHistoryRequest): EventsHistoryResponse
 index: EventBus.historyAsync(request: EventsHistoryRequest): Promise<EventsHistoryResponse>
@@ -3613,10 +3590,10 @@ index: EventsToolActionResponse.text: string
 index: EventsUnsubscribeRequest.handle?: string
 index: EventsUnsubscribeRequest.subscription?: string | null
 index: EventsUnsubscribeResponse.unsubscribed: boolean
-index: FeatureDisabledError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: FeatureDisabledError.constructor(message: string)
 index: FeatureDisabledError.get type(): string
 index: FileNotFoundDetails.message?: string
-index: FileNotFoundError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: FileNotFoundError.constructor(message: string, details?: FileNotFoundDetails)
 index: FileNotFoundError.get type(): string
 index: FileNotFoundError.typedDetails(): FileNotFoundDetails
 index: FleetSubagentRequest.job_id?: string
@@ -3663,8 +3640,7 @@ index: GuardrailChecker.static create(client: Client, request: GuardrailCreateRe
 index: GuardrailChecker.static createAsync(client: Client, request: GuardrailCreateRequest): Promise<GuardrailChecker>
 index: GuardrailConfigurationDetails.kind?: string
 index: GuardrailConfigurationDetails.message?: string
-index: GuardrailConfigurationError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: GuardrailConfigurationError.get kind(): string | undefined
+index: GuardrailConfigurationError.constructor(message: string, details?: GuardrailConfigurationDetails)
 index: GuardrailConfigurationError.get type(): string
 index: GuardrailConfigurationError.typedDetails(): GuardrailConfigurationDetails
 index: GuardrailCreateRequest.blocked_keywords?: string[]
@@ -3675,23 +3651,20 @@ index: GuardrailViolationDetails.kind?: string
 index: GuardrailViolationDetails.message?: string
 index: GuardrailViolationDetails.stage?: string
 index: GuardrailViolationDetails.violationType?: string
-index: GuardrailViolationError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: GuardrailViolationError.get kind(): string | undefined
-index: GuardrailViolationError.get stage(): string | undefined
+index: GuardrailViolationError.constructor(message: string, details?: GuardrailViolationDetails)
 index: GuardrailViolationError.get type(): string
-index: GuardrailViolationError.get violationType(): string | undefined
 index: GuardrailViolationError.typedDetails(): GuardrailViolationDetails
 index: HandleCloseRequest.handle?: string
 index: HandleCloseResponse.closed: boolean
-index: HandleClosedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: HandleClosedError.constructor(message: string)
 index: HandleClosedError.get type(): string
-index: HandlerTimeoutError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: HandlerTimeoutError.constructor(message: string)
 index: HandlerTimeoutError.get type(): string
 index: HostCallbackFailedDetails.message?: string
-index: HostCallbackFailedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: HostCallbackFailedError.constructor(message: string, details?: HostCallbackFailedDetails)
 index: HostCallbackFailedError.get type(): string
 index: HostCallbackFailedError.typedDetails(): HostCallbackFailedDetails
-index: HostCallbackNotRegisteredError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: HostCallbackNotRegisteredError.constructor(message: string)
 index: HostCallbackNotRegisteredError.get type(): string
 index: HostCallbackOpenRequest.handler?: string
 index: HostCallbackOpenRequest.owner?: string
@@ -3840,6 +3813,7 @@ index: HttpServerPolicy.close(): void
 index: HttpServerPolicy.closeAsync(): Promise<void>
 index: HttpServerPolicy.configureWebhooks(request: ServerConfigureWebhooksRequest): ServerConfigureWebhooksResponse
 index: HttpServerPolicy.configureWebhooksAsync(request: ServerConfigureWebhooksRequest): Promise<ServerConfigureWebhooksResponse>
+index: HttpServerPolicy.constructor(client: Client)
 index: HttpServerPolicy.handleId(): string
 index: HttpServerPolicy.jsonBody(request: ServerJsonBodyRequest): ServerJsonBodyResponse
 index: HttpServerPolicy.jsonBodyAsync(request: ServerJsonBodyRequest): Promise<ServerJsonBodyResponse>
@@ -3851,7 +3825,6 @@ index: HttpServerPolicy.responsePlan(request: ServerResponsePlanRequest): Server
 index: HttpServerPolicy.responsePlanAsync(request: ServerResponsePlanRequest): Promise<ServerResponsePlanResponse>
 index: HttpServerPolicy.sseFrame(request: ServerSseFrameRequest): ServerSseFrameResponse
 index: HttpServerPolicy.sseFrameAsync(request: ServerSseFrameRequest): Promise<ServerSseFrameResponse>
-index: HttpServerPolicy.static borrow(client: Client): HttpServerPolicy
 index: HttpServerPolicy.streamPlan(request: ServerStreamPlanRequest): ServerStreamPlanResponse
 index: HttpServerPolicy.streamPlanAsync(request: ServerStreamPlanRequest): Promise<ServerStreamPlanResponse>
 index: HttpServerPolicy.streamRecord(request: ServerStreamRecordRequest): ServerStreamRecordResponse
@@ -3873,27 +3846,21 @@ index: IdGenerateRequest.[extra: string]: unknown
 index: IdGenerateRequest.hex_chars?: number
 index: IdGenerateRequest.prefix?: string
 index: IdGenerateResponse.id: string
-index: InvalidArgumentError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: InvalidArgumentError.constructor(message: string)
 index: InvalidArgumentError.get type(): string
 index: InvalidDelegationDetails.chain?: unknown[]
 index: InvalidDelegationDetails.depth?: number
 index: InvalidDelegationDetails.maxDepth?: number
-index: InvalidDelegationError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: InvalidDelegationError.get chain(): unknown[] | undefined
-index: InvalidDelegationError.get depth(): number | undefined
-index: InvalidDelegationError.get maxDepth(): number | undefined
+index: InvalidDelegationError.constructor(message: string, details?: InvalidDelegationDetails)
 index: InvalidDelegationError.get type(): string
 index: InvalidDelegationError.typedDetails(): InvalidDelegationDetails
 index: InvalidTypeDetails.message?: string
-index: InvalidTypeError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: InvalidTypeError.constructor(message: string, details?: InvalidTypeDetails)
 index: InvalidTypeError.get type(): string
 index: InvalidTypeError.typedDetails(): InvalidTypeDetails
-index: IshError.constructor(message: string, code?: string, details?: JsonObject, cause?: unknown)
-index: IshError.get callbackId(): number | undefined
-index: IshError.get callbackKind(): string | undefined
-index: IshError.get callbackName(): string | null | undefined
-index: IshError.get type(): string | undefined
-index: IshError.readonly code: string | undefined
+index: IshError.constructor(message: string, code?: string, details?: JsonObject, cause?: Error)
+index: IshError.get type(): string
+index: IshError.readonly code: string
 index: IshError.readonly details: JsonObject
 index: LifecycleContext.duration_ms?: number | null
 index: LifecycleContext.ended_at_unix_ms?: number | null
@@ -3918,8 +3885,7 @@ index: LifecycleHandler.static asynchronous(run: (request: LifecycleRequest, sig
 index: LifecycleHandler.static blocking(run: (request: LifecycleRequest, signal: AbortSignal) => unknown): LifecycleHandler
 index: LifecycleHookFailedDetails.kind?: string
 index: LifecycleHookFailedDetails.message?: string
-index: LifecycleHookFailedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: LifecycleHookFailedError.get kind(): string | undefined
+index: LifecycleHookFailedError.constructor(message: string, details?: LifecycleHookFailedDetails)
 index: LifecycleHookFailedError.get type(): string
 index: LifecycleHookFailedError.typedDetails(): LifecycleHookFailedDetails
 index: LifecycleObserver.entity_types?: LifecycleObserverEntityTypesItem[] | null
@@ -3943,9 +3909,9 @@ index: LifecycleObserverKind.readonly OTEL_EXPORTER: "otel_exporter"
 index: LifecycleRequest.chunk?: string | null
 index: LifecycleRequest.context?: LifecycleContext
 index: LifecycleRequest.event?: LifecycleEvent
-index: ManualReconciliationRequiredError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: ManualReconciliationRequiredError.constructor(message: string)
 index: ManualReconciliationRequiredError.get type(): string
-index: McpCatalogError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: McpCatalogError.constructor(message: string)
 index: McpCatalogError.get type(): string
 index: McpClient.agentTools(request: McpTransportAgentToolsRequest): McpTransportAgentToolsResponse
 index: McpClient.agentToolsAsync(request: McpTransportAgentToolsRequest): Promise<McpTransportAgentToolsResponse>
@@ -3953,7 +3919,7 @@ index: McpClient.callTool(request: McpTransportCallToolRequest): McpTransportCal
 index: McpClient.callToolAsync(request: McpTransportCallToolRequest): Promise<McpTransportCallToolResponse>
 index: McpClient.close(): void
 index: McpClient.closeAsync(): Promise<void>
-index: McpClient.get transport(): McpTransportStartResponseTransport | undefined
+index: McpClient.get transport(): McpTransportStartResponseTransport
 index: McpClient.getPrompt(request: McpTransportGetPromptRequest): McpTransportGetPromptResponse
 index: McpClient.getPromptAsync(request: McpTransportGetPromptRequest): Promise<McpTransportGetPromptResponse>
 index: McpClient.handleId(): string
@@ -4324,12 +4290,7 @@ index: MissingHandleDetails.message?: string
 index: MissingHandleDetails.reference?: string
 index: MissingHandleDetails.resolution?: string
 index: MissingHandleDetails.targetTool?: string
-index: MissingHandleError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: MissingHandleError.get errorClass(): string | undefined
-index: MissingHandleError.get kind(): string | undefined
-index: MissingHandleError.get reference(): string | undefined
-index: MissingHandleError.get resolution(): string | undefined
-index: MissingHandleError.get targetTool(): string | undefined
+index: MissingHandleError.constructor(message: string, details?: MissingHandleDetails)
 index: MissingHandleError.get type(): string
 index: MissingHandleError.typedDetails(): MissingHandleDetails
 index: ModelArgumentCheckRequest.config?: boolean
@@ -4370,6 +4331,7 @@ index: ModelConfig.retry_attempts?: number
 index: ModelConfig.retry_backoff_base?: number | null
 index: ModelConfig.retry_backoff_max?: number | null
 index: ModelConfig.sse_max_line_bytes?: number | null
+index: ModelConfig.static fromName(value: string): ModelConfig
 index: ModelConfig.store?: boolean | null
 index: ModelConfig.stream_options_include_usage?: boolean | null
 index: ModelConfig.temperature?: number
@@ -4465,8 +4427,7 @@ index: ModelDecideResponseAnswersItem.name: string
 index: ModelDecideResponseAnswersItem.probabilities: { [key: string]: unknown; } | null
 index: ModelFailureDetails.kind?: string
 index: ModelFailureDetails.message?: string
-index: ModelFailureError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: ModelFailureError.get kind(): string | undefined
+index: ModelFailureError.constructor(message: string, details?: ModelFailureDetails)
 index: ModelFailureError.get type(): string
 index: ModelFailureError.typedDetails(): ModelFailureDetails
 index: ModelGenerateRequest.messages?: { [key: string]: unknown; }[]
@@ -4514,6 +4475,7 @@ index: ModelProviders.anthropic(request: ModelConfigRequest): ModelConfigRespons
 index: ModelProviders.anthropicAsync(request: ModelConfigRequest): Promise<ModelConfigResponse>
 index: ModelProviders.close(): void
 index: ModelProviders.closeAsync(): Promise<void>
+index: ModelProviders.constructor(client: Client)
 index: ModelProviders.gemini(request: ModelConfigRequest): ModelConfigResponse
 index: ModelProviders.geminiAsync(request: ModelConfigRequest): Promise<ModelConfigResponse>
 index: ModelProviders.handleId(): string
@@ -4525,7 +4487,6 @@ index: ModelProviders.openaiResponses(request: ModelConfigRequest): ModelConfigR
 index: ModelProviders.openaiResponsesAsync(request: ModelConfigRequest): Promise<ModelConfigResponse>
 index: ModelProviders.resolve(request: ModelConfigRequest): ModelConfigResponse
 index: ModelProviders.resolveAsync(request: ModelConfigRequest): Promise<ModelConfigResponse>
-index: ModelProviders.static borrow(client: Client): ModelProviders
 index: ModelResponse.cache_write_tokens?: number
 index: ModelResponse.cached_prompt_tokens?: number
 index: ModelResponse.completion_tokens?: number
@@ -4544,9 +4505,7 @@ index: ModelSupportsTemperatureResponse.supported: boolean
 index: ModelUsageDetails.kind?: string
 index: ModelUsageDetails.message?: string
 index: ModelUsageDetails.reason?: string
-index: ModelUsageError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: ModelUsageError.get kind(): string | undefined
-index: ModelUsageError.get reason(): string | undefined
+index: ModelUsageError.constructor(message: string, details?: ModelUsageDetails)
 index: ModelUsageError.get type(): string
 index: ModelUsageError.typedDetails(): ModelUsageDetails
 index: OTelInterceptor.close(): void
@@ -4555,13 +4514,13 @@ index: OTelInterceptor.describe(request: OtelExporterDescribeRequest): OtelExpor
 index: OTelInterceptor.describeAsync(request: OtelExporterDescribeRequest): Promise<OtelExporterDescribeResponse>
 index: OTelInterceptor.exportedSpans(request: OtelExporterSpansRequest): OtelExporterSpansResponse
 index: OTelInterceptor.exportedSpansAsync(request: OtelExporterSpansRequest): Promise<OtelExporterSpansResponse>
-index: OTelInterceptor.get disabled(): boolean | undefined
-index: OTelInterceptor.get endpoint(): string | undefined
-index: OTelInterceptor.get exportToMemory(): boolean | undefined
-index: OTelInterceptor.get genai(): boolean | undefined
-index: OTelInterceptor.get preset(): string | null | undefined
-index: OTelInterceptor.get serviceName(): string | undefined
-index: OTelInterceptor.get traceExportData(): string | undefined
+index: OTelInterceptor.get disabled(): boolean
+index: OTelInterceptor.get endpoint(): string
+index: OTelInterceptor.get exportToMemory(): boolean
+index: OTelInterceptor.get genai(): boolean
+index: OTelInterceptor.get preset(): string | undefined
+index: OTelInterceptor.get serviceName(): string
+index: OTelInterceptor.get traceExportData(): string
 index: OTelInterceptor.handleId(): string
 index: OTelInterceptor.observer(request: OtelExporterObserverRequest): OtelExporterObserverResponse
 index: OTelInterceptor.observerAsync(request: OtelExporterObserverRequest): Promise<OtelExporterObserverResponse>
@@ -4716,7 +4675,7 @@ index: OtelResolveExporterResponse.headers: { [key: string]: string; }
 index: OutputExtractStructuredJsonRequest.content?: string
 index: OutputExtractStructuredJsonResponse.json: string
 index: PermissionDeniedDetails.message?: string
-index: PermissionDeniedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: PermissionDeniedError.constructor(message: string, details?: PermissionDeniedDetails)
 index: PermissionDeniedError.get type(): string
 index: PermissionDeniedError.typedDetails(): PermissionDeniedDetails
 index: PermissionRule.mode?: string
@@ -5137,7 +5096,7 @@ index: PersistenceStore.finishTrace(request: PersistenceTraceFinishRequest): voi
 index: PersistenceStore.finishTraceAsync(request: PersistenceTraceFinishRequest): Promise<void>
 index: PersistenceStore.flush(request: PersistenceFlushRequest): PersistenceFlushResponse
 index: PersistenceStore.flushAsync(request: PersistenceFlushRequest): Promise<PersistenceFlushResponse>
-index: PersistenceStore.get dbPath(): string | null | undefined
+index: PersistenceStore.get dbPath(): string | undefined
 index: PersistenceStore.getCommitLatencyPercentiles(request: PersistenceTelemetryRequest): PersistenceTelemetryResponse
 index: PersistenceStore.getCommitLatencyPercentilesAsync(request: PersistenceTelemetryRequest): Promise<PersistenceTelemetryResponse>
 index: PersistenceStore.getIntent(request: PersistenceIntentGetRequest): PersistenceIntentGetResponse
@@ -5343,7 +5302,7 @@ index: ProgressiveContext.agentToolsAsync(request: ContextAgentToolsRequest): Pr
 index: ProgressiveContext.close(): void
 index: ProgressiveContext.closeAsync(): Promise<void>
 index: ProgressiveContext.handleId(): string
-index: ProgressiveContext.static borrow(client: Client, handle: string, options?: ProgressiveContextOptions): ProgressiveContext
+index: ProgressiveContext.static borrow(client: Client, handle: string, options: ProgressiveContextOptions): ProgressiveContext
 index: ProgressiveContextOptions.defaultKey?: string
 index: PromptAssembleRequest.base_instructions?: string
 index: PromptAssembleRequest.context_block?: string | null
@@ -5358,21 +5317,18 @@ index: PromptAssembler.assemble(request: PromptAssembleRequest): PromptAssembleR
 index: PromptAssembler.assembleAsync(request: PromptAssembleRequest): Promise<PromptAssembleResponse>
 index: PromptAssembler.close(): void
 index: PromptAssembler.closeAsync(): Promise<void>
+index: PromptAssembler.constructor(client: Client)
 index: PromptAssembler.handleId(): string
-index: PromptAssembler.static borrow(client: Client): PromptAssembler
 index: PromptCache.close(): void
 index: PromptCache.closeAsync(): Promise<void>
+index: PromptCache.constructor(client: Client)
 index: PromptCache.handleId(): string
 index: PromptCache.markCacheableText(request: ModelCacheableTextRequest): ModelCacheableTextResponse
 index: PromptCache.markCacheableTextAsync(request: ModelCacheableTextRequest): Promise<ModelCacheableTextResponse>
-index: PromptCache.static borrow(client: Client): PromptCache
 index: RecursionDepthExceededDetails.chain?: unknown[]
 index: RecursionDepthExceededDetails.depth?: number
 index: RecursionDepthExceededDetails.maxDepth?: number
-index: RecursionDepthExceededError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: RecursionDepthExceededError.get chain(): unknown[] | undefined
-index: RecursionDepthExceededError.get depth(): number | undefined
-index: RecursionDepthExceededError.get maxDepth(): number | undefined
+index: RecursionDepthExceededError.constructor(message: string, details?: RecursionDepthExceededDetails)
 index: RecursionDepthExceededError.get type(): string
 index: RecursionDepthExceededError.typedDetails(): RecursionDepthExceededDetails
 index: RegisterAccessRule.agent_pattern?: string
@@ -5381,10 +5337,10 @@ index: RegisterAccessRule.source_tool_pattern?: string
 index: RegisterAccessRule.target_tool_pattern?: string | null
 index: RemoteAgent.close(): void
 index: RemoteAgent.closeAsync(): Promise<void>
+index: RemoteAgent.constructor(client: Client, options: RemoteAgentOptions)
 index: RemoteAgent.handleId(): string
 index: RemoteAgent.run(request: RemoteAgentRunRequest): RemoteAgentRunResponse
 index: RemoteAgent.runAsync(request: RemoteAgentRunRequest): Promise<RemoteAgentRunResponse>
-index: RemoteAgent.static borrow(client: Client, options?: RemoteAgentOptions): RemoteAgent
 index: RemoteAgentOptions.apiKey?: string
 index: RemoteAgentOptions.timeout?: number
 index: RemoteAgentOptions.url?: string
@@ -5393,7 +5349,7 @@ index: RemoteAgentRunRequest.prompt?: string
 index: RemoteAgentRunRequest.timeout?: number
 index: RemoteAgentRunRequest.url?: string
 index: RemoteAgentRunResponse.result: { [key: string]: unknown; }
-index: RevisionConflictError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: RevisionConflictError.constructor(message: string)
 index: RevisionConflictError.get type(): string
 index: RunnerCheckpointFingerprintRequest.execution_fingerprint?: string | null
 index: RunnerCheckpointFingerprintRequest.model_config?: { [key: string]: unknown; } | null
@@ -5423,7 +5379,7 @@ index: RunnerCheckpointValidateControlsRequest.checkpoint_run_id?: string | null
 index: RunnerCheckpointValidateControlsRequest.execution_fingerprint?: string | null
 index: RunnerCheckpointValidateControlsRequest.resume_checkpoint?: boolean
 index: RunnerCheckpointValidateControlsResponse.valid: boolean
-index: RunnerClosedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: RunnerClosedError.constructor(message: string)
 index: RunnerClosedError.get type(): string
 index: RunnerOptionsValidateRequest.timeout_seconds?: number | null
 index: RunnerOptionsValidateRequest.worker_id?: number | null
@@ -5505,8 +5461,8 @@ index: Sandbox.executeProcess(request: SandboxProcessExecuteRequest): ProcessExe
 index: Sandbox.executeProcessAsync(request: SandboxProcessExecuteRequest): Promise<ProcessExecution>
 index: Sandbox.formatProcessOutput(request: SandboxProcessFormatRequest): SandboxProcessFormatResponse
 index: Sandbox.formatProcessOutputAsync(request: SandboxProcessFormatRequest): Promise<SandboxProcessFormatResponse>
-index: Sandbox.get kernelIsolationBackend(): string | null | undefined
-index: Sandbox.get rootDir(): string | undefined
+index: Sandbox.get kernelIsolationBackend(): string | undefined
+index: Sandbox.get rootDir(): string
 index: Sandbox.glob(request: SandboxGlobRequest): SandboxGlobResponse
 index: Sandbox.globAsync(request: SandboxGlobRequest): Promise<SandboxGlobResponse>
 index: Sandbox.grep(request: SandboxGrepRequest): SandboxGrepResponse
@@ -5650,7 +5606,7 @@ index: Scratchpad.close(): void
 index: Scratchpad.closeAsync(): Promise<void>
 index: Scratchpad.export(request: ScratchpadExportRequest): ScratchpadExportResponse
 index: Scratchpad.exportAsync(request: ScratchpadExportRequest): Promise<ScratchpadExportResponse>
-index: Scratchpad.get nodeId(): string | undefined
+index: Scratchpad.get nodeId(): string
 index: Scratchpad.get(request: ScratchpadGetRequest): ScratchpadGetResponse
 index: Scratchpad.getAsync(request: ScratchpadGetRequest): Promise<ScratchpadGetResponse>
 index: Scratchpad.handleId(): string
@@ -5731,12 +5687,12 @@ index: SecurityClient.checkDomain(request: SecurityCheckDomainRequest): Security
 index: SecurityClient.checkDomainAsync(request: SecurityCheckDomainRequest): Promise<SecurityCheckDomainResponse>
 index: SecurityClient.close(): void
 index: SecurityClient.closeAsync(): Promise<void>
+index: SecurityClient.constructor(client: Client)
 index: SecurityClient.findForgedSecret(request: SecurityFindForgedSecretRequest): SecurityFindForgedSecretResponse
 index: SecurityClient.findForgedSecretAsync(request: SecurityFindForgedSecretRequest): Promise<SecurityFindForgedSecretResponse>
 index: SecurityClient.handleId(): string
 index: SecurityClient.sanitize(request: SecuritySanitizeRequest): SecuritySanitizeResponse
 index: SecurityClient.sanitizeAsync(request: SecuritySanitizeRequest): Promise<SecuritySanitizeResponse>
-index: SecurityClient.static borrow(client: Client): SecurityClient
 index: SecurityFindForgedSecretRequest.opaque_paths?: unknown[][] | null
 index: SecurityFindForgedSecretRequest.value?: unknown
 index: SecurityFindForgedSecretResponse.path: string | null
@@ -5821,11 +5777,7 @@ index: SecurityPolicyDetails.kind?: string
 index: SecurityPolicyDetails.marker?: string
 index: SecurityPolicyDetails.message?: string
 index: SecurityPolicyDetails.targetTool?: string
-index: SecurityPolicyError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: SecurityPolicyError.get argumentPath(): string | undefined
-index: SecurityPolicyError.get kind(): string | undefined
-index: SecurityPolicyError.get marker(): string | undefined
-index: SecurityPolicyError.get targetTool(): string | undefined
+index: SecurityPolicyError.constructor(message: string, details?: SecurityPolicyDetails)
 index: SecurityPolicyError.get type(): string
 index: SecurityPolicyError.typedDetails(): SecurityPolicyDetails
 index: SecuritySanitizeRequest.mask_pii?: boolean
@@ -5961,8 +5913,7 @@ index: ServerValidateRequestResponse.error?: string
 index: ServerValidateRequestResponse.status: number
 index: SessionPersistenceDetails.kind?: string
 index: SessionPersistenceDetails.message?: string
-index: SessionPersistenceError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: SessionPersistenceError.get kind(): string | undefined
+index: SessionPersistenceError.constructor(message: string, details?: SessionPersistenceDetails)
 index: SessionPersistenceError.get type(): string
 index: SessionPersistenceError.typedDetails(): SessionPersistenceDetails
 index: SideEffectCapabilityTier.readonly NEITHER: "Neither"
@@ -6165,7 +6116,7 @@ index: StatisticsPercentilesResponse.count: number
 index: StatisticsPercentilesResponse.p50: number
 index: StatisticsPercentilesResponse.p95: number
 index: StatisticsPercentilesResponse.p99: number
-index: StatusLookupNotProvidedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: StatusLookupNotProvidedError.constructor(message: string)
 index: StatusLookupNotProvidedError.get type(): string
 index: StorageCallbackPlanRequest.request?: unknown
 index: StorageCallbackPlanResponse.args: unknown[]
@@ -6225,20 +6176,19 @@ index: StorageWorkflowAdapter.op?: string
 index: StorageWorkflowAdapterMethod.readonly CLAIM_WORKFLOW_STEP: "claim_workflow_step"
 index: StorageWorkflowAdapterMethod.readonly GET_STEP_RESULT: "get_step_result"
 index: StorageWorkflowAdapterMethod.readonly SAVE_STEP_RESULT: "save_step_result"
-index: StreamClosedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: StreamClosedError.constructor(message: string)
 index: StreamClosedError.get type(): string
 index: StreamDemandValidateRequest.demand?: number
 index: StreamDemandValidateResponse.demand: number
 index: StreamHandler.static asynchronous(run: (event: { [key: string]: unknown; }, signal: AbortSignal) => Promise<void>): StreamHandler
 index: StreamHandler.static blocking(run: (event: { [key: string]: unknown; }, signal: AbortSignal) => void): StreamHandler
-index: StreamHandlerFailedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: StreamHandlerFailedError.constructor(message: string)
 index: StreamHandlerFailedError.get type(): string
-index: StreamNotOpenError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: StreamNotOpenError.constructor(message: string)
 index: StreamNotOpenError.get type(): string
 index: StructuredOutputConfigurationDetails.kind?: string
 index: StructuredOutputConfigurationDetails.message?: string
-index: StructuredOutputConfigurationError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: StructuredOutputConfigurationError.get kind(): string | undefined
+index: StructuredOutputConfigurationError.constructor(message: string, details?: StructuredOutputConfigurationDetails)
 index: StructuredOutputConfigurationError.get type(): string
 index: StructuredOutputConfigurationError.typedDetails(): StructuredOutputConfigurationDetails
 index: SubagentDefinitionNormalizeRequest.definition?: { [key: string]: unknown; }
@@ -6259,6 +6209,7 @@ index: SubagentSupport.checkRecursion(request: SubagentGuardCheckRequest): Subag
 index: SubagentSupport.checkRecursionAsync(request: SubagentGuardCheckRequest): Promise<SubagentGuardCheckResponse>
 index: SubagentSupport.close(): void
 index: SubagentSupport.closeAsync(): Promise<void>
+index: SubagentSupport.constructor(client: Client)
 index: SubagentSupport.formatReport(request: SubagentTaskFormatReportRequest): SubagentTaskFormatReportResponse
 index: SubagentSupport.formatReportAsync(request: SubagentTaskFormatReportRequest): Promise<SubagentTaskFormatReportResponse>
 index: SubagentSupport.handleId(): string
@@ -6266,7 +6217,6 @@ index: SubagentSupport.normalizeTask(request: SubagentTaskNormalizeRequest): Sub
 index: SubagentSupport.normalizeTaskAsync(request: SubagentTaskNormalizeRequest): Promise<SubagentTaskNormalizeResponse>
 index: SubagentSupport.prepareTask(request: SubagentTaskPrepareRequest): SubagentTaskPrepareResponse
 index: SubagentSupport.prepareTaskAsync(request: SubagentTaskPrepareRequest): Promise<SubagentTaskPrepareResponse>
-index: SubagentSupport.static borrow(client: Client): SubagentSupport
 index: SubagentSupport.taskSchema(request: SubagentTaskSchemaRequest): SubagentTaskSchemaResponse
 index: SubagentSupport.taskSchemaAsync(request: SubagentTaskSchemaRequest): Promise<SubagentTaskSchemaResponse>
 index: SubagentSupport.virtualizationPlan(request: SubagentTaskVirtualizationPlanRequest): SubagentTaskVirtualizationPlanResponse
@@ -6345,8 +6295,8 @@ index: ToolCall.id?: string
 index: ToolCall.name?: string
 index: ToolDefinitions.close(): void
 index: ToolDefinitions.closeAsync(): Promise<void>
+index: ToolDefinitions.constructor(client: Client)
 index: ToolDefinitions.handleId(): string
-index: ToolDefinitions.static borrow(client: Client): ToolDefinitions
 index: ToolDefinitions.toOpenaiTool(request: ToolOpenaiToolRequest): ToolOpenaiToolResponse
 index: ToolDefinitions.toOpenaiToolAsync(request: ToolOpenaiToolRequest): Promise<ToolOpenaiToolResponse>
 index: ToolDescriptor.[extra: string]: unknown
@@ -6377,19 +6327,12 @@ index: ToolDispatchDetails.limit?: number
 index: ToolDispatchDetails.parameterName?: string
 index: ToolDispatchDetails.reason?: string
 index: ToolDispatchDetails.toolName?: string
-index: ToolDispatchError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: ToolDispatchError.get callCount(): number | undefined
-index: ToolDispatchError.get kind(): string | undefined
-index: ToolDispatchError.get limit(): number | undefined
-index: ToolDispatchError.get parameterName(): string | undefined
-index: ToolDispatchError.get reason(): string | undefined
-index: ToolDispatchError.get toolName(): string | undefined
+index: ToolDispatchError.constructor(message: string, details?: ToolDispatchDetails)
 index: ToolDispatchError.get type(): string
 index: ToolDispatchError.typedDetails(): ToolDispatchDetails
 index: ToolExecutionDetails.kind?: string
 index: ToolExecutionDetails.message?: string
-index: ToolExecutionError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: ToolExecutionError.get kind(): string | undefined
+index: ToolExecutionError.constructor(message: string, details?: ToolExecutionDetails)
 index: ToolExecutionError.get type(): string
 index: ToolExecutionError.typedDetails(): ToolExecutionDetails
 index: ToolExecutionMetadataNormalizeRequest.descriptor?: { [key: string]: unknown; }
@@ -6484,8 +6427,7 @@ index: TraceContextParseResponseTraceparent.trace_id: string
 index: TraceContextParseResponseTraceparent.version: string
 index: TraceDetails.kind?: string
 index: TraceDetails.message?: string
-index: TraceError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
-index: TraceError.get kind(): string | undefined
+index: TraceError.constructor(message: string, details?: TraceDetails)
 index: TraceError.get type(): string
 index: TraceError.typedDetails(): TraceDetails
 index: TransactionalSideEffect.close(): void
@@ -6505,7 +6447,7 @@ index: TransactionalSideEffectRunRequest.tool_name?: string
 index: TransactionalSideEffectRunRequestCapabilityTier.readonly NEITHER: "Neither"
 index: TransactionalSideEffectRunRequestCapabilityTier.readonly STABLE_IDEMPOTENCY: "StableIdempotency"
 index: TransactionalSideEffectRunRequestCapabilityTier.readonly STATUS_LOOKUP: "StatusLookup"
-index: UnimplementedError.constructor(message: string, details?: JsonObject, cause?: unknown, code?: string)
+index: UnimplementedError.constructor(message: string)
 index: UnimplementedError.get type(): string
 index: WebFetchPageRequest.allow_private_hosts?: boolean
 index: WebFetchPageRequest.max_chars?: number
@@ -6519,10 +6461,10 @@ index: WebTools.agentTools(request: WebToolsRequest): WebToolsResponse
 index: WebTools.agentToolsAsync(request: WebToolsRequest): Promise<WebToolsResponse>
 index: WebTools.close(): void
 index: WebTools.closeAsync(): Promise<void>
+index: WebTools.constructor(client: Client)
 index: WebTools.fetchPage(request: WebFetchPageRequest): WebFetchPageResponse
 index: WebTools.fetchPageAsync(request: WebFetchPageRequest): Promise<WebFetchPageResponse>
 index: WebTools.handleId(): string
-index: WebTools.static borrow(client: Client): WebTools
 index: WebToolsResponse.tools: { [key: string]: unknown; }[]
 index: WorkflowApproveRequest.handle?: string
 index: WorkflowApproveRequest.snapshot_id?: string
@@ -6770,7 +6712,6 @@ index: export declare class A2ARouter
 index: export declare class ACPServer
 index: export declare class AGUIEvent
 index: export declare class AGUIStream
-index: export declare class AgentHandlers
 index: export declare class AgentHttpServer
 index: export declare class AgentStream
 index: export declare class AgentsMdMemory
@@ -6878,9 +6819,6 @@ index: export declare class TransactionalSideEffect
 index: export declare class UnimplementedError extends IshError
 index: export declare class WebTools
 index: export declare class WorkflowGraphBuilder
-index: export declare function composeAgent(composed: JsonObject, handlers: AgentHandlers): Composed
-index: export declare function composeInput(request: AgentRunRequest, handlers: AgentHandlers): JsonObject
-index: export declare function fromEnvelope(envelope: { error?: unknown; code?: unknown; details?: unknown; }, cause?: unknown): IshError
 index: export interface A2aClearRequest
 index: export interface A2aClearResponse
 index: export interface A2aCreateRequest
@@ -6922,6 +6860,7 @@ index: export interface AcpServeRpcRequest
 index: export interface AcpServeRpcResponse
 index: export interface AcpSessionStatusRequest
 index: export interface AcpSessionStatusResponse
+index: export interface AgentHandlers
 index: export interface AgentHostRunnerPrepareRequest
 index: export interface AgentHostRunnerPrepareRequestHandles
 index: export interface AgentHostRunnerPrepareResponse
@@ -7116,7 +7055,6 @@ index: export interface ChatMessage
 index: export interface CheckpointDetails
 index: export interface CircularDelegationDetails
 index: export interface ClientOptions
-index: export interface Composed
 index: export interface ConditionAll
 index: export interface ConditionAny
 index: export interface ConditionCompare

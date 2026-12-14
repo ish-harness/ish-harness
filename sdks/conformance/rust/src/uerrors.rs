@@ -103,11 +103,14 @@ pub fn host_tool_approval() -> Value {
     let probe = Probe::new(
         tool_call_script("ship"),
         Box::new(|_, _| {
-            Err(Error::with_details(
-                Some("approval_required"),
+            Err(ish_harness::ApprovalRequiredError::new(
                 "Approval required: needs sign-off",
-                json!({"reason": "needs sign-off"}),
-            ))
+                ish_harness::ApprovalRequiredDetails {
+                    reason: Some("needs sign-off".into()),
+                    ..Default::default()
+                },
+            )
+            .into())
         }),
     );
     let outcome = run_raw(&probe, &tool_request("ship"), None);
@@ -192,7 +195,7 @@ pub fn stream_pull() -> Value {
     let first = stream.next();
     let events_seen = usize::from(matches!(first, Ok(Some(_))));
     let closed = stream.close().is_ok();
-    let code = |error: Option<Error>| error.and_then(|e| e.code().map(str::to_string));
+    let code = |error: Option<Error>| error.map(|e| e.code().to_string());
     let next_after_close = code(stream.next().err());
     let result_after_close = code(stream.result().err());
     json!({
@@ -216,7 +219,12 @@ pub fn cancel_code() -> Value {
             for _ in 0..1000 {
                 if cancel.is_cancelled() {
                     saw.store(true, Ordering::SeqCst);
-                    return Err(Error::new(Some("stream_cancelled"), "operation cancelled"));
+                    return Err(Error::new(
+                        "operation cancelled",
+                        Some("stream_cancelled"),
+                        None,
+                        None,
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }

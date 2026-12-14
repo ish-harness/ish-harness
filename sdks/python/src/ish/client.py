@@ -1641,6 +1641,38 @@ class Client:
         """The async version of `events_agent_tools`."""
         return await in_thread(self.events_agent_tools, request)
 
+    def events_callback_failure(self, request: EventsCallbackFailureRequest) -> EventsCallbackFailureResponse:
+        """Calls `events.callback.failure`."""
+        return self._call("events.callback.failure", request, EventsCallbackFailureResponse)
+
+    async def events_callback_failure_async(self, request: EventsCallbackFailureRequest) -> EventsCallbackFailureResponse:
+        """The async version of `events_callback_failure`."""
+        return await in_thread(self.events_callback_failure, request)
+
+    def events_callback_plan(self, request: EventsCallbackPlanRequest) -> EventsCallbackPlanResponse:
+        """Calls `events.callback.plan`."""
+        return self._call("events.callback.plan", request, EventsCallbackPlanResponse)
+
+    async def events_callback_plan_async(self, request: EventsCallbackPlanRequest) -> EventsCallbackPlanResponse:
+        """The async version of `events_callback_plan`."""
+        return await in_thread(self.events_callback_plan, request)
+
+    def events_callback_register(self, request: EventsCallbackRegisterRequest) -> EventsCallbackRegisterResponse:
+        """Calls `events.callback.register`."""
+        return self._call("events.callback.register", request, EventsCallbackRegisterResponse)
+
+    async def events_callback_register_async(self, request: EventsCallbackRegisterRequest) -> EventsCallbackRegisterResponse:
+        """The async version of `events_callback_register`."""
+        return await in_thread(self.events_callback_register, request)
+
+    def events_callback_unregister(self, request: EventsCallbackUnregisterRequest) -> EventsCallbackUnregisterResponse:
+        """Calls `events.callback.unregister`."""
+        return self._call("events.callback.unregister", request, EventsCallbackUnregisterResponse)
+
+    async def events_callback_unregister_async(self, request: EventsCallbackUnregisterRequest) -> EventsCallbackUnregisterResponse:
+        """The async version of `events_callback_unregister`."""
+        return await in_thread(self.events_callback_unregister, request)
+
     def events_clear_failures(self, request: EventsClearFailuresRequest) -> EventsClearFailuresResponse:
         """ISH events.clear_failures request/response"""
         return self._call("events.clear_failures", request, EventsClearFailuresResponse)
@@ -1816,6 +1848,14 @@ class Client:
     async def events_publish_batch_async(self, request: EventsPublishBatchRequest) -> EventsPublishBatchResponse:
         """The async version of `events_publish_batch`."""
         return await in_thread(self.events_publish_batch, request)
+
+    def events_record_failure(self, request: EventsRecordFailureRequest) -> EventsRecordFailureResponse:
+        """ISH events.record_failure request/response"""
+        return self._call("events.record_failure", request, EventsRecordFailureResponse)
+
+    async def events_record_failure_async(self, request: EventsRecordFailureRequest) -> EventsRecordFailureResponse:
+        """The async version of `events_record_failure`."""
+        return await in_thread(self.events_record_failure, request)
 
     def events_subscribe(self, request: EventsSubscribeRequest) -> EventsSubscribeResponse:
         """Calls `events.subscribe`."""
@@ -2661,6 +2701,30 @@ class Client:
         """The async version of `persistence_session_save_message`."""
         return await in_thread(self.persistence_session_save_message, request)
 
+    def persistence_side_effect_finish(self, request: PersistenceSideEffectFinishRequest) -> PersistenceSideEffectFinishResponse:
+        """Calls `persistence.side_effect.finish`."""
+        return self._call("persistence.side_effect.finish", request, PersistenceSideEffectFinishResponse)
+
+    async def persistence_side_effect_finish_async(self, request: PersistenceSideEffectFinishRequest) -> PersistenceSideEffectFinishResponse:
+        """The async version of `persistence_side_effect_finish`."""
+        return await in_thread(self.persistence_side_effect_finish, request)
+
+    def persistence_side_effect_prepare(self, request: PersistenceSideEffectPrepareRequest) -> PersistenceSideEffectPrepareResponse:
+        """Calls `persistence.side_effect.prepare`."""
+        return self._call("persistence.side_effect.prepare", request, PersistenceSideEffectPrepareResponse)
+
+    async def persistence_side_effect_prepare_async(self, request: PersistenceSideEffectPrepareRequest) -> PersistenceSideEffectPrepareResponse:
+        """The async version of `persistence_side_effect_prepare`."""
+        return await in_thread(self.persistence_side_effect_prepare, request)
+
+    def persistence_side_effect_resolve_status(self, request: PersistenceSideEffectResolveStatusRequest) -> PersistenceSideEffectResolveStatusResponse:
+        """Calls `persistence.side_effect.resolve_status`."""
+        return self._call("persistence.side_effect.resolve_status", request, PersistenceSideEffectResolveStatusResponse)
+
+    async def persistence_side_effect_resolve_status_async(self, request: PersistenceSideEffectResolveStatusRequest) -> PersistenceSideEffectResolveStatusResponse:
+        """The async version of `persistence_side_effect_resolve_status`."""
+        return await in_thread(self.persistence_side_effect_resolve_status, request)
+
     def persistence_snapshot_claim_resume(self, request: PersistenceSnapshotClaimResumeRequest) -> PersistenceSnapshotClaimResumeResponse:
         """Calls `persistence.snapshot.claim_resume`."""
         return self._call("persistence.snapshot.claim_resume", request, PersistenceSnapshotClaimResumeResponse)
@@ -3168,6 +3232,14 @@ class Client:
         """The async version of `scratchpad_merge`."""
         return await in_thread(self.scratchpad_merge, request)
 
+    def scratchpad_normalize_entries(self, request: ScratchpadNormalizeEntriesRequest) -> ScratchpadNormalizeEntriesResponse:
+        """Calls `scratchpad.normalize_entries`."""
+        return self._call("scratchpad.normalize_entries", request, ScratchpadNormalizeEntriesResponse)
+
+    async def scratchpad_normalize_entries_async(self, request: ScratchpadNormalizeEntriesRequest) -> ScratchpadNormalizeEntriesResponse:
+        """The async version of `scratchpad_normalize_entries`."""
+        return await in_thread(self.scratchpad_normalize_entries, request)
+
     def scratchpad_set(self, request: ScratchpadSetRequest) -> ScratchpadSetResponse:
         """Calls `scratchpad.set`."""
         return self._call("scratchpad.set", request, ScratchpadSetResponse)
@@ -3589,6 +3661,14 @@ class Client:
         """The async version of `subagent_guard_check`."""
         return await in_thread(self.subagent_guard_check, request)
 
+    def subagent_task_format_report(self, request: SubagentTaskFormatReportRequest) -> SubagentTaskFormatReportResponse:
+        """Calls `subagent.task.format_report`."""
+        return self._call("subagent.task.format_report", request, SubagentTaskFormatReportResponse)
+
+    async def subagent_task_format_report_async(self, request: SubagentTaskFormatReportRequest) -> SubagentTaskFormatReportResponse:
+        """The async version of `subagent_task_format_report`."""
+        return await in_thread(self.subagent_task_format_report, request)
+
     def subagent_task_normalize(self, request: SubagentTaskNormalizeRequest) -> SubagentTaskNormalizeResponse:
         """Calls `subagent.task.normalize`."""
         return self._call("subagent.task.normalize", request, SubagentTaskNormalizeResponse)
@@ -3612,6 +3692,22 @@ class Client:
     async def subagent_task_schema_async(self, request: SubagentTaskSchemaRequest) -> SubagentTaskSchemaResponse:
         """The async version of `subagent_task_schema`."""
         return await in_thread(self.subagent_task_schema, request)
+
+    def subagent_task_virtualization_plan(self, request: SubagentTaskVirtualizationPlanRequest) -> SubagentTaskVirtualizationPlanResponse:
+        """Calls `subagent.task.virtualization_plan`."""
+        return self._call("subagent.task.virtualization_plan", request, SubagentTaskVirtualizationPlanResponse)
+
+    async def subagent_task_virtualization_plan_async(self, request: SubagentTaskVirtualizationPlanRequest) -> SubagentTaskVirtualizationPlanResponse:
+        """The async version of `subagent_task_virtualization_plan`."""
+        return await in_thread(self.subagent_task_virtualization_plan, request)
+
+    def subagent_task_virtualized_reference(self, request: SubagentTaskVirtualizedReferenceRequest) -> SubagentTaskVirtualizedReferenceResponse:
+        """Calls `subagent.task.virtualized_reference`."""
+        return self._call("subagent.task.virtualized_reference", request, SubagentTaskVirtualizedReferenceResponse)
+
+    async def subagent_task_virtualized_reference_async(self, request: SubagentTaskVirtualizedReferenceRequest) -> SubagentTaskVirtualizedReferenceResponse:
+        """The async version of `subagent_task_virtualized_reference`."""
+        return await in_thread(self.subagent_task_virtualized_reference, request)
 
     def tool_accepts_secret_path(self, request: ToolAcceptsSecretPathRequest) -> ToolAcceptsSecretPathResponse:
         """Calls `tool.accepts_secret_path`."""

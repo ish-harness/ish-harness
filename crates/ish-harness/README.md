@@ -87,7 +87,9 @@ One handler type exists per callback kind (`ToolHandler`, `ModelHandler`, `Lifec
 
 ## Errors
 
-Every failure is an `Error`: `message()` is Rust's message verbatim, `code()` the stable code, `details()` the details object, `cause()` the host error that caused a failed callback and `r#type()` the class name of the code. Each error class of the catalogue is a type (`ClientClosedError`, `InvalidArgumentError`, `BudgetExceededError`, ...): `BudgetExceededError::from_error(&error)` returns it when the code belongs to the class, and the classes that carry details have a typed `typed_details()`.
+Every failure is an `Error`: `message()` is Rust's message verbatim, `code()` the stable code (empty when Rust sent none), `details()` the details object (empty when none), `cause()` the host error that caused a failed callback and `r#type()` the class name of the code. `Error::new(message, code, details, cause)` builds one (code, details and cause are optional).
+
+Each error class of the catalogue is a type (`ClientClosedError`, `InvalidArgumentError`, `BudgetExceededError`, ...). `BudgetExceededError::try_from(error)` returns it when the code belongs to the class, `Error::from(class)` goes back, and the classes that carry details have a `typed_details()` returning their `*Details` type.
 
 ## Generated code
 

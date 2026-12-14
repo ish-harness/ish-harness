@@ -134,11 +134,12 @@ class ClassesMixin:
         used = set(RESERVED_FACADE_MEMBERS)
         for p in f["properties"]:
             mf = self.fld(creator["response"], p["field"])
-            ft, _ = self.field_ty(self.T[creator["response"]], mf)
-            ret = ft if ft.endswith("?") else ft + "?"
+            base = self.cs(p["type"])
+            read = f"_created?.{member(mf['name'], creator['response'])}"
+            ret, value = (base + "?", read) if p["optional"] else (base, f"{read} ?? default!")
             pname = member(p["name"], n)
             self.claim(used, pname, n)
-            body.append(f"\n    /// <summary>`{p['field']}` of the creator's answer (absent for an attached or borrowed handle).</summary>\n    public {ret} {pname} => _created?.{member(mf['name'], creator['response'])};\n")
+            body.append(f"\n    /// <summary>`{p['field']}` of the creator's answer (the type's default for an attached or borrowed handle).</summary>\n    public {ret} {pname} => {value};\n")
         for m in f["methods"]:
             self.claim(used, pascal(m["name"]), n)
             body.append("\n" + self.facade_method(f, m))
@@ -310,7 +311,8 @@ class ClassesMixin:
                  else f"handlers.Keys{listed}.OrderBy(k => k, StringComparer.Ordinal).Select(k => new {names_ty['name']}(k)).ToList()")
         names_member = member(names_field["name"], c["request"])
         cls = (doc(c["doc"]) + f"public sealed class {n} : IDisposable, IAsyncDisposable\n{{\n    private readonly Client _client;\n    private readonly HandleCell _handle;\n\n"
-               f"    internal {n}(Client client, HandleCell handle)\n    {{\n        _client = client;\n        _handle = handle;\n    }}\n\n"
+               f"    internal {n}(Client client, HandleCell handle, {creator_resp} opened)\n    {{\n        _client = client;\n        _handle = handle;\n        Opened = opened;\n    }}\n\n"
+               f"    /// <summary>The typed answer of the open call, as Rust answered it.</summary>\n    public {creator_resp} Opened {{ get; }}\n\n"
                f"    /// <summary>The handle of the opened object.</summary>\n    public string HandleId() => _handle.Id();\n\n"
                f"    /// <summary>Releases the handle (`handle.close`); Rust ends the host session with its closed notice. Idempotent.</summary>\n    public void Close() => _handle.Close();\n\n"
                f"    /// <summary>The async form of `Close`.</summary>\n    public Task CloseAsync() => Task.Run(Close);\n\n"
@@ -320,7 +322,7 @@ class ClassesMixin:
                   f"        RequireOpen();\n{fixed}        request = request with {{ {names_member} = {names} }};\n"
                   f"        var session = new Session(null, ToolHandler.Table(handlers), true, {lit(c['close_notice'])});\n"
                   f"        var response = Runtime.Opened<{creator_resp}>(Runtime.OpenRetained({lit(c['entry'])}, Codec.Encode(request), session), session);\n"
-                  f"        return new {n}(this, new HandleCell({handle_expr}, true, {lit(n)}));\n    }}\n\n"
+                  f"        return new {n}(this, new HandleCell({handle_expr}, true, {lit(n)}), response);\n    }}\n\n"
                   f"    /// <summary>The async form of `{pascal(c['open'])}`.</summary>\n    public Task<{n}> {pascal(c['open'])}Async({c['request']} request, IReadOnlyDictionary<string, ToolHandler> handlers) =>\n        Task.Run(() => {pascal(c['open'])}(request, handlers));\n\n")
         return cls, opener
 

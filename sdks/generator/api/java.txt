@@ -1380,8 +1380,8 @@ AgentsMdMemory: public CompletableFuture<AgentsMdLoadResponse> loadAsync(AgentsM
 AgentsMdMemory: public CompletableFuture<Void> appendAsync(AgentsMdAppendRequest request)
 AgentsMdMemory: public CompletableFuture<Void> appendPitfallAsync(AgentsMdAppendPitfallRequest request)
 AgentsMdMemory: public CompletableFuture<Void> closeAsync()
-AgentsMdMemory: public Optional<String> path()
 AgentsMdMemory: public String handleId()
+AgentsMdMemory: public String path()
 AgentsMdMemory: public final class AgentsMdMemory implements AutoCloseable
 AgentsMdMemory: public static AgentsMdMemory attach(Client client, String handle)
 AgentsMdMemory: public static AgentsMdMemory create(Client client, AgentsMdCreateRequest request)
@@ -1581,6 +1581,7 @@ AmbiguityDetails: record-component AmbiguityDetails: Optional<String> message
 AmbiguityDetails: record-component AmbiguityDetails: Optional<String> reference
 AmbiguityDetails: record-component AmbiguityDetails: Optional<String> resolution
 AmbiguityException: public AmbiguityDetails typedDetails()
+AmbiguityException: public AmbiguityException(String message)
 AmbiguityException: public AmbiguityException(String message, AmbiguityDetails details)
 AmbiguityException: public final class AmbiguityException extends IshException
 ApprovalActionsIndexRequest.Builder: public ApprovalActionsIndexRequest build()
@@ -1638,6 +1639,7 @@ ApprovalRequiredDetails: record-component ApprovalRequiredDetails: Optional<Stri
 ApprovalRequiredDetails: record-component ApprovalRequiredDetails: Optional<String> snapshotId
 ApprovalRequiredDetails: record-component ApprovalRequiredDetails: Optional<String> stepName
 ApprovalRequiredException: public ApprovalRequiredDetails typedDetails()
+ApprovalRequiredException: public ApprovalRequiredException(String message)
 ApprovalRequiredException: public ApprovalRequiredException(String message, ApprovalRequiredDetails details)
 ApprovalRequiredException: public final class ApprovalRequiredException extends IshException
 ApprovalResumeBeginRequest.Builder: public ApprovalResumeBeginRequest build()
@@ -2361,12 +2363,7 @@ AsyncFleetToolDefinitionsResponseToolsItem: record-component AsyncFleetToolDefin
 AsyncFleetToolDefinitionsResponseToolsItem: record-component AsyncFleetToolDefinitionsResponseToolsItem: String name
 AsyncFleetToolDefinitionsResponseToolsItem: record-component AsyncFleetToolDefinitionsResponseToolsItem: String operation
 AsyncFleetToolDefinitionsResponseToolsItem: record-component AsyncFleetToolDefinitionsResponseToolsItem: String resultTextField
-AsyncHandlerInSyncCallDetails.Builder: public AsyncHandlerInSyncCallDetails build()
-AsyncHandlerInSyncCallDetails: public record AsyncHandlerInSyncCallDetails
-AsyncHandlerInSyncCallDetails: public static Builder builder()
-AsyncHandlerInSyncCallDetails: public static final class Builder
-AsyncHandlerInSyncCallException: public AsyncHandlerInSyncCallDetails typedDetails()
-AsyncHandlerInSyncCallException: public AsyncHandlerInSyncCallException(String message, AsyncHandlerInSyncCallDetails details)
+AsyncHandlerInSyncCallException: public AsyncHandlerInSyncCallException(String message)
 AsyncHandlerInSyncCallException: public final class AsyncHandlerInSyncCallException extends IshException
 AsyncJob.Builder: public AsyncJob build()
 AsyncJob.Builder: public Builder completedAt(Double value)
@@ -3120,12 +3117,7 @@ BM25Index: public static BM25Index attach(Client client, String handle)
 BM25Index: public static BM25Index create(Client client, Bm25CreateRequest request)
 BM25Index: public static CompletableFuture<BM25Index> createAsync(Client client, Bm25CreateRequest request)
 BM25Index: public void close()
-BlobNotFoundDetails.Builder: public BlobNotFoundDetails build()
-BlobNotFoundDetails: public record BlobNotFoundDetails
-BlobNotFoundDetails: public static Builder builder()
-BlobNotFoundDetails: public static final class Builder
-BlobNotFoundException: public BlobNotFoundDetails typedDetails()
-BlobNotFoundException: public BlobNotFoundException(String message, BlobNotFoundDetails details)
+BlobNotFoundException: public BlobNotFoundException(String message)
 BlobNotFoundException: public final class BlobNotFoundException extends IshException
 BlobTable: public CompletableFuture<DataBlobCacheStatsResponse> cacheStatsAsync(DataBlobCacheStatsRequest request)
 BlobTable: public CompletableFuture<DataBlobContainsResponse> containsAsync(DataBlobContainsRequest request)
@@ -3279,6 +3271,7 @@ BudgetExceededDetails: record-component BudgetExceededDetails: Optional<Long> to
 BudgetExceededDetails: record-component BudgetExceededDetails: Optional<String> kind
 BudgetExceededDetails: record-component BudgetExceededDetails: Optional<String> reason
 BudgetExceededException: public BudgetExceededDetails typedDetails()
+BudgetExceededException: public BudgetExceededException(String message)
 BudgetExceededException: public BudgetExceededException(String message, BudgetExceededDetails details)
 BudgetExceededException: public final class BudgetExceededException extends IshException
 CallWithHandlersRequest.Builder: public Builder operation(CallWithHandlersRequestOperation value)
@@ -3313,12 +3306,7 @@ Cancellation: public boolean wait(Double timeout)
 Cancellation: public final class Cancellation
 Cancellation: public void cancel()
 Cancellation: public void onCancel(Runnable action)
-CancelledDetails.Builder: public CancelledDetails build()
-CancelledDetails: public record CancelledDetails
-CancelledDetails: public static Builder builder()
-CancelledDetails: public static final class Builder
-CancelledException: public CancelledDetails typedDetails()
-CancelledException: public CancelledException(String message, CancelledDetails details)
+CancelledException: public CancelledException(String message)
 CancelledException: public final class CancelledException extends IshException
 ChatMessage.Builder: public Builder content(String value)
 ChatMessage.Builder: public Builder extra(Map<String, JsonNode> value)
@@ -3348,6 +3336,7 @@ CheckpointDetails: record-component CheckpointDetails: Optional<String> kind
 CheckpointDetails: record-component CheckpointDetails: Optional<String> message
 CheckpointDetails: record-component CheckpointDetails: Optional<String> reason
 CheckpointException: public CheckpointDetails typedDetails()
+CheckpointException: public CheckpointException(String message)
 CheckpointException: public CheckpointException(String message, CheckpointDetails details)
 CheckpointException: public final class CheckpointException extends IshException
 CircularDelegationDetails.Builder: public Builder chain(List<JsonNode> value)
@@ -3363,6 +3352,7 @@ CircularDelegationDetails: record-component CircularDelegationDetails: Optional<
 CircularDelegationDetails: record-component CircularDelegationDetails: Optional<Long> maxDepth
 CircularDelegationDetails: record-component CircularDelegationDetails: Optional<String> targetAgent
 CircularDelegationException: public CircularDelegationDetails typedDetails()
+CircularDelegationException: public CircularDelegationException(String message)
 CircularDelegationException: public CircularDelegationException(String message, CircularDelegationDetails details)
 CircularDelegationException: public final class CircularDelegationException extends IshException
 Client: public A2aClearResponse a2aClear(A2aClearRequest request)
@@ -3650,6 +3640,10 @@ Client: public CompletableFuture<EvalRunSaveResponse> evalRunSaveAsync(EvalRunSa
 Client: public CompletableFuture<EvalSuiteResponse> evalSuiteAsync(EvalSuiteRequest request)
 Client: public CompletableFuture<EvalValidateCasesResponse> evalValidateCasesAsync(EvalValidateCasesRequest request)
 Client: public CompletableFuture<EventsAgentToolsResponse> eventsAgentToolsAsync(EventsAgentToolsRequest request)
+Client: public CompletableFuture<EventsCallbackFailureResponse> eventsCallbackFailureAsync(EventsCallbackFailureRequest request)
+Client: public CompletableFuture<EventsCallbackPlanResponse> eventsCallbackPlanAsync(EventsCallbackPlanRequest request)
+Client: public CompletableFuture<EventsCallbackRegisterResponse> eventsCallbackRegisterAsync(EventsCallbackRegisterRequest request)
+Client: public CompletableFuture<EventsCallbackUnregisterResponse> eventsCallbackUnregisterAsync(EventsCallbackUnregisterRequest request)
 Client: public CompletableFuture<EventsClearFailuresResponse> eventsClearFailuresAsync(EventsClearFailuresRequest request)
 Client: public CompletableFuture<EventsClearHistoryResponse> eventsClearHistoryAsync(EventsClearHistoryRequest request)
 Client: public CompletableFuture<EventsCreateResponse> eventsCreateAsync(EventsCreateRequest request)
@@ -3672,6 +3666,7 @@ Client: public CompletableFuture<EventsMatchesTopicResponse> eventsMatchesTopicA
 Client: public CompletableFuture<EventsPollResponse> eventsPollAsync(EventsPollRequest request)
 Client: public CompletableFuture<EventsPublishBatchResponse> eventsPublishBatchAsync(EventsPublishBatchRequest request)
 Client: public CompletableFuture<EventsPublishResponse> eventsPublishAsync(EventsPublishRequest request)
+Client: public CompletableFuture<EventsRecordFailureResponse> eventsRecordFailureAsync(EventsRecordFailureRequest request)
 Client: public CompletableFuture<EventsSubscribeResponse> eventsSubscribeAsync(EventsSubscribeRequest request)
 Client: public CompletableFuture<EventsToolActionResponse> eventsToolActionAsync(EventsToolActionRequest request)
 Client: public CompletableFuture<EventsUnsubscribeResponse> eventsUnsubscribeAsync(EventsUnsubscribeRequest request)
@@ -3773,6 +3768,9 @@ Client: public CompletableFuture<PersistenceResolveResponse> persistenceResolveA
 Client: public CompletableFuture<PersistenceRingBufferStatsResponse> persistenceRingBufferStatsAsync(PersistenceRingBufferStatsRequest request)
 Client: public CompletableFuture<PersistenceSessionGetMessagesResponse> persistenceSessionGetMessagesAsync(PersistenceSessionGetMessagesRequest request)
 Client: public CompletableFuture<PersistenceSessionSaveMessageResponse> persistenceSessionSaveMessageAsync(PersistenceSessionSaveMessageRequest request)
+Client: public CompletableFuture<PersistenceSideEffectFinishResponse> persistenceSideEffectFinishAsync(PersistenceSideEffectFinishRequest request)
+Client: public CompletableFuture<PersistenceSideEffectPrepareResponse> persistenceSideEffectPrepareAsync(PersistenceSideEffectPrepareRequest request)
+Client: public CompletableFuture<PersistenceSideEffectResolveStatusResponse> persistenceSideEffectResolveStatusAsync(PersistenceSideEffectResolveStatusRequest request)
 Client: public CompletableFuture<PersistenceSnapshotClaimResumeResponse> persistenceSnapshotClaimResumeAsync(PersistenceSnapshotClaimResumeRequest request)
 Client: public CompletableFuture<PersistenceSnapshotFinishResumeResponse> persistenceSnapshotFinishResumeAsync(PersistenceSnapshotFinishResumeRequest request)
 Client: public CompletableFuture<PersistenceSnapshotGetResponse> persistenceSnapshotGetAsync(PersistenceSnapshotGetRequest request)
@@ -3839,6 +3837,7 @@ Client: public CompletableFuture<ScratchpadCreateResponse> scratchpadCreateAsync
 Client: public CompletableFuture<ScratchpadExportResponse> scratchpadExportAsync(ScratchpadExportRequest request)
 Client: public CompletableFuture<ScratchpadGetResponse> scratchpadGetAsync(ScratchpadGetRequest request)
 Client: public CompletableFuture<ScratchpadMergeResponse> scratchpadMergeAsync(ScratchpadMergeRequest request)
+Client: public CompletableFuture<ScratchpadNormalizeEntriesResponse> scratchpadNormalizeEntriesAsync(ScratchpadNormalizeEntriesRequest request)
 Client: public CompletableFuture<ScratchpadSetResponse> scratchpadSetAsync(ScratchpadSetRequest request)
 Client: public CompletableFuture<SecurityCheckDomainResponse> securityCheckDomainAsync(SecurityCheckDomainRequest request)
 Client: public CompletableFuture<SecurityFindForgedSecretResponse> securityFindForgedSecretAsync(SecurityFindForgedSecretRequest request)
@@ -3889,9 +3888,12 @@ Client: public CompletableFuture<StorageCallbackPlanResponse> storageCallbackPla
 Client: public CompletableFuture<StreamDemandValidateResponse> streamDemandValidateAsync(StreamDemandValidateRequest request)
 Client: public CompletableFuture<SubagentDefinitionNormalizeResponse> subagentDefinitionNormalizeAsync(SubagentDefinitionNormalizeRequest request)
 Client: public CompletableFuture<SubagentGuardCheckResponse> subagentGuardCheckAsync(SubagentGuardCheckRequest request)
+Client: public CompletableFuture<SubagentTaskFormatReportResponse> subagentTaskFormatReportAsync(SubagentTaskFormatReportRequest request)
 Client: public CompletableFuture<SubagentTaskNormalizeResponse> subagentTaskNormalizeAsync(SubagentTaskNormalizeRequest request)
 Client: public CompletableFuture<SubagentTaskPrepareResponse> subagentTaskPrepareAsync(SubagentTaskPrepareRequest request)
 Client: public CompletableFuture<SubagentTaskSchemaResponse> subagentTaskSchemaAsync(SubagentTaskSchemaRequest request)
+Client: public CompletableFuture<SubagentTaskVirtualizationPlanResponse> subagentTaskVirtualizationPlanAsync(SubagentTaskVirtualizationPlanRequest request)
+Client: public CompletableFuture<SubagentTaskVirtualizedReferenceResponse> subagentTaskVirtualizedReferenceAsync(SubagentTaskVirtualizedReferenceRequest request)
 Client: public CompletableFuture<ToolAcceptsSecretPathResponse> toolAcceptsSecretPathAsync(ToolAcceptsSecretPathRequest request)
 Client: public CompletableFuture<ToolExecutionMetadataNormalizeResponse> toolExecutionMetadataNormalizeAsync(ToolExecutionMetadataNormalizeRequest request)
 Client: public CompletableFuture<ToolFromDescriptorsResponse> toolFromDescriptorsAsync(ToolFromDescriptorsRequest request)
@@ -4031,6 +4033,10 @@ Client: public EvalRunSaveResponse evalRunSave(EvalRunSaveRequest request)
 Client: public EvalSuiteResponse evalSuite(EvalSuiteRequest request)
 Client: public EvalValidateCasesResponse evalValidateCases(EvalValidateCasesRequest request)
 Client: public EventsAgentToolsResponse eventsAgentTools(EventsAgentToolsRequest request)
+Client: public EventsCallbackFailureResponse eventsCallbackFailure(EventsCallbackFailureRequest request)
+Client: public EventsCallbackPlanResponse eventsCallbackPlan(EventsCallbackPlanRequest request)
+Client: public EventsCallbackRegisterResponse eventsCallbackRegister(EventsCallbackRegisterRequest request)
+Client: public EventsCallbackUnregisterResponse eventsCallbackUnregister(EventsCallbackUnregisterRequest request)
 Client: public EventsClearFailuresResponse eventsClearFailures(EventsClearFailuresRequest request)
 Client: public EventsClearHistoryResponse eventsClearHistory(EventsClearHistoryRequest request)
 Client: public EventsCreateResponse eventsCreate(EventsCreateRequest request)
@@ -4053,6 +4059,7 @@ Client: public EventsMatchesTopicResponse eventsMatchesTopic(EventsMatchesTopicR
 Client: public EventsPollResponse eventsPoll(EventsPollRequest request)
 Client: public EventsPublishBatchResponse eventsPublishBatch(EventsPublishBatchRequest request)
 Client: public EventsPublishResponse eventsPublish(EventsPublishRequest request)
+Client: public EventsRecordFailureResponse eventsRecordFailure(EventsRecordFailureRequest request)
 Client: public EventsSubscribeResponse eventsSubscribe(EventsSubscribeRequest request)
 Client: public EventsToolActionResponse eventsToolAction(EventsToolActionRequest request)
 Client: public EventsUnsubscribeResponse eventsUnsubscribe(EventsUnsubscribeRequest request)
@@ -4154,6 +4161,9 @@ Client: public PersistenceResolveResponse persistenceResolve(PersistenceResolveR
 Client: public PersistenceRingBufferStatsResponse persistenceRingBufferStats(PersistenceRingBufferStatsRequest request)
 Client: public PersistenceSessionGetMessagesResponse persistenceSessionGetMessages(PersistenceSessionGetMessagesRequest request)
 Client: public PersistenceSessionSaveMessageResponse persistenceSessionSaveMessage(PersistenceSessionSaveMessageRequest request)
+Client: public PersistenceSideEffectFinishResponse persistenceSideEffectFinish(PersistenceSideEffectFinishRequest request)
+Client: public PersistenceSideEffectPrepareResponse persistenceSideEffectPrepare(PersistenceSideEffectPrepareRequest request)
+Client: public PersistenceSideEffectResolveStatusResponse persistenceSideEffectResolveStatus(PersistenceSideEffectResolveStatusRequest request)
 Client: public PersistenceSnapshotClaimResumeResponse persistenceSnapshotClaimResume(PersistenceSnapshotClaimResumeRequest request)
 Client: public PersistenceSnapshotFinishResumeResponse persistenceSnapshotFinishResume(PersistenceSnapshotFinishResumeRequest request)
 Client: public PersistenceSnapshotGetResponse persistenceSnapshotGet(PersistenceSnapshotGetRequest request)
@@ -4220,6 +4230,7 @@ Client: public ScratchpadCreateResponse scratchpadCreate(ScratchpadCreateRequest
 Client: public ScratchpadExportResponse scratchpadExport(ScratchpadExportRequest request)
 Client: public ScratchpadGetResponse scratchpadGet(ScratchpadGetRequest request)
 Client: public ScratchpadMergeResponse scratchpadMerge(ScratchpadMergeRequest request)
+Client: public ScratchpadNormalizeEntriesResponse scratchpadNormalizeEntries(ScratchpadNormalizeEntriesRequest request)
 Client: public ScratchpadSetResponse scratchpadSet(ScratchpadSetRequest request)
 Client: public SecurityCheckDomainResponse securityCheckDomain(SecurityCheckDomainRequest request)
 Client: public SecurityFindForgedSecretResponse securityFindForgedSecret(SecurityFindForgedSecretRequest request)
@@ -4270,9 +4281,12 @@ Client: public StorageCallbackPlanResponse storageCallbackPlan(StorageCallbackPl
 Client: public StreamDemandValidateResponse streamDemandValidate(StreamDemandValidateRequest request)
 Client: public SubagentDefinitionNormalizeResponse subagentDefinitionNormalize(SubagentDefinitionNormalizeRequest request)
 Client: public SubagentGuardCheckResponse subagentGuardCheck(SubagentGuardCheckRequest request)
+Client: public SubagentTaskFormatReportResponse subagentTaskFormatReport(SubagentTaskFormatReportRequest request)
 Client: public SubagentTaskNormalizeResponse subagentTaskNormalize(SubagentTaskNormalizeRequest request)
 Client: public SubagentTaskPrepareResponse subagentTaskPrepare(SubagentTaskPrepareRequest request)
 Client: public SubagentTaskSchemaResponse subagentTaskSchema(SubagentTaskSchemaRequest request)
+Client: public SubagentTaskVirtualizationPlanResponse subagentTaskVirtualizationPlan(SubagentTaskVirtualizationPlanRequest request)
+Client: public SubagentTaskVirtualizedReferenceResponse subagentTaskVirtualizedReference(SubagentTaskVirtualizedReferenceRequest request)
 Client: public ToolAcceptsSecretPathResponse toolAcceptsSecretPath(ToolAcceptsSecretPathRequest request)
 Client: public ToolExecutionMetadataNormalizeResponse toolExecutionMetadataNormalize(ToolExecutionMetadataNormalizeRequest request)
 Client: public ToolFromDescriptorsResponse toolFromDescriptors(ToolFromDescriptorsRequest request)
@@ -4315,12 +4329,7 @@ Client: public final class Client implements AutoCloseable
 Client: public static Client open(ClientOptions options)
 Client: public static CompletableFuture<Client> openAsync(ClientOptions options)
 Client: public void close()
-ClientClosedDetails.Builder: public ClientClosedDetails build()
-ClientClosedDetails: public record ClientClosedDetails
-ClientClosedDetails: public static Builder builder()
-ClientClosedDetails: public static final class Builder
-ClientClosedException: public ClientClosedDetails typedDetails()
-ClientClosedException: public ClientClosedException(String message, ClientClosedDetails details)
+ClientClosedException: public ClientClosedException(String message)
 ClientClosedException: public final class ClientClosedException extends IshException
 ClientOptions.Builder: public Builder nativeLibrary(String value)
 ClientOptions.Builder: public ClientOptions build()
@@ -4936,6 +4945,7 @@ ContextKeyNotFoundDetails: public static Builder builder()
 ContextKeyNotFoundDetails: public static final class Builder
 ContextKeyNotFoundDetails: record-component ContextKeyNotFoundDetails: Optional<String> message
 ContextKeyNotFoundException: public ContextKeyNotFoundDetails typedDetails()
+ContextKeyNotFoundException: public ContextKeyNotFoundException(String message)
 ContextKeyNotFoundException: public ContextKeyNotFoundException(String message, ContextKeyNotFoundDetails details)
 ContextKeyNotFoundException: public final class ContextKeyNotFoundException extends IshException
 ContextListFormattedRequest.Builder: public Builder handle(String value)
@@ -5417,14 +5427,14 @@ ControlPlaneServer: public CompletableFuture<ControlPlaneStopResult> stopAsync(C
 ControlPlaneServer: public CompletableFuture<Void> closeAsync()
 ControlPlaneServer: public ControlPlaneStatus status(ControlPlaneStatusRequest request)
 ControlPlaneServer: public ControlPlaneStopResult stop(ControlPlaneStopRequest request)
-ControlPlaneServer: public Optional<Long> port()
-ControlPlaneServer: public Optional<String> address()
+ControlPlaneServer: public Long port()
 ControlPlaneServer: public Optional<String> adminApiKey()
-ControlPlaneServer: public Optional<String> databasePath()
-ControlPlaneServer: public Optional<String> host()
-ControlPlaneServer: public Optional<String> url()
-ControlPlaneServer: public Optional<String> workspace()
+ControlPlaneServer: public String address()
+ControlPlaneServer: public String databasePath()
 ControlPlaneServer: public String handleId()
+ControlPlaneServer: public String host()
+ControlPlaneServer: public String url()
+ControlPlaneServer: public String workspace()
 ControlPlaneServer: public final class ControlPlaneServer implements AutoCloseable
 ControlPlaneServer: public static CompletableFuture<ControlPlaneServer> createAsync(Client client, ControlPlaneStartRequest request)
 ControlPlaneServer: public static ControlPlaneServer attach(Client client, String handle)
@@ -5535,6 +5545,7 @@ CostConfigurationDetails: public static final class Builder
 CostConfigurationDetails: record-component CostConfigurationDetails: Optional<String> kind
 CostConfigurationDetails: record-component CostConfigurationDetails: Optional<String> message
 CostConfigurationException: public CostConfigurationDetails typedDetails()
+CostConfigurationException: public CostConfigurationException(String message)
 CostConfigurationException: public CostConfigurationException(String message, CostConfigurationDetails details)
 CostConfigurationException: public final class CostConfigurationException extends IshException
 CryptoInfoRequest.Builder: public Builder extra(Map<String, JsonNode> value)
@@ -6177,6 +6188,7 @@ DataPlanePolicyDetails: record-component DataPlanePolicyDetails: Optional<String
 DataPlanePolicyDetails: record-component DataPlanePolicyDetails: Optional<String> message
 DataPlanePolicyDetails: record-component DataPlanePolicyDetails: Optional<String> resolution
 DataPlanePolicyException: public DataPlanePolicyDetails typedDetails()
+DataPlanePolicyException: public DataPlanePolicyException(String message)
 DataPlanePolicyException: public DataPlanePolicyException(String message, DataPlanePolicyDetails details)
 DataPlanePolicyException: public final class DataPlanePolicyException extends IshException
 DataPlanePolicyViolationDetails.Builder: public Builder access(String value)
@@ -6200,6 +6212,7 @@ DataPlanePolicyViolationDetails: record-component DataPlanePolicyViolationDetail
 DataPlanePolicyViolationDetails: record-component DataPlanePolicyViolationDetails: Optional<String> resource
 DataPlanePolicyViolationDetails: record-component DataPlanePolicyViolationDetails: Optional<String> targetTool
 DataPlanePolicyViolationException: public DataPlanePolicyViolationDetails typedDetails()
+DataPlanePolicyViolationException: public DataPlanePolicyViolationException(String message)
 DataPlanePolicyViolationException: public DataPlanePolicyViolationException(String message, DataPlanePolicyViolationDetails details)
 DataPlanePolicyViolationException: public final class DataPlanePolicyViolationException extends IshException
 DataPolicyCheckRequest.Builder: public Builder agentName(String value)
@@ -7612,6 +7625,7 @@ EventBus: public EventsAgentToolsResponse agentTools(EventsAgentToolsRequest req
 EventBus: public EventsCallbackPlanResponse callbackPlan(EventsCallbackPlanRequest request)
 EventBus: public EventsCallbackRegisterResponse registerCallback(EventsCallbackRegisterRequest request)
 EventBus: public EventsCallbackUnregisterResponse unregisterCallback(EventsCallbackUnregisterRequest request)
+EventBus: public EventsCreateResponseGrammar topicGrammar()
 EventBus: public EventsFailuresResponse deliveryFailures(EventsFailuresRequest request)
 EventBus: public EventsHistoryResponse history(EventsHistoryRequest request)
 EventBus: public EventsInboxResponse inbox(EventsInboxRequest request)
@@ -7622,7 +7636,6 @@ EventBus: public EventsPublishResponse publish(EventsPublishRequest request)
 EventBus: public EventsSubscribeResponse subscribe(EventsSubscribeRequest request)
 EventBus: public EventsToolActionResponse runTool(EventsToolActionRequest request)
 EventBus: public EventsUnsubscribeResponse unsubscribe(EventsUnsubscribeRequest request)
-EventBus: public Optional<EventsCreateResponseGrammar> topicGrammar()
 EventBus: public String handleId()
 EventBus: public final class EventBus implements AutoCloseable
 EventBus: public static CompletableFuture<EventBus> createAsync(Client client, EventsCreateRequest request)
@@ -8444,12 +8457,7 @@ EventsUnsubscribeResponse: public record EventsUnsubscribeResponse
 EventsUnsubscribeResponse: public static Builder builder()
 EventsUnsubscribeResponse: public static final class Builder
 EventsUnsubscribeResponse: record-component EventsUnsubscribeResponse: Boolean unsubscribed
-FeatureDisabledDetails.Builder: public FeatureDisabledDetails build()
-FeatureDisabledDetails: public record FeatureDisabledDetails
-FeatureDisabledDetails: public static Builder builder()
-FeatureDisabledDetails: public static final class Builder
-FeatureDisabledException: public FeatureDisabledDetails typedDetails()
-FeatureDisabledException: public FeatureDisabledException(String message, FeatureDisabledDetails details)
+FeatureDisabledException: public FeatureDisabledException(String message)
 FeatureDisabledException: public final class FeatureDisabledException extends IshException
 FileNotFoundDetails.Builder: public Builder message(String value)
 FileNotFoundDetails.Builder: public FileNotFoundDetails build()
@@ -8458,6 +8466,7 @@ FileNotFoundDetails: public static Builder builder()
 FileNotFoundDetails: public static final class Builder
 FileNotFoundDetails: record-component FileNotFoundDetails: Optional<String> message
 FileNotFoundException: public FileNotFoundDetails typedDetails()
+FileNotFoundException: public FileNotFoundException(String message)
 FileNotFoundException: public FileNotFoundException(String message, FileNotFoundDetails details)
 FileNotFoundException: public final class FileNotFoundException extends IshException
 FleetSubagentRequest.Builder: public Builder jobId(String value)
@@ -8587,6 +8596,7 @@ GuardrailConfigurationDetails: public static final class Builder
 GuardrailConfigurationDetails: record-component GuardrailConfigurationDetails: Optional<String> kind
 GuardrailConfigurationDetails: record-component GuardrailConfigurationDetails: Optional<String> message
 GuardrailConfigurationException: public GuardrailConfigurationDetails typedDetails()
+GuardrailConfigurationException: public GuardrailConfigurationException(String message)
 GuardrailConfigurationException: public GuardrailConfigurationException(String message, GuardrailConfigurationDetails details)
 GuardrailConfigurationException: public final class GuardrailConfigurationException extends IshException
 GuardrailCreateRequest.Builder: public Builder blockedKeywords(List<String> value)
@@ -8620,6 +8630,7 @@ GuardrailViolationDetails: record-component GuardrailViolationDetails: Optional<
 GuardrailViolationDetails: record-component GuardrailViolationDetails: Optional<String> stage
 GuardrailViolationDetails: record-component GuardrailViolationDetails: Optional<String> violationType
 GuardrailViolationException: public GuardrailViolationDetails typedDetails()
+GuardrailViolationException: public GuardrailViolationException(String message)
 GuardrailViolationException: public GuardrailViolationException(String message, GuardrailViolationDetails details)
 GuardrailViolationException: public final class GuardrailViolationException extends IshException
 HandleCloseRequest.Builder: public Builder handle(String value)
@@ -8636,19 +8647,9 @@ HandleCloseResponse: public record HandleCloseResponse
 HandleCloseResponse: public static Builder builder()
 HandleCloseResponse: public static final class Builder
 HandleCloseResponse: record-component HandleCloseResponse: Boolean closed
-HandleClosedDetails.Builder: public HandleClosedDetails build()
-HandleClosedDetails: public record HandleClosedDetails
-HandleClosedDetails: public static Builder builder()
-HandleClosedDetails: public static final class Builder
-HandleClosedException: public HandleClosedDetails typedDetails()
-HandleClosedException: public HandleClosedException(String message, HandleClosedDetails details)
+HandleClosedException: public HandleClosedException(String message)
 HandleClosedException: public final class HandleClosedException extends IshException
-HandlerTimeoutDetails.Builder: public HandlerTimeoutDetails build()
-HandlerTimeoutDetails: public record HandlerTimeoutDetails
-HandlerTimeoutDetails: public static Builder builder()
-HandlerTimeoutDetails: public static final class Builder
-HandlerTimeoutException: public HandlerTimeoutDetails typedDetails()
-HandlerTimeoutException: public HandlerTimeoutException(String message, HandlerTimeoutDetails details)
+HandlerTimeoutException: public HandlerTimeoutException(String message)
 HandlerTimeoutException: public final class HandlerTimeoutException extends IshException
 HostCallbackFailedDetails.Builder: public Builder message(String value)
 HostCallbackFailedDetails.Builder: public HostCallbackFailedDetails build()
@@ -8657,14 +8658,10 @@ HostCallbackFailedDetails: public static Builder builder()
 HostCallbackFailedDetails: public static final class Builder
 HostCallbackFailedDetails: record-component HostCallbackFailedDetails: Optional<String> message
 HostCallbackFailedException: public HostCallbackFailedDetails typedDetails()
+HostCallbackFailedException: public HostCallbackFailedException(String message)
 HostCallbackFailedException: public HostCallbackFailedException(String message, HostCallbackFailedDetails details)
 HostCallbackFailedException: public final class HostCallbackFailedException extends IshException
-HostCallbackNotRegisteredDetails.Builder: public HostCallbackNotRegisteredDetails build()
-HostCallbackNotRegisteredDetails: public record HostCallbackNotRegisteredDetails
-HostCallbackNotRegisteredDetails: public static Builder builder()
-HostCallbackNotRegisteredDetails: public static final class Builder
-HostCallbackNotRegisteredException: public HostCallbackNotRegisteredDetails typedDetails()
-HostCallbackNotRegisteredException: public HostCallbackNotRegisteredException(String message, HostCallbackNotRegisteredDetails details)
+HostCallbackNotRegisteredException: public HostCallbackNotRegisteredException(String message)
 HostCallbackNotRegisteredException: public final class HostCallbackNotRegisteredException extends IshException
 HostCallbackOpenRequest.Builder: public Builder handler(String value)
 HostCallbackOpenRequest.Builder: public Builder owner(String value)
@@ -9123,12 +9120,7 @@ IdGenerateResponse: public record IdGenerateResponse
 IdGenerateResponse: public static Builder builder()
 IdGenerateResponse: public static final class Builder
 IdGenerateResponse: record-component IdGenerateResponse: String id
-InvalidArgumentDetails.Builder: public InvalidArgumentDetails build()
-InvalidArgumentDetails: public record InvalidArgumentDetails
-InvalidArgumentDetails: public static Builder builder()
-InvalidArgumentDetails: public static final class Builder
-InvalidArgumentException: public InvalidArgumentDetails typedDetails()
-InvalidArgumentException: public InvalidArgumentException(String message, InvalidArgumentDetails details)
+InvalidArgumentException: public InvalidArgumentException(String message)
 InvalidArgumentException: public final class InvalidArgumentException extends IshException
 InvalidDelegationDetails.Builder: public Builder chain(List<JsonNode> value)
 InvalidDelegationDetails.Builder: public Builder depth(Long value)
@@ -9141,6 +9133,7 @@ InvalidDelegationDetails: record-component InvalidDelegationDetails: Optional<Li
 InvalidDelegationDetails: record-component InvalidDelegationDetails: Optional<Long> depth
 InvalidDelegationDetails: record-component InvalidDelegationDetails: Optional<Long> maxDepth
 InvalidDelegationException: public InvalidDelegationDetails typedDetails()
+InvalidDelegationException: public InvalidDelegationException(String message)
 InvalidDelegationException: public InvalidDelegationException(String message, InvalidDelegationDetails details)
 InvalidDelegationException: public final class InvalidDelegationException extends IshException
 InvalidTypeDetails.Builder: public Builder message(String value)
@@ -9150,15 +9143,17 @@ InvalidTypeDetails: public static Builder builder()
 InvalidTypeDetails: public static final class Builder
 InvalidTypeDetails: record-component InvalidTypeDetails: Optional<String> message
 InvalidTypeException: public InvalidTypeDetails typedDetails()
+InvalidTypeException: public InvalidTypeException(String message)
 InvalidTypeException: public InvalidTypeException(String message, InvalidTypeDetails details)
 InvalidTypeException: public final class InvalidTypeException extends IshException
-IshException: public IshException(String message, Optional<String> code, JsonNode details)
-IshException: public Optional<Throwable> cause()
-IshException: public String message()
+IshException: public IshException(String message)
+IshException: public IshException(String message, String code)
+IshException: public IshException(String message, String code, Map<String, JsonNode> details)
+IshException: public IshException(String message, String code, Map<String, JsonNode> details, Throwable cause)
 IshException: public String type()
 IshException: public class IshException extends RuntimeException
-IshException: public final JsonNode details
-IshException: public final Optional<String> code
+IshException: public final Map<String, JsonNode> details
+IshException: public final String code
 LifecycleContext.Builder: public Builder durationMs(Double value)
 LifecycleContext.Builder: public Builder endedAtUnixMs(Long value)
 LifecycleContext.Builder: public Builder entityName(String value)
@@ -9214,6 +9209,7 @@ LifecycleHookFailedDetails: public static final class Builder
 LifecycleHookFailedDetails: record-component LifecycleHookFailedDetails: Optional<String> kind
 LifecycleHookFailedDetails: record-component LifecycleHookFailedDetails: Optional<String> message
 LifecycleHookFailedException: public LifecycleHookFailedDetails typedDetails()
+LifecycleHookFailedException: public LifecycleHookFailedException(String message)
 LifecycleHookFailedException: public LifecycleHookFailedException(String message, LifecycleHookFailedDetails details)
 LifecycleHookFailedException: public final class LifecycleHookFailedException extends IshException
 LifecycleObserver.Builder: public Builder entityTypes(List<LifecycleObserverEntityTypesItem> value)
@@ -9263,19 +9259,9 @@ LifecycleRequest: public static final class Builder
 LifecycleRequest: record-component LifecycleRequest: Optional<LifecycleContext> context
 LifecycleRequest: record-component LifecycleRequest: Optional<LifecycleEvent> event
 LifecycleRequest: record-component LifecycleRequest: Optional<String> chunk
-ManualReconciliationRequiredDetails.Builder: public ManualReconciliationRequiredDetails build()
-ManualReconciliationRequiredDetails: public record ManualReconciliationRequiredDetails
-ManualReconciliationRequiredDetails: public static Builder builder()
-ManualReconciliationRequiredDetails: public static final class Builder
-ManualReconciliationRequiredException: public ManualReconciliationRequiredDetails typedDetails()
-ManualReconciliationRequiredException: public ManualReconciliationRequiredException(String message, ManualReconciliationRequiredDetails details)
+ManualReconciliationRequiredException: public ManualReconciliationRequiredException(String message)
 ManualReconciliationRequiredException: public final class ManualReconciliationRequiredException extends IshException
-McpCatalogDetails.Builder: public McpCatalogDetails build()
-McpCatalogDetails: public record McpCatalogDetails
-McpCatalogDetails: public static Builder builder()
-McpCatalogDetails: public static final class Builder
-McpCatalogException: public McpCatalogDetails typedDetails()
-McpCatalogException: public McpCatalogException(String message, McpCatalogDetails details)
+McpCatalogException: public McpCatalogException(String message)
 McpCatalogException: public final class McpCatalogException extends IshException
 McpClient: public CompletableFuture<McpTransportAgentToolsResponse> agentToolsAsync(McpTransportAgentToolsRequest request)
 McpClient: public CompletableFuture<McpTransportCallToolResponse> callToolAsync(McpTransportCallToolRequest request)
@@ -9295,7 +9281,7 @@ McpClient: public McpTransportListResourcesResponse listResources(McpTransportLi
 McpClient: public McpTransportListToolsResponse listTools(McpTransportListToolsRequest request)
 McpClient: public McpTransportReadResourceResponse readResource(McpTransportReadResourceRequest request)
 McpClient: public McpTransportRequestResponse request(McpTransportRequestRequest request)
-McpClient: public Optional<McpTransportStartResponseTransport> transport()
+McpClient: public McpTransportStartResponseTransport transport()
 McpClient: public String handleId()
 McpClient: public final class McpClient implements AutoCloseable
 McpClient: public static CompletableFuture<McpClient> createAsync(Client client, McpTransportStartRequest request)
@@ -10416,6 +10402,7 @@ MissingHandleDetails: record-component MissingHandleDetails: Optional<String> re
 MissingHandleDetails: record-component MissingHandleDetails: Optional<String> resolution
 MissingHandleDetails: record-component MissingHandleDetails: Optional<String> targetTool
 MissingHandleException: public MissingHandleDetails typedDetails()
+MissingHandleException: public MissingHandleException(String message)
 MissingHandleException: public MissingHandleException(String message, MissingHandleDetails details)
 MissingHandleException: public final class MissingHandleException extends IshException
 ModelArgumentCheckRequest.Builder: public Builder config(Boolean value)
@@ -10520,7 +10507,7 @@ ModelConfig.Builder: public ModelConfig build()
 ModelConfig: public Builder toBuilder()
 ModelConfig: public record ModelConfig
 ModelConfig: public static Builder builder()
-ModelConfig: public static ModelConfig fromName(String name)
+ModelConfig: public static ModelConfig fromName(String value)
 ModelConfig: public static final class Builder
 ModelConfig: record-component ModelConfig: Map<String, JsonNode> extra
 ModelConfig: record-component ModelConfig: Optional<Boolean> anthropicPromptCaching
@@ -10770,6 +10757,7 @@ ModelFailureDetails: public static final class Builder
 ModelFailureDetails: record-component ModelFailureDetails: Optional<String> kind
 ModelFailureDetails: record-component ModelFailureDetails: Optional<String> message
 ModelFailureException: public ModelFailureDetails typedDetails()
+ModelFailureException: public ModelFailureException(String message)
 ModelFailureException: public ModelFailureException(String message, ModelFailureDetails details)
 ModelFailureException: public final class ModelFailureException extends IshException
 ModelGenerateRequest.Builder: public Builder messages(List<Map<String, JsonNode>> value)
@@ -10960,24 +10948,25 @@ ModelUsageDetails: record-component ModelUsageDetails: Optional<String> kind
 ModelUsageDetails: record-component ModelUsageDetails: Optional<String> message
 ModelUsageDetails: record-component ModelUsageDetails: Optional<String> reason
 ModelUsageException: public ModelUsageDetails typedDetails()
+ModelUsageException: public ModelUsageException(String message)
 ModelUsageException: public ModelUsageException(String message, ModelUsageDetails details)
 ModelUsageException: public final class ModelUsageException extends IshException
+OTelInterceptor: public Boolean disabled()
+OTelInterceptor: public Boolean exportToMemory()
+OTelInterceptor: public Boolean genai()
 OTelInterceptor: public CompletableFuture<OtelExporterDescribeResponse> describeAsync(OtelExporterDescribeRequest request)
 OTelInterceptor: public CompletableFuture<OtelExporterObserverResponse> observerAsync(OtelExporterObserverRequest request)
 OTelInterceptor: public CompletableFuture<OtelExporterSpansResponse> exportedSpansAsync(OtelExporterSpansRequest request)
 OTelInterceptor: public CompletableFuture<Void> closeAsync()
 OTelInterceptor: public CompletableFuture<Void> onLifecycleAsync(OtelExporterOnLifecycleRequest request)
-OTelInterceptor: public Optional<Boolean> disabled()
-OTelInterceptor: public Optional<Boolean> exportToMemory()
-OTelInterceptor: public Optional<Boolean> genai()
-OTelInterceptor: public Optional<String> endpoint()
 OTelInterceptor: public Optional<String> preset()
-OTelInterceptor: public Optional<String> serviceName()
-OTelInterceptor: public Optional<String> traceExportData()
 OTelInterceptor: public OtelExporterDescribeResponse describe(OtelExporterDescribeRequest request)
 OTelInterceptor: public OtelExporterObserverResponse observer(OtelExporterObserverRequest request)
 OTelInterceptor: public OtelExporterSpansResponse exportedSpans(OtelExporterSpansRequest request)
+OTelInterceptor: public String endpoint()
 OTelInterceptor: public String handleId()
+OTelInterceptor: public String serviceName()
+OTelInterceptor: public String traceExportData()
 OTelInterceptor: public final class OTelInterceptor implements AutoCloseable
 OTelInterceptor: public static CompletableFuture<OTelInterceptor> createAsync(Client client, OtelExporterCreateRequest request)
 OTelInterceptor: public static OTelInterceptor attach(Client client, String handle)
@@ -11391,6 +11380,7 @@ PermissionDeniedDetails: public static Builder builder()
 PermissionDeniedDetails: public static final class Builder
 PermissionDeniedDetails: record-component PermissionDeniedDetails: Optional<String> message
 PermissionDeniedException: public PermissionDeniedDetails typedDetails()
+PermissionDeniedException: public PermissionDeniedException(String message)
 PermissionDeniedException: public PermissionDeniedException(String message, PermissionDeniedDetails details)
 PermissionDeniedException: public final class PermissionDeniedException extends IshException
 PermissionRule.Builder: public Builder mode(String value)
@@ -13203,6 +13193,7 @@ RecursionDepthExceededDetails: record-component RecursionDepthExceededDetails: O
 RecursionDepthExceededDetails: record-component RecursionDepthExceededDetails: Optional<Long> depth
 RecursionDepthExceededDetails: record-component RecursionDepthExceededDetails: Optional<Long> maxDepth
 RecursionDepthExceededException: public RecursionDepthExceededDetails typedDetails()
+RecursionDepthExceededException: public RecursionDepthExceededException(String message)
 RecursionDepthExceededException: public RecursionDepthExceededException(String message, RecursionDepthExceededDetails details)
 RecursionDepthExceededException: public final class RecursionDepthExceededException extends IshException
 RegisterAccessRule.Builder: public Builder agentPattern(String value)
@@ -13255,12 +13246,7 @@ RemoteAgentRunResponse: public record RemoteAgentRunResponse
 RemoteAgentRunResponse: public static Builder builder()
 RemoteAgentRunResponse: public static final class Builder
 RemoteAgentRunResponse: record-component RemoteAgentRunResponse: Map<String, JsonNode> result
-RevisionConflictDetails.Builder: public RevisionConflictDetails build()
-RevisionConflictDetails: public record RevisionConflictDetails
-RevisionConflictDetails: public static Builder builder()
-RevisionConflictDetails: public static final class Builder
-RevisionConflictException: public RevisionConflictDetails typedDetails()
-RevisionConflictException: public RevisionConflictException(String message, RevisionConflictDetails details)
+RevisionConflictException: public RevisionConflictException(String message)
 RevisionConflictException: public final class RevisionConflictException extends IshException
 RunnerCheckpointFingerprintRequest.Builder: public Builder executionFingerprint(String value)
 RunnerCheckpointFingerprintRequest.Builder: public Builder modelConfig(Map<String, JsonNode> value)
@@ -13347,12 +13333,7 @@ RunnerCheckpointValidateControlsResponse: public record RunnerCheckpointValidate
 RunnerCheckpointValidateControlsResponse: public static Builder builder()
 RunnerCheckpointValidateControlsResponse: public static final class Builder
 RunnerCheckpointValidateControlsResponse: record-component RunnerCheckpointValidateControlsResponse: Boolean valid
-RunnerClosedDetails.Builder: public RunnerClosedDetails build()
-RunnerClosedDetails: public record RunnerClosedDetails
-RunnerClosedDetails: public static Builder builder()
-RunnerClosedDetails: public static final class Builder
-RunnerClosedException: public RunnerClosedDetails typedDetails()
-RunnerClosedException: public RunnerClosedException(String message, RunnerClosedDetails details)
+RunnerClosedException: public RunnerClosedException(String message)
 RunnerClosedException: public final class RunnerClosedException extends IshException
 RunnerOptionsValidateRequest.Builder: public Builder timeoutSeconds(Double value)
 RunnerOptionsValidateRequest.Builder: public Builder workerId(Long value)
@@ -13581,7 +13562,6 @@ Sandbox: public CompletableFuture<SandboxWasmExecuteResponse> runWasiModuleAsync
 Sandbox: public CompletableFuture<SandboxWriteFileResponse> writeFileAsync(SandboxWriteFileRequest request)
 Sandbox: public CompletableFuture<Void> closeAsync()
 Sandbox: public Optional<String> kernelIsolationBackend()
-Sandbox: public Optional<String> rootDir()
 Sandbox: public ProcessExecution executeProcess(SandboxProcessExecuteRequest request)
 Sandbox: public SandboxAssessResponse assessProfile(SandboxAssessRequest request)
 Sandbox: public SandboxDeleteResponse delete(SandboxDeleteRequest request)
@@ -13599,6 +13579,7 @@ Sandbox: public SandboxToolsResponse agentTools(SandboxToolsRequest request)
 Sandbox: public SandboxWasmExecuteResponse runWasiModule(SandboxWasmExecuteRequest request)
 Sandbox: public SandboxWriteFileResponse writeFile(SandboxWriteFileRequest request)
 Sandbox: public String handleId()
+Sandbox: public String rootDir()
 Sandbox: public final class Sandbox implements AutoCloseable
 Sandbox: public static CompletableFuture<Sandbox> createAsync(Client client, SandboxCreateRequest request)
 Sandbox: public static Sandbox attach(Client client, String handle)
@@ -14033,12 +14014,12 @@ Scratchpad: public CompletableFuture<ScratchpadMergeResponse> mergeAsync(Scratch
 Scratchpad: public CompletableFuture<ScratchpadNormalizeEntriesResponse> normalizeEntriesAsync(ScratchpadNormalizeEntriesRequest request)
 Scratchpad: public CompletableFuture<Void> closeAsync()
 Scratchpad: public CompletableFuture<Void> setAsync(ScratchpadSetRequest request)
-Scratchpad: public Optional<String> nodeId()
 Scratchpad: public ScratchpadExportResponse export(ScratchpadExportRequest request)
 Scratchpad: public ScratchpadGetResponse get(ScratchpadGetRequest request)
 Scratchpad: public ScratchpadMergeResponse merge(ScratchpadMergeRequest request)
 Scratchpad: public ScratchpadNormalizeEntriesResponse normalizeEntries(ScratchpadNormalizeEntriesRequest request)
 Scratchpad: public String handleId()
+Scratchpad: public String nodeId()
 Scratchpad: public final class Scratchpad implements AutoCloseable
 Scratchpad: public static CompletableFuture<Scratchpad> createAsync(Client client, ScratchpadCreateRequest request)
 Scratchpad: public static Scratchpad attach(Client client, String handle)
@@ -14525,6 +14506,7 @@ SecurityPolicyDetails: record-component SecurityPolicyDetails: Optional<String> 
 SecurityPolicyDetails: record-component SecurityPolicyDetails: Optional<String> message
 SecurityPolicyDetails: record-component SecurityPolicyDetails: Optional<String> targetTool
 SecurityPolicyException: public SecurityPolicyDetails typedDetails()
+SecurityPolicyException: public SecurityPolicyException(String message)
 SecurityPolicyException: public SecurityPolicyException(String message, SecurityPolicyDetails details)
 SecurityPolicyException: public final class SecurityPolicyException extends IshException
 SecuritySanitizeRequest.Builder: public Builder maskPii(Boolean value)
@@ -14890,6 +14872,7 @@ SessionPersistenceDetails: public static final class Builder
 SessionPersistenceDetails: record-component SessionPersistenceDetails: Optional<String> kind
 SessionPersistenceDetails: record-component SessionPersistenceDetails: Optional<String> message
 SessionPersistenceException: public SessionPersistenceDetails typedDetails()
+SessionPersistenceException: public SessionPersistenceException(String message)
 SessionPersistenceException: public SessionPersistenceException(String message, SessionPersistenceDetails details)
 SessionPersistenceException: public final class SessionPersistenceException extends IshException
 SideEffectCapabilityTier: public SideEffectCapabilityTier(String value)
@@ -15505,12 +15488,7 @@ StatisticsPercentilesResponse: record-component StatisticsPercentilesResponse: D
 StatisticsPercentilesResponse: record-component StatisticsPercentilesResponse: Double p99
 StatisticsPercentilesResponse: record-component StatisticsPercentilesResponse: Long count
 StatisticsPercentilesResponse: record-component StatisticsPercentilesResponse: Map<String, JsonNode> extra
-StatusLookupNotProvidedDetails.Builder: public StatusLookupNotProvidedDetails build()
-StatusLookupNotProvidedDetails: public record StatusLookupNotProvidedDetails
-StatusLookupNotProvidedDetails: public static Builder builder()
-StatusLookupNotProvidedDetails: public static final class Builder
-StatusLookupNotProvidedException: public StatusLookupNotProvidedDetails typedDetails()
-StatusLookupNotProvidedException: public StatusLookupNotProvidedException(String message, StatusLookupNotProvidedDetails details)
+StatusLookupNotProvidedException: public StatusLookupNotProvidedException(String message)
 StatusLookupNotProvidedException: public final class StatusLookupNotProvidedException extends IshException
 StorageCallbackPlanRequest.Builder: public Builder request(JsonNode value)
 StorageCallbackPlanRequest.Builder: public StorageCallbackPlanRequest build()
@@ -15669,12 +15647,7 @@ StorageWorkflowAdapterMethod: public static final StorageWorkflowAdapterMethod C
 StorageWorkflowAdapterMethod: public static final StorageWorkflowAdapterMethod GET_STEP_RESULT
 StorageWorkflowAdapterMethod: public static final StorageWorkflowAdapterMethod SAVE_STEP_RESULT
 StorageWorkflowAdapterMethod: record-component StorageWorkflowAdapterMethod: String value
-StreamClosedDetails.Builder: public StreamClosedDetails build()
-StreamClosedDetails: public record StreamClosedDetails
-StreamClosedDetails: public static Builder builder()
-StreamClosedDetails: public static final class Builder
-StreamClosedException: public StreamClosedDetails typedDetails()
-StreamClosedException: public StreamClosedException(String message, StreamClosedDetails details)
+StreamClosedException: public StreamClosedException(String message)
 StreamClosedException: public final class StreamClosedException extends IshException
 StreamDemandValidateRequest.Builder: public Builder demand(Long value)
 StreamDemandValidateRequest.Builder: public StreamDemandValidateRequest build()
@@ -15697,19 +15670,9 @@ StreamHandler: public interface Async
 StreamHandler: public interface Blocking
 StreamHandler: public static StreamHandler asynchronous(Async function)
 StreamHandler: public static StreamHandler blocking(Blocking function)
-StreamHandlerFailedDetails.Builder: public StreamHandlerFailedDetails build()
-StreamHandlerFailedDetails: public record StreamHandlerFailedDetails
-StreamHandlerFailedDetails: public static Builder builder()
-StreamHandlerFailedDetails: public static final class Builder
-StreamHandlerFailedException: public StreamHandlerFailedDetails typedDetails()
-StreamHandlerFailedException: public StreamHandlerFailedException(String message, StreamHandlerFailedDetails details)
+StreamHandlerFailedException: public StreamHandlerFailedException(String message)
 StreamHandlerFailedException: public final class StreamHandlerFailedException extends IshException
-StreamNotOpenDetails.Builder: public StreamNotOpenDetails build()
-StreamNotOpenDetails: public record StreamNotOpenDetails
-StreamNotOpenDetails: public static Builder builder()
-StreamNotOpenDetails: public static final class Builder
-StreamNotOpenException: public StreamNotOpenDetails typedDetails()
-StreamNotOpenException: public StreamNotOpenException(String message, StreamNotOpenDetails details)
+StreamNotOpenException: public StreamNotOpenException(String message)
 StreamNotOpenException: public final class StreamNotOpenException extends IshException
 StructuredOutputConfigurationDetails.Builder: public Builder kind(String value)
 StructuredOutputConfigurationDetails.Builder: public Builder message(String value)
@@ -15720,6 +15683,7 @@ StructuredOutputConfigurationDetails: public static final class Builder
 StructuredOutputConfigurationDetails: record-component StructuredOutputConfigurationDetails: Optional<String> kind
 StructuredOutputConfigurationDetails: record-component StructuredOutputConfigurationDetails: Optional<String> message
 StructuredOutputConfigurationException: public StructuredOutputConfigurationDetails typedDetails()
+StructuredOutputConfigurationException: public StructuredOutputConfigurationException(String message)
 StructuredOutputConfigurationException: public StructuredOutputConfigurationException(String message, StructuredOutputConfigurationDetails details)
 StructuredOutputConfigurationException: public final class StructuredOutputConfigurationException extends IshException
 SubagentDefinitionNormalizeRequest.Builder: public Builder definition(Map<String, JsonNode> value)
@@ -16104,6 +16068,7 @@ ToolDispatchDetails: record-component ToolDispatchDetails: Optional<String> para
 ToolDispatchDetails: record-component ToolDispatchDetails: Optional<String> reason
 ToolDispatchDetails: record-component ToolDispatchDetails: Optional<String> toolName
 ToolDispatchException: public ToolDispatchDetails typedDetails()
+ToolDispatchException: public ToolDispatchException(String message)
 ToolDispatchException: public ToolDispatchException(String message, ToolDispatchDetails details)
 ToolDispatchException: public final class ToolDispatchException extends IshException
 ToolExecutionDetails.Builder: public Builder kind(String value)
@@ -16115,6 +16080,7 @@ ToolExecutionDetails: public static final class Builder
 ToolExecutionDetails: record-component ToolExecutionDetails: Optional<String> kind
 ToolExecutionDetails: record-component ToolExecutionDetails: Optional<String> message
 ToolExecutionException: public ToolExecutionDetails typedDetails()
+ToolExecutionException: public ToolExecutionException(String message)
 ToolExecutionException: public ToolExecutionException(String message, ToolExecutionDetails details)
 ToolExecutionException: public final class ToolExecutionException extends IshException
 ToolExecutionMetadataNormalizeRequest.Builder: public Builder descriptor(Map<String, JsonNode> value)
@@ -16469,6 +16435,7 @@ TraceDetails: public static final class Builder
 TraceDetails: record-component TraceDetails: Optional<String> kind
 TraceDetails: record-component TraceDetails: Optional<String> message
 TraceException: public TraceDetails typedDetails()
+TraceException: public TraceException(String message)
 TraceException: public TraceException(String message, TraceDetails details)
 TraceException: public final class TraceException extends IshException
 TransactionalSideEffect: public CompletableFuture<JsonNode> executeAsync(TransactionalSideEffectRunRequest request, ToolHandler handler, Cancellation cancel)
@@ -16507,12 +16474,7 @@ TransactionalSideEffectRunRequestCapabilityTier: public static final Transaction
 TransactionalSideEffectRunRequestCapabilityTier: public static final TransactionalSideEffectRunRequestCapabilityTier STABLE_IDEMPOTENCY
 TransactionalSideEffectRunRequestCapabilityTier: public static final TransactionalSideEffectRunRequestCapabilityTier STATUS_LOOKUP
 TransactionalSideEffectRunRequestCapabilityTier: record-component TransactionalSideEffectRunRequestCapabilityTier: String value
-UnimplementedDetails.Builder: public UnimplementedDetails build()
-UnimplementedDetails: public record UnimplementedDetails
-UnimplementedDetails: public static Builder builder()
-UnimplementedDetails: public static final class Builder
-UnimplementedException: public UnimplementedDetails typedDetails()
-UnimplementedException: public UnimplementedException(String message, UnimplementedDetails details)
+UnimplementedException: public UnimplementedException(String message)
 UnimplementedException: public final class UnimplementedException extends IshException
 WebFetchPageRequest.Builder: public Builder allowPrivateHosts(Boolean value)
 WebFetchPageRequest.Builder: public Builder maxChars(Long value)

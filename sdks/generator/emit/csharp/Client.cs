@@ -25,14 +25,14 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Opens a client: loads the native library (or checks the one the process already loaded).</summary>
-    public static Client Open(ClientOptions? options = null)
+    public static Client Open(ClientOptions options)
     {
-        Library.Load(options?.NativeLibrary);
+        Library.Load(options.NativeLibrary);
         return new Client();
     }
 
     /// <summary>The async form of `Open`.</summary>
-    public static Task<Client> OpenAsync(ClientOptions? options = null) => Task.Run(() => Open(options));
+    public static Task<Client> OpenAsync(ClientOptions options) => Task.Run(() => Open(options));
 
     /// <summary>Closes the client; every later call fails with Rust's `client_closed` error. Idempotent.</summary>
     public void Close() => Interlocked.Exchange(ref _closed, 1);

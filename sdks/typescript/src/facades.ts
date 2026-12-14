@@ -44,9 +44,9 @@ export class PersistenceStore {
     await this.cell.closeAsync();
   }
 
-  /** `db_path` of the creator's answer (absent for an attached or borrowed handle). */
-  get dbPath(): string | null | undefined {
-    return this.created?.db_path;
+  /** `db_path` of the creator's answer. */
+  get dbPath(): string | undefined {
+    return this.created?.db_path ?? undefined;
   }
 
   awaitDurableAck(request: PersistenceAwaitDurableAckRequest): PersistenceAwaitDurableAckResponse {
@@ -499,9 +499,9 @@ export class ContextStore {
     await this.cell.closeAsync();
   }
 
-  /** `storage_dir` of the creator's answer (absent for an attached or borrowed handle). */
+  /** `storage_dir` of the creator's answer. */
   get storageDirectory(): string | undefined {
-    return this.created?.storage_dir;
+    return this.created?.storage_dir ?? undefined;
   }
 
   set(request: ContextSetRequest): ContextSetResponse {
@@ -948,14 +948,11 @@ export class MemoryStore {
 
 /** The EvaluationClient class: uses the handle of None. */
 export class EvaluationClient {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A EvaluationClient over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): EvaluationClient {
-    return new EvaluationClient(client, new HandleCell(client.core, "", false, "EvaluationClient"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "EvaluationClient");
   }
 
   /** The handle this class is bound to. */
@@ -1256,14 +1253,14 @@ export class Sandbox {
     await this.cell.closeAsync();
   }
 
-  /** `kernel_isolation_backend` of the creator's answer (absent for an attached or borrowed handle). */
-  get kernelIsolationBackend(): string | null | undefined {
-    return this.created?.kernel_isolation_backend;
+  /** `kernel_isolation_backend` of the creator's answer. */
+  get kernelIsolationBackend(): string | undefined {
+    return this.created?.kernel_isolation_backend ?? undefined;
   }
 
-  /** `root_dir` of the creator's answer (absent for an attached or borrowed handle). */
-  get rootDir(): string | undefined {
-    return this.created?.root_dir;
+  /** `root_dir` of the creator's answer. */
+  get rootDir(): string {
+    return this.created?.root_dir as string;
   }
 
   readFile(request: SandboxReadFileRequest): SandboxReadFileResponse {
@@ -1446,14 +1443,11 @@ export class Sandbox {
 
 /** The HttpServerPolicy class: uses the handle of None. */
 export class HttpServerPolicy {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A HttpServerPolicy over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): HttpServerPolicy {
-    return new HttpServerPolicy(client, new HandleCell(client.core, "", false, "HttpServerPolicy"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "HttpServerPolicy");
   }
 
   /** The handle this class is bound to. */
@@ -2180,15 +2174,11 @@ export interface DecisionsClientOptions {
 
 /** The DecisionsClient class: uses the handle of None. */
 export class DecisionsClient {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-    private readonly options: DecisionsClientOptions,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A DecisionsClient over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client, options: DecisionsClientOptions = {}): DecisionsClient {
-    return new DecisionsClient(client, new HandleCell(client.core, "", false, "DecisionsClient"), options);
+  constructor(private readonly client: Client, private readonly options: DecisionsClientOptions) {
+    this.cell = new HandleCell(client.core, "", false, "DecisionsClient");
   }
 
   /** The handle this class is bound to. */
@@ -2366,39 +2356,39 @@ export class ControlPlaneServer {
     await this.cell.closeAsync();
   }
 
-  /** `url` of the creator's answer (absent for an attached or borrowed handle). */
-  get url(): string | undefined {
-    return this.created?.url;
+  /** `url` of the creator's answer. */
+  get url(): string {
+    return this.created?.url as string;
   }
 
-  /** `address` of the creator's answer (absent for an attached or borrowed handle). */
-  get address(): string | undefined {
-    return this.created?.address;
+  /** `address` of the creator's answer. */
+  get address(): string {
+    return this.created?.address as string;
   }
 
-  /** `host` of the creator's answer (absent for an attached or borrowed handle). */
-  get host(): string | undefined {
-    return this.created?.host;
+  /** `host` of the creator's answer. */
+  get host(): string {
+    return this.created?.host as string;
   }
 
-  /** `port` of the creator's answer (absent for an attached or borrowed handle). */
-  get port(): number | undefined {
-    return this.created?.port;
+  /** `port` of the creator's answer. */
+  get port(): number {
+    return this.created?.port as number;
   }
 
-  /** `database_path` of the creator's answer (absent for an attached or borrowed handle). */
-  get databasePath(): string | undefined {
-    return this.created?.database_path;
+  /** `database_path` of the creator's answer. */
+  get databasePath(): string {
+    return this.created?.database_path as string;
   }
 
-  /** `workspace` of the creator's answer (absent for an attached or borrowed handle). */
-  get workspace(): string | undefined {
-    return this.created?.workspace;
+  /** `workspace` of the creator's answer. */
+  get workspace(): string {
+    return this.created?.workspace as string;
   }
 
-  /** `admin_api_key` of the creator's answer (absent for an attached or borrowed handle). */
+  /** `admin_api_key` of the creator's answer. */
   get adminApiKey(): string | undefined {
-    return this.created?.admin_api_key;
+    return this.created?.admin_api_key ?? undefined;
   }
 
   /** Report a running control plane. An unknown or stopped handle fails with code invalid_argument. */
@@ -2440,19 +2430,19 @@ export class DurableWorkflow {
   ) {}
 
   /** Creates the handle (`persistence.create`) and owns it. */
-  static create(client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions = {}): DurableWorkflow {
+  static create(client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions): DurableWorkflow {
     const response = client.call("persistence.create", request) as PersistenceCreateResponse;
     return new DurableWorkflow(client, new HandleCell(client.core, response.handle, true, "DurableWorkflow"), options);
   }
 
   /** The asynchronous counterpart of `create`. */
-  static async createAsync(client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions = {}): Promise<DurableWorkflow> {
+  static async createAsync(client: Client, request: PersistenceCreateRequest, options: DurableWorkflowOptions): Promise<DurableWorkflow> {
     const response = (await client.callAsync("persistence.create", request)) as PersistenceCreateResponse;
     return new DurableWorkflow(client, new HandleCell(client.core, response.handle, true, "DurableWorkflow"), options);
   }
 
   /** Borrows a handle another class owns; `close` never releases it. */
-  static borrow(client: Client, handle: string, options: DurableWorkflowOptions = {}): DurableWorkflow {
+  static borrow(client: Client, handle: string, options: DurableWorkflowOptions): DurableWorkflow {
     return new DurableWorkflow(client, new HandleCell(client.core, handle, false, "DurableWorkflow"), options);
   }
 
@@ -2675,7 +2665,7 @@ export class ProgressiveContext {
   ) {}
 
   /** Borrows a handle another class owns; `close` never releases it. */
-  static borrow(client: Client, handle: string, options: ProgressiveContextOptions = {}): ProgressiveContext {
+  static borrow(client: Client, handle: string, options: ProgressiveContextOptions): ProgressiveContext {
     return new ProgressiveContext(client, new HandleCell(client.core, handle, false, "ProgressiveContext"), options);
   }
 
@@ -2803,14 +2793,11 @@ export class BoundedMailbox {
 
 /** The ContextOffloader class: uses the handle of None. */
 export class ContextOffloader {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A ContextOffloader over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): ContextOffloader {
-    return new ContextOffloader(client, new HandleCell(client.core, "", false, "ContextOffloader"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "ContextOffloader");
   }
 
   /** The handle this class is bound to. */
@@ -2842,14 +2829,11 @@ export class ContextOffloader {
 
 /** The PromptCache class: uses the handle of None. */
 export class PromptCache {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A PromptCache over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): PromptCache {
-    return new PromptCache(client, new HandleCell(client.core, "", false, "PromptCache"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "PromptCache");
   }
 
   /** The handle this class is bound to. */
@@ -2888,15 +2872,11 @@ export interface RemoteAgentOptions {
 
 /** The RemoteAgent class: uses the handle of None. */
 export class RemoteAgent {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-    private readonly options: RemoteAgentOptions,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A RemoteAgent over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client, options: RemoteAgentOptions = {}): RemoteAgent {
-    return new RemoteAgent(client, new HandleCell(client.core, "", false, "RemoteAgent"), options);
+  constructor(private readonly client: Client, private readonly options: RemoteAgentOptions) {
+    this.cell = new HandleCell(client.core, "", false, "RemoteAgent");
   }
 
   /** The handle this class is bound to. */
@@ -2928,14 +2908,11 @@ export class RemoteAgent {
 
 /** The ToolDefinitions class: uses the handle of None. */
 export class ToolDefinitions {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A ToolDefinitions over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): ToolDefinitions {
-    return new ToolDefinitions(client, new HandleCell(client.core, "", false, "ToolDefinitions"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "ToolDefinitions");
   }
 
   /** The handle this class is bound to. */
@@ -3422,9 +3399,9 @@ export class Scratchpad {
     await this.cell.closeAsync();
   }
 
-  /** `node_id` of the creator's answer (absent for an attached or borrowed handle). */
-  get nodeId(): string | undefined {
-    return this.created?.node_id;
+  /** `node_id` of the creator's answer. */
+  get nodeId(): string {
+    return this.created?.node_id as string;
   }
 
   set(request: ScratchpadSetRequest): void {
@@ -3645,14 +3622,11 @@ export class SecretMasker {
 
 /** The SecurityClient class: uses the handle of None. */
 export class SecurityClient {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A SecurityClient over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): SecurityClient {
-    return new SecurityClient(client, new HandleCell(client.core, "", false, "SecurityClient"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "SecurityClient");
   }
 
   /** The handle this class is bound to. */
@@ -3744,9 +3718,9 @@ export class EventBus {
     await this.cell.closeAsync();
   }
 
-  /** `grammar` of the creator's answer (absent for an attached or borrowed handle). */
-  get topicGrammar(): EventsCreateResponseGrammar | undefined {
-    return this.created?.grammar;
+  /** `grammar` of the creator's answer. */
+  get topicGrammar(): EventsCreateResponseGrammar {
+    return this.created?.grammar as EventsCreateResponseGrammar;
   }
 
   publish(request: EventsPublishRequest): EventsPublishResponse {
@@ -4120,15 +4094,11 @@ export interface AGUIEventOptions {
 
 /** The AGUIEvent class: uses the handle of None. */
 export class AGUIEvent {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-    private readonly options: AGUIEventOptions,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A AGUIEvent over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client, options: AGUIEventOptions = {}): AGUIEvent {
-    return new AGUIEvent(client, new HandleCell(client.core, "", false, "AGUIEvent"), options);
+  constructor(private readonly client: Client, private readonly options: AGUIEventOptions) {
+    this.cell = new HandleCell(client.core, "", false, "AGUIEvent");
   }
 
   /** The handle this class is bound to. */
@@ -4209,9 +4179,9 @@ export class AgentsMdMemory {
     await this.cell.closeAsync();
   }
 
-  /** `path` of the creator's answer (absent for an attached or borrowed handle). */
-  get path(): string | undefined {
-    return this.created?.path;
+  /** `path` of the creator's answer. */
+  get path(): string {
+    return this.created?.path as string;
   }
 
   load(request: AgentsMdLoadRequest): AgentsMdLoadResponse {
@@ -4414,14 +4384,11 @@ export class Plan {
 
 /** The ContextCompactor class: uses the handle of None. */
 export class ContextCompactor {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A ContextCompactor over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): ContextCompactor {
-    return new ContextCompactor(client, new HandleCell(client.core, "", false, "ContextCompactor"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "ContextCompactor");
   }
 
   /** The handle this class is bound to. */
@@ -4680,14 +4647,11 @@ export class AsyncJobStore {
 
 /** The PromptAssembler class: uses the handle of None. */
 export class PromptAssembler {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A PromptAssembler over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): PromptAssembler {
-    return new PromptAssembler(client, new HandleCell(client.core, "", false, "PromptAssembler"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "PromptAssembler");
   }
 
   /** The handle this class is bound to. */
@@ -4719,14 +4683,11 @@ export class PromptAssembler {
 
 /** The SubagentSupport class: uses the handle of None. */
 export class SubagentSupport {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A SubagentSupport over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): SubagentSupport {
-    return new SubagentSupport(client, new HandleCell(client.core, "", false, "SubagentSupport"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "SubagentSupport");
   }
 
   /** The handle this class is bound to. */
@@ -4824,14 +4785,11 @@ export class SubagentSupport {
 
 /** The WebTools class: uses the handle of None. */
 export class WebTools {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A WebTools over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): WebTools {
-    return new WebTools(client, new HandleCell(client.core, "", false, "WebTools"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "WebTools");
   }
 
   /** The handle this class is bound to. */
@@ -4874,14 +4832,11 @@ export class WebTools {
 
 /** The CodeEvaluator class: uses the handle of None. */
 export class CodeEvaluator {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A CodeEvaluator over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): CodeEvaluator {
-    return new CodeEvaluator(client, new HandleCell(client.core, "", false, "CodeEvaluator"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "CodeEvaluator");
   }
 
   /** The handle this class is bound to. */
@@ -5094,39 +5049,39 @@ export class OTelInterceptor {
     await this.cell.closeAsync();
   }
 
-  /** `endpoint` of the creator's answer (absent for an attached or borrowed handle). */
-  get endpoint(): string | undefined {
-    return this.created?.endpoint;
+  /** `endpoint` of the creator's answer. */
+  get endpoint(): string {
+    return this.created?.endpoint as string;
   }
 
-  /** `service_name` of the creator's answer (absent for an attached or borrowed handle). */
-  get serviceName(): string | undefined {
-    return this.created?.service_name;
+  /** `service_name` of the creator's answer. */
+  get serviceName(): string {
+    return this.created?.service_name as string;
   }
 
-  /** `trace_export_data` of the creator's answer (absent for an attached or borrowed handle). */
-  get traceExportData(): string | undefined {
-    return this.created?.trace_export_data;
+  /** `trace_export_data` of the creator's answer. */
+  get traceExportData(): string {
+    return this.created?.trace_export_data as string;
   }
 
-  /** `export_to_memory` of the creator's answer (absent for an attached or borrowed handle). */
-  get exportToMemory(): boolean | undefined {
-    return this.created?.export_to_memory;
+  /** `export_to_memory` of the creator's answer. */
+  get exportToMemory(): boolean {
+    return this.created?.export_to_memory as boolean;
   }
 
-  /** `disabled` of the creator's answer (absent for an attached or borrowed handle). */
-  get disabled(): boolean | undefined {
-    return this.created?.disabled;
+  /** `disabled` of the creator's answer. */
+  get disabled(): boolean {
+    return this.created?.disabled as boolean;
   }
 
-  /** `genai` of the creator's answer (absent for an attached or borrowed handle). */
-  get genai(): boolean | undefined {
-    return this.created?.genai;
+  /** `genai` of the creator's answer. */
+  get genai(): boolean {
+    return this.created?.genai as boolean;
   }
 
-  /** `preset` of the creator's answer (absent for an attached or borrowed handle). */
-  get preset(): string | null | undefined {
-    return this.created?.preset;
+  /** `preset` of the creator's answer. */
+  get preset(): string | undefined {
+    return this.created?.preset ?? undefined;
   }
 
   onLifecycle(request: OtelExporterOnLifecycleRequest): void {
@@ -5214,9 +5169,9 @@ export class McpClient {
     await this.cell.closeAsync();
   }
 
-  /** `transport` of the creator's answer (absent for an attached or borrowed handle). */
-  get transport(): McpTransportStartResponseTransport | undefined {
-    return this.created?.transport;
+  /** `transport` of the creator's answer. */
+  get transport(): McpTransportStartResponseTransport {
+    return this.created?.transport as McpTransportStartResponseTransport;
   }
 
   /** The server's tools (tools/list, every page). */
@@ -5379,14 +5334,11 @@ export class McpToolSet {
 
 /** The ModelProviders class: uses the handle of None. */
 export class ModelProviders {
-  private constructor(
-    private readonly client: Client,
-    private readonly cell: HandleCell,
-  ) {}
+  private readonly cell: HandleCell;
 
   /** A ModelProviders over the client: it has no handle of its own, so `close` releases nothing and `handleId` fails with Rust's `handle_closed` error. */
-  static borrow(client: Client): ModelProviders {
-    return new ModelProviders(client, new HandleCell(client.core, "", false, "ModelProviders"));
+  constructor(private readonly client: Client) {
+    this.cell = new HandleCell(client.core, "", false, "ModelProviders");
   }
 
   /** The handle this class is bound to. */

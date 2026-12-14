@@ -15,8 +15,8 @@ public record ModelConfig(Optional<Double> connectTimeout, Optional<Double> retr
   }
 
   /** The value naming only its `name` (the schema's string shorthand): Rust resolves the rest. */
-  public static ModelConfig fromName(String name) {
-    return builder().name(name).build();
+  public static ModelConfig fromName(String value) {
+    return builder().name(value).build();
   }
 
   /** A builder holding this value's members. */

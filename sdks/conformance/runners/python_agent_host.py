@@ -28,7 +28,7 @@ def invoke_failed(op: str, payload: Any) -> Any:
     try:
         invoke(op, payload)
     except InvokeError as error:
-        return {"error": error.message, "code": error.code}
+        return {"error": error.message, "code": (error.code or None)}
     return None
 
 
@@ -154,7 +154,7 @@ def protocol_host_probes() -> dict:
     def dup_handler(name: str, _args: Any) -> Any:
         if name == "tool:dup":
             return "first"
-        raise IshError(f"unexpected handler {name}")
+        raise IshError(f"unexpected handler {name}", "host_callback_failed")
 
     def tool() -> dict:
         return {name: tool_handler(dup_handler) for name in sorted(names)}
@@ -282,7 +282,7 @@ def on_lifecycle(state: AgentCallbackState, req: Any) -> Any:
     if state.kind == "before_model_failure" and event == "before_model":
         with state.lock:
             state.callback_failure = "conformance lifecycle failure"
-        raise IshError("conformance lifecycle failure")
+        raise IshError("conformance lifecycle failure", "host_callback_failed")
     return None
 
 
@@ -353,7 +353,7 @@ def host_subagent_invocation(state: AgentCallbackState, args: Any) -> str:
         except InvokeError as error:
             with state.lock:
                 results["nested_error"] = error.message
-                results["nested_error_code"] = error.code
+                results["nested_error_code"] = (error.code or None)
         return "nested run refused"
     raise _HostError(f"unexpected host subagent invocation for kind {kind}")
 
@@ -449,13 +449,13 @@ def call_agent(
         try:
             return tool_call(state, name, args)
         except _HostError as error:
-            raise IshError(str(error)) from None
+            raise IshError(str(error), "host_callback_failed") from None
 
     def subagent_fn(_name: str, args: Any) -> Any:
         try:
             return host_subagent_invocation(state, args)
         except _HostError as error:
-            raise IshError(str(error)) from None
+            raise IshError(str(error), "host_callback_failed") from None
 
     tool = tool_handler(tool_fn)
     subagent = tool_handler(subagent_fn)
@@ -711,8 +711,8 @@ def run_operation_sequence(test_case: Any) -> Any:
                 shown = {"error_contains": expect}
             else:
                 shown = {"error": failed.message}
-            shown["code"] = failed.code
-            shown["error_type"] = error_type(failed.code)
+            shown["code"] = (failed.code or None)
+            shown["error_type"] = error_type((failed.code or None))
             value = shown
         if step.get("record") is not False:
             fields = step.get("fields")

@@ -183,7 +183,10 @@ func (s *AgentStream) Next() (map[string]any, error) {
 		return nil, err
 	}
 	s.ended.Store(response.Event == nil)
-	return response.Event, nil
+	if response.Event == nil {
+		return nil, nil
+	}
+	return *response.Event, nil
 }
 
 // NextAsync is the async form of Next.

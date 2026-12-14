@@ -55,9 +55,9 @@ public final class EventBus implements AutoCloseable {
     });
   }
 
-  /** `grammar` of the creator's answer (absent for an attached or borrowed handle). */
-  public Optional<EventsCreateResponseGrammar> topicGrammar() {
-    return Optional.ofNullable(created).map(created -> created.grammar());
+  /** `grammar` of the creator's answer (known only to the class that created the handle). */
+  public EventsCreateResponseGrammar topicGrammar() {
+    return Optional.ofNullable(created).map(created -> created.grammar()).orElseThrow(() -> IshException.library("topic_grammar is known only to the class that created the handle"));
   }
 
   public EventsPublishResponse publish(EventsPublishRequest request) {

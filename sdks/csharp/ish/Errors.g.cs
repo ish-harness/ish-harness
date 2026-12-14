@@ -9,36 +9,38 @@ namespace Ish.Harness;
 /// <summary>The one error of the SDK: Rust's message verbatim, its stable code, and its details (a JSON object). Every class of the catalogue extends it.</summary>
 public class IshException : Exception
 {
-    private static readonly JsonElement NoDetails = Codec.Parse("{}");
+    private static readonly IReadOnlyDictionary<string, JsonElement> NoDetails = new Dictionary<string, JsonElement>();
 
-    /// <summary>An error with a code (or none), a message, details and the host error that caused it. Details that are not an object are carried as {"value": it}.</summary>
-    public IshException(string? code, string message, JsonElement? details = null, Exception? cause = null)
+    /// <summary>An error with a message, a code (empty for an error that does not come from Rust), details and the host error that caused it.</summary>
+    public IshException(string message, string code = "", IReadOnlyDictionary<string, JsonElement>? details = null, Exception? cause = null)
         : base(message, cause)
     {
         Code = code;
-        Details = Normalize(details);
+        Details = details ?? NoDetails;
     }
 
-    /// <summary>The stable machine code, when Rust sent one.</summary>
-    public string? Code { get; }
+    internal IshException(string code, string message, JsonElement details, Exception? cause)
+        : this(message, code, Normalize(details), cause)
+    {
+    }
 
-    /// <summary>The details object ({} when Rust sent none).</summary>
-    public JsonElement Details { get; }
+    /// <summary>The stable machine code (empty when the error does not come from Rust).</summary>
+    public string Code { get; }
 
-    /// <summary>The host error that caused this one, when a host callback failed.</summary>
-    public Exception? Cause => InnerException;
+    /// <summary>The details object (empty when Rust sent none).</summary>
+    public IReadOnlyDictionary<string, JsonElement> Details { get; }
 
     /// <summary>The name of the error's class.</summary>
     public string Type => GetType().Name;
 
-    private static JsonElement Normalize(JsonElement? details)
+    private static IReadOnlyDictionary<string, JsonElement> Normalize(JsonElement details) => details.ValueKind switch
     {
-        if (details is not { } value || value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) return NoDetails;
-        return value.ValueKind == JsonValueKind.Object ? value : Codec.Parse($"{{\"value\":{value.GetRawText()}}}");
-    }
+        JsonValueKind.Undefined or JsonValueKind.Null => NoDetails,
+        JsonValueKind.Object => Codec.ToObject(details),
+        _ => new Dictionary<string, JsonElement> { ["value"] = details },
+    };
 
-    private JsonElement? Member(string name) =>
-        Details.ValueKind == JsonValueKind.Object && Details.TryGetProperty(name, out var value) ? value : null;
+    private JsonElement? Member(string name) => Details.TryGetValue(name, out var value) ? value : null;
 
     internal string? DetailString(string name) => Member(name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
 
@@ -49,7 +51,7 @@ public class IshException : Exception
     internal bool? DetailBool(string name) => Member(name) is { ValueKind: JsonValueKind.True or JsonValueKind.False } v ? v.GetBoolean() : null;
 
     internal IReadOnlyDictionary<string, JsonElement>? DetailObject(string name) =>
-        Member(name) is { ValueKind: JsonValueKind.Object } v ? v.Deserialize<Dictionary<string, JsonElement>>(Codec.Options) : null;
+        Member(name) is { ValueKind: JsonValueKind.Object } v ? Codec.ToObject(v) : null;
 
     internal IReadOnlyList<JsonElement>? DetailArray(string name) =>
         Member(name) is { ValueKind: JsonValueKind.Array } v ? v.Deserialize<List<JsonElement>>(Codec.Options) : null;
@@ -118,7 +120,7 @@ internal static class Errors
 
     /// <summary>The error of a stable code, in the class the catalogue gives it (an unknown code is the base error).</summary>
     internal static IshException Create(string? code, string message, JsonElement details, Exception? cause) =>
-        Classes.TryGetValue(code ?? "", out var make) ? make(code!, message, details, cause) : new IshException(code, message, details, cause);
+        Classes.TryGetValue(code ?? "", out var make) ? make(code!, message, details, cause) : new IshException(code ?? "", message, details, cause);
 
     internal static IshException InvalidArgument(string message) => Create("invalid_argument", message, default, null);
 
@@ -616,9 +618,9 @@ public sealed record PermissionDeniedDetails
 /// <summary>The run or call stopped for approval: an agent run's approval gate, a host tool that raised the SDK's ApprovalRequired error, or a workflow sequence/graph run with raise_on_pending_approval. The error text is 'Approval required: &lt;reason&gt;'. details: kind, reason, snapshot_id, action, and for a run paused by the Rust runner also history (the conversation up to the paused call), source_data and inherited_source_data (the $SOURCE_DATA registers); for a workflow run also step_name and state.</summary>
 public sealed class ApprovalRequiredException : IshException
 {
-    /// <summary>An ApprovalRequired error (code approval_required) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public ApprovalRequiredException(string message, ApprovalRequiredDetails? details = null, Exception? cause = null)
-        : base("approval_required", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An ApprovalRequired error (code approval_required) with typed details.</summary>
+    public ApprovalRequiredException(string message, ApprovalRequiredDetails? details = null)
+        : base(message, "approval_required", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -627,43 +629,16 @@ public sealed class ApprovalRequiredException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.reason member (absent or of another type: null).</summary>
-    public string? Reason => DetailString("reason");
-
-    /// <summary>The error's details.snapshot_id member (absent or of another type: null).</summary>
-    public string? SnapshotId => DetailString("snapshot_id");
-
-    /// <summary>The error's details.action member (absent or of another type: null).</summary>
-    public IReadOnlyDictionary<string, JsonElement>? Action => DetailObject("action");
-
-    /// <summary>The error's details.history member (absent or of another type: null).</summary>
-    public IReadOnlyList<JsonElement>? History => DetailArray("history");
-
-    /// <summary>The error's details.source_data member (absent or of another type: null).</summary>
-    public IReadOnlyDictionary<string, JsonElement>? SourceData => DetailObject("source_data");
-
-    /// <summary>The error's details.inherited_source_data member (absent or of another type: null).</summary>
-    public IReadOnlyDictionary<string, JsonElement>? InheritedSourceData => DetailObject("inherited_source_data");
-
-    /// <summary>The error's details.step_name member (absent or of another type: null).</summary>
-    public string? StepName => DetailString("step_name");
-
-    /// <summary>The error's details.state member (absent or of another type: null).</summary>
-    public JsonElement? State => DetailJson("state");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public ApprovalRequiredDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, SnapshotId = SnapshotId, Action = Action, History = History, SourceData = SourceData, InheritedSourceData = InheritedSourceData, StepName = StepName, State = State };
+    public ApprovalRequiredDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), SnapshotId = DetailString("snapshot_id"), Action = DetailObject("action"), History = DetailArray("history"), SourceData = DetailObject("source_data"), InheritedSourceData = DetailObject("inherited_source_data"), StepName = DetailString("step_name"), State = DetailJson("state") };
 }
 
 /// <summary>agent.run: a token or cost budget was exceeded. The error text is 'Budget exceeded: &lt;reason&gt; (tokens: &lt;n&gt;, cost: $&lt;x.xxxx&gt;)'. details: kind, reason, total_tokens, total_cost_usd.</summary>
 public sealed class BudgetExceededException : IshException
 {
-    /// <summary>An BudgetExceeded error (code budget_exceeded) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public BudgetExceededException(string message, BudgetExceededDetails? details = null, Exception? cause = null)
-        : base("budget_exceeded", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An BudgetExceeded error (code budget_exceeded) with typed details.</summary>
+    public BudgetExceededException(string message, BudgetExceededDetails? details = null)
+        : base(message, "budget_exceeded", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -672,28 +647,16 @@ public sealed class BudgetExceededException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.reason member (absent or of another type: null).</summary>
-    public string? Reason => DetailString("reason");
-
-    /// <summary>The error's details.total_tokens member (absent or of another type: null).</summary>
-    public long? TotalTokens => DetailLong("total_tokens");
-
-    /// <summary>The error's details.total_cost_usd member (absent or of another type: null).</summary>
-    public double? TotalCostUsd => DetailDouble("total_cost_usd");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public BudgetExceededDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, TotalTokens = TotalTokens, TotalCostUsd = TotalCostUsd };
+    public BudgetExceededDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), TotalTokens = DetailLong("total_tokens"), TotalCostUsd = DetailDouble("total_cost_usd") };
 }
 
 /// <summary>agent.run: a guardrail rejected the run. details: kind, stage, violation_type, message.</summary>
 public sealed class GuardrailViolationException : IshException
 {
-    /// <summary>An GuardrailViolation error (code guardrail_violation) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public GuardrailViolationException(string message, GuardrailViolationDetails? details = null, Exception? cause = null)
-        : base("guardrail_violation", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An GuardrailViolation error (code guardrail_violation) with typed details.</summary>
+    public GuardrailViolationException(string message, GuardrailViolationDetails? details = null)
+        : base(message, "guardrail_violation", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -702,28 +665,16 @@ public sealed class GuardrailViolationException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.stage member (absent or of another type: null).</summary>
-    public string? Stage => DetailString("stage");
-
-    /// <summary>The error's details.violation_type member (absent or of another type: null).</summary>
-    public string? ViolationType => DetailString("violation_type");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public GuardrailViolationDetails TypedDetails() => new() { Kind = Kind, Stage = Stage, ViolationType = ViolationType, Message = DetailMessage };
+    public GuardrailViolationDetails TypedDetails() => new() { Kind = DetailString("kind"), Stage = DetailString("stage"), ViolationType = DetailString("violation_type"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: invalid guardrail configuration. details: kind, message.</summary>
 public sealed class GuardrailConfigurationException : IshException
 {
-    /// <summary>An GuardrailConfiguration error (code guardrail_configuration) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public GuardrailConfigurationException(string message, GuardrailConfigurationDetails? details = null, Exception? cause = null)
-        : base("guardrail_configuration", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An GuardrailConfiguration error (code guardrail_configuration) with typed details.</summary>
+    public GuardrailConfigurationException(string message, GuardrailConfigurationDetails? details = null)
+        : base(message, "guardrail_configuration", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -732,22 +683,16 @@ public sealed class GuardrailConfigurationException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public GuardrailConfigurationDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
+    public GuardrailConfigurationDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: invalid cost configuration. details: kind, message.</summary>
 public sealed class CostConfigurationException : IshException
 {
-    /// <summary>An CostConfiguration error (code cost_configuration) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public CostConfigurationException(string message, CostConfigurationDetails? details = null, Exception? cause = null)
-        : base("cost_configuration", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An CostConfiguration error (code cost_configuration) with typed details.</summary>
+    public CostConfigurationException(string message, CostConfigurationDetails? details = null)
+        : base(message, "cost_configuration", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -756,22 +701,16 @@ public sealed class CostConfigurationException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public CostConfigurationDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
+    public CostConfigurationDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: invalid structured output configuration. details: kind, message.</summary>
 public sealed class StructuredOutputConfigurationException : IshException
 {
-    /// <summary>An StructuredOutputConfiguration error (code structured_output_configuration) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public StructuredOutputConfigurationException(string message, StructuredOutputConfigurationDetails? details = null, Exception? cause = null)
-        : base("structured_output_configuration", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An StructuredOutputConfiguration error (code structured_output_configuration) with typed details.</summary>
+    public StructuredOutputConfigurationException(string message, StructuredOutputConfigurationDetails? details = null)
+        : base(message, "structured_output_configuration", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -780,22 +719,16 @@ public sealed class StructuredOutputConfigurationException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public StructuredOutputConfigurationDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
+    public StructuredOutputConfigurationDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: session history could not be read or written. details: kind, message.</summary>
 public sealed class SessionPersistenceException : IshException
 {
-    /// <summary>An SessionPersistence error (code session_history) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public SessionPersistenceException(string message, SessionPersistenceDetails? details = null, Exception? cause = null)
-        : base("session_history", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An SessionPersistence error (code session_history) with typed details.</summary>
+    public SessionPersistenceException(string message, SessionPersistenceDetails? details = null)
+        : base(message, "session_history", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -804,22 +737,16 @@ public sealed class SessionPersistenceException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public SessionPersistenceDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
+    public SessionPersistenceDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a trace could not be recorded. details: kind='trace', message.</summary>
 public sealed class TraceException : IshException
 {
-    /// <summary>An Trace error (code trace_error) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public TraceException(string message, TraceDetails? details = null, Exception? cause = null)
-        : base("trace_error", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An Trace error (code trace_error) with typed details.</summary>
+    public TraceException(string message, TraceDetails? details = null)
+        : base(message, "trace_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -828,22 +755,16 @@ public sealed class TraceException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public TraceDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
+    public TraceDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a tool failed fatally. details: kind, message.</summary>
 public sealed class ToolExecutionException : IshException
 {
-    /// <summary>An ToolExecution error (code tool_execution) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public ToolExecutionException(string message, ToolExecutionDetails? details = null, Exception? cause = null)
-        : base("tool_execution", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An ToolExecution error (code tool_execution) with typed details.</summary>
+    public ToolExecutionException(string message, ToolExecutionDetails? details = null)
+        : base(message, "tool_execution", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -852,22 +773,16 @@ public sealed class ToolExecutionException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public ToolExecutionDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
+    public ToolExecutionDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a model tool call could not be dispatched. details: kind='tool_dispatch', reason (invalid_arguments, invalid_unfold_strategy, empty_unfold_array, fan_out_limit_exceeded, unknown_tool) and its fields (tool_name, parameter_name, call_count, limit).</summary>
 public sealed class ToolDispatchException : IshException
 {
-    /// <summary>An ToolDispatch error (code tool_dispatch_error) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public ToolDispatchException(string message, ToolDispatchDetails? details = null, Exception? cause = null)
-        : base("tool_dispatch_error", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An ToolDispatch error (code tool_dispatch_error) with typed details.</summary>
+    public ToolDispatchException(string message, ToolDispatchDetails? details = null)
+        : base(message, "tool_dispatch_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -876,34 +791,16 @@ public sealed class ToolDispatchException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.reason member (absent or of another type: null).</summary>
-    public string? Reason => DetailString("reason");
-
-    /// <summary>The error's details.tool_name member (absent or of another type: null).</summary>
-    public string? ToolName => DetailString("tool_name");
-
-    /// <summary>The error's details.parameter_name member (absent or of another type: null).</summary>
-    public string? ParameterName => DetailString("parameter_name");
-
-    /// <summary>The error's details.call_count member (absent or of another type: null).</summary>
-    public long? CallCount => DetailLong("call_count");
-
-    /// <summary>The error's details.limit member (absent or of another type: null).</summary>
-    public long? Limit => DetailLong("limit");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public ToolDispatchDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, ToolName = ToolName, ParameterName = ParameterName, CallCount = CallCount, Limit = Limit };
+    public ToolDispatchDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), ToolName = DetailString("tool_name"), ParameterName = DetailString("parameter_name"), CallCount = DetailLong("call_count"), Limit = DetailLong("limit") };
 }
 
 /// <summary>agent.run: model usage or cost accounting could not be trusted. details: kind='model_usage', reason, message.</summary>
 public sealed class ModelUsageException : IshException
 {
-    /// <summary>An ModelUsage error (code model_usage_error) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public ModelUsageException(string message, ModelUsageDetails? details = null, Exception? cause = null)
-        : base("model_usage_error", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An ModelUsage error (code model_usage_error) with typed details.</summary>
+    public ModelUsageException(string message, ModelUsageDetails? details = null)
+        : base(message, "model_usage_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -912,25 +809,16 @@ public sealed class ModelUsageException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.reason member (absent or of another type: null).</summary>
-    public string? Reason => DetailString("reason");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public ModelUsageDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, Message = DetailMessage };
+    public ModelUsageDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: the model backend failed. details: kind, message.</summary>
 public sealed class ModelFailureException : IshException
 {
-    /// <summary>An ModelFailure error (code model_failure) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public ModelFailureException(string message, ModelFailureDetails? details = null, Exception? cause = null)
-        : base("model_failure", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An ModelFailure error (code model_failure) with typed details.</summary>
+    public ModelFailureException(string message, ModelFailureDetails? details = null)
+        : base(message, "model_failure", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -939,22 +827,16 @@ public sealed class ModelFailureException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public ModelFailureDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
+    public ModelFailureDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: durable checkpoint setup or resume failed. details: kind='checkpoint', reason (invalid_options, missing_logger, execution), message.</summary>
 public sealed class CheckpointException : IshException
 {
-    /// <summary>An Checkpoint error (code checkpoint_error) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public CheckpointException(string message, CheckpointDetails? details = null, Exception? cause = null)
-        : base("checkpoint_error", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An Checkpoint error (code checkpoint_error) with typed details.</summary>
+    public CheckpointException(string message, CheckpointDetails? details = null)
+        : base(message, "checkpoint_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -963,25 +845,16 @@ public sealed class CheckpointException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.reason member (absent or of another type: null).</summary>
-    public string? Reason => DetailString("reason");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public CheckpointDetails TypedDetails() => new() { Kind = Kind, Reason = Reason, Message = DetailMessage };
+    public CheckpointDetails TypedDetails() => new() { Kind = DetailString("kind"), Reason = DetailString("reason"), Message = DetailString("message") };
 }
 
 /// <summary>A delegation was refused because the chain reached its depth limit. The error text is 'Subagent recursion depth &lt;depth&gt; exceeded max_depth=&lt;max_depth&gt;. Delegation chain: &lt;a -&gt; b&gt;'. details: depth, max_depth, chain.</summary>
 public sealed class RecursionDepthExceededException : IshException
 {
-    /// <summary>An RecursionDepthExceeded error (code subagent_depth_exceeded) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public RecursionDepthExceededException(string message, RecursionDepthExceededDetails? details = null, Exception? cause = null)
-        : base("subagent_depth_exceeded", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An RecursionDepthExceeded error (code subagent_depth_exceeded) with typed details.</summary>
+    public RecursionDepthExceededException(string message, RecursionDepthExceededDetails? details = null)
+        : base(message, "subagent_depth_exceeded", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -990,25 +863,16 @@ public sealed class RecursionDepthExceededException : IshException
     {
     }
 
-    /// <summary>The error's details.depth member (absent or of another type: null).</summary>
-    public long? Depth => DetailLong("depth");
-
-    /// <summary>The error's details.max_depth member (absent or of another type: null).</summary>
-    public long? MaxDepth => DetailLong("max_depth");
-
-    /// <summary>The error's details.chain member (absent or of another type: null).</summary>
-    public IReadOnlyList<JsonElement>? Chain => DetailArray("chain");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public RecursionDepthExceededDetails TypedDetails() => new() { Depth = Depth, MaxDepth = MaxDepth, Chain = Chain };
+    public RecursionDepthExceededDetails TypedDetails() => new() { Depth = DetailLong("depth"), MaxDepth = DetailLong("max_depth"), Chain = DetailArray("chain") };
 }
 
 /// <summary>A delegation was refused because the agent is already in the delegation chain. The error text is 'Circular subagent delegation detected: &lt;a -&gt; b -&gt; a&gt;'. details: depth, max_depth, chain, and target_agent (the agent whose delegation closed the cycle) when Rust's guard refused it.</summary>
 public sealed class CircularDelegationException : IshException
 {
-    /// <summary>An CircularDelegation error (code subagent_cycle) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public CircularDelegationException(string message, CircularDelegationDetails? details = null, Exception? cause = null)
-        : base("subagent_cycle", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An CircularDelegation error (code subagent_cycle) with typed details.</summary>
+    public CircularDelegationException(string message, CircularDelegationDetails? details = null)
+        : base(message, "subagent_cycle", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1017,28 +881,16 @@ public sealed class CircularDelegationException : IshException
     {
     }
 
-    /// <summary>The error's details.depth member (absent or of another type: null).</summary>
-    public long? Depth => DetailLong("depth");
-
-    /// <summary>The error's details.max_depth member (absent or of another type: null).</summary>
-    public long? MaxDepth => DetailLong("max_depth");
-
-    /// <summary>The error's details.chain member (absent or of another type: null).</summary>
-    public IReadOnlyList<JsonElement>? Chain => DetailArray("chain");
-
-    /// <summary>The error's details.target_agent member (absent or of another type: null).</summary>
-    public string? TargetAgent => DetailString("target_agent");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public CircularDelegationDetails TypedDetails() => new() { Depth = Depth, MaxDepth = MaxDepth, Chain = Chain, TargetAgent = TargetAgent };
+    public CircularDelegationDetails TypedDetails() => new() { Depth = DetailLong("depth"), MaxDepth = DetailLong("max_depth"), Chain = DetailArray("chain"), TargetAgent = DetailString("target_agent") };
 }
 
 /// <summary>A forwarded `delegation` value is not a valid delegation state ('Invalid delegation: &lt;reason&gt;'). details: depth, max_depth, chain.</summary>
 public sealed class InvalidDelegationException : IshException
 {
-    /// <summary>An InvalidDelegation error (code invalid_delegation) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public InvalidDelegationException(string message, InvalidDelegationDetails? details = null, Exception? cause = null)
-        : base("invalid_delegation", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An InvalidDelegation error (code invalid_delegation) with typed details.</summary>
+    public InvalidDelegationException(string message, InvalidDelegationDetails? details = null)
+        : base(message, "invalid_delegation", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1047,25 +899,16 @@ public sealed class InvalidDelegationException : IshException
     {
     }
 
-    /// <summary>The error's details.depth member (absent or of another type: null).</summary>
-    public long? Depth => DetailLong("depth");
-
-    /// <summary>The error's details.max_depth member (absent or of another type: null).</summary>
-    public long? MaxDepth => DetailLong("max_depth");
-
-    /// <summary>The error's details.chain member (absent or of another type: null).</summary>
-    public IReadOnlyList<JsonElement>? Chain => DetailArray("chain");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public InvalidDelegationDetails TypedDetails() => new() { Depth = Depth, MaxDepth = MaxDepth, Chain = Chain };
+    public InvalidDelegationDetails TypedDetails() => new() { Depth = DetailLong("depth"), MaxDepth = DetailLong("max_depth"), Chain = DetailArray("chain") };
 }
 
 /// <summary>agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle.</summary>
 public sealed class DataPlanePolicyViolationException : IshException
 {
-    /// <summary>An DataPlanePolicyViolation error (code host_handle_access_denied) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public DataPlanePolicyViolationException(string message, DataPlanePolicyViolationDetails? details = null, Exception? cause = null)
-        : base("host_handle_access_denied", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An DataPlanePolicyViolation error (code host_handle_access_denied) with typed details.</summary>
+    public DataPlanePolicyViolationException(string message, DataPlanePolicyViolationDetails? details = null)
+        : base(message, "host_handle_access_denied", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1074,40 +917,16 @@ public sealed class DataPlanePolicyViolationException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.access member (absent or of another type: null).</summary>
-    public string? Access => DetailString("access");
-
-    /// <summary>The error's details.calling_agent member (absent or of another type: null).</summary>
-    public string? CallingAgent => DetailString("calling_agent");
-
-    /// <summary>The error's details.target_tool member (absent or of another type: null).</summary>
-    public string? TargetTool => DetailString("target_tool");
-
-    /// <summary>The error's details.resource member (absent or of another type: null).</summary>
-    public string? Resource => DetailString("resource");
-
-    /// <summary>The error's details.handle member (absent or of another type: null).</summary>
-    public string? Handle => DetailString("handle");
-
-    /// <summary>The error's details.error_class member (absent or of another type: null).</summary>
-    public string? ErrorClass => DetailString("error_class");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public DataPlanePolicyViolationDetails TypedDetails() => new() { Kind = Kind, Access = Access, CallingAgent = CallingAgent, TargetTool = TargetTool, Resource = Resource, Handle = Handle, ErrorClass = ErrorClass, Message = DetailMessage };
+    public DataPlanePolicyViolationDetails TypedDetails() => new() { Kind = DetailString("kind"), Access = DetailString("access"), CallingAgent = DetailString("calling_agent"), TargetTool = DetailString("target_tool"), Resource = DetailString("resource"), Handle = DetailString("handle"), ErrorClass = DetailString("error_class"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a $SOURCE_DATA reference is empty or unregistered. details: kind='source_register_resolution', resolution='missing', reference, target_tool.</summary>
 public sealed class MissingHandleException : IshException
 {
-    /// <summary>An MissingHandle error (code source_register_missing) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public MissingHandleException(string message, MissingHandleDetails? details = null, Exception? cause = null)
-        : base("source_register_missing", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An MissingHandle error (code source_register_missing) with typed details.</summary>
+    public MissingHandleException(string message, MissingHandleDetails? details = null)
+        : base(message, "source_register_missing", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1116,34 +935,16 @@ public sealed class MissingHandleException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.resolution member (absent or of another type: null).</summary>
-    public string? Resolution => DetailString("resolution");
-
-    /// <summary>The error's details.reference member (absent or of another type: null).</summary>
-    public string? Reference => DetailString("reference");
-
-    /// <summary>The error's details.target_tool member (absent or of another type: null).</summary>
-    public string? TargetTool => DetailString("target_tool");
-
-    /// <summary>The error's details.error_class member (absent or of another type: null).</summary>
-    public string? ErrorClass => DetailString("error_class");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public MissingHandleDetails TypedDetails() => new() { Kind = Kind, Resolution = Resolution, Reference = Reference, TargetTool = TargetTool, ErrorClass = ErrorClass, Message = DetailMessage };
+    public MissingHandleDetails TypedDetails() => new() { Kind = DetailString("kind"), Resolution = DetailString("resolution"), Reference = DetailString("reference"), TargetTool = DetailString("target_tool"), ErrorClass = DetailString("error_class"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a $SOURCE_DATA reference matches several local sources. details: kind='source_register_resolution', resolution='ambiguous_local', reference, sources.</summary>
 public sealed class AmbiguityException : IshException
 {
-    /// <summary>An Ambiguity error (code source_register_ambiguous_local) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public AmbiguityException(string message, AmbiguityDetails? details = null, Exception? cause = null)
-        : base("source_register_ambiguous_local", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An Ambiguity error (code source_register_ambiguous_local) with typed details.</summary>
+    public AmbiguityException(string message, AmbiguityDetails? details = null)
+        : base(message, "source_register_ambiguous_local", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1152,34 +953,16 @@ public sealed class AmbiguityException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.resolution member (absent or of another type: null).</summary>
-    public string? Resolution => DetailString("resolution");
-
-    /// <summary>The error's details.reference member (absent or of another type: null).</summary>
-    public string? Reference => DetailString("reference");
-
-    /// <summary>The error's details.sources member (absent or of another type: null).</summary>
-    public IReadOnlyList<JsonElement>? Sources => DetailArray("sources");
-
-    /// <summary>The error's details.error_class member (absent or of another type: null).</summary>
-    public string? ErrorClass => DetailString("error_class");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public AmbiguityDetails TypedDetails() => new() { Kind = Kind, Resolution = Resolution, Reference = Reference, Sources = Sources, ErrorClass = ErrorClass, Message = DetailMessage };
+    public AmbiguityDetails TypedDetails() => new() { Kind = DetailString("kind"), Resolution = DetailString("resolution"), Reference = DetailString("reference"), Sources = DetailArray("sources"), ErrorClass = DetailString("error_class"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: the data-plane policy rejected a $SOURCE_DATA reference. details: kind='source_register_resolution', resolution='policy_error', message.</summary>
 public sealed class DataPlanePolicyException : IshException
 {
-    /// <summary>An DataPlanePolicy error (code source_register_policy_error) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public DataPlanePolicyException(string message, DataPlanePolicyDetails? details = null, Exception? cause = null)
-        : base("source_register_policy_error", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An DataPlanePolicy error (code source_register_policy_error) with typed details.</summary>
+    public DataPlanePolicyException(string message, DataPlanePolicyDetails? details = null)
+        : base(message, "source_register_policy_error", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1188,25 +971,16 @@ public sealed class DataPlanePolicyException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.resolution member (absent or of another type: null).</summary>
-    public string? Resolution => DetailString("resolution");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public DataPlanePolicyDetails TypedDetails() => new() { Kind = Kind, Resolution = Resolution, Message = DetailMessage };
+    public DataPlanePolicyDetails TypedDetails() => new() { Kind = DetailString("kind"), Resolution = DetailString("resolution"), Message = DetailString("message") };
 }
 
 /// <summary>agent.run: a security policy rejected a secret marker in tool arguments. details: kind, target_tool, argument_path, marker. Also security.masker.unmask_nested, security.masker.unmask_nested_host and security.masker.resolve: the secret policy refused to unmask or resolve (error text starts with 'SecurityPolicyError'; details.message repeats it).</summary>
 public sealed class SecurityPolicyException : IshException
 {
-    /// <summary>An SecurityPolicy error (code security_policy_violation) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public SecurityPolicyException(string message, SecurityPolicyDetails? details = null, Exception? cause = null)
-        : base("security_policy_violation", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An SecurityPolicy error (code security_policy_violation) with typed details.</summary>
+    public SecurityPolicyException(string message, SecurityPolicyDetails? details = null)
+        : base(message, "security_policy_violation", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1215,31 +989,16 @@ public sealed class SecurityPolicyException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.target_tool member (absent or of another type: null).</summary>
-    public string? TargetTool => DetailString("target_tool");
-
-    /// <summary>The error's details.argument_path member (absent or of another type: null).</summary>
-    public string? ArgumentPath => DetailString("argument_path");
-
-    /// <summary>The error's details.marker member (absent or of another type: null).</summary>
-    public string? Marker => DetailString("marker");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public SecurityPolicyDetails TypedDetails() => new() { Kind = Kind, TargetTool = TargetTool, ArgumentPath = ArgumentPath, Marker = Marker, Message = DetailMessage };
+    public SecurityPolicyDetails TypedDetails() => new() { Kind = DetailString("kind"), TargetTool = DetailString("target_tool"), ArgumentPath = DetailString("argument_path"), Marker = DetailString("marker"), Message = DetailString("message") };
 }
 
 /// <summary>The run or call was cancelled: its cancellation token fired (also a token already cancelled when the call started), a stream was closed early, a host callback reported a cancellation, or a host request was abandoned because the run was cancelled. The error text starts with 'StreamCancelled:' or is 'operation cancelled'.</summary>
 public sealed class CancelledException : IshException
 {
     /// <summary>An Cancelled error (code stream_cancelled).</summary>
-    public CancelledException(string message, Exception? cause = null)
-        : base("stream_cancelled", message, null, cause)
+    public CancelledException(string message)
+        : base(message, "stream_cancelled")
     {
     }
 
@@ -1255,8 +1014,8 @@ public sealed class CancelledException : IshException
 public sealed class HandlerTimeoutException : IshException
 {
     /// <summary>An HandlerTimeout error (code handler_timeout).</summary>
-    public HandlerTimeoutException(string message, Exception? cause = null)
-        : base("handler_timeout", message, null, cause)
+    public HandlerTimeoutException(string message)
+        : base(message, "handler_timeout")
     {
     }
 
@@ -1272,8 +1031,8 @@ public sealed class HandlerTimeoutException : IshException
 public sealed class AsyncHandlerInSyncCallException : IshException
 {
     /// <summary>An AsyncHandlerInSyncCall error (code async_handler_in_sync_call).</summary>
-    public AsyncHandlerInSyncCallException(string message, Exception? cause = null)
-        : base("async_handler_in_sync_call", message, null, cause)
+    public AsyncHandlerInSyncCallException(string message)
+        : base(message, "async_handler_in_sync_call")
     {
     }
 
@@ -1289,8 +1048,8 @@ public sealed class AsyncHandlerInSyncCallException : IshException
 public sealed class StreamHandlerFailedException : IshException
 {
     /// <summary>An StreamHandlerFailed error (code stream_handler_failed).</summary>
-    public StreamHandlerFailedException(string message, Exception? cause = null)
-        : base("stream_handler_failed", message, null, cause)
+    public StreamHandlerFailedException(string message)
+        : base(message, "stream_handler_failed")
     {
     }
 
@@ -1305,9 +1064,9 @@ public sealed class StreamHandlerFailedException : IshException
 /// <summary>A native call failed because a host callback failed and no more specific code applies. details.message is the error text; details.callback_id, callback_kind and callback_name name the failed callback. Those three members are also added to the details of an error with another code (lifecycle_hook_failed, model_failure, ...) that came from a failed host callback. The id is the completion request id (completion-mode hosts) or the id the callback took from ish_ffi_callback_failure_id (classic hosts); a host attaches the error object it keeps for that id as the cause. A host callback failure is the SDK kernel's compact JSON report {"type","message","code"?,"details"?}; Rust uses its message as the failure text, keeps a reported code (it replaces this one), and with tool_errors "raise" a host tool failure ends the run with this code and the text "Error executing tool '&lt;name&gt;': &lt;message&gt;".</summary>
 public sealed class HostCallbackFailedException : IshException
 {
-    /// <summary>An HostCallbackFailed error (code host_callback_failed) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public HostCallbackFailedException(string message, HostCallbackFailedDetails? details = null, Exception? cause = null)
-        : base("host_callback_failed", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An HostCallbackFailed error (code host_callback_failed) with typed details.</summary>
+    public HostCallbackFailedException(string message, HostCallbackFailedDetails? details = null)
+        : base(message, "host_callback_failed", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1316,19 +1075,16 @@ public sealed class HostCallbackFailedException : IshException
     {
     }
 
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public HostCallbackFailedDetails TypedDetails() => new() { Message = DetailMessage };
+    public HostCallbackFailedDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
 /// <summary>A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list ("no callback registered for tool '&lt;name&gt;'", "no callback registered for workflow step '&lt;handler&gt;'"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method ("no host handler for &lt;name&gt;", "host subagent '&lt;name&gt;' is not registered", "host persistence does not implement &lt;hook&gt;", "the connector does not implement &lt;method&gt;").</summary>
 public sealed class HostCallbackNotRegisteredException : IshException
 {
     /// <summary>An HostCallbackNotRegistered error (code host_callback_not_registered).</summary>
-    public HostCallbackNotRegisteredException(string message, Exception? cause = null)
-        : base("host_callback_not_registered", message, null, cause)
+    public HostCallbackNotRegisteredException(string message)
+        : base(message, "host_callback_not_registered")
     {
     }
 
@@ -1344,8 +1100,8 @@ public sealed class HostCallbackNotRegisteredException : IshException
 public sealed class ClientClosedException : IshException
 {
     /// <summary>An ClientClosed error (code client_closed).</summary>
-    public ClientClosedException(string message, Exception? cause = null)
-        : base("client_closed", message, null, cause)
+    public ClientClosedException(string message)
+        : base(message, "client_closed")
     {
     }
 
@@ -1361,8 +1117,8 @@ public sealed class ClientClosedException : IshException
 public sealed class RunnerClosedException : IshException
 {
     /// <summary>An RunnerClosed error (code runner_closed).</summary>
-    public RunnerClosedException(string message, Exception? cause = null)
-        : base("runner_closed", message, null, cause)
+    public RunnerClosedException(string message)
+        : base(message, "runner_closed")
     {
     }
 
@@ -1378,8 +1134,8 @@ public sealed class RunnerClosedException : IshException
 public sealed class StreamClosedException : IshException
 {
     /// <summary>An StreamClosed error (code stream_closed).</summary>
-    public StreamClosedException(string message, Exception? cause = null)
-        : base("stream_closed", message, null, cause)
+    public StreamClosedException(string message)
+        : base(message, "stream_closed")
     {
     }
 
@@ -1395,8 +1151,8 @@ public sealed class StreamClosedException : IshException
 public sealed class StreamNotOpenException : IshException
 {
     /// <summary>An StreamNotOpen error (code stream_not_open).</summary>
-    public StreamNotOpenException(string message, Exception? cause = null)
-        : base("stream_not_open", message, null, cause)
+    public StreamNotOpenException(string message)
+        : base(message, "stream_not_open")
     {
     }
 
@@ -1412,8 +1168,8 @@ public sealed class StreamNotOpenException : IshException
 public sealed class HandleClosedException : IshException
 {
     /// <summary>An HandleClosed error (code handle_closed).</summary>
-    public HandleClosedException(string message, Exception? cause = null)
-        : base("handle_closed", message, null, cause)
+    public HandleClosedException(string message)
+        : base(message, "handle_closed")
     {
     }
 
@@ -1429,8 +1185,8 @@ public sealed class HandleClosedException : IshException
 public sealed class StatusLookupNotProvidedException : IshException
 {
     /// <summary>An StatusLookupNotProvided error (code status_lookup_not_provided).</summary>
-    public StatusLookupNotProvidedException(string message, Exception? cause = null)
-        : base("status_lookup_not_provided", message, null, cause)
+    public StatusLookupNotProvidedException(string message)
+        : base(message, "status_lookup_not_provided")
     {
     }
 
@@ -1446,8 +1202,8 @@ public sealed class StatusLookupNotProvidedException : IshException
 public sealed class McpCatalogException : IshException
 {
     /// <summary>An McpCatalog error (code catalog_page_limit).</summary>
-    public McpCatalogException(string message, Exception? cause = null)
-        : base("catalog_page_limit", message, null, cause)
+    public McpCatalogException(string message)
+        : base(message, "catalog_page_limit")
     {
     }
 
@@ -1462,9 +1218,9 @@ public sealed class McpCatalogException : IshException
 /// <summary>agent.run: a host lifecycle hook failed (a classic lifecycle callback returned status 2 with its error text, or a completion-mode __ish_lifecycle request was failed). The error text is the hook's own message.</summary>
 public sealed class LifecycleHookFailedException : IshException
 {
-    /// <summary>An LifecycleHookFailed error (code lifecycle_hook_failed) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public LifecycleHookFailedException(string message, LifecycleHookFailedDetails? details = null, Exception? cause = null)
-        : base("lifecycle_hook_failed", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An LifecycleHookFailed error (code lifecycle_hook_failed) with typed details.</summary>
+    public LifecycleHookFailedException(string message, LifecycleHookFailedDetails? details = null)
+        : base(message, "lifecycle_hook_failed", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1473,22 +1229,16 @@ public sealed class LifecycleHookFailedException : IshException
     {
     }
 
-    /// <summary>The error's details.kind member (absent or of another type: null).</summary>
-    public string? Kind => DetailString("kind");
-
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public LifecycleHookFailedDetails TypedDetails() => new() { Kind = Kind, Message = DetailMessage };
+    public LifecycleHookFailedDetails TypedDetails() => new() { Kind = DetailString("kind"), Message = DetailString("message") };
 }
 
 /// <summary>A side effect intent is unreconciled and needs a person. The error text of ish_ffi_transactional_side_effect_run[_completion] starts with 'ManualReconciliationRequired:' and then carries the 'Manual reconciliation required for intent ...' message.</summary>
 public sealed class ManualReconciliationRequiredException : IshException
 {
     /// <summary>An ManualReconciliationRequired error (code manual_reconciliation_required).</summary>
-    public ManualReconciliationRequiredException(string message, Exception? cause = null)
-        : base("manual_reconciliation_required", message, null, cause)
+    public ManualReconciliationRequiredException(string message)
+        : base(message, "manual_reconciliation_required")
     {
     }
 
@@ -1504,8 +1254,8 @@ public sealed class ManualReconciliationRequiredException : IshException
 public sealed class InvalidArgumentException : IshException
 {
     /// <summary>An InvalidArgument error (code invalid_argument).</summary>
-    public InvalidArgumentException(string message, Exception? cause = null)
-        : base("invalid_argument", message, null, cause)
+    public InvalidArgumentException(string message)
+        : base(message, "invalid_argument")
     {
     }
 
@@ -1520,9 +1270,9 @@ public sealed class InvalidArgumentException : IshException
 /// <summary>A request value has the wrong JSON type (model.provider.normalize: both max_output_tokens and max_tokens, or a non-boolean store / anthropic_prompt_caching / stream_options_include_usage). The error text keeps its 'TypeError: ' prefix; details.message is the bare message.</summary>
 public sealed class InvalidTypeException : IshException
 {
-    /// <summary>An InvalidType error (code invalid_type) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public InvalidTypeException(string message, InvalidTypeDetails? details = null, Exception? cause = null)
-        : base("invalid_type", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An InvalidType error (code invalid_type) with typed details.</summary>
+    public InvalidTypeException(string message, InvalidTypeDetails? details = null)
+        : base(message, "invalid_type", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1531,19 +1281,16 @@ public sealed class InvalidTypeException : IshException
     {
     }
 
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public InvalidTypeDetails TypedDetails() => new() { Message = DetailMessage };
+    public InvalidTypeDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
 /// <summary>A context.* write with expected_rev lost an optimistic-concurrency race: the error text starts with 'Conflict on key '.</summary>
 public sealed class RevisionConflictException : IshException
 {
     /// <summary>An RevisionConflict error (code revision_conflict).</summary>
-    public RevisionConflictException(string message, Exception? cause = null)
-        : base("revision_conflict", message, null, cause)
+    public RevisionConflictException(string message)
+        : base(message, "revision_conflict")
     {
     }
 
@@ -1559,8 +1306,8 @@ public sealed class RevisionConflictException : IshException
 public sealed class BlobNotFoundException : IshException
 {
     /// <summary>An BlobNotFound error (code blob_not_found).</summary>
-    public BlobNotFoundException(string message, Exception? cause = null)
-        : base("blob_not_found", message, null, cause)
+    public BlobNotFoundException(string message)
+        : base(message, "blob_not_found")
     {
     }
 
@@ -1575,9 +1322,9 @@ public sealed class BlobNotFoundException : IshException
 /// <summary>context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '&lt;key&gt;' not found in context store"; details.message is "Key '&lt;key&gt;' not found.".</summary>
 public sealed class ContextKeyNotFoundException : IshException
 {
-    /// <summary>An ContextKeyNotFound error (code context_key_not_found) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public ContextKeyNotFoundException(string message, ContextKeyNotFoundDetails? details = null, Exception? cause = null)
-        : base("context_key_not_found", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An ContextKeyNotFound error (code context_key_not_found) with typed details.</summary>
+    public ContextKeyNotFoundException(string message, ContextKeyNotFoundDetails? details = null)
+        : base(message, "context_key_not_found", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1586,19 +1333,16 @@ public sealed class ContextKeyNotFoundException : IshException
     {
     }
 
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public ContextKeyNotFoundDetails TypedDetails() => new() { Message = DetailMessage };
+    public ContextKeyNotFoundDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
 /// <summary>context.file.read: the artifact does not exist ("Artifact '&lt;name&gt;' not found.", repeated in details.message); skills.read_reference: no such reference file (text 'FileNotFoundError: &lt;message&gt;', details.message is the bare message).</summary>
 public sealed class FileNotFoundException : IshException
 {
-    /// <summary>An FileNotFound error (code file_not_found) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public FileNotFoundException(string message, FileNotFoundDetails? details = null, Exception? cause = null)
-        : base("file_not_found", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An FileNotFound error (code file_not_found) with typed details.</summary>
+    public FileNotFoundException(string message, FileNotFoundDetails? details = null)
+        : base(message, "file_not_found", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1607,19 +1351,16 @@ public sealed class FileNotFoundException : IshException
     {
     }
 
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public FileNotFoundDetails TypedDetails() => new() { Message = DetailMessage };
+    public FileNotFoundDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
 /// <summary>skills.read_reference: the path leaves the skill directory. The error text is 'PermissionError: &lt;message&gt;'; details.message is the bare message.</summary>
 public sealed class PermissionDeniedException : IshException
 {
-    /// <summary>An PermissionDenied error (code permission_denied) with typed details; details that are not an object are carried as {"value": ...}.</summary>
-    public PermissionDeniedException(string message, PermissionDeniedDetails? details = null, Exception? cause = null)
-        : base("permission_denied", message, details is null ? null : Codec.ToElement(details), cause)
+    /// <summary>An PermissionDenied error (code permission_denied) with typed details.</summary>
+    public PermissionDeniedException(string message, PermissionDeniedDetails? details = null)
+        : base(message, "permission_denied", details is null ? null : Codec.ToObject(details))
     {
     }
 
@@ -1628,19 +1369,16 @@ public sealed class PermissionDeniedException : IshException
     {
     }
 
-    /// <summary>The error's details.message member (absent or of another type: null).</summary>
-    public string? DetailMessage => DetailString("message");
-
     /// <summary>The typed details; an absent or mistyped member reads as null.</summary>
-    public PermissionDeniedDetails TypedDetails() => new() { Message = DetailMessage };
+    public PermissionDeniedDetails TypedDetails() => new() { Message = DetailString("message") };
 }
 
 /// <summary>The requested backend is not implemented in Rust: persistence.resolve, persistence.create, sqlite.dsn.parse and sqlite.path_is_memory refuse a DSN whose scheme is not SQLite ('Persistence backend '&lt;scheme&gt;' is not implemented; use SQLite or a custom persistence object'). A host may pass its own persistence object instead.</summary>
 public sealed class UnimplementedException : IshException
 {
     /// <summary>An Unimplemented error (code not_implemented).</summary>
-    public UnimplementedException(string message, Exception? cause = null)
-        : base("not_implemented", message, null, cause)
+    public UnimplementedException(string message)
+        : base(message, "not_implemented")
     {
     }
 
@@ -1656,8 +1394,8 @@ public sealed class UnimplementedException : IshException
 public sealed class FeatureDisabledException : IshException
 {
     /// <summary>An FeatureDisabled error (code feature_disabled).</summary>
-    public FeatureDisabledException(string message, Exception? cause = null)
-        : base("feature_disabled", message, null, cause)
+    public FeatureDisabledException(string message)
+        : base(message, "feature_disabled")
     {
     }
 

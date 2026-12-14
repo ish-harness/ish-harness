@@ -39,7 +39,7 @@ public final class Sockets {
   }
 
   private static IshException error(String message) {
-    return new IshException(message, Optional.empty(), Host.F.objectNode());
+    return new IshException(message, "", java.util.Map.of());
   }
 
   /** The host handlers of the socket case: `run` echoes (a client that leaves cancels the running handler's token,

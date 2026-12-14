@@ -7,17 +7,22 @@ import java.util.*;
 
 /** context.read_formatted, context.search_formatted: the context store has no such key. The error text is "Key '&lt;key&gt;' not found in context store"; details.message is "Key '&lt;key&gt;' not found.". */
 public final class ContextKeyNotFoundException extends IshException {
-  /** A ContextKeyNotFound error (code context_key_not_found) with its details. */
-  public ContextKeyNotFoundException(String message, ContextKeyNotFoundDetails details) {
-    super(message, "context_key_not_found", ContextKeyNotFoundDetails.encode(details));
+  /** A ContextKeyNotFound error (code context_key_not_found). */
+  public ContextKeyNotFoundException(String message) {
+    super(message, "context_key_not_found");
   }
 
-  ContextKeyNotFoundException(String message, String code, JsonNode details) {
+  /** A ContextKeyNotFound error (code context_key_not_found) with its details. */
+  public ContextKeyNotFoundException(String message, ContextKeyNotFoundDetails details) {
+    super(message, "context_key_not_found", Json.readMap(Json::asJson).apply(ContextKeyNotFoundDetails.encode(details)));
+  }
+
+  ContextKeyNotFoundException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public ContextKeyNotFoundDetails typedDetails() {
-    return ContextKeyNotFoundDetails.decode(details);
+    return ContextKeyNotFoundDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

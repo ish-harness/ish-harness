@@ -8,35 +8,23 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(ROOT / "sdks/c/scripts"))
 
 import check_sdk_ops_generated  # noqa: E402
-import generate_sdk_ops  # noqa: E402
+import generated_sdks  # noqa: E402
 import operation_exercise  # noqa: E402
 
 OPERATIONS = json.loads((ROOT / "sdks/c/abi/operations.json").read_text())["operations"]
 
 
-def test_generated_operation_tables_match_the_manifest():
-    result = subprocess.run([sys.executable, str(ROOT / "sdks/c/scripts/generate_sdk_ops.py"), "--check"],
-                            capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-
-
-def test_operation_names_convert_to_unique_identifiers():
-    names = [generate_sdk_ops.pascal(op) for op in OPERATIONS]
-    assert len(set(names)) == len(names)
-    assert generate_sdk_ops.pascal("a2a.endpoint.register") == "A2aEndpointRegister"
-
-
-def test_hand_written_sources_do_not_spell_operations():
+def test_every_sdk_spells_exactly_the_manifest_operations():
+    assert generated_sdks.operation_problems() == []
     assert check_sdk_ops_generated.main() == 0
 
 
 def test_literal_pattern_catches_each_quote_style():
     for text in ('x("a2a.clear")', "x('a2a.clear')", "x(`a2a.clear`)"):
-        assert check_sdk_ops_generated.LITERAL.search(text)
-    assert not check_sdk_ops_generated.LITERAL.search('x("not an operation name")')
+        assert generated_sdks.LITERAL.search(text)
+    assert not generated_sdks.LITERAL.search('x("not an operation name")')
 
 
 def test_exercise_gate_demands_a_case_for_every_unlisted_operation():

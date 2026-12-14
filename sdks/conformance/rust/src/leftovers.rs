@@ -438,7 +438,7 @@ fn async_tool_run(blocking: bool) -> Value {
         } else {
             let request = host::agent_request(request)?;
             let runtime = tokio::runtime::Runtime::new()
-                .map_err(|error| Error::new(None, error.to_string()))?;
+                .map_err(|error| Error::new(error.to_string(), None, None, None))?;
             runtime
                 .block_on(client().agent_run_async(request, handlers, None))
                 .and_then(host::to_json)

@@ -43,7 +43,7 @@ test("a facade that uses another class's handle borrows it and never releases it
 
 test("a stateless facade only borrows the client and has no handle", () => {
   const client = open();
-  const tools = ish.ToolDefinitions.borrow(client);
+  const tools = new ish.ToolDefinitions(client);
   assert.throws(() => tools.handleId(), (error) => error.code === "handle_closed");
   tools.close();
   client.close();

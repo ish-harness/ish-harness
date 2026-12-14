@@ -7,17 +7,22 @@ import java.util.*;
 
 /** agent.run: a data-plane access check denied a handle. details: kind='host_handle_access', access='denied', calling_agent, target_tool, resource, handle. */
 public final class DataPlanePolicyViolationException extends IshException {
-  /** A DataPlanePolicyViolation error (code host_handle_access_denied) with its details. */
-  public DataPlanePolicyViolationException(String message, DataPlanePolicyViolationDetails details) {
-    super(message, "host_handle_access_denied", DataPlanePolicyViolationDetails.encode(details));
+  /** A DataPlanePolicyViolation error (code host_handle_access_denied). */
+  public DataPlanePolicyViolationException(String message) {
+    super(message, "host_handle_access_denied");
   }
 
-  DataPlanePolicyViolationException(String message, String code, JsonNode details) {
+  /** A DataPlanePolicyViolation error (code host_handle_access_denied) with its details. */
+  public DataPlanePolicyViolationException(String message, DataPlanePolicyViolationDetails details) {
+    super(message, "host_handle_access_denied", Json.readMap(Json::asJson).apply(DataPlanePolicyViolationDetails.encode(details)));
+  }
+
+  DataPlanePolicyViolationException(String message, String code, Map<String, JsonNode> details) {
     super(message, code, details);
   }
 
   /** The details of this error, typed; a member that is absent or of another type stays absent. */
   public DataPlanePolicyViolationDetails typedDetails() {
-    return DataPlanePolicyViolationDetails.decode(details);
+    return DataPlanePolicyViolationDetails.decode(Json.mapOf(Json::same).apply(details));
   }
 }

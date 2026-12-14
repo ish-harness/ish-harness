@@ -87,7 +87,7 @@ func a_get(value any, path ...string) any {
 func a_agentRequest(request map[string]any) (ish.AgentRunRequest, error) {
 	typed, err := viaJSON[ish.AgentRunRequest](request)
 	if err != nil {
-		return typed, ish.NewError("invalid_argument", err.Error())
+		return typed, ish.NewError(err.Error(), "invalid_argument", nil, nil)
 	}
 	return typed, nil
 }
@@ -107,7 +107,7 @@ func a_hostPrimitives(request map[string]any, handlers *ish.AgentHandlers, tool,
 			}
 			typed, err := viaJSON[ish.ToolDescriptor](descriptor)
 			if err != nil {
-				return ish.NewError("invalid_argument", err.Error())
+				return ish.NewError(err.Error(), "invalid_argument", nil, nil)
 			}
 			handlers.Tools = append(handlers.Tools, ish.HostTool{Descriptor: typed, Handler: tool})
 		}
@@ -119,7 +119,7 @@ func a_hostPrimitives(request map[string]any, handlers *ish.AgentHandlers, tool,
 		for _, descriptor := range workflows {
 			typed, err := viaJSON[ish.ToolDescriptor](descriptor)
 			if err != nil {
-				return ish.NewError("invalid_argument", err.Error())
+				return ish.NewError(err.Error(), "invalid_argument", nil, nil)
 			}
 			handlers.Workflows = append(handlers.Workflows, ish.HostWorkflow{Descriptor: typed, Handler: tool})
 		}
@@ -129,7 +129,7 @@ func a_hostPrimitives(request map[string]any, handlers *ish.AgentHandlers, tool,
 		for _, descriptor := range subagents {
 			typed, err := viaJSON[ish.HostSubagentDescriptor](descriptor)
 			if err != nil {
-				return ish.NewError("invalid_argument", err.Error())
+				return ish.NewError(err.Error(), "invalid_argument", nil, nil)
 			}
 			handlers.HostSubagents = append(handlers.HostSubagents, ish.HostSubagent{Descriptor: typed, Handler: subagent})
 		}
@@ -236,7 +236,7 @@ func a_storageHandler(conn *conformanceStorageConnector) ish.StorageHandler {
 		case "delete":
 			return conn.Delete(collection, key)
 		default:
-			return nil, ish.NewError("", "unsupported storage operation "+op)
+			return nil, ish.NewError("unsupported storage operation "+op, "", nil, nil)
 		}
 	})
 }

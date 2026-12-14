@@ -868,7 +868,7 @@ field ish.AgentRunResponseModelUsagesItem.EstimatedCostUsd *float64 `json:"estim
 field ish.AgentRunResponseModelUsagesItem.Extra map[string]any `json:"-"`
 field ish.AgentStreamAdvanceRequest.Demanded *bool `json:"demanded,omitzero"`
 field ish.AgentStreamAdvanceRequest.Stream *string `json:"stream,omitzero"`
-field ish.AgentStreamAdvanceResponse.Event map[string]any `json:"event"`
+field ish.AgentStreamAdvanceResponse.Event *map[string]any `json:"event"`
 field ish.AgentStreamAdvanceResponse.Pending *int64 `json:"pending,omitzero"`
 field ish.AgentStreamCloseRequest.Failure *AgentStreamCloseRequestFailure `json:"failure,omitzero"`
 field ish.AgentStreamCloseRequest.Stream *string `json:"stream,omitzero"`
@@ -884,7 +884,7 @@ field ish.AgentStreamEventRequest.Stream *string `json:"stream,omitzero"`
 field ish.AgentStreamEventResponse.Event map[string]any `json:"event"`
 field ish.AgentStreamOpenResponse.Stream string `json:"stream"`
 field ish.AgentStreamResultRequest.Stream *string `json:"stream,omitzero"`
-field ish.AgentStreamResultResponse.Result map[string]any `json:"result"`
+field ish.AgentStreamResultResponse.Result *map[string]any `json:"result"`
 field ish.AgentSubagentRequireExecutorRequest.Agent *bool `json:"agent,omitzero"`
 field ish.AgentSubagentRequireExecutorRequest.Execute *bool `json:"execute,omitzero"`
 field ish.AgentSubagentRequireExecutorResponse.Agent bool `json:"agent"`
@@ -1008,7 +1008,7 @@ field ish.ApprovalResumeSaveProgressRequest.History []map[string]any `json:"hist
 field ish.ApprovalResumeSaveProgressRequest.SnapshotId *string `json:"snapshot_id,omitzero"`
 field ish.ApprovalResumeSaveProgressResponse.Revision *int64 `json:"revision"`
 field ish.ApprovalResumeSaveProgressResponse.Saved bool `json:"saved"`
-field ish.ApprovalResumeSaveProgressResponse.Snapshot map[string]any `json:"snapshot"`
+field ish.ApprovalResumeSaveProgressResponse.Snapshot *map[string]any `json:"snapshot"`
 field ish.ApprovalResumeSessionBeginRequest.Approved *bool `json:"approved,omitzero"`
 field ish.ApprovalResumeSessionBeginRequest.ExpectedRevision *int64 `json:"expected_revision,omitzero"`
 field ish.ApprovalResumeSessionBeginRequest.Feedback *string `json:"feedback,omitzero"`
@@ -1037,7 +1037,7 @@ field ish.ApprovalResumeSessionSaveProgressRequest.Handle *string `json:"handle,
 field ish.ApprovalResumeSessionSaveProgressRequest.History []map[string]any `json:"history,omitzero"`
 field ish.ApprovalResumeSessionSaveProgressResponse.Revision *int64 `json:"revision"`
 field ish.ApprovalResumeSessionSaveProgressResponse.Saved bool `json:"saved"`
-field ish.ApprovalResumeSessionSaveProgressResponse.Snapshot map[string]any `json:"snapshot"`
+field ish.ApprovalResumeSessionSaveProgressResponse.Snapshot *map[string]any `json:"snapshot"`
 field ish.ApprovalResumeSessionSettleRequest.Action map[string]any `json:"action,omitzero"`
 field ish.ApprovalResumeSessionSettleRequest.Handle *string `json:"handle,omitzero"`
 field ish.ApprovalResumeSessionSettleRequest.History []any `json:"history,omitzero"`
@@ -1171,7 +1171,7 @@ field ish.AsyncJobsCallbackResultRequest.Error *string `json:"error,omitzero"`
 field ish.AsyncJobsCallbackResultRequest.Handle *string `json:"handle,omitzero"`
 field ish.AsyncJobsCallbackResultRequest.JobId *string `json:"job_id,omitzero"`
 field ish.AsyncJobsCallbackResultRequest.Result *string `json:"result,omitzero"`
-field ish.AsyncJobsCallbackResultResponse.Job map[string]any `json:"job"`
+field ish.AsyncJobsCallbackResultResponse.Job *map[string]any `json:"job"`
 field ish.AsyncJobsCallbackResultResponse.Status AsyncJobsCallbackResultResponseStatus `json:"status"`
 field ish.AsyncJobsCallbackResultResponse.Updated bool `json:"updated"`
 field ish.AsyncJobsCancelClaimedRequest.ClaimToken *string `json:"claim_token,omitzero"`
@@ -1197,7 +1197,7 @@ field ish.AsyncJobsClaimRequest.Handle *string `json:"handle,omitzero"`
 field ish.AsyncJobsClaimRequest.LeaseSeconds *float64 `json:"lease_seconds,omitzero"`
 field ish.AsyncJobsClaimRequest.WorkerId *string `json:"worker_id,omitzero"`
 field ish.AsyncJobsClaimResponse.Extra map[string]any `json:"-"`
-field ish.AsyncJobsClaimResponse.Job map[string]any `json:"job"`
+field ish.AsyncJobsClaimResponse.Job *map[string]any `json:"job"`
 field ish.AsyncJobsCompleteClaimedRequest.ClaimToken *string `json:"claim_token,omitzero"`
 field ish.AsyncJobsCompleteClaimedRequest.Handle *string `json:"handle,omitzero"`
 field ish.AsyncJobsCompleteClaimedRequest.JobId *string `json:"job_id,omitzero"`
@@ -1799,7 +1799,7 @@ field ish.DataObjectDeleteResponse.Deleted bool `json:"deleted"`
 field ish.DataObjectGetRequest.Extra map[string]any `json:"-"`
 field ish.DataObjectGetRequest.Handle *string `json:"handle,omitzero"`
 field ish.DataObjectGetRequest.Reference *string `json:"reference,omitzero"`
-field ish.DataObjectGetResponse.Bytes []int64 `json:"bytes"`
+field ish.DataObjectGetResponse.Bytes *[]int64 `json:"bytes"`
 field ish.DataObjectGetResponse.Extra map[string]any `json:"-"`
 field ish.DataObjectGetResponse.Text *string `json:"text"`
 field ish.DataObjectGetStrRequest.Extra map[string]any `json:"-"`
@@ -2271,7 +2271,7 @@ field ish.EventsDurableMailboxOpenResponseQuota.MaxQueueMessages int64 `json:"ma
 field ish.EventsDurableMailboxOpenResponseQuota.MaxTenantBacklogBytes int64 `json:"max_tenant_backlog_bytes"`
 field ish.EventsDurableMailboxPopRequest.Handle *string `json:"handle,omitzero"`
 field ish.EventsDurableMailboxPopResponse.Extra map[string]any `json:"-"`
-field ish.EventsDurableMailboxPopResponse.Message map[string]any `json:"message"`
+field ish.EventsDurableMailboxPopResponse.Message *map[string]any `json:"message"`
 field ish.EventsDurableMailboxSendRequest.Handle *string `json:"handle,omitzero"`
 field ish.EventsDurableMailboxSendRequest.Payload any `json:"payload,omitzero"`
 field ish.EventsDurableMailboxSendRequest.Topic *string `json:"topic,omitzero"`
@@ -2695,7 +2695,7 @@ field ish.McpServerErrorResponse.Extra map[string]any `json:"-"`
 field ish.McpServerHandleRequest.Handle *string `json:"handle,omitzero"`
 field ish.McpServerHandleRequest.RegisteredHandlers []string `json:"registered_handlers,omitzero"`
 field ish.McpServerHandleRequest.Request any `json:"request,omitzero"`
-field ish.McpServerHandleResponse.Response map[string]any `json:"response"`
+field ish.McpServerHandleResponse.Response *map[string]any `json:"response"`
 field ish.McpServerRegisterRequest.Descriptor any `json:"descriptor,omitzero"`
 field ish.McpServerRegisterRequest.Handle *string `json:"handle,omitzero"`
 field ish.McpServerRegisterRequest.HasHandler *bool `json:"has_handler,omitzero"`
@@ -2952,7 +2952,7 @@ field ish.ModelDecideResponseAnswersItem.Answer any `json:"answer"`
 field ish.ModelDecideResponseAnswersItem.Confidence *float64 `json:"confidence"`
 field ish.ModelDecideResponseAnswersItem.Extra map[string]any `json:"-"`
 field ish.ModelDecideResponseAnswersItem.Name string `json:"name"`
-field ish.ModelDecideResponseAnswersItem.Probabilities map[string]any `json:"probabilities"`
+field ish.ModelDecideResponseAnswersItem.Probabilities *map[string]any `json:"probabilities"`
 field ish.ModelFailureDetails.Kind *string `json:"kind,omitzero"`
 field ish.ModelFailureDetails.Message *string `json:"message,omitzero"`
 field ish.ModelGenerateRequest.Messages []map[string]any `json:"messages,omitzero"`
@@ -3160,7 +3160,7 @@ field ish.PermissionsDescribeResponseRulesItem.Paths []string `json:"paths"`
 field ish.PermissionsExplainFileToolRequest.Handle *string `json:"handle,omitzero"`
 field ish.PermissionsExplainFileToolRequest.Path *string `json:"path,omitzero"`
 field ish.PermissionsExplainFileToolRequest.ToolName *string `json:"tool_name,omitzero"`
-field ish.PermissionsExplainFileToolResponse.Decision map[string]any `json:"decision"`
+field ish.PermissionsExplainFileToolResponse.Decision *map[string]any `json:"decision"`
 field ish.PersistenceArgumentCheckRequest.Argument *PersistenceArgumentCheckRequestArgument `json:"argument,omitzero"`
 field ish.PersistenceArgumentCheckRequest.Kind *PersistenceArgumentCheckRequestKind `json:"kind,omitzero"`
 field ish.PersistenceArgumentCheckResponse.Argument string `json:"argument"`
@@ -3323,7 +3323,7 @@ field ish.PersistenceSnapshotFinishResumeRequest.Status *PersistenceSnapshotFini
 field ish.PersistenceSnapshotFinishResumeResponse.Finished bool `json:"finished"`
 field ish.PersistenceSnapshotGetRequest.Handle *string `json:"handle,omitzero"`
 field ish.PersistenceSnapshotGetRequest.SnapshotId *string `json:"snapshot_id,omitzero"`
-field ish.PersistenceSnapshotGetResponse.Payload map[string]any `json:"payload"`
+field ish.PersistenceSnapshotGetResponse.Payload *map[string]any `json:"payload"`
 field ish.PersistenceSnapshotGetResponse.PayloadText *string `json:"payload_text,omitzero"`
 field ish.PersistenceSnapshotGetResponse.Revision *int64 `json:"revision"`
 field ish.PersistenceSnapshotGetResumeClaimRequest.Handle *string `json:"handle,omitzero"`
@@ -3565,13 +3565,13 @@ field ish.RunnerCheckpointFingerprintRequest.ModelConfig map[string]any `json:"m
 field ish.RunnerCheckpointFingerprintResponse.Fingerprint string `json:"fingerprint"`
 field ish.RunnerCheckpointGetRequest.Handle *string `json:"handle,omitzero"`
 field ish.RunnerCheckpointGetRequest.RunId *string `json:"run_id,omitzero"`
-field ish.RunnerCheckpointGetResponse.Checkpoint map[string]any `json:"checkpoint"`
+field ish.RunnerCheckpointGetResponse.Checkpoint *map[string]any `json:"checkpoint"`
 field ish.RunnerCheckpointReconcileRequest.ExpectedRevision *int64 `json:"expected_revision,omitzero"`
 field ish.RunnerCheckpointReconcileRequest.Handle *string `json:"handle,omitzero"`
 field ish.RunnerCheckpointReconcileRequest.RunId *string `json:"run_id,omitzero"`
 field ish.RunnerCheckpointReconcileRequest.Sequence *int64 `json:"sequence,omitzero"`
 field ish.RunnerCheckpointReconcileRequest.State map[string]any `json:"state,omitzero"`
-field ish.RunnerCheckpointReconcileResponse.Checkpoint map[string]any `json:"checkpoint"`
+field ish.RunnerCheckpointReconcileResponse.Checkpoint *map[string]any `json:"checkpoint"`
 field ish.RunnerCheckpointValidateControlsRequest.CheckpointRunId *string `json:"checkpoint_run_id,omitzero"`
 field ish.RunnerCheckpointValidateControlsRequest.ExecutionFingerprint *string `json:"execution_fingerprint,omitzero"`
 field ish.RunnerCheckpointValidateControlsRequest.ResumeCheckpoint *bool `json:"resume_checkpoint,omitzero"`
@@ -4295,7 +4295,7 @@ field ish.ToolSchemaFromSignatureRequestFunctionParametersItem.Kind *ToolSchemaF
 field ish.ToolSchemaFromSignatureRequestFunctionParametersItem.Name *string `json:"name,omitzero"`
 field ish.ToolSchemaFromSignatureResponse.Description *string `json:"description"`
 field ish.ToolSchemaFromSignatureResponse.Name *string `json:"name"`
-field ish.ToolSchemaFromSignatureResponse.ParametersSchema map[string]any `json:"parameters_schema"`
+field ish.ToolSchemaFromSignatureResponse.ParametersSchema *map[string]any `json:"parameters_schema"`
 field ish.TraceContextChildRequest.ChildSpanId *string `json:"child_span_id,omitzero"`
 field ish.TraceContextChildRequest.Traceparent *string `json:"traceparent,omitzero"`
 field ish.TraceContextChildRequest.Tracestate *string `json:"tracestate,omitzero"`
@@ -4624,7 +4624,7 @@ func ish.(*AgentsMdMemory) CloseAsync() *Future[struct{}]
 func ish.(*AgentsMdMemory) HandleID() (string, error)
 func ish.(*AgentsMdMemory) Load(request AgentsMdLoadRequest) (AgentsMdLoadResponse, error)
 func ish.(*AgentsMdMemory) LoadAsync(request AgentsMdLoadRequest) *Future[AgentsMdLoadResponse]
-func ish.(*AgentsMdMemory) Path() *string
+func ish.(*AgentsMdMemory) Path() string
 func ish.(*AmbiguityError) Cause() error
 func ish.(*AmbiguityError) Code() string
 func ish.(*AmbiguityError) Details() map[string]any
@@ -4956,20 +4956,20 @@ func ish.(*ContextStore) ToolActionAsync(request ContextToolActionRequest) *Futu
 func ish.(*ContextStore) WriteFile(request ContextFileWriteRequest) (ContextFileWriteResponse, error)
 func ish.(*ContextStore) WriteFileAsync(request ContextFileWriteRequest) *Future[ContextFileWriteResponse]
 func ish.(*ContextToolActionRequest) UnmarshalJSON(raw []byte) error
-func ish.(*ControlPlaneServer) Address() *string
+func ish.(*ControlPlaneServer) Address() string
 func ish.(*ControlPlaneServer) AdminApiKey() *string
 func ish.(*ControlPlaneServer) Close() error
 func ish.(*ControlPlaneServer) CloseAsync() *Future[struct{}]
-func ish.(*ControlPlaneServer) DatabasePath() *string
+func ish.(*ControlPlaneServer) DatabasePath() string
 func ish.(*ControlPlaneServer) HandleID() (string, error)
-func ish.(*ControlPlaneServer) Host() *string
-func ish.(*ControlPlaneServer) Port() *int64
+func ish.(*ControlPlaneServer) Host() string
+func ish.(*ControlPlaneServer) Port() int64
 func ish.(*ControlPlaneServer) Status(request ControlPlaneStatusRequest) (ControlPlaneStatus, error)
 func ish.(*ControlPlaneServer) StatusAsync(request ControlPlaneStatusRequest) *Future[ControlPlaneStatus]
 func ish.(*ControlPlaneServer) Stop(request ControlPlaneStopRequest) (ControlPlaneStopResult, error)
 func ish.(*ControlPlaneServer) StopAsync(request ControlPlaneStopRequest) *Future[ControlPlaneStopResult]
-func ish.(*ControlPlaneServer) Url() *string
-func ish.(*ControlPlaneServer) Workspace() *string
+func ish.(*ControlPlaneServer) Url() string
+func ish.(*ControlPlaneServer) Workspace() string
 func ish.(*CostConfigurationError) Cause() error
 func ish.(*CostConfigurationError) Code() string
 func ish.(*CostConfigurationError) Details() map[string]any
@@ -5223,7 +5223,7 @@ func ish.(*EventBus) RunTool(request EventsToolActionRequest) (EventsToolActionR
 func ish.(*EventBus) RunToolAsync(request EventsToolActionRequest) *Future[EventsToolActionResponse]
 func ish.(*EventBus) Subscribe(request EventsSubscribeRequest) (EventsSubscribeResponse, error)
 func ish.(*EventBus) SubscribeAsync(request EventsSubscribeRequest) *Future[EventsSubscribeResponse]
-func ish.(*EventBus) TopicGrammar() *EventsCreateResponseGrammar
+func ish.(*EventBus) TopicGrammar() EventsCreateResponseGrammar
 func ish.(*EventBus) UnregisterCallback(request EventsCallbackUnregisterRequest) (EventsCallbackUnregisterResponse, error)
 func ish.(*EventBus) UnregisterCallbackAsync(request EventsCallbackUnregisterRequest) *Future[EventsCallbackUnregisterResponse]
 func ish.(*EventBus) Unsubscribe(request EventsUnsubscribeRequest) (EventsUnsubscribeResponse, error)
@@ -5397,7 +5397,7 @@ func ish.(*McpClient) ReadResource(request McpTransportReadResourceRequest) (Mcp
 func ish.(*McpClient) ReadResourceAsync(request McpTransportReadResourceRequest) *Future[McpTransportReadResourceResponse]
 func ish.(*McpClient) Request(request McpTransportRequestRequest) (McpTransportRequestResponse, error)
 func ish.(*McpClient) RequestAsync(request McpTransportRequestRequest) *Future[McpTransportRequestResponse]
-func ish.(*McpClient) Transport() *McpTransportStartResponseTransport
+func ish.(*McpClient) Transport() McpTransportStartResponseTransport
 func ish.(*McpClientCatalogResponse) UnmarshalJSON(raw []byte) error
 func ish.(*McpClientNotificationResponse) UnmarshalJSON(raw []byte) error
 func ish.(*McpClientRouteResponseResponse) UnmarshalJSON(raw []byte) error
@@ -5509,20 +5509,20 @@ func ish.(*OTelInterceptor) Close() error
 func ish.(*OTelInterceptor) CloseAsync() *Future[struct{}]
 func ish.(*OTelInterceptor) Describe(request OtelExporterDescribeRequest) (OtelExporterDescribeResponse, error)
 func ish.(*OTelInterceptor) DescribeAsync(request OtelExporterDescribeRequest) *Future[OtelExporterDescribeResponse]
-func ish.(*OTelInterceptor) Disabled() *bool
-func ish.(*OTelInterceptor) Endpoint() *string
-func ish.(*OTelInterceptor) ExportToMemory() *bool
+func ish.(*OTelInterceptor) Disabled() bool
+func ish.(*OTelInterceptor) Endpoint() string
+func ish.(*OTelInterceptor) ExportToMemory() bool
 func ish.(*OTelInterceptor) ExportedSpans(request OtelExporterSpansRequest) (OtelExporterSpansResponse, error)
 func ish.(*OTelInterceptor) ExportedSpansAsync(request OtelExporterSpansRequest) *Future[OtelExporterSpansResponse]
-func ish.(*OTelInterceptor) Genai() *bool
+func ish.(*OTelInterceptor) Genai() bool
 func ish.(*OTelInterceptor) HandleID() (string, error)
 func ish.(*OTelInterceptor) Observer(request OtelExporterObserverRequest) (OtelExporterObserverResponse, error)
 func ish.(*OTelInterceptor) ObserverAsync(request OtelExporterObserverRequest) *Future[OtelExporterObserverResponse]
 func ish.(*OTelInterceptor) OnLifecycle(request OtelExporterOnLifecycleRequest) error
 func ish.(*OTelInterceptor) OnLifecycleAsync(request OtelExporterOnLifecycleRequest) *Future[struct{}]
 func ish.(*OTelInterceptor) Preset() *string
-func ish.(*OTelInterceptor) ServiceName() *string
-func ish.(*OTelInterceptor) TraceExportData() *string
+func ish.(*OTelInterceptor) ServiceName() string
+func ish.(*OTelInterceptor) TraceExportData() string
 func ish.(*ObjectTable) Clear(request DataObjectClearRequest) error
 func ish.(*ObjectTable) ClearAsync(request DataObjectClearRequest) *Future[struct{}]
 func ish.(*ObjectTable) Close() error
@@ -5777,7 +5777,7 @@ func ish.(*Sandbox) ReadFile(request SandboxReadFileRequest) (SandboxReadFileRes
 func ish.(*Sandbox) ReadFileAsync(request SandboxReadFileRequest) *Future[SandboxReadFileResponse]
 func ish.(*Sandbox) Resolve(request SandboxResolveRequest) (SandboxResolveResponse, error)
 func ish.(*Sandbox) ResolveAsync(request SandboxResolveRequest) *Future[SandboxResolveResponse]
-func ish.(*Sandbox) RootDir() *string
+func ish.(*Sandbox) RootDir() string
 func ish.(*Sandbox) RunWasiModule(request SandboxWasmExecuteRequest) (SandboxWasmExecuteResponse, error)
 func ish.(*Sandbox) RunWasiModuleAsync(request SandboxWasmExecuteRequest) *Future[SandboxWasmExecuteResponse]
 func ish.(*Sandbox) WriteFile(request SandboxWriteFileRequest) (SandboxWriteFileResponse, error)
@@ -5798,7 +5798,7 @@ func ish.(*Scratchpad) GetAsync(request ScratchpadGetRequest) *Future[Scratchpad
 func ish.(*Scratchpad) HandleID() (string, error)
 func ish.(*Scratchpad) Merge(request ScratchpadMergeRequest) (ScratchpadMergeResponse, error)
 func ish.(*Scratchpad) MergeAsync(request ScratchpadMergeRequest) *Future[ScratchpadMergeResponse]
-func ish.(*Scratchpad) NodeId() *string
+func ish.(*Scratchpad) NodeId() string
 func ish.(*Scratchpad) NormalizeEntries(request ScratchpadNormalizeEntriesRequest) (ScratchpadNormalizeEntriesResponse, error)
 func ish.(*Scratchpad) NormalizeEntriesAsync(request ScratchpadNormalizeEntriesRequest) *Future[ScratchpadNormalizeEntriesResponse]
 func ish.(*Scratchpad) Set(request ScratchpadSetRequest) error
@@ -6511,6 +6511,14 @@ func ish.(Client) EvalValidateCases(request EvalValidateCasesRequest) (EvalValid
 func ish.(Client) EvalValidateCasesAsync(request EvalValidateCasesRequest) *Future[EvalValidateCasesResponse]
 func ish.(Client) EventsAgentTools(request EventsAgentToolsRequest) (EventsAgentToolsResponse, error)
 func ish.(Client) EventsAgentToolsAsync(request EventsAgentToolsRequest) *Future[EventsAgentToolsResponse]
+func ish.(Client) EventsCallbackFailure(request EventsCallbackFailureRequest) (EventsCallbackFailureResponse, error)
+func ish.(Client) EventsCallbackFailureAsync(request EventsCallbackFailureRequest) *Future[EventsCallbackFailureResponse]
+func ish.(Client) EventsCallbackPlan(request EventsCallbackPlanRequest) (EventsCallbackPlanResponse, error)
+func ish.(Client) EventsCallbackPlanAsync(request EventsCallbackPlanRequest) *Future[EventsCallbackPlanResponse]
+func ish.(Client) EventsCallbackRegister(request EventsCallbackRegisterRequest) (EventsCallbackRegisterResponse, error)
+func ish.(Client) EventsCallbackRegisterAsync(request EventsCallbackRegisterRequest) *Future[EventsCallbackRegisterResponse]
+func ish.(Client) EventsCallbackUnregister(request EventsCallbackUnregisterRequest) (EventsCallbackUnregisterResponse, error)
+func ish.(Client) EventsCallbackUnregisterAsync(request EventsCallbackUnregisterRequest) *Future[EventsCallbackUnregisterResponse]
 func ish.(Client) EventsClearFailures(request EventsClearFailuresRequest) (EventsClearFailuresResponse, error)
 func ish.(Client) EventsClearFailuresAsync(request EventsClearFailuresRequest) *Future[EventsClearFailuresResponse]
 func ish.(Client) EventsClearHistory(request EventsClearHistoryRequest) (EventsClearHistoryResponse, error)
@@ -6555,6 +6563,8 @@ func ish.(Client) EventsPublish(request EventsPublishRequest) (EventsPublishResp
 func ish.(Client) EventsPublishAsync(request EventsPublishRequest) *Future[EventsPublishResponse]
 func ish.(Client) EventsPublishBatch(request EventsPublishBatchRequest) (EventsPublishBatchResponse, error)
 func ish.(Client) EventsPublishBatchAsync(request EventsPublishBatchRequest) *Future[EventsPublishBatchResponse]
+func ish.(Client) EventsRecordFailure(request EventsRecordFailureRequest) (EventsRecordFailureResponse, error)
+func ish.(Client) EventsRecordFailureAsync(request EventsRecordFailureRequest) *Future[EventsRecordFailureResponse]
 func ish.(Client) EventsSubscribe(request EventsSubscribeRequest) (EventsSubscribeResponse, error)
 func ish.(Client) EventsSubscribeAsync(request EventsSubscribeRequest) *Future[EventsSubscribeResponse]
 func ish.(Client) EventsToolAction(request EventsToolActionRequest) (EventsToolActionResponse, error)
@@ -6758,6 +6768,12 @@ func ish.(Client) PersistenceSessionGetMessages(request PersistenceSessionGetMes
 func ish.(Client) PersistenceSessionGetMessagesAsync(request PersistenceSessionGetMessagesRequest) *Future[PersistenceSessionGetMessagesResponse]
 func ish.(Client) PersistenceSessionSaveMessage(request PersistenceSessionSaveMessageRequest) (PersistenceSessionSaveMessageResponse, error)
 func ish.(Client) PersistenceSessionSaveMessageAsync(request PersistenceSessionSaveMessageRequest) *Future[PersistenceSessionSaveMessageResponse]
+func ish.(Client) PersistenceSideEffectFinish(request PersistenceSideEffectFinishRequest) (PersistenceSideEffectFinishResponse, error)
+func ish.(Client) PersistenceSideEffectFinishAsync(request PersistenceSideEffectFinishRequest) *Future[PersistenceSideEffectFinishResponse]
+func ish.(Client) PersistenceSideEffectPrepare(request PersistenceSideEffectPrepareRequest) (PersistenceSideEffectPrepareResponse, error)
+func ish.(Client) PersistenceSideEffectPrepareAsync(request PersistenceSideEffectPrepareRequest) *Future[PersistenceSideEffectPrepareResponse]
+func ish.(Client) PersistenceSideEffectResolveStatus(request PersistenceSideEffectResolveStatusRequest) (PersistenceSideEffectResolveStatusResponse, error)
+func ish.(Client) PersistenceSideEffectResolveStatusAsync(request PersistenceSideEffectResolveStatusRequest) *Future[PersistenceSideEffectResolveStatusResponse]
 func ish.(Client) PersistenceSnapshotClaimResume(request PersistenceSnapshotClaimResumeRequest) (PersistenceSnapshotClaimResumeResponse, error)
 func ish.(Client) PersistenceSnapshotClaimResumeAsync(request PersistenceSnapshotClaimResumeRequest) *Future[PersistenceSnapshotClaimResumeResponse]
 func ish.(Client) PersistenceSnapshotFinishResume(request PersistenceSnapshotFinishResumeRequest) (PersistenceSnapshotFinishResumeResponse, error)
@@ -6884,6 +6900,8 @@ func ish.(Client) ScratchpadGet(request ScratchpadGetRequest) (ScratchpadGetResp
 func ish.(Client) ScratchpadGetAsync(request ScratchpadGetRequest) *Future[ScratchpadGetResponse]
 func ish.(Client) ScratchpadMerge(request ScratchpadMergeRequest) (ScratchpadMergeResponse, error)
 func ish.(Client) ScratchpadMergeAsync(request ScratchpadMergeRequest) *Future[ScratchpadMergeResponse]
+func ish.(Client) ScratchpadNormalizeEntries(request ScratchpadNormalizeEntriesRequest) (ScratchpadNormalizeEntriesResponse, error)
+func ish.(Client) ScratchpadNormalizeEntriesAsync(request ScratchpadNormalizeEntriesRequest) *Future[ScratchpadNormalizeEntriesResponse]
 func ish.(Client) ScratchpadSet(request ScratchpadSetRequest) (ScratchpadSetResponse, error)
 func ish.(Client) ScratchpadSetAsync(request ScratchpadSetRequest) *Future[ScratchpadSetResponse]
 func ish.(Client) SecurityCheckDomain(request SecurityCheckDomainRequest) (SecurityCheckDomainResponse, error)
@@ -6988,12 +7006,18 @@ func ish.(Client) SubagentDefinitionNormalize(request SubagentDefinitionNormaliz
 func ish.(Client) SubagentDefinitionNormalizeAsync(request SubagentDefinitionNormalizeRequest) *Future[SubagentDefinitionNormalizeResponse]
 func ish.(Client) SubagentGuardCheck(request SubagentGuardCheckRequest) (SubagentGuardCheckResponse, error)
 func ish.(Client) SubagentGuardCheckAsync(request SubagentGuardCheckRequest) *Future[SubagentGuardCheckResponse]
+func ish.(Client) SubagentTaskFormatReport(request SubagentTaskFormatReportRequest) (SubagentTaskFormatReportResponse, error)
+func ish.(Client) SubagentTaskFormatReportAsync(request SubagentTaskFormatReportRequest) *Future[SubagentTaskFormatReportResponse]
 func ish.(Client) SubagentTaskNormalize(request SubagentTaskNormalizeRequest) (SubagentTaskNormalizeResponse, error)
 func ish.(Client) SubagentTaskNormalizeAsync(request SubagentTaskNormalizeRequest) *Future[SubagentTaskNormalizeResponse]
 func ish.(Client) SubagentTaskPrepare(request SubagentTaskPrepareRequest) (SubagentTaskPrepareResponse, error)
 func ish.(Client) SubagentTaskPrepareAsync(request SubagentTaskPrepareRequest) *Future[SubagentTaskPrepareResponse]
 func ish.(Client) SubagentTaskSchema(request SubagentTaskSchemaRequest) (SubagentTaskSchemaResponse, error)
 func ish.(Client) SubagentTaskSchemaAsync(request SubagentTaskSchemaRequest) *Future[SubagentTaskSchemaResponse]
+func ish.(Client) SubagentTaskVirtualizationPlan(request SubagentTaskVirtualizationPlanRequest) (SubagentTaskVirtualizationPlanResponse, error)
+func ish.(Client) SubagentTaskVirtualizationPlanAsync(request SubagentTaskVirtualizationPlanRequest) *Future[SubagentTaskVirtualizationPlanResponse]
+func ish.(Client) SubagentTaskVirtualizedReference(request SubagentTaskVirtualizedReferenceRequest) (SubagentTaskVirtualizedReferenceResponse, error)
+func ish.(Client) SubagentTaskVirtualizedReferenceAsync(request SubagentTaskVirtualizedReferenceRequest) *Future[SubagentTaskVirtualizedReferenceResponse]
 func ish.(Client) ToolAcceptsSecretPath(request ToolAcceptsSecretPathRequest) (ToolAcceptsSecretPathResponse, error)
 func ish.(Client) ToolAcceptsSecretPathAsync(request ToolAcceptsSecretPathRequest) *Future[ToolAcceptsSecretPathResponse]
 func ish.(Client) ToolExecutionMetadataNormalize(request ToolExecutionMetadataNormalizeRequest) (ToolExecutionMetadataNormalizeResponse, error)
@@ -7365,9 +7389,13 @@ func ish.ModelConfigFromName(value string) ModelConfig
 func ish.NewAGUIEvent(client Client, options AGUIEventOptions) *AGUIEvent
 func ish.NewAmbiguityError(message string, details AmbiguityDetails) *AmbiguityError
 func ish.NewApprovalRequiredError(message string, details ApprovalRequiredDetails) *ApprovalRequiredError
+func ish.NewAsyncHandlerInSyncCallError(message string) *AsyncHandlerInSyncCallError
+func ish.NewBlobNotFoundError(message string) *BlobNotFoundError
 func ish.NewBudgetExceededError(message string, details BudgetExceededDetails) *BudgetExceededError
+func ish.NewCancelledError(message string) *CancelledError
 func ish.NewCheckpointError(message string, details CheckpointDetails) *CheckpointError
 func ish.NewCircularDelegationError(message string, details CircularDelegationDetails) *CircularDelegationError
+func ish.NewClientClosedError(message string) *ClientClosedError
 func ish.NewCodeEvaluator(client Client) *CodeEvaluator
 func ish.NewContextCompactor(client Client) *ContextCompactor
 func ish.NewContextKeyNotFoundError(message string, details ContextKeyNotFoundDetails) *ContextKeyNotFoundError
@@ -7376,17 +7404,24 @@ func ish.NewCostConfigurationError(message string, details CostConfigurationDeta
 func ish.NewDataPlanePolicyError(message string, details DataPlanePolicyDetails) *DataPlanePolicyError
 func ish.NewDataPlanePolicyViolationError(message string, details DataPlanePolicyViolationDetails) *DataPlanePolicyViolationError
 func ish.NewDecisionsClient(client Client, options DecisionsClientOptions) *DecisionsClient
-func ish.NewError(code, message string) error
+func ish.NewError(message, code string, details map[string]any, cause error) error
 func ish.NewEvaluationClient(client Client) *EvaluationClient
+func ish.NewFeatureDisabledError(message string) *FeatureDisabledError
 func ish.NewFileNotFoundError(message string, details FileNotFoundDetails) *FileNotFoundError
 func ish.NewFuture[T any]() *Future[T] { return &Future[T]{done: make(chan struct{})} }
 func ish.NewGuardrailConfigurationError(message string, details GuardrailConfigurationDetails) *GuardrailConfigurationError
 func ish.NewGuardrailViolationError(message string, details GuardrailViolationDetails) *GuardrailViolationError
+func ish.NewHandleClosedError(message string) *HandleClosedError
+func ish.NewHandlerTimeoutError(message string) *HandlerTimeoutError
 func ish.NewHostCallbackFailedError(message string, details HostCallbackFailedDetails) *HostCallbackFailedError
+func ish.NewHostCallbackNotRegisteredError(message string) *HostCallbackNotRegisteredError
 func ish.NewHttpServerPolicy(client Client) *HttpServerPolicy
+func ish.NewInvalidArgumentError(message string) *InvalidArgumentError
 func ish.NewInvalidDelegationError(message string, details InvalidDelegationDetails) *InvalidDelegationError
 func ish.NewInvalidTypeError(message string, details InvalidTypeDetails) *InvalidTypeError
 func ish.NewLifecycleHookFailedError(message string, details LifecycleHookFailedDetails) *LifecycleHookFailedError
+func ish.NewManualReconciliationRequiredError(message string) *ManualReconciliationRequiredError
+func ish.NewMcpCatalogError(message string) *McpCatalogError
 func ish.NewMissingHandleError(message string, details MissingHandleDetails) *MissingHandleError
 func ish.NewModelFailureError(message string, details ModelFailureDetails) *ModelFailureError
 func ish.NewModelProviders(client Client) *ModelProviders
@@ -7396,15 +7431,22 @@ func ish.NewPromptAssembler(client Client) *PromptAssembler
 func ish.NewPromptCache(client Client) *PromptCache
 func ish.NewRecursionDepthExceededError(message string, details RecursionDepthExceededDetails) *RecursionDepthExceededError
 func ish.NewRemoteAgent(client Client, options RemoteAgentOptions) *RemoteAgent
+func ish.NewRevisionConflictError(message string) *RevisionConflictError
+func ish.NewRunnerClosedError(message string) *RunnerClosedError
 func ish.NewSecurityClient(client Client) *SecurityClient
 func ish.NewSecurityPolicyError(message string, details SecurityPolicyDetails) *SecurityPolicyError
 func ish.NewSessionPersistenceError(message string, details SessionPersistenceDetails) *SessionPersistenceError
+func ish.NewStatusLookupNotProvidedError(message string) *StatusLookupNotProvidedError
+func ish.NewStreamClosedError(message string) *StreamClosedError
+func ish.NewStreamHandlerFailedError(message string) *StreamHandlerFailedError
+func ish.NewStreamNotOpenError(message string) *StreamNotOpenError
 func ish.NewStructuredOutputConfigurationError(message string, details StructuredOutputConfigurationDetails) *StructuredOutputConfigurationError
 func ish.NewSubagentSupport(client Client) *SubagentSupport
 func ish.NewToolDefinitions(client Client) *ToolDefinitions
 func ish.NewToolDispatchError(message string, details ToolDispatchDetails) *ToolDispatchError
 func ish.NewToolExecutionError(message string, details ToolExecutionDetails) *ToolExecutionError
 func ish.NewTraceError(message string, details TraceDetails) *TraceError
+func ish.NewUnimplementedError(message string) *UnimplementedError
 func ish.NewWebTools(client Client) *WebTools
 func ish.OpenClient(options ClientOptions) (Client, error)
 func ish.OpenClientAsync(options ClientOptions) *Future[Client]
