@@ -101,7 +101,7 @@ def _canonical(value):
 
 
 # Fields that hold a clock reading or a measured duration: each SDK samples its own, so only their presence is compared.
-MEASURED = frozenset({"duration_ms", "timestamp", "latency_ms"})
+MEASURED = frozenset({"duration_ms", "timestamp", "latency_ms", "now_ns"})
 
 
 def shape(payload: str) -> str:

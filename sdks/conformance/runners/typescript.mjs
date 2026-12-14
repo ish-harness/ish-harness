@@ -117,7 +117,8 @@ function canonical_json(value) {
 
 const env_str = (key) => process.env[key] ?? "";
 const now_secs = () => Date.now() / 1000;
-const now_ns = () => process.hrtime.bigint();
+/** Wall-clock nanoseconds since the Unix epoch, like every other runner (hrtime is time since boot). */
+const now_ns = () => BigInt(Math.round((performance.timeOrigin + performance.now()) * 1e6));
 const sleep_ms = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A blocking sleep (thread::sleep inside a blocking host callback). */
 function block_ms(ms) {
