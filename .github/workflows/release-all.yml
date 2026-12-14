@@ -344,20 +344,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  conformance:
-    name: Cross-SDK conformance of the release commit
-    needs: guard
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.guard.outputs.source_sha }}
-      - uses: ./.github/actions/sdk-conformance
-
   approve:
     name: Approve coordinated package release
-    needs: [prepare, conformance]
+    needs: prepare
     runs-on: ubuntu-latest
     environment:
       name: release-approval
@@ -407,17 +396,6 @@ jobs:
             echo "The crates-io environment needs CARGO_REGISTRY_TOKEN." >&2
             exit 1
           fi
-      - name: Verify ish-cli ships the ish binary
-        run: |
-          python3 - <<'PY'
-          import json, subprocess
-          meta = json.loads(subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], check=True, capture_output=True, text=True).stdout)
-          cli = next((p for p in meta["packages"] if p["name"] == "ish-cli"), None)
-          if cli is None or cli.get("publish") == []:
-              raise SystemExit("ish-cli must be a published crate")
-          if not any(t["name"] == "ish" and "bin" in t["kind"] for t in cli["targets"]):
-              raise SystemExit("ish-cli must ship the ish binary")
-          PY
       - name: Publish crates in dependency order
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

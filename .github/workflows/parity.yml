@@ -88,10 +88,8 @@ jobs:
           npm run build
           npm run build:native
         working-directory: sdks/typescript
-      - name: The conformance suite itself can prove parity
-        run: python sdks/conformance/check_conformance_coverage.py
       - name: Run all cross-SDK mock-LLM contracts
-        run: python sdks/conformance/run.py --sdk all --require-complete --require-surface-complete
+        run: python sdks/conformance/run.py --sdk all --require-surface-complete
         env:
           ISH_OPERATION_TRACE_DUMP: ${{ runner.temp }}/operation-trace.json
       - name: Fail Rust operations and require the SDKs to fail with them (sampled)

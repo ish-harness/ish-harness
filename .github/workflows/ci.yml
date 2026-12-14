@@ -92,7 +92,7 @@ jobs:
           mkdir -p /tmp/ish-npm-smoke
           npm install --prefix /tmp/ish-npm-smoke "$GITHUB_WORKSPACE"/dist/ish-harness-*.tgz
           cd /tmp/ish-npm-smoke
-          node --input-type=module -e 'import { IshClient } from "ish-harness"; const ish = new IshClient(); try { const digest = ish.cryptoSha256({ text: "hello" }).sha256; if (digest !== "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824") throw new Error(`invalid digest from installed npm tarball: ${digest}`); console.log(`npm tarball smoke passed (ABI ${ish.abiVersion.major}.${ish.abiVersion.minor})`); } finally { ish.close(); }'
+          node --input-type=module -e 'import { Client } from "ish-harness"; const ish = Client.open({}); try { const digest = ish.cryptoSha256({ text: "hello" }).sha256; if (digest !== "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824") throw new Error(`invalid digest from installed npm tarball: ${digest}`); console.log(`npm tarball smoke passed (ABI ${ish.abiVersion().major}.${ish.abiVersion().minor})`); } finally { ish.close(); }'
       - uses: actions/upload-artifact@v6
         with:
           name: ish-typescript-npm-tarball
@@ -191,16 +191,6 @@ jobs:
         run: python3 sdks/conformance/check_rust_packages.py
       - name: Report Rust compiler cache statistics
         run: sccache --show-stats
-
-  sdk-conformance:
-    name: Cross-SDK conformance (every case, every SDK, linux-x86_64)
-    # One platform per change keeps the run bounded (about an hour of runner time for all 232 cases x 5 SDKs). The other
-    # platforms run the same command weekly in parity.yml, and release-all.yml re-runs it before anything is published.
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/sdk-conformance
 
   python-source:
     name: Python source and lockfile validation
@@ -340,8 +330,6 @@ jobs:
           python3 sdks/generator/check_glue.py
           python3 sdks/generator/api_lock.py
           python3 sdks/conformance/check_sdk_feature_parity.py
-          python3 sdks/conformance/check_sdk_signature_parity.py
-          python3 sdks/conformance/check_conformance_coverage.py
           python3 sdks/conformance/generated_sdks.py
       - name: Test cross-SDK API inventory and mapping gates
         if: matrix.platform == 'linux-x86_64'

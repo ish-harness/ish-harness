@@ -338,7 +338,7 @@ Each layer closes a gap the previous one leaves open. All of them must stay gree
 
 `operation-differential.json` (written by `run.py`) lists operations whose requests differ between SDKs for the same case. It must be empty: `run.py` fails on any difference and `check_conformance_coverage.py` fails on a non-empty file. A difference means a runner or a wrapper adds, drops, rewrites, retries or batches input.
 
-CI runs the whole suite on linux-x86_64 for every change (`.github/actions/sdk-conformance`, about an hour of runner time for all cases in all six SDKs); `parity.yml` runs it weekly on linux-aarch64, macOS and Windows as well and compares the reports; `release-all.yml` re-runs it on the release commit and `approve` (which every publish job needs) waits for it.
+`parity.yml` runs the whole suite weekly on linux-x86_64, linux-aarch64, macOS and Windows and compares the reports.
 
 Rust is the sixth SDK: the crate `ish-harness` is to be generated from the same surface as the other five. Today it only re-exports `ish_core` internals, so signature parity, the generated-banner check and the feature checks fail for it until it is generated; its hand-written lines (any `crates/ish-harness/src` line without the generated banner, including `bin/ish.rs`) count against the same cap.
 

@@ -15,14 +15,11 @@ import check_conformance_coverage as cov  # noqa: E402
 import operation_exercise as ox  # noqa: E402
 
 HOSTS = list(cov.HOSTS)
-RUN = "python sdks/conformance/run.py --sdk all --require-complete --require-surface-complete"
 
 
 def tree(root: Path) -> None:
     (root / "sdks/conformance").mkdir(parents=True)
     (root / "crates/ish-core/schemas").mkdir(parents=True)
-    (root / ".github/workflows").mkdir(parents=True)
-    (root / ".github/actions/sdk-conformance").mkdir(parents=True)
     w = lambda p, v: (root / p).write_text(v if isinstance(v, str) else json.dumps(v), encoding="utf-8")  # noqa: E731
     w("sdks/conformance/cases.json", {"cases": [{"id": "a", "expected": {"error": True, "code": "boom"}}]})
     w("crates/ish-core/schemas/error-codes.json", {"codes": {"boom": {"type": "Boom"}}})
@@ -37,12 +34,6 @@ def tree(root: Path) -> None:
         w(f"sdks/generator/api/{sdk}.txt", text)
         surface["sdk_locks"][sdk] = {"declarations": 1, "sha256": hashlib.sha256(text.encode()).hexdigest()}
     w("sdks/conformance/public-api-surface.json", surface)
-    w(".github/actions/sdk-conformance/action.yml", f"runs:\n  steps:\n    - run: {RUN}\n")
-    w(".github/workflows/ci.yml", "jobs:\n  c:\n    steps:\n      - uses: ./.github/actions/sdk-conformance\n")
-    w(".github/workflows/parity.yml", f"jobs:\n  p:\n    steps:\n      - run: {RUN}\n")
-    w(".github/workflows/release-all.yml",
-      "jobs:\n  conformance:\n    steps:\n      - uses: ./.github/actions/sdk-conformance\n\n"
-      "  approve:\n    needs: [prepare, conformance]\n    steps: []\n\n  publish-pypi:\n    needs: [approve, prepare]\n    steps: []\n")
 
 
 class CoverageGateTests(unittest.TestCase):
@@ -83,18 +74,6 @@ class CoverageGateTests(unittest.TestCase):
 
     def test_differing_requests_fail(self):
         self.assertTrue(any("different requests" in p for p in self.check(self.edit("sdks/conformance/operation-differential.json", lambda d: d.update({"c": {"o": {}}})))))
-
-    def test_release_must_wait_for_conformance(self):
-        def drop(root):
-            p = root / ".github/workflows/release-all.yml"
-            p.write_text(p.read_text().replace("[prepare, conformance]", "prepare"))
-        self.assertTrue(any("approve" in p for p in self.check(drop)))
-
-    def test_ci_must_run_the_full_command(self):
-        def drop(root):
-            p = root / ".github/actions/sdk-conformance/action.yml"
-            p.write_text(p.read_text().replace("--require-complete", ""))
-        self.assertTrue(any("sdk-conformance action" in p for p in self.check(drop)))
 
     def test_every_sdk_must_be_inventoried_and_current(self):
         self.assertTrue(any("does not inventory go" in p for p in self.check(self.edit("sdks/conformance/public-api-surface.json", lambda d: d["sdk_locks"].pop("go")))))

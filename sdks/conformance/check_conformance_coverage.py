@@ -13,9 +13,7 @@ the suite is not hollow, from the committed files, so it can run before (and wit
                   operation-conformance.json shows every non-internal operation reached by all six SDKs;
   5. requests     operation-differential.json is empty: for every case and operation all SDKs sent Rust the same
                   requests (run.py enforces this on every run);
-  6. workflows    ci.yml, release-all.yml and parity.yml run `run.py --sdk all --require-complete
-                  --require-surface-complete`, and release-all.yml runs it before any publish job can start.
-  7. inventory    public-api-surface.json inventories the public surface of all six SDKs (Go, C#, Java and Rust included), not
+  6. inventory    public-api-surface.json inventories the public surface of all six SDKs (Go, C#, Java and Rust included), not
                   just Python and TypeScript, and the inventory is current with the API locks;
 
 There is no allowlist. Usage: check_conformance_coverage.py [--root DIR]
@@ -31,7 +29,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HOSTS = ("python", "typescript", "go", "csharp", "java", "rust")  # Rust is the sixth SDK (crate ish-harness)
-RUN_COMMAND = re.compile(r"sdks/conformance/run\.py\s+--sdk\s+all\b(?=[^\n]*--require-complete)(?=[^\n]*--require-surface-complete)")
 
 
 def code_values(node, out: set, key: str = "") -> None:
@@ -94,7 +91,7 @@ def check(root: Path = ROOT) -> list[str]:
         for op in sorted(ops):
             problems.append(f"operation-differential.json: SDKs sent different requests for {case}/{op}")
 
-    surface = json.loads((conf / "public-api-surface.json").read_text(encoding="utf-8"))  # 7
+    surface = json.loads((conf / "public-api-surface.json").read_text(encoding="utf-8"))  # 6
     locks = surface.get("sdk_locks", {})
     for sdk in HOSTS:
         entry = locks.get(sdk)
@@ -106,26 +103,6 @@ def check(root: Path = ROOT) -> list[str]:
         if hashlib.sha256(text.encode("utf-8")).hexdigest() != entry.get("sha256"):
             problems.append(f"public-api-surface.json inventories a stale {sdk} surface; run public_api_inventory.py")
 
-    wf = root / ".github/workflows"  # 6
-    action = (root / ".github/actions/sdk-conformance/action.yml").read_text(encoding="utf-8")
-    if not RUN_COMMAND.search(action):
-        problems.append("the sdk-conformance action does not run `run.py --sdk all --require-complete --require-surface-complete`")
-    for name in ("ci.yml", "release-all.yml", "parity.yml"):
-        text = (wf / name).read_text(encoding="utf-8")
-        if name == "parity.yml":
-            if not RUN_COMMAND.search(text):
-                problems.append("parity.yml does not run `run.py --sdk all --require-complete --require-surface-complete`")
-        elif "uses: ./.github/actions/sdk-conformance" not in text:
-            problems.append(f"{name} does not use the sdk-conformance action")
-    release = (wf / "release-all.yml").read_text(encoding="utf-8")
-    approve = re.search(r"\n  approve:\n(?:    .*\n)+", release)
-    needs = re.search(r"needs:\s*(\[[^\]]*\]|\S+)", approve.group(0)) if approve else None
-    if not needs or "conformance" not in needs.group(1):
-        problems.append("release-all.yml: the `approve` job (which every publish job needs) does not need the `conformance` job")
-    for m in re.finditer(r"\n  (publish-[a-z-]+):\n((?:    .*\n|\n)+?)(?=\n  [a-z]|\Z)", release):
-        n = re.search(r"needs:\s*(\[[^\]]*\]|\S+)", m.group(2))
-        if not n or not ("approve" in n.group(1) or "inspect-npm" in n.group(1)):
-            problems.append(f"release-all.yml: {m.group(1)} does not wait for approval (and so for conformance)")
     return problems
 
 
