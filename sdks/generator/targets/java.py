@@ -20,6 +20,7 @@ NAME = "java"
 OUT = ROOT / "sdks/java"
 OWNED_DIRS = ["src/main/java/io/github/ishharness"]
 HAND_WRITTEN: tuple[str, ...] = ()
+SOURCE_ROOT = ROOT / "sdks/java"
 
 POM = """\
 <?xml version="1.0" encoding="UTF-8"?>

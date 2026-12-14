@@ -16,6 +16,7 @@ NAME = "csharp"
 OUT = ROOT / "sdks/csharp"
 OWNED_DIRS = ["ish", "native"]  # every file here must be generated
 HAND_WRITTEN: tuple[str, ...] = ()
+SOURCE_ROOT = ROOT / "sdks/csharp"
 
 
 def render(spec):

@@ -17,6 +17,7 @@ NAME = "rust"
 OUT = ROOT / "crates/ish-harness/src"
 OWNED_DIRS = ["."]
 HAND_WRITTEN: tuple[str, ...] = ()
+SOURCE_ROOT = ROOT / "crates/ish-harness"
 
 
 def rustfmt(text: str) -> str:

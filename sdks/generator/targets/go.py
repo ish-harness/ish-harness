@@ -17,6 +17,7 @@ NAME = "go"
 OUT = ROOT / "sdks/go"
 OWNED_DIRS = ("native", "ish")
 HAND_WRITTEN: tuple[str, ...] = ()
+SOURCE_ROOT = ROOT / "sdks/go"
 
 
 def gofmt(text: str, name: str) -> str:

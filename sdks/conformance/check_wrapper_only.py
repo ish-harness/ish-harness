@@ -78,7 +78,7 @@ SOURCES = {
     "rust": ("crates/ish-harness/src", ".rs"),  # the sixth SDK: the crate `ish-harness`, generated like the others
 }
 IGNORED_PARTS = {"tests", "test", "node_modules", "target", "bin", "obj", "dist", ".venv", "build", "__pycache__",
-                 "cmd", "conformance", "examples", "example", "apiprobe"}
+                 "cmd", "conformance", "examples", "example"}
 TREE_SITTER_NAME = {"python": "python", "typescript": "typescript", "go": "go", "csharp": "csharp", "java": "java", "rust": "rust"}
 
 CALLABLES = {
