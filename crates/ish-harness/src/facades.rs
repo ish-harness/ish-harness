@@ -32,7 +32,7 @@ impl PersistenceStore {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: PersistenceCreateRequest,
@@ -60,7 +60,7 @@ impl PersistenceStore {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -84,7 +84,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `await_durable_ack`.
+    /// The asynchronous variant of `await_durable_ack`.
     pub async fn await_durable_ack_async(
         &self,
         request: PersistenceAwaitDurableAckRequest,
@@ -100,7 +100,7 @@ impl PersistenceStore {
         Ok(response.flushed)
     }
 
-    /// The async form of `flush`.
+    /// The asynchronous variant of `flush`.
     pub async fn flush_async(&self, request: PersistenceFlushRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.flush(request)).await
@@ -118,7 +118,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `get_ring_buffer_stats`.
+    /// The asynchronous variant of `get_ring_buffer_stats`.
     pub async fn get_ring_buffer_stats_async(
         &self,
         request: PersistenceRingBufferStatsRequest,
@@ -136,7 +136,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `start_trace`.
+    /// The asynchronous variant of `start_trace`.
     pub async fn start_trace_async(
         &self,
         request: PersistenceTraceStartRequest,
@@ -154,7 +154,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `finish_trace`.
+    /// The asynchronous variant of `finish_trace`.
     pub async fn finish_trace_async(
         &self,
         request: PersistenceTraceFinishRequest,
@@ -174,7 +174,7 @@ impl PersistenceStore {
         Ok(response.traces)
     }
 
-    /// The async form of `list_traces`.
+    /// The asynchronous variant of `list_traces`.
     pub async fn list_traces_async(
         &self,
         request: PersistenceTraceListRequest,
@@ -192,7 +192,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `log_span`.
+    /// The asynchronous variant of `log_span`.
     pub async fn log_span_async(&self, request: PersistenceSpanLogRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.log_span(request)).await
@@ -209,7 +209,7 @@ impl PersistenceStore {
         Ok(response.spans)
     }
 
-    /// The async form of `list_spans`.
+    /// The asynchronous variant of `list_spans`.
     pub async fn list_spans_async(
         &self,
         request: PersistenceSpanListRequest,
@@ -231,7 +231,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `save_session_message`.
+    /// The asynchronous variant of `save_session_message`.
     pub async fn save_session_message_async(
         &self,
         request: PersistenceSessionSaveMessageRequest,
@@ -252,7 +252,7 @@ impl PersistenceStore {
         Ok(response.messages)
     }
 
-    /// The async form of `get_session_messages`.
+    /// The asynchronous variant of `get_session_messages`.
     pub async fn get_session_messages_async(
         &self,
         request: PersistenceSessionGetMessagesRequest,
@@ -269,7 +269,7 @@ impl PersistenceStore {
         Ok(response.snapshot_id)
     }
 
-    /// The async form of `save_step`.
+    /// The asynchronous variant of `save_step`.
     pub async fn save_step_async(
         &self,
         request: PersistenceStepSaveRequest,
@@ -289,7 +289,7 @@ impl PersistenceStore {
         Ok(response.step)
     }
 
-    /// The async form of `get_step`.
+    /// The asynchronous variant of `get_step`.
     pub async fn get_step_async(
         &self,
         request: PersistenceStepGetRequest,
@@ -309,7 +309,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `get_workflow_steps`.
+    /// The asynchronous variant of `get_workflow_steps`.
     pub async fn get_workflow_steps_async(
         &self,
         request: PersistenceWorkflowStepsRequest,
@@ -329,7 +329,7 @@ impl PersistenceStore {
         Ok(response.execution_claims)
     }
 
-    /// The async form of `execution_claims`.
+    /// The asynchronous variant of `execution_claims`.
     pub async fn execution_claims_async(
         &self,
         request: PersistenceWorkflowStepsRequest,
@@ -349,7 +349,7 @@ impl PersistenceStore {
         Ok(response.workflows)
     }
 
-    /// The async form of `list_workflows`.
+    /// The asynchronous variant of `list_workflows`.
     pub async fn list_workflows_async(
         &self,
         request: PersistenceWorkflowListRequest,
@@ -366,7 +366,7 @@ impl PersistenceStore {
         Ok(response.sequence)
     }
 
-    /// The async form of `save_intent`.
+    /// The asynchronous variant of `save_intent`.
     pub async fn save_intent_async(
         &self,
         request: PersistenceIntentSaveRequest,
@@ -387,7 +387,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `claim_irreversible_intent`.
+    /// The asynchronous variant of `claim_irreversible_intent`.
     pub async fn claim_irreversible_intent_async(
         &self,
         request: PersistenceIntentClaimIrreversibleRequest,
@@ -407,7 +407,7 @@ impl PersistenceStore {
         Ok(response.intent)
     }
 
-    /// The async form of `get_intent`.
+    /// The asynchronous variant of `get_intent`.
     pub async fn get_intent_async(
         &self,
         request: PersistenceIntentGetRequest,
@@ -428,7 +428,7 @@ impl PersistenceStore {
         Ok(response.intent)
     }
 
-    /// The async form of `get_intent_by_idempotency_key`.
+    /// The asynchronous variant of `get_intent_by_idempotency_key`.
     pub async fn get_intent_by_idempotency_key_async(
         &self,
         request: PersistenceIntentGetByKeyRequest,
@@ -448,7 +448,7 @@ impl PersistenceStore {
         Ok(response.sequence)
     }
 
-    /// The async form of `update_intent_status`.
+    /// The asynchronous variant of `update_intent_status`.
     pub async fn update_intent_status_async(
         &self,
         request: PersistenceIntentUpdateRequest,
@@ -466,7 +466,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `save_snapshot`.
+    /// The asynchronous variant of `save_snapshot`.
     pub async fn save_snapshot_async(
         &self,
         request: PersistenceSnapshotSaveRequest,
@@ -486,7 +486,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `get_snapshot`.
+    /// The asynchronous variant of `get_snapshot`.
     pub async fn get_snapshot_async(
         &self,
         request: PersistenceSnapshotGetRequest,
@@ -507,7 +507,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `save_snapshot_claimed`.
+    /// The asynchronous variant of `save_snapshot_claimed`.
     pub async fn save_snapshot_claimed_async(
         &self,
         request: PersistenceSnapshotSaveClaimedRequest,
@@ -528,7 +528,7 @@ impl PersistenceStore {
         Ok(response.claimed)
     }
 
-    /// The async form of `claim_resume`.
+    /// The asynchronous variant of `claim_resume`.
     pub async fn claim_resume_async(
         &self,
         request: PersistenceSnapshotClaimResumeRequest,
@@ -549,7 +549,7 @@ impl PersistenceStore {
         Ok(response.finished)
     }
 
-    /// The async form of `finish_resume`.
+    /// The asynchronous variant of `finish_resume`.
     pub async fn finish_resume_async(
         &self,
         request: PersistenceSnapshotFinishResumeRequest,
@@ -570,7 +570,7 @@ impl PersistenceStore {
         Ok(response.claim)
     }
 
-    /// The async form of `get_resume_claim`.
+    /// The asynchronous variant of `get_resume_claim`.
     pub async fn get_resume_claim_async(
         &self,
         request: PersistenceSnapshotGetResumeClaimRequest,
@@ -591,7 +591,7 @@ impl PersistenceStore {
         Ok(response.reconciled)
     }
 
-    /// The async form of `reconcile_resume`.
+    /// The asynchronous variant of `reconcile_resume`.
     pub async fn reconcile_resume_async(
         &self,
         request: PersistenceSnapshotReconcileResumeRequest,
@@ -612,7 +612,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `prepare_side_effect`.
+    /// The asynchronous variant of `prepare_side_effect`.
     pub async fn prepare_side_effect_async(
         &self,
         request: PersistenceSideEffectPrepareRequest,
@@ -634,7 +634,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `finish_side_effect`.
+    /// The asynchronous variant of `finish_side_effect`.
     pub async fn finish_side_effect_async(
         &self,
         request: PersistenceSideEffectFinishRequest,
@@ -655,7 +655,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `resolve_side_effect_status`.
+    /// The asynchronous variant of `resolve_side_effect_status`.
     pub async fn resolve_side_effect_status_async(
         &self,
         request: PersistenceSideEffectResolveStatusRequest,
@@ -677,7 +677,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `set_diagnostic_capacity`.
+    /// The asynchronous variant of `set_diagnostic_capacity`.
     pub async fn set_diagnostic_capacity_async(
         &self,
         request: PersistenceTelemetryRequest,
@@ -698,7 +698,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `diagnostics`.
+    /// The asynchronous variant of `diagnostics`.
     pub async fn diagnostics_async(
         &self,
         request: PersistenceTelemetryRequest,
@@ -717,7 +717,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `clear_diagnostics`.
+    /// The asynchronous variant of `clear_diagnostics`.
     pub async fn clear_diagnostics_async(
         &self,
         request: PersistenceTelemetryRequest,
@@ -736,7 +736,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `record_diagnostic`.
+    /// The asynchronous variant of `record_diagnostic`.
     pub async fn record_diagnostic_async(
         &self,
         request: PersistenceTelemetryRequest,
@@ -755,7 +755,7 @@ impl PersistenceStore {
         Ok(())
     }
 
-    /// The async form of `record_commit_latency`.
+    /// The asynchronous variant of `record_commit_latency`.
     pub async fn record_commit_latency_async(
         &self,
         request: PersistenceTelemetryRequest,
@@ -778,7 +778,7 @@ impl PersistenceStore {
         Ok(response)
     }
 
-    /// The async form of `get_commit_latency_percentiles`.
+    /// The asynchronous variant of `get_commit_latency_percentiles`.
     pub async fn get_commit_latency_percentiles_async(
         &self,
         request: PersistenceTelemetryRequest,
@@ -797,7 +797,7 @@ impl PersistenceStore {
         Ok(response.wal_mode)
     }
 
-    /// The async form of `wal_mode`.
+    /// The asynchronous variant of `wal_mode`.
     pub async fn wal_mode_async(
         &self,
         request: PersistenceInfoRequest,
@@ -817,7 +817,7 @@ impl PersistenceStore {
         Ok(response.step)
     }
 
-    /// The async form of `get_step_result`.
+    /// The asynchronous variant of `get_step_result`.
     pub async fn get_step_result_async(
         &self,
         request: PersistenceStepResultRequest,
@@ -837,7 +837,7 @@ impl PersistenceStore {
         Ok(response.traces)
     }
 
-    /// The async form of `list_spans_by_trace`.
+    /// The asynchronous variant of `list_spans_by_trace`.
     pub async fn list_spans_by_trace_async(
         &self,
         request: PersistenceSpanListAllRequest,
@@ -857,7 +857,7 @@ impl PersistenceStore {
         Ok(response.samples)
     }
 
-    /// The async form of `commit_latency_samples`.
+    /// The asynchronous variant of `commit_latency_samples`.
     pub async fn commit_latency_samples_async(
         &self,
         request: PersistenceLatencySamplesRequest,
@@ -887,7 +887,7 @@ impl ContextStore {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: ContextCreateRequest,
@@ -915,7 +915,7 @@ impl ContextStore {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -934,7 +934,7 @@ impl ContextStore {
         Ok(response.revision)
     }
 
-    /// The async form of `set`.
+    /// The asynchronous variant of `set`.
     pub async fn set_async(&self, request: ContextSetRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.set(request)).await
@@ -947,7 +947,7 @@ impl ContextStore {
         Ok(response.entry)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: ContextGetRequest,
@@ -963,7 +963,7 @@ impl ContextStore {
         Ok(response.exists)
     }
 
-    /// The async form of `has`.
+    /// The asynchronous variant of `has`.
     pub async fn has_async(&self, request: ContextHasRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.has(request)).await
@@ -976,7 +976,7 @@ impl ContextStore {
         Ok(response)
     }
 
-    /// The async form of `delete`.
+    /// The asynchronous variant of `delete`.
     pub async fn delete_async(
         &self,
         request: ContextDeleteRequest,
@@ -995,7 +995,7 @@ impl ContextStore {
         Ok(response.entries)
     }
 
-    /// The async form of `list`.
+    /// The asynchronous variant of `list`.
     pub async fn list_async(
         &self,
         request: ContextListRequest,
@@ -1011,7 +1011,7 @@ impl ContextStore {
         Ok(response.prompt)
     }
 
-    /// The async form of `prompt`.
+    /// The asynchronous variant of `prompt`.
     pub async fn prompt_async(&self, request: ContextPromptRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.prompt(request)).await
@@ -1028,7 +1028,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `inspect_document`.
+    /// The asynchronous variant of `inspect_document`.
     pub async fn inspect_document_async(
         &self,
         request: ContextDocumentInspectRequest,
@@ -1045,7 +1045,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `search_document`.
+    /// The asynchronous variant of `search_document`.
     pub async fn search_document_async(
         &self,
         request: ContextDocumentSearchRequest,
@@ -1065,7 +1065,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `compare_document`.
+    /// The asynchronous variant of `compare_document`.
     pub async fn compare_document_async(
         &self,
         request: ContextDocumentCompareRequest,
@@ -1082,7 +1082,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `read_document`.
+    /// The asynchronous variant of `read_document`.
     pub async fn read_document_async(
         &self,
         request: ContextDocumentReadRequest,
@@ -1102,7 +1102,7 @@ impl ContextStore {
         Ok(response)
     }
 
-    /// The async form of `document_stats`.
+    /// The asynchronous variant of `document_stats`.
     pub async fn document_stats_async(
         &self,
         request: ContextDocumentStatsRequest,
@@ -1122,7 +1122,7 @@ impl ContextStore {
         Ok(response.slice)
     }
 
-    /// The async form of `read_lines`.
+    /// The asynchronous variant of `read_lines`.
     pub async fn read_lines_async(
         &self,
         request: ContextReadLinesRequest,
@@ -1142,7 +1142,7 @@ impl ContextStore {
         Ok(response.slice)
     }
 
-    /// The async form of `read_bytes`.
+    /// The asynchronous variant of `read_bytes`.
     pub async fn read_bytes_async(
         &self,
         request: ContextReadBytesRequest,
@@ -1162,7 +1162,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `read_formatted_slice`.
+    /// The asynchronous variant of `read_formatted_slice`.
     pub async fn read_formatted_slice_async(
         &self,
         request: ContextReadFormattedRequest,
@@ -1182,7 +1182,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `search_formatted`.
+    /// The asynchronous variant of `search_formatted`.
     pub async fn search_formatted_async(
         &self,
         request: ContextSearchFormattedRequest,
@@ -1199,7 +1199,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `list_formatted`.
+    /// The asynchronous variant of `list_formatted`.
     pub async fn list_formatted_async(
         &self,
         request: ContextListFormattedRequest,
@@ -1218,7 +1218,7 @@ impl ContextStore {
         Ok(response.matches)
     }
 
-    /// The async form of `grep`.
+    /// The asynchronous variant of `grep`.
     pub async fn grep_async(
         &self,
         request: ContextGrepRequest,
@@ -1234,7 +1234,7 @@ impl ContextStore {
         Ok(response.revision)
     }
 
-    /// The async form of `append`.
+    /// The asynchronous variant of `append`.
     pub async fn append_async(&self, request: ContextAppendRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.append(request)).await
@@ -1248,7 +1248,7 @@ impl ContextStore {
         Ok(response.revision)
     }
 
-    /// The async form of `replace_lines`.
+    /// The asynchronous variant of `replace_lines`.
     pub async fn replace_lines_async(
         &self,
         request: ContextReplaceLinesRequest,
@@ -1264,7 +1264,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `list_sections`.
+    /// The asynchronous variant of `list_sections`.
     pub async fn list_sections_async(
         &self,
         request: ContextSectionsRequest,
@@ -1280,7 +1280,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `section`.
+    /// The asynchronous variant of `section`.
     pub async fn section_async(&self, request: ContextSectionRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.section(request)).await
@@ -1293,7 +1293,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `project`.
+    /// The asynchronous variant of `project`.
     pub async fn project_async(&self, request: ContextProjectRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.project(request)).await
@@ -1306,7 +1306,7 @@ impl ContextStore {
         Ok(response.revision)
     }
 
-    /// The async form of `patch`.
+    /// The asynchronous variant of `patch`.
     pub async fn patch_async(&self, request: ContextPatchRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.patch(request)).await
@@ -1323,7 +1323,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `blackboard_action`.
+    /// The asynchronous variant of `blackboard_action`.
     pub async fn blackboard_action_async(
         &self,
         request: ContextBlackboardActionRequest,
@@ -1340,7 +1340,7 @@ impl ContextStore {
         Ok(response.output)
     }
 
-    /// The async form of `tool_action`.
+    /// The asynchronous variant of `tool_action`.
     pub async fn tool_action_async(
         &self,
         request: ContextToolActionRequest,
@@ -1357,7 +1357,7 @@ impl ContextStore {
         Ok(())
     }
 
-    /// The async form of `clear`.
+    /// The asynchronous variant of `clear`.
     pub async fn clear_async(&self, request: ContextClearRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.clear(request)).await
@@ -1374,7 +1374,7 @@ impl ContextStore {
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: ContextAgentToolsRequest,
@@ -1394,7 +1394,7 @@ impl ContextStore {
         Ok(response.path)
     }
 
-    /// The async form of `check_storage_path`.
+    /// The asynchronous variant of `check_storage_path`.
     pub async fn check_storage_path_async(
         &self,
         request: ContextCheckStoragePathRequest,
@@ -1410,7 +1410,7 @@ impl ContextStore {
         Ok(response.content)
     }
 
-    /// The async form of `read_file`.
+    /// The asynchronous variant of `read_file`.
     pub async fn read_file_async(&self, request: ContextFileReadRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.read_file(request)).await
@@ -1427,7 +1427,7 @@ impl ContextStore {
         Ok(response)
     }
 
-    /// The async form of `write_file`.
+    /// The asynchronous variant of `write_file`.
     pub async fn write_file_async(
         &self,
         request: ContextFileWriteRequest,
@@ -1455,7 +1455,7 @@ impl MemoryStore {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: MemoryCreateRequest,
@@ -1482,7 +1482,7 @@ impl MemoryStore {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -1496,7 +1496,7 @@ impl MemoryStore {
         Ok(())
     }
 
-    /// The async form of `store`.
+    /// The asynchronous variant of `store`.
     pub async fn store_async(&self, request: MemoryStoreRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.store(request)).await
@@ -1509,7 +1509,7 @@ impl MemoryStore {
         Ok(response.value)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(&self, request: MemoryGetRequest) -> Result<Option<String>, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
@@ -1522,7 +1522,7 @@ impl MemoryStore {
         Ok(response)
     }
 
-    /// The async form of `search`.
+    /// The asynchronous variant of `search`.
     pub async fn search_async(
         &self,
         request: MemorySearchRequest,
@@ -1538,7 +1538,7 @@ impl MemoryStore {
         Ok(response.text)
     }
 
-    /// The async form of `recall_formatted`.
+    /// The asynchronous variant of `recall_formatted`.
     pub async fn recall_formatted_async(
         &self,
         request: MemoryRecallRequest,
@@ -1554,7 +1554,7 @@ impl MemoryStore {
         Ok(response.prompt_block)
     }
 
-    /// The async form of `get_system_prompt_block`.
+    /// The asynchronous variant of `get_system_prompt_block`.
     pub async fn get_system_prompt_block_async(
         &self,
         request: MemoryPromptRequest,
@@ -1571,7 +1571,7 @@ impl MemoryStore {
         Ok(())
     }
 
-    /// The async form of `clear`.
+    /// The asynchronous variant of `clear`.
     pub async fn clear_async(&self, request: MemoryClearRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.clear(request)).await
@@ -1588,7 +1588,7 @@ impl MemoryStore {
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: MemoryAgentToolsRequest,
@@ -1616,7 +1616,7 @@ impl EvaluationClient {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -1630,7 +1630,7 @@ impl EvaluationClient {
         Ok(response.cases)
     }
 
-    /// The async form of `parse_jsonl`.
+    /// The asynchronous variant of `parse_jsonl`.
     pub async fn parse_jsonl_async(
         &self,
         request: EvalParseJsonlRequest,
@@ -1645,7 +1645,7 @@ impl EvaluationClient {
         Ok(response.scoreboard)
     }
 
-    /// The async form of `format_scoreboard`.
+    /// The asynchronous variant of `format_scoreboard`.
     pub async fn format_scoreboard_async(
         &self,
         request: EvalFormatScoreboardRequest,
@@ -1659,7 +1659,7 @@ impl EvaluationClient {
         Ok(response.id)
     }
 
-    /// The async form of `case_id`.
+    /// The asynchronous variant of `case_id`.
     pub async fn case_id_async(&self, request: EvalCaseIdRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.case_id(request)).await
@@ -1674,7 +1674,7 @@ impl EvaluationClient {
         Ok(response.concurrency)
     }
 
-    /// The async form of `normalize_concurrency`.
+    /// The asynchronous variant of `normalize_concurrency`.
     pub async fn normalize_concurrency_async(
         &self,
         request: EvalNormalizeConcurrencyRequest,
@@ -1692,7 +1692,7 @@ impl EvaluationClient {
         Ok(response.cases)
     }
 
-    /// The async form of `validate_cases`.
+    /// The asynchronous variant of `validate_cases`.
     pub async fn validate_cases_async(
         &self,
         request: EvalValidateCasesRequest,
@@ -1706,7 +1706,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `evaluate_case`.
+    /// The asynchronous variant of `evaluate_case`.
     pub async fn evaluate_case_async(
         &self,
         request: EvalCaseRequest,
@@ -1720,7 +1720,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `assert_case`.
+    /// The asynchronous variant of `assert_case`.
     pub async fn assert_case_async(
         &self,
         request: EvalAssertRequest,
@@ -1734,7 +1734,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `aggregate`.
+    /// The asynchronous variant of `aggregate`.
     pub async fn aggregate_async(
         &self,
         request: EvalAggregateRequest,
@@ -1748,7 +1748,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `build_suite`.
+    /// The asynchronous variant of `build_suite`.
     pub async fn build_suite_async(
         &self,
         request: EvalSuiteRequest,
@@ -1765,7 +1765,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `prepare_run`.
+    /// The asynchronous variant of `prepare_run`.
     pub async fn prepare_run_async(
         &self,
         request: EvalRunPrepareRequest,
@@ -1783,7 +1783,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `record_run_case`.
+    /// The asynchronous variant of `record_run_case`.
     pub async fn record_run_case_async(
         &self,
         request: EvalRunRecordCaseRequest,
@@ -1800,7 +1800,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `finish_run`.
+    /// The asynchronous variant of `finish_run`.
     pub async fn finish_run_async(
         &self,
         request: EvalRunFinishRequest,
@@ -1818,7 +1818,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `replay_artifact`.
+    /// The asynchronous variant of `replay_artifact`.
     pub async fn replay_artifact_async(
         &self,
         request: EvalReplayArtifactRequest,
@@ -1836,7 +1836,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `aggregate_by_tag`.
+    /// The asynchronous variant of `aggregate_by_tag`.
     pub async fn aggregate_by_tag_async(
         &self,
         request: EvalAggregateByTagRequest,
@@ -1853,7 +1853,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `quality_gate`.
+    /// The asynchronous variant of `quality_gate`.
     pub async fn quality_gate_async(
         &self,
         request: EvalQualityGateRequest,
@@ -1867,7 +1867,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `diff`.
+    /// The asynchronous variant of `diff`.
     pub async fn diff_async(&self, request: EvalDiffRequest) -> Result<EvalDiffResponse, Error> {
         let this = self.clone();
         blocking(move || this.diff(request)).await
@@ -1878,7 +1878,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `save_run`.
+    /// The asynchronous variant of `save_run`.
     pub async fn save_run_async(
         &self,
         request: EvalRunSaveRequest,
@@ -1892,7 +1892,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `claim_run`.
+    /// The asynchronous variant of `claim_run`.
     pub async fn claim_run_async(
         &self,
         request: EvalRunClaimRequest,
@@ -1906,7 +1906,7 @@ impl EvaluationClient {
         Ok(response.released)
     }
 
-    /// The async form of `release_run_claim`.
+    /// The asynchronous variant of `release_run_claim`.
     pub async fn release_run_claim_async(
         &self,
         request: EvalRunReleaseRequest,
@@ -1924,7 +1924,7 @@ impl EvaluationClient {
         Ok(response)
     }
 
-    /// The async form of `save_claimed_run`.
+    /// The asynchronous variant of `save_claimed_run`.
     pub async fn save_claimed_run_async(
         &self,
         request: EvalRunSaveClaimedRequest,
@@ -1938,7 +1938,7 @@ impl EvaluationClient {
         Ok(response.artifact_json)
     }
 
-    /// The async form of `get_run`.
+    /// The asynchronous variant of `get_run`.
     pub async fn get_run_async(&self, request: EvalRunGetRequest) -> Result<Option<String>, Error> {
         let this = self.clone();
         blocking(move || this.get_run(request)).await
@@ -1952,7 +1952,7 @@ impl EvaluationClient {
         Ok(response.runs)
     }
 
-    /// The async form of `list_runs`.
+    /// The asynchronous variant of `list_runs`.
     pub async fn list_runs_async(
         &self,
         request: EvalRunListRequest,
@@ -1982,7 +1982,7 @@ impl Sandbox {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: SandboxCreateRequest,
@@ -2010,7 +2010,7 @@ impl Sandbox {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -2035,7 +2035,7 @@ impl Sandbox {
         Ok(response.output)
     }
 
-    /// The async form of `read_file`.
+    /// The asynchronous variant of `read_file`.
     pub async fn read_file_async(&self, request: SandboxReadFileRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.read_file(request)).await
@@ -2049,7 +2049,7 @@ impl Sandbox {
         Ok(response.output)
     }
 
-    /// The async form of `write_file`.
+    /// The asynchronous variant of `write_file`.
     pub async fn write_file_async(
         &self,
         request: SandboxWriteFileRequest,
@@ -2065,7 +2065,7 @@ impl Sandbox {
         Ok(response.output)
     }
 
-    /// The async form of `edit_file`.
+    /// The asynchronous variant of `edit_file`.
     pub async fn edit_file_async(&self, request: SandboxEditFileRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.edit_file(request)).await
@@ -2078,7 +2078,7 @@ impl Sandbox {
         Ok(response.output)
     }
 
-    /// The async form of `delete`.
+    /// The asynchronous variant of `delete`.
     pub async fn delete_async(&self, request: SandboxDeleteRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.delete(request)).await
@@ -2091,7 +2091,7 @@ impl Sandbox {
         Ok(response.output)
     }
 
-    /// The async form of `list`.
+    /// The asynchronous variant of `list`.
     pub async fn list_async(&self, request: SandboxLsRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.list(request)).await
@@ -2104,7 +2104,7 @@ impl Sandbox {
         Ok(response.output)
     }
 
-    /// The async form of `glob`.
+    /// The asynchronous variant of `glob`.
     pub async fn glob_async(&self, request: SandboxGlobRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.glob(request)).await
@@ -2117,7 +2117,7 @@ impl Sandbox {
         Ok(response.output)
     }
 
-    /// The async form of `grep`.
+    /// The asynchronous variant of `grep`.
     pub async fn grep_async(&self, request: SandboxGrepRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.grep(request)).await
@@ -2131,7 +2131,7 @@ impl Sandbox {
         Ok(response.output)
     }
 
-    /// The async form of `execute`.
+    /// The asynchronous variant of `execute`.
     pub async fn execute_async(&self, request: SandboxExecuteRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.execute(request)).await
@@ -2146,7 +2146,7 @@ impl Sandbox {
         Ok(response.output)
     }
 
-    /// The async form of `evaluate_expression`.
+    /// The asynchronous variant of `evaluate_expression`.
     pub async fn evaluate_expression_async(
         &self,
         request: SandboxEvalExpressionRequest,
@@ -2164,7 +2164,7 @@ impl Sandbox {
         Ok(response)
     }
 
-    /// The async form of `process_options`.
+    /// The asynchronous variant of `process_options`.
     pub async fn process_options_async(
         &self,
         request: SandboxProcessOptionsRequest,
@@ -2182,7 +2182,7 @@ impl Sandbox {
         Ok(response)
     }
 
-    /// The async form of `format_process_output`.
+    /// The asynchronous variant of `format_process_output`.
     pub async fn format_process_output_async(
         &self,
         request: SandboxProcessFormatRequest,
@@ -2201,7 +2201,7 @@ impl Sandbox {
         Ok(response)
     }
 
-    /// The async form of `execute_process`.
+    /// The asynchronous variant of `execute_process`.
     pub async fn execute_process_async(
         &self,
         request: SandboxProcessExecuteRequest,
@@ -2218,7 +2218,7 @@ impl Sandbox {
         Ok(response)
     }
 
-    /// The async form of `assess_profile`.
+    /// The asynchronous variant of `assess_profile`.
     pub async fn assess_profile_async(
         &self,
         request: SandboxAssessRequest,
@@ -2236,7 +2236,7 @@ impl Sandbox {
         Ok(response)
     }
 
-    /// The async form of `run_wasi_module`.
+    /// The asynchronous variant of `run_wasi_module`.
     pub async fn run_wasi_module_async(
         &self,
         request: SandboxWasmExecuteRequest,
@@ -2255,7 +2255,7 @@ impl Sandbox {
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: SandboxToolsRequest,
@@ -2271,7 +2271,7 @@ impl Sandbox {
         Ok(response.path)
     }
 
-    /// The async form of `resolve`.
+    /// The asynchronous variant of `resolve`.
     pub async fn resolve_async(&self, request: SandboxResolveRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.resolve(request)).await
@@ -2296,7 +2296,7 @@ impl HttpServerPolicy {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -2311,7 +2311,7 @@ impl HttpServerPolicy {
         Ok(response)
     }
 
-    /// The async form of `validate_bind`.
+    /// The asynchronous variant of `validate_bind`.
     pub async fn validate_bind_async(
         &self,
         request: ServerValidateBindRequest,
@@ -2329,7 +2329,7 @@ impl HttpServerPolicy {
         Ok(response)
     }
 
-    /// The async form of `validate_request`.
+    /// The asynchronous variant of `validate_request`.
     pub async fn validate_request_async(
         &self,
         request: ServerValidateRequestRequest,
@@ -2343,7 +2343,7 @@ impl HttpServerPolicy {
         Ok(response)
     }
 
-    /// The async form of `plan_route`.
+    /// The asynchronous variant of `plan_route`.
     pub async fn plan_route_async(
         &self,
         request: ServerRouteRequest,
@@ -2361,7 +2361,7 @@ impl HttpServerPolicy {
         Ok(response)
     }
 
-    /// The async form of `response_plan`.
+    /// The asynchronous variant of `response_plan`.
     pub async fn response_plan_async(
         &self,
         request: ServerResponsePlanRequest,
@@ -2379,7 +2379,7 @@ impl HttpServerPolicy {
         Ok(response)
     }
 
-    /// The async form of `stream_plan`.
+    /// The asynchronous variant of `stream_plan`.
     pub async fn stream_plan_async(
         &self,
         request: ServerStreamPlanRequest,
@@ -2394,7 +2394,7 @@ impl HttpServerPolicy {
         Ok(response.record)
     }
 
-    /// The async form of `stream_record`.
+    /// The asynchronous variant of `stream_record`.
     pub async fn stream_record_async(
         &self,
         request: ServerStreamRecordRequest,
@@ -2409,7 +2409,7 @@ impl HttpServerPolicy {
         Ok(response.frame)
     }
 
-    /// The async form of `sse_frame`.
+    /// The asynchronous variant of `sse_frame`.
     pub async fn sse_frame_async(&self, request: ServerSseFrameRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.sse_frame(request)).await
@@ -2423,7 +2423,7 @@ impl HttpServerPolicy {
         Ok(response)
     }
 
-    /// The async form of `json_body`.
+    /// The asynchronous variant of `json_body`.
     pub async fn json_body_async(
         &self,
         request: ServerJsonBodyRequest,
@@ -2441,7 +2441,7 @@ impl HttpServerPolicy {
         Ok(response)
     }
 
-    /// The async form of `notify_webhook`.
+    /// The asynchronous variant of `notify_webhook`.
     pub async fn notify_webhook_async(
         &self,
         request: ServerNotifyWebhookRequest,
@@ -2459,7 +2459,7 @@ impl HttpServerPolicy {
         Ok(response)
     }
 
-    /// The async form of `configure_webhooks`.
+    /// The asynchronous variant of `configure_webhooks`.
     pub async fn configure_webhooks_async(
         &self,
         request: ServerConfigureWebhooksRequest,
@@ -2492,7 +2492,7 @@ impl DataPlanePolicy {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: DataPolicyCreateRequest,
@@ -2520,7 +2520,7 @@ impl DataPlanePolicy {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -2539,7 +2539,7 @@ impl DataPlanePolicy {
         Ok(response.allowed)
     }
 
-    /// The async form of `check`.
+    /// The asynchronous variant of `check`.
     pub async fn check_async(&self, request: DataPolicyCheckRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.check(request)).await
@@ -2553,7 +2553,7 @@ impl DataPlanePolicy {
         Ok(response.sanitized)
     }
 
-    /// The async form of `sanitize`.
+    /// The asynchronous variant of `sanitize`.
     pub async fn sanitize_async(
         &self,
         request: DataPolicySanitizeRequest,
@@ -2570,7 +2570,7 @@ impl DataPlanePolicy {
         Ok(response.sanitized)
     }
 
-    /// The async form of `sanitize_nested`.
+    /// The asynchronous variant of `sanitize_nested`.
     pub async fn sanitize_nested_async(
         &self,
         request: DataPolicySanitizeNestedRequest,
@@ -2589,7 +2589,7 @@ impl DataPlanePolicy {
         Ok(response)
     }
 
-    /// The async form of `normalize_callback_result`.
+    /// The asynchronous variant of `normalize_callback_result`.
     pub async fn normalize_callback_result_async(
         &self,
         request: DataPolicyNormalizeCallbackResultRequest,
@@ -2604,7 +2604,7 @@ impl DataPlanePolicy {
         Ok(response.payload_length)
     }
 
-    /// The async form of `payload_length`.
+    /// The asynchronous variant of `payload_length`.
     pub async fn payload_length_async(
         &self,
         request: DataPolicyPayloadLengthRequest,
@@ -2624,7 +2624,7 @@ impl DataPlanePolicy {
         Ok(response)
     }
 
-    /// The async form of `describe`.
+    /// The asynchronous variant of `describe`.
     pub async fn describe_async(
         &self,
         request: DataPolicyDescribeRequest,
@@ -2671,7 +2671,7 @@ impl DataPlanePolicy {
         self.check_with_engine_impl(request, policy_engine, cancel, false)
     }
 
-    /// The async form of `check_with_engine`.
+    /// The asynchronous variant of `check_with_engine`.
     pub async fn check_with_engine_async(
         &self,
         request: DataPolicyEngineCheckRequest,
@@ -2721,7 +2721,7 @@ impl DataPlanePolicy {
         self.sanitize_with_engine_impl(request, policy_engine, cancel, false)
     }
 
-    /// The async form of `sanitize_with_engine`.
+    /// The asynchronous variant of `sanitize_with_engine`.
     pub async fn sanitize_with_engine_async(
         &self,
         request: DataPolicyEngineSanitizeRequest,
@@ -2773,7 +2773,7 @@ impl DataPlanePolicy {
         self.unmask_with_engine_impl(request, policy_engine, cancel, false)
     }
 
-    /// The async form of `unmask_with_engine`.
+    /// The asynchronous variant of `unmask_with_engine`.
     pub async fn unmask_with_engine_async(
         &self,
         request: DataPolicyEngineUnmaskRequest,
@@ -2809,7 +2809,7 @@ impl PermissionsManager {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: PermissionsCreateRequest,
@@ -2836,7 +2836,7 @@ impl PermissionsManager {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -2852,7 +2852,7 @@ impl PermissionsManager {
         Ok(response)
     }
 
-    /// The async form of `explain`.
+    /// The asynchronous variant of `explain`.
     pub async fn explain_async(
         &self,
         request: PermissionsCheckRequest,
@@ -2868,7 +2868,7 @@ impl PermissionsManager {
         Ok(response.allowed)
     }
 
-    /// The async form of `check`.
+    /// The asynchronous variant of `check`.
     pub async fn check_async(&self, request: PermissionsCheckRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.check(request)).await
@@ -2885,7 +2885,7 @@ impl PermissionsManager {
         Ok(response.allowed)
     }
 
-    /// The async form of `check_file_tool`.
+    /// The asynchronous variant of `check_file_tool`.
     pub async fn check_file_tool_async(
         &self,
         request: PermissionsCheckFileToolRequest,
@@ -2906,7 +2906,7 @@ impl PermissionsManager {
         Ok(response.decision)
     }
 
-    /// The async form of `explain_file_tool`.
+    /// The asynchronous variant of `explain_file_tool`.
     pub async fn explain_file_tool_async(
         &self,
         request: PermissionsExplainFileToolRequest,
@@ -2926,7 +2926,7 @@ impl PermissionsManager {
         Ok(response)
     }
 
-    /// The async form of `check_tool_call`.
+    /// The asynchronous variant of `check_tool_call`.
     pub async fn check_tool_call_async(
         &self,
         request: PermissionsCheckToolCallRequest,
@@ -2946,7 +2946,7 @@ impl PermissionsManager {
         Ok(response)
     }
 
-    /// The async form of `describe`.
+    /// The asynchronous variant of `describe`.
     pub async fn describe_async(
         &self,
         request: PermissionsDescribeRequest,
@@ -2978,7 +2978,7 @@ impl DocumentIndex {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: DocumentIndexCreateRequest,
@@ -3005,7 +3005,7 @@ impl DocumentIndex {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -3019,7 +3019,7 @@ impl DocumentIndex {
         Ok(response.output)
     }
 
-    /// The async form of `inspect`.
+    /// The asynchronous variant of `inspect`.
     pub async fn inspect_async(
         &self,
         request: DocumentIndexInspectRequest,
@@ -3036,7 +3036,7 @@ impl DocumentIndex {
         Ok(response.output)
     }
 
-    /// The async form of `search`.
+    /// The asynchronous variant of `search`.
     pub async fn search_async(&self, request: DocumentIndexSearchRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.search(request)).await
@@ -3050,7 +3050,7 @@ impl DocumentIndex {
         Ok(response.output)
     }
 
-    /// The async form of `compare`.
+    /// The asynchronous variant of `compare`.
     pub async fn compare_async(
         &self,
         request: DocumentIndexCompareRequest,
@@ -3067,7 +3067,7 @@ impl DocumentIndex {
         Ok(response.output)
     }
 
-    /// The async form of `read`.
+    /// The asynchronous variant of `read`.
     pub async fn read_async(&self, request: DocumentIndexReadRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.read(request)).await
@@ -3084,7 +3084,7 @@ impl DocumentIndex {
         Ok(response)
     }
 
-    /// The async form of `stats`.
+    /// The asynchronous variant of `stats`.
     pub async fn stats_async(
         &self,
         request: DocumentIndexStatsRequest,
@@ -3112,7 +3112,7 @@ impl SkillCatalog {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: SkillsCreateRequest,
@@ -3139,7 +3139,7 @@ impl SkillCatalog {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -3153,7 +3153,7 @@ impl SkillCatalog {
         Ok(())
     }
 
-    /// The async form of `register`.
+    /// The asynchronous variant of `register`.
     pub async fn register_async(&self, request: SkillsRegisterRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.register(request)).await
@@ -3169,7 +3169,7 @@ impl SkillCatalog {
         Ok(response)
     }
 
-    /// The async form of `add_search_path`.
+    /// The asynchronous variant of `add_search_path`.
     pub async fn add_search_path_async(
         &self,
         request: SkillsAddSearchPathRequest,
@@ -3185,7 +3185,7 @@ impl SkillCatalog {
         Ok(response.removed)
     }
 
-    /// The async form of `remove`.
+    /// The asynchronous variant of `remove`.
     pub async fn remove_async(&self, request: SkillsRemoveRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.remove(request)).await
@@ -3198,7 +3198,7 @@ impl SkillCatalog {
         Ok(response.content)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(&self, request: SkillsGetRequest) -> Result<Option<String>, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
@@ -3212,7 +3212,7 @@ impl SkillCatalog {
         Ok(response.skills)
     }
 
-    /// The async form of `list`.
+    /// The asynchronous variant of `list`.
     pub async fn list_async(&self, request: SkillsListRequest) -> Result<Vec<Vec<String>>, Error> {
         let this = self.clone();
         blocking(move || this.list(request)).await
@@ -3225,7 +3225,7 @@ impl SkillCatalog {
         Ok(response.skills)
     }
 
-    /// The async form of `search`.
+    /// The asynchronous variant of `search`.
     pub async fn search_async(&self, request: SkillsSearchRequest) -> Result<Vec<String>, Error> {
         let this = self.clone();
         blocking(move || this.search(request)).await
@@ -3238,7 +3238,7 @@ impl SkillCatalog {
         Ok(response.prompt)
     }
 
-    /// The async form of `get_catalog_prompt`.
+    /// The asynchronous variant of `get_catalog_prompt`.
     pub async fn get_catalog_prompt_async(
         &self,
         request: SkillsPromptRequest,
@@ -3258,7 +3258,7 @@ impl SkillCatalog {
         Ok(response)
     }
 
-    /// The async form of `activate_stateless`.
+    /// The asynchronous variant of `activate_stateless`.
     pub async fn activate_stateless_async(
         &self,
         request: SkillsActivateStatelessRequest,
@@ -3276,7 +3276,7 @@ impl SkillCatalog {
         Ok(response)
     }
 
-    /// The async form of `format_activation`.
+    /// The asynchronous variant of `format_activation`.
     pub async fn format_activation_async(
         &self,
         request: SkillsActivationFormatRequest,
@@ -3292,7 +3292,7 @@ impl SkillCatalog {
         Ok(response)
     }
 
-    /// The async form of `activate`.
+    /// The asynchronous variant of `activate`.
     pub async fn activate_async(
         &self,
         request: SkillsActivateRequest,
@@ -3308,7 +3308,7 @@ impl SkillCatalog {
         Ok(response.active_skills)
     }
 
-    /// The async form of `active_skills`.
+    /// The asynchronous variant of `active_skills`.
     pub async fn active_skills_async(
         &self,
         request: SkillsActiveRequest,
@@ -3324,7 +3324,7 @@ impl SkillCatalog {
         Ok(response.active_skills)
     }
 
-    /// The async form of `deactivate`.
+    /// The asynchronous variant of `deactivate`.
     pub async fn deactivate_async(
         &self,
         request: SkillsDeactivateRequest,
@@ -3342,7 +3342,7 @@ impl SkillCatalog {
         Ok(response)
     }
 
-    /// The async form of `activation_transition`.
+    /// The asynchronous variant of `activation_transition`.
     pub async fn activation_transition_async(
         &self,
         request: SkillsActivationTransitionRequest,
@@ -3356,7 +3356,7 @@ impl SkillCatalog {
         Ok(response.files)
     }
 
-    /// The async form of `list_files`.
+    /// The asynchronous variant of `list_files`.
     pub async fn list_files_async(
         &self,
         request: SkillsListFilesRequest,
@@ -3371,7 +3371,7 @@ impl SkillCatalog {
         Ok(response.content)
     }
 
-    /// The async form of `read_reference`.
+    /// The asynchronous variant of `read_reference`.
     pub async fn read_reference_async(
         &self,
         request: SkillsReadReferenceRequest,
@@ -3389,7 +3389,7 @@ impl SkillCatalog {
         Ok(response)
     }
 
-    /// The async form of `parse_markdown`.
+    /// The asynchronous variant of `parse_markdown`.
     pub async fn parse_markdown_async(
         &self,
         request: SkillsParseMarkdownRequest,
@@ -3404,7 +3404,7 @@ impl SkillCatalog {
         Ok(response.prompt)
     }
 
-    /// The async form of `attach_prompt`.
+    /// The asynchronous variant of `attach_prompt`.
     pub async fn attach_prompt_async(
         &self,
         request: SkillsAttachPromptRequest,
@@ -3424,7 +3424,7 @@ impl SkillCatalog {
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: SkillsAgentToolsRequest,
@@ -3444,7 +3444,7 @@ impl SkillCatalog {
         Ok(response.tool)
     }
 
-    /// The async form of `bind_tool`.
+    /// The asynchronous variant of `bind_tool`.
     pub async fn bind_tool_async(
         &self,
         request: SkillsBindToolRequest,
@@ -3482,7 +3482,7 @@ impl DecisionsClient {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -3490,23 +3490,24 @@ impl DecisionsClient {
 
     pub fn decide(&self, request: ModelDecideRequest) -> Result<ModelDecideResponse, Error> {
         let mut request = request;
-        if request.provider.is_none() {
-            request.provider = self.options.provider.clone();
-        }
-        if request.model.is_none() {
-            request.model = self.options.model.clone();
-        }
-        if request.base_url.is_none() {
-            request.base_url = self.options.base_url.clone();
-        }
-        if request.api_key.is_none() {
-            request.api_key = self.options.api_key.clone();
-        }
+        request.provider = request
+            .provider
+            .take()
+            .or_else(|| self.options.provider.clone());
+        request.model = request.model.take().or_else(|| self.options.model.clone());
+        request.base_url = request
+            .base_url
+            .take()
+            .or_else(|| self.options.base_url.clone());
+        request.api_key = request
+            .api_key
+            .take()
+            .or_else(|| self.options.api_key.clone());
         let response: ModelDecideResponse = self.client.call("model.decide", &request)?;
         Ok(response)
     }
 
-    /// The async form of `decide`.
+    /// The asynchronous variant of `decide`.
     pub async fn decide_async(
         &self,
         request: ModelDecideRequest,
@@ -3538,7 +3539,7 @@ impl ApprovalResumeSession {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: ApprovalResumeSessionBeginRequest,
@@ -3569,7 +3570,7 @@ impl ApprovalResumeSession {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -3587,7 +3588,7 @@ impl ApprovalResumeSession {
         Ok(response)
     }
 
-    /// The async form of `state`.
+    /// The asynchronous variant of `state`.
     pub async fn state_async(
         &self,
         request: ApprovalResumeSessionStateRequest,
@@ -3608,7 +3609,7 @@ impl ApprovalResumeSession {
         Ok(response)
     }
 
-    /// The async form of `save_progress`.
+    /// The asynchronous variant of `save_progress`.
     pub async fn save_progress_async(
         &self,
         request: ApprovalResumeSessionSaveProgressRequest,
@@ -3626,7 +3627,7 @@ impl ApprovalResumeSession {
         Ok(response.finished)
     }
 
-    /// The async form of `finish`.
+    /// The asynchronous variant of `finish`.
     pub async fn finish_async(
         &self,
         request: ApprovalResumeSessionFinishRequest,
@@ -3648,7 +3649,7 @@ impl ApprovalResumeSession {
         Ok(response)
     }
 
-    /// The async form of `inspect`.
+    /// The asynchronous variant of `inspect`.
     pub async fn inspect_async(
         &self,
         request: ApprovalResumeSessionInspectRequest,
@@ -3670,7 +3671,7 @@ impl ApprovalResumeSession {
         Ok(response)
     }
 
-    /// The async form of `settle`.
+    /// The asynchronous variant of `settle`.
     pub async fn settle_async(
         &self,
         request: ApprovalResumeSessionSettleRequest,
@@ -3685,7 +3686,7 @@ impl ApprovalResumeSession {
         Ok(response.history)
     }
 
-    /// The async form of `history`.
+    /// The asynchronous variant of `history`.
     pub async fn history_async(
         &self,
         request: ApprovalResumeHistoryRequest,
@@ -3718,7 +3719,7 @@ impl ControlPlaneServer {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: ControlPlaneStartRequest,
@@ -3746,7 +3747,7 @@ impl ControlPlaneServer {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -3802,7 +3803,7 @@ impl ControlPlaneServer {
         Ok(response)
     }
 
-    /// The async form of `status`.
+    /// The asynchronous variant of `status`.
     pub async fn status_async(
         &self,
         request: ControlPlaneStatusRequest,
@@ -3819,7 +3820,7 @@ impl ControlPlaneServer {
         Ok(response)
     }
 
-    /// The async form of `stop`.
+    /// The asynchronous variant of `stop`.
     pub async fn stop_async(
         &self,
         request: ControlPlaneStopRequest,
@@ -3859,7 +3860,7 @@ impl DurableWorkflow {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: PersistenceCreateRequest,
@@ -3892,7 +3893,7 @@ impl DurableWorkflow {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -3904,14 +3905,15 @@ impl DurableWorkflow {
     ) -> Result<WorkflowRunStepResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
-        if request.workflow_id.is_none() {
-            request.workflow_id = self.options.workflow_id.clone();
-        }
+        request.workflow_id = request
+            .workflow_id
+            .take()
+            .or_else(|| self.options.workflow_id.clone());
         let response: WorkflowRunStepResponse = self.client.call("workflow.run_step", &request)?;
         Ok(response)
     }
 
-    /// The async form of `run_step`.
+    /// The asynchronous variant of `run_step`.
     pub async fn run_step_async(
         &self,
         request: WorkflowRunStepRequest,
@@ -3925,7 +3927,7 @@ impl DurableWorkflow {
         Ok(response.step_key)
     }
 
-    /// The async form of `step_key`.
+    /// The asynchronous variant of `step_key`.
     pub async fn step_key_async(&self, request: WorkflowStepKeyRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.step_key(request)).await
@@ -3940,7 +3942,7 @@ impl DurableWorkflow {
         Ok(response)
     }
 
-    /// The async form of `decide_step`.
+    /// The asynchronous variant of `decide_step`.
     pub async fn decide_step_async(
         &self,
         request: WorkflowStepDecisionRequest,
@@ -3958,7 +3960,7 @@ impl DurableWorkflow {
         Ok(response)
     }
 
-    /// The async form of `retry_policy`.
+    /// The asynchronous variant of `retry_policy`.
     pub async fn retry_policy_async(
         &self,
         request: WorkflowRetryPolicyRequest,
@@ -3975,7 +3977,7 @@ impl DurableWorkflow {
         Ok(())
     }
 
-    /// The async form of `approve`.
+    /// The asynchronous variant of `approve`.
     pub async fn approve_async(&self, request: WorkflowApproveRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.approve(request)).await
@@ -3989,7 +3991,7 @@ impl DurableWorkflow {
         Ok(())
     }
 
-    /// The async form of `reject`.
+    /// The asynchronous variant of `reject`.
     pub async fn reject_async(&self, request: WorkflowRejectRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.reject(request)).await
@@ -4001,15 +4003,16 @@ impl DurableWorkflow {
     ) -> Result<WorkflowReconcileClaimResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
-        if request.workflow_id.is_none() {
-            request.workflow_id = self.options.workflow_id.clone();
-        }
+        request.workflow_id = request
+            .workflow_id
+            .take()
+            .or_else(|| self.options.workflow_id.clone());
         let response: WorkflowReconcileClaimResponse =
             self.client.call("workflow.reconcile_claim", &request)?;
         Ok(response)
     }
 
-    /// The async form of `reconcile_claim`.
+    /// The asynchronous variant of `reconcile_claim`.
     pub async fn reconcile_claim_async(
         &self,
         request: WorkflowReconcileClaimRequest,
@@ -4024,15 +4027,16 @@ impl DurableWorkflow {
     ) -> Result<Vec<PersistenceWorkflowStepsResponseStepsItem>, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
-        if request.workflow_id.is_none() {
-            request.workflow_id = self.options.workflow_id.clone();
-        }
+        request.workflow_id = request
+            .workflow_id
+            .take()
+            .or_else(|| self.options.workflow_id.clone());
         let response: PersistenceWorkflowStepsResponse =
             self.client.call("persistence.workflow.steps", &request)?;
         Ok(response.steps)
     }
 
-    /// The async form of `steps`.
+    /// The asynchronous variant of `steps`.
     pub async fn steps_async(
         &self,
         request: PersistenceWorkflowStepsRequest,
@@ -4047,15 +4051,16 @@ impl DurableWorkflow {
     ) -> Result<Vec<PersistenceWorkflowStepsResponseExecutionClaimsItem>, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
-        if request.workflow_id.is_none() {
-            request.workflow_id = self.options.workflow_id.clone();
-        }
+        request.workflow_id = request
+            .workflow_id
+            .take()
+            .or_else(|| self.options.workflow_id.clone());
         let response: PersistenceWorkflowStepsResponse =
             self.client.call("persistence.workflow.steps", &request)?;
         Ok(response.execution_claims)
     }
 
-    /// The async form of `execution_claims`.
+    /// The asynchronous variant of `execution_claims`.
     pub async fn execution_claims_async(
         &self,
         request: PersistenceWorkflowStepsRequest,
@@ -4074,9 +4079,10 @@ impl DurableWorkflow {
     ) -> Result<WorkflowCallbackStepRunResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
-        if request.workflow_id.is_none() {
-            request.workflow_id = self.options.workflow_id.clone();
-        }
+        request.workflow_id = request
+            .workflow_id
+            .take()
+            .or_else(|| self.options.workflow_id.clone());
         let routes = HashMap::new();
         let response: WorkflowCallbackStepRunResponse = decode(self.client.run_entry_call(
             "ish_ffi_workflow_callback_step_run_completion",
@@ -4100,7 +4106,7 @@ impl DurableWorkflow {
         self.run_host_step_impl(request, handler, cancel, false)
     }
 
-    /// The async form of `run_host_step`.
+    /// The asynchronous variant of `run_host_step`.
     pub async fn run_host_step_async(
         &self,
         request: WorkflowCallbackStepRunRequest,
@@ -4121,7 +4127,7 @@ impl DurableWorkflow {
         self.client.call("workflow.graph.validate", &request)
     }
 
-    /// The async form of `validate_graph`.
+    /// The asynchronous variant of `validate_graph`.
     pub async fn validate_graph_async(
         &self,
         request: WorkflowGraphValidateRequest,
@@ -4140,9 +4146,10 @@ impl DurableWorkflow {
     ) -> Result<WorkflowGraphRunResponse, Error> {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
-        if request.workflow_id.is_none() {
-            request.workflow_id = self.options.workflow_id.clone();
-        }
+        request.workflow_id = request
+            .workflow_id
+            .take()
+            .or_else(|| self.options.workflow_id.clone());
         if fallback.is_none() {
             request.registered_handlers = Some(handlers.keys().cloned().collect());
         }
@@ -4169,7 +4176,7 @@ impl DurableWorkflow {
         self.run_graph_impl(request, handlers, fallback, cancel, false)
     }
 
-    /// The async form of `run_graph`.
+    /// The asynchronous variant of `run_graph`.
     pub async fn run_graph_async(
         &self,
         request: WorkflowGraphRunRequest,
@@ -4204,7 +4211,7 @@ impl RunnerCheckpointStore {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: PersistenceCreateRequest,
@@ -4235,7 +4242,7 @@ impl RunnerCheckpointStore {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -4252,7 +4259,7 @@ impl RunnerCheckpointStore {
         Ok(response.checkpoint)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: RunnerCheckpointGetRequest,
@@ -4272,7 +4279,7 @@ impl RunnerCheckpointStore {
         Ok(response.checkpoint)
     }
 
-    /// The async form of `reconcile`.
+    /// The asynchronous variant of `reconcile`.
     pub async fn reconcile_async(
         &self,
         request: RunnerCheckpointReconcileRequest,
@@ -4289,7 +4296,7 @@ impl RunnerCheckpointStore {
         Ok(())
     }
 
-    /// The async form of `flush`.
+    /// The asynchronous variant of `flush`.
     pub async fn flush_async(&self, request: PersistenceFlushRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.flush(request)).await
@@ -4334,7 +4341,7 @@ impl ProgressiveContext {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -4347,15 +4354,16 @@ impl ProgressiveContext {
         let mut request = request;
         request.handle = Some(self.handle.id()?.to_string());
         request.blackboard_only = Some(true);
-        if request.default_key.is_none() {
-            request.default_key = self.options.default_key.clone();
-        }
+        request.default_key = request
+            .default_key
+            .take()
+            .or_else(|| self.options.default_key.clone());
         let response: ContextAgentToolsResponse =
             self.client.call("context.agent_tools", &request)?;
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: ContextAgentToolsRequest,
@@ -4387,7 +4395,7 @@ impl BoundedMailbox {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: EventsMailboxCreateRequest,
@@ -4414,7 +4422,7 @@ impl BoundedMailbox {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -4428,7 +4436,7 @@ impl BoundedMailbox {
         Ok(response.sequence)
     }
 
-    /// The async form of `send`.
+    /// The asynchronous variant of `send`.
     pub async fn send_async(&self, request: EventsMailboxSendRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.send(request)).await
@@ -4445,7 +4453,7 @@ impl BoundedMailbox {
         Ok(response.message)
     }
 
-    /// The async form of `pop`.
+    /// The asynchronous variant of `pop`.
     pub async fn pop_async(
         &self,
         request: EventsMailboxPopRequest,
@@ -4465,7 +4473,7 @@ impl BoundedMailbox {
         Ok(response)
     }
 
-    /// The async form of `stats`.
+    /// The asynchronous variant of `stats`.
     pub async fn stats_async(
         &self,
         request: EventsMailboxStatsRequest,
@@ -4485,7 +4493,7 @@ impl BoundedMailbox {
         Ok(response.delivery_gaps)
     }
 
-    /// The async form of `drain_delivery_gaps`.
+    /// The asynchronous variant of `drain_delivery_gaps`.
     pub async fn drain_delivery_gaps_async(
         &self,
         request: EventsMailboxDeliveryGapsRequest,
@@ -4504,7 +4512,7 @@ impl BoundedMailbox {
         Ok(response.tags)
     }
 
-    /// The async form of `static_telemetry_tags`.
+    /// The asynchronous variant of `static_telemetry_tags`.
     pub async fn static_telemetry_tags_async(
         &self,
         request: EventsMailboxTelemetryTagsRequest,
@@ -4521,7 +4529,7 @@ impl BoundedMailbox {
         Ok(response.len)
     }
 
-    /// The async form of `len`.
+    /// The asynchronous variant of `len`.
     pub async fn len_async(&self, request: EventsMailboxStatsRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.len(request)).await
@@ -4535,7 +4543,7 @@ impl BoundedMailbox {
         Ok(response.is_empty)
     }
 
-    /// The async form of `is_empty`.
+    /// The asynchronous variant of `is_empty`.
     pub async fn is_empty_async(&self, request: EventsMailboxStatsRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.is_empty(request)).await
@@ -4549,7 +4557,7 @@ impl BoundedMailbox {
         Ok(response.current_bytes)
     }
 
-    /// The async form of `current_bytes`.
+    /// The asynchronous variant of `current_bytes`.
     pub async fn current_bytes_async(
         &self,
         request: EventsMailboxStatsRequest,
@@ -4569,7 +4577,7 @@ impl BoundedMailbox {
         Ok(response.quota)
     }
 
-    /// The async form of `quota`.
+    /// The asynchronous variant of `quota`.
     pub async fn quota_async(
         &self,
         request: EventsMailboxStatsRequest,
@@ -4589,7 +4597,7 @@ impl BoundedMailbox {
         Ok(response.overflow_policy)
     }
 
-    /// The async form of `overflow_policy`.
+    /// The asynchronous variant of `overflow_policy`.
     pub async fn overflow_policy_async(
         &self,
         request: EventsMailboxStatsRequest,
@@ -4617,7 +4625,7 @@ impl ContextOffloader {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -4629,7 +4637,7 @@ impl ContextOffloader {
         Ok(response.offloaded)
     }
 
-    /// The async form of `offload`.
+    /// The asynchronous variant of `offload`.
     pub async fn offload_async(
         &self,
         request: ContextOffloadOutputRequest,
@@ -4657,7 +4665,7 @@ impl PromptCache {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -4672,7 +4680,7 @@ impl PromptCache {
         Ok(response.block)
     }
 
-    /// The async form of `mark_cacheable_text`.
+    /// The asynchronous variant of `mark_cacheable_text`.
     pub async fn mark_cacheable_text_async(
         &self,
         request: ModelCacheableTextRequest,
@@ -4709,7 +4717,7 @@ impl RemoteAgent {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -4717,20 +4725,20 @@ impl RemoteAgent {
 
     pub fn run(&self, request: RemoteAgentRunRequest) -> Result<BTreeMap<String, Json>, Error> {
         let mut request = request;
-        if request.url.is_none() {
-            request.url = self.options.url.clone();
-        }
-        if request.api_key.is_none() {
-            request.api_key = self.options.api_key.clone();
-        }
-        if request.timeout.is_none() {
-            request.timeout = self.options.timeout.clone();
-        }
+        request.url = request.url.take().or_else(|| self.options.url.clone());
+        request.api_key = request
+            .api_key
+            .take()
+            .or_else(|| self.options.api_key.clone());
+        request.timeout = request
+            .timeout
+            .take()
+            .or_else(|| self.options.timeout.clone());
         let response: RemoteAgentRunResponse = self.client.call("remote_agent.run", &request)?;
         Ok(response.result)
     }
 
-    /// The async form of `run`.
+    /// The asynchronous variant of `run`.
     pub async fn run_async(
         &self,
         request: RemoteAgentRunRequest,
@@ -4758,7 +4766,7 @@ impl ToolDefinitions {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -4773,7 +4781,7 @@ impl ToolDefinitions {
         Ok(response.tool)
     }
 
-    /// The async form of `to_openai_tool`.
+    /// The asynchronous variant of `to_openai_tool`.
     pub async fn to_openai_tool_async(
         &self,
         request: ToolOpenaiToolRequest,
@@ -4804,7 +4812,7 @@ impl GuardrailChecker {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: GuardrailCreateRequest,
@@ -4831,7 +4839,7 @@ impl GuardrailChecker {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -4847,7 +4855,7 @@ impl GuardrailChecker {
         Ok(response.violation)
     }
 
-    /// The async form of `check`.
+    /// The asynchronous variant of `check`.
     pub async fn check_async(
         &self,
         request: GuardrailCheckRequest,
@@ -4865,7 +4873,7 @@ impl GuardrailChecker {
         Ok(response.violation)
     }
 
-    /// The async form of `check_all`.
+    /// The asynchronous variant of `check_all`.
     pub async fn check_all_async(
         &self,
         request: GuardrailCheckAllRequest,
@@ -4897,7 +4905,7 @@ impl CycleDetector {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: CycleDetectorCreateRequest,
@@ -4924,7 +4932,7 @@ impl CycleDetector {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -4941,7 +4949,7 @@ impl CycleDetector {
         Ok(response)
     }
 
-    /// The async form of `record`.
+    /// The asynchronous variant of `record`.
     pub async fn record_async(
         &self,
         request: CycleDetectorRecordRequest,
@@ -4961,7 +4969,7 @@ impl CycleDetector {
         Ok(response)
     }
 
-    /// The async form of `record_event`.
+    /// The asynchronous variant of `record_event`.
     pub async fn record_event_async(
         &self,
         request: CycleDetectorRecordEventRequest,
@@ -4981,7 +4989,7 @@ impl CycleDetector {
         Ok(response)
     }
 
-    /// The async form of `before_tool`.
+    /// The asynchronous variant of `before_tool`.
     pub async fn before_tool_async(
         &self,
         request: CycleDetectorBeforeToolRequest,
@@ -5001,7 +5009,7 @@ impl CycleDetector {
         Ok(response.cycles)
     }
 
-    /// The async form of `history`.
+    /// The asynchronous variant of `history`.
     pub async fn history_async(
         &self,
         request: CycleDetectorHistoryRequest,
@@ -5029,7 +5037,7 @@ impl ObjectTable {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: DataObjectCreateRequest,
@@ -5056,7 +5064,7 @@ impl ObjectTable {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -5069,7 +5077,7 @@ impl ObjectTable {
         Ok(response.reference)
     }
 
-    /// The async form of `store`.
+    /// The asynchronous variant of `store`.
     pub async fn store_async(&self, request: DataObjectStoreRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.store(request)).await
@@ -5082,7 +5090,7 @@ impl ObjectTable {
         Ok(response)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: DataObjectGetRequest,
@@ -5099,7 +5107,7 @@ impl ObjectTable {
         Ok(response.text)
     }
 
-    /// The async form of `get_string`.
+    /// The asynchronous variant of `get_string`.
     pub async fn get_string_async(
         &self,
         request: DataObjectGetStrRequest,
@@ -5116,7 +5124,7 @@ impl ObjectTable {
         Ok(response.contains)
     }
 
-    /// The async form of `contains`.
+    /// The asynchronous variant of `contains`.
     pub async fn contains_async(&self, request: DataObjectContainsRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.contains(request)).await
@@ -5130,7 +5138,7 @@ impl ObjectTable {
         Ok(response.deleted)
     }
 
-    /// The async form of `delete`.
+    /// The asynchronous variant of `delete`.
     pub async fn delete_async(&self, request: DataObjectDeleteRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.delete(request)).await
@@ -5144,7 +5152,7 @@ impl ObjectTable {
         Ok(())
     }
 
-    /// The async form of `clear`.
+    /// The asynchronous variant of `clear`.
     pub async fn clear_async(&self, request: DataObjectClearRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.clear(request)).await
@@ -5157,7 +5165,7 @@ impl ObjectTable {
         Ok(response.count)
     }
 
-    /// The async form of `len`.
+    /// The asynchronous variant of `len`.
     pub async fn len_async(&self, request: DataObjectLenRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.len(request)).await
@@ -5185,7 +5193,7 @@ impl BlobTable {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: DataBlobCreateRequest,
@@ -5212,7 +5220,7 @@ impl BlobTable {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -5225,7 +5233,7 @@ impl BlobTable {
         Ok(response)
     }
 
-    /// The async form of `store`.
+    /// The asynchronous variant of `store`.
     pub async fn store_async(
         &self,
         request: DataBlobStoreRequest,
@@ -5241,7 +5249,7 @@ impl BlobTable {
         Ok(response)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: DataBlobGetRequest,
@@ -5261,7 +5269,7 @@ impl BlobTable {
         Ok(response.metadata)
     }
 
-    /// The async form of `metadata`.
+    /// The asynchronous variant of `metadata`.
     pub async fn metadata_async(
         &self,
         request: DataBlobMetadataRequest,
@@ -5278,7 +5286,7 @@ impl BlobTable {
         Ok(response.contains)
     }
 
-    /// The async form of `contains`.
+    /// The asynchronous variant of `contains`.
     pub async fn contains_async(
         &self,
         request: DataBlobContainsRequest,
@@ -5294,7 +5302,7 @@ impl BlobTable {
         Ok(response.path)
     }
 
-    /// The async form of `get_path`.
+    /// The asynchronous variant of `get_path`.
     pub async fn get_path_async(
         &self,
         request: DataBlobPathRequest,
@@ -5310,7 +5318,7 @@ impl BlobTable {
         Ok(response.deleted)
     }
 
-    /// The async form of `delete`.
+    /// The asynchronous variant of `delete`.
     pub async fn delete_async(&self, request: DataBlobDeleteRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.delete(request)).await
@@ -5324,7 +5332,7 @@ impl BlobTable {
         Ok(())
     }
 
-    /// The async form of `clear`.
+    /// The asynchronous variant of `clear`.
     pub async fn clear_async(&self, request: DataBlobClearRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.clear(request)).await
@@ -5339,7 +5347,7 @@ impl BlobTable {
         Ok(())
     }
 
-    /// The async form of `clear_cache`.
+    /// The asynchronous variant of `clear_cache`.
     pub async fn clear_cache_async(&self, request: DataBlobClearCacheRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.clear_cache(request)).await
@@ -5353,7 +5361,7 @@ impl BlobTable {
         Ok(())
     }
 
-    /// The async form of `purge`.
+    /// The asynchronous variant of `purge`.
     pub async fn purge_async(&self, request: DataBlobPurgeRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.purge(request)).await
@@ -5370,7 +5378,7 @@ impl BlobTable {
         Ok(response)
     }
 
-    /// The async form of `cache_stats`.
+    /// The asynchronous variant of `cache_stats`.
     pub async fn cache_stats_async(
         &self,
         request: DataBlobCacheStatsRequest,
@@ -5387,7 +5395,7 @@ impl BlobTable {
         Ok(response.cached_bytes)
     }
 
-    /// The async form of `cached_bytes`.
+    /// The asynchronous variant of `cached_bytes`.
     pub async fn cached_bytes_async(
         &self,
         request: DataBlobCacheStatsRequest,
@@ -5407,7 +5415,7 @@ impl BlobTable {
         Ok(response.cache_capacity_bytes)
     }
 
-    /// The async form of `cache_capacity_bytes`.
+    /// The asynchronous variant of `cache_capacity_bytes`.
     pub async fn cache_capacity_bytes_async(
         &self,
         request: DataBlobCacheStatsRequest,
@@ -5423,7 +5431,7 @@ impl BlobTable {
         Ok(response.len)
     }
 
-    /// The async form of `len`.
+    /// The asynchronous variant of `len`.
     pub async fn len_async(&self, request: DataBlobLenRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.len(request)).await
@@ -5436,7 +5444,7 @@ impl BlobTable {
         Ok(response.is_empty)
     }
 
-    /// The async form of `is_empty`.
+    /// The asynchronous variant of `is_empty`.
     pub async fn is_empty_async(&self, request: DataBlobLenRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.is_empty(request)).await
@@ -5463,7 +5471,7 @@ impl Scratchpad {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: ScratchpadCreateRequest,
@@ -5491,7 +5499,7 @@ impl Scratchpad {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -5511,7 +5519,7 @@ impl Scratchpad {
         Ok(())
     }
 
-    /// The async form of `set`.
+    /// The asynchronous variant of `set`.
     pub async fn set_async(&self, request: ScratchpadSetRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.set(request)).await
@@ -5524,7 +5532,7 @@ impl Scratchpad {
         Ok(response.value)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(&self, request: ScratchpadGetRequest) -> Result<Json, Error> {
         let this = self.clone();
         blocking(move || this.get(request)).await
@@ -5540,7 +5548,7 @@ impl Scratchpad {
         Ok(response)
     }
 
-    /// The async form of `export`.
+    /// The asynchronous variant of `export`.
     pub async fn export_async(
         &self,
         request: ScratchpadExportRequest,
@@ -5556,7 +5564,7 @@ impl Scratchpad {
         Ok(response)
     }
 
-    /// The async form of `merge`.
+    /// The asynchronous variant of `merge`.
     pub async fn merge_async(
         &self,
         request: ScratchpadMergeRequest,
@@ -5574,7 +5582,7 @@ impl Scratchpad {
         Ok(response)
     }
 
-    /// The async form of `normalize_entries`.
+    /// The asynchronous variant of `normalize_entries`.
     pub async fn normalize_entries_async(
         &self,
         request: ScratchpadNormalizeEntriesRequest,
@@ -5606,7 +5614,7 @@ impl SecretMasker {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: SecurityMaskerCreateRequest,
@@ -5633,7 +5641,7 @@ impl SecretMasker {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -5650,7 +5658,7 @@ impl SecretMasker {
         Ok(response)
     }
 
-    /// The async form of `info`.
+    /// The asynchronous variant of `info`.
     pub async fn info_async(
         &self,
         request: SecurityMaskerInfoRequest,
@@ -5667,7 +5675,7 @@ impl SecretMasker {
         Ok(response.session_id)
     }
 
-    /// The async form of `session_id`.
+    /// The asynchronous variant of `session_id`.
     pub async fn session_id_async(
         &self,
         request: SecurityMaskerInfoRequest,
@@ -5684,7 +5692,7 @@ impl SecretMasker {
         Ok(response.tenant_id)
     }
 
-    /// The async form of `tenant_id`.
+    /// The asynchronous variant of `tenant_id`.
     pub async fn tenant_id_async(
         &self,
         request: SecurityMaskerInfoRequest,
@@ -5701,7 +5709,7 @@ impl SecretMasker {
         Ok(response.default_ttl_secs)
     }
 
-    /// The async form of `default_ttl_secs`.
+    /// The asynchronous variant of `default_ttl_secs`.
     pub async fn default_ttl_secs_async(
         &self,
         request: SecurityMaskerInfoRequest,
@@ -5718,7 +5726,7 @@ impl SecretMasker {
         Ok(response.has_token)
     }
 
-    /// The async form of `has_token`.
+    /// The asynchronous variant of `has_token`.
     pub async fn has_token_async(&self, request: SecurityMaskerHasRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.has_token(request)).await
@@ -5732,7 +5740,7 @@ impl SecretMasker {
         Ok(response.valid)
     }
 
-    /// The async form of `is_valid_token`.
+    /// The asynchronous variant of `is_valid_token`.
     pub async fn is_valid_token_async(
         &self,
         request: SecurityMaskerValidRequest,
@@ -5749,7 +5757,7 @@ impl SecretMasker {
         Ok(response.revoked)
     }
 
-    /// The async form of `revoke_token`.
+    /// The asynchronous variant of `revoke_token`.
     pub async fn revoke_token_async(
         &self,
         request: SecurityMaskerRevokeRequest,
@@ -5766,7 +5774,7 @@ impl SecretMasker {
         Ok(response.reference)
     }
 
-    /// The async form of `register`.
+    /// The asynchronous variant of `register`.
     pub async fn register_async(
         &self,
         request: SecurityMaskerRegisterRequest,
@@ -5787,7 +5795,7 @@ impl SecretMasker {
         Ok(response.reference)
     }
 
-    /// The async form of `register_capability`.
+    /// The asynchronous variant of `register_capability`.
     pub async fn register_capability_async(
         &self,
         request: SecurityMaskerRegisterCapabilityRequest,
@@ -5804,7 +5812,7 @@ impl SecretMasker {
         Ok(response.text)
     }
 
-    /// The async form of `mask`.
+    /// The asynchronous variant of `mask`.
     pub async fn mask_async(&self, request: SecurityMaskerMaskRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.mask(request)).await
@@ -5818,7 +5826,7 @@ impl SecretMasker {
         Ok(response.text)
     }
 
-    /// The async form of `unmask_text`.
+    /// The asynchronous variant of `unmask_text`.
     pub async fn unmask_text_async(
         &self,
         request: SecurityMaskerUnmaskRequest,
@@ -5836,7 +5844,7 @@ impl SecretMasker {
         Ok(response)
     }
 
-    /// The async form of `unmask_nested`.
+    /// The asynchronous variant of `unmask_nested`.
     pub async fn unmask_nested_async(
         &self,
         request: SecurityMaskerUnmaskNestedRequest,
@@ -5858,7 +5866,7 @@ impl SecretMasker {
         Ok(response)
     }
 
-    /// The async form of `unmask_nested_host`.
+    /// The asynchronous variant of `unmask_nested_host`.
     pub async fn unmask_nested_host_async(
         &self,
         request: SecurityMaskerUnmaskNestedHostRequest,
@@ -5878,7 +5886,7 @@ impl SecretMasker {
         Ok(response.secret)
     }
 
-    /// The async form of `resolve_secret_reference`.
+    /// The asynchronous variant of `resolve_secret_reference`.
     pub async fn resolve_secret_reference_async(
         &self,
         request: SecurityMaskerResolveRequest,
@@ -5906,7 +5914,7 @@ impl SecurityClient {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -5917,7 +5925,7 @@ impl SecurityClient {
         Ok(response.sanitized)
     }
 
-    /// The async form of `sanitize`.
+    /// The asynchronous variant of `sanitize`.
     pub async fn sanitize_async(&self, request: SecuritySanitizeRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.sanitize(request)).await
@@ -5929,7 +5937,7 @@ impl SecurityClient {
         Ok(response.allowed)
     }
 
-    /// The async form of `check_domain`.
+    /// The asynchronous variant of `check_domain`.
     pub async fn check_domain_async(
         &self,
         request: SecurityCheckDomainRequest,
@@ -5947,7 +5955,7 @@ impl SecurityClient {
         Ok(response.path)
     }
 
-    /// The async form of `find_forged_secret`.
+    /// The asynchronous variant of `find_forged_secret`.
     pub async fn find_forged_secret_async(
         &self,
         request: SecurityFindForgedSecretRequest,
@@ -5977,7 +5985,7 @@ impl EventBus {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: EventsCreateRequest,
@@ -6005,7 +6013,7 @@ impl EventBus {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -6027,7 +6035,7 @@ impl EventBus {
         Ok(response.event)
     }
 
-    /// The async form of `publish`.
+    /// The asynchronous variant of `publish`.
     pub async fn publish_async(
         &self,
         request: EventsPublishRequest,
@@ -6047,7 +6055,7 @@ impl EventBus {
         Ok(response.events)
     }
 
-    /// The async form of `publish_batch`.
+    /// The asynchronous variant of `publish_batch`.
     pub async fn publish_batch_async(
         &self,
         request: EventsPublishBatchRequest,
@@ -6063,7 +6071,7 @@ impl EventBus {
         Ok(response.subscription)
     }
 
-    /// The async form of `subscribe`.
+    /// The asynchronous variant of `subscribe`.
     pub async fn subscribe_async(
         &self,
         request: EventsSubscribeRequest,
@@ -6080,7 +6088,7 @@ impl EventBus {
         Ok(response.unsubscribed)
     }
 
-    /// The async form of `unsubscribe`.
+    /// The asynchronous variant of `unsubscribe`.
     pub async fn unsubscribe_async(
         &self,
         request: EventsUnsubscribeRequest,
@@ -6096,7 +6104,7 @@ impl EventBus {
         Ok(response)
     }
 
-    /// The async form of `poll`.
+    /// The asynchronous variant of `poll`.
     pub async fn poll_async(
         &self,
         request: EventsPollRequest,
@@ -6115,7 +6123,7 @@ impl EventBus {
         Ok(response.events)
     }
 
-    /// The async form of `history`.
+    /// The asynchronous variant of `history`.
     pub async fn history_async(
         &self,
         request: EventsHistoryRequest,
@@ -6133,7 +6141,7 @@ impl EventBus {
         Ok(())
     }
 
-    /// The async form of `clear_history`.
+    /// The asynchronous variant of `clear_history`.
     pub async fn clear_history_async(
         &self,
         request: EventsClearHistoryRequest,
@@ -6152,7 +6160,7 @@ impl EventBus {
         Ok(response.events)
     }
 
-    /// The async form of `inbox`.
+    /// The asynchronous variant of `inbox`.
     pub async fn inbox_async(
         &self,
         request: EventsInboxRequest,
@@ -6169,7 +6177,7 @@ impl EventBus {
         Ok(response.matches)
     }
 
-    /// The async form of `matches_topic`.
+    /// The asynchronous variant of `matches_topic`.
     pub async fn matches_topic_async(
         &self,
         request: EventsMatchesTopicRequest,
@@ -6189,7 +6197,7 @@ impl EventBus {
         Ok(response.failures)
     }
 
-    /// The async form of `delivery_failures`.
+    /// The asynchronous variant of `delivery_failures`.
     pub async fn delivery_failures_async(
         &self,
         request: EventsFailuresRequest,
@@ -6211,7 +6219,7 @@ impl EventBus {
         Ok(())
     }
 
-    /// The async form of `clear_delivery_failures`.
+    /// The asynchronous variant of `clear_delivery_failures`.
     pub async fn clear_delivery_failures_async(
         &self,
         request: EventsClearFailuresRequest,
@@ -6230,7 +6238,7 @@ impl EventBus {
         Ok(())
     }
 
-    /// The async form of `record_failure`.
+    /// The asynchronous variant of `record_failure`.
     pub async fn record_failure_async(
         &self,
         request: EventsRecordFailureRequest,
@@ -6250,7 +6258,7 @@ impl EventBus {
         Ok(response.registration_id)
     }
 
-    /// The async form of `register_callback`.
+    /// The asynchronous variant of `register_callback`.
     pub async fn register_callback_async(
         &self,
         request: EventsCallbackRegisterRequest,
@@ -6270,7 +6278,7 @@ impl EventBus {
         Ok(response.unregistered)
     }
 
-    /// The async form of `unregister_callback`.
+    /// The asynchronous variant of `unregister_callback`.
     pub async fn unregister_callback_async(
         &self,
         request: EventsCallbackUnregisterRequest,
@@ -6290,7 +6298,7 @@ impl EventBus {
         Ok(response.callbacks)
     }
 
-    /// The async form of `callback_plan`.
+    /// The asynchronous variant of `callback_plan`.
     pub async fn callback_plan_async(
         &self,
         request: EventsCallbackPlanRequest,
@@ -6311,7 +6319,7 @@ impl EventBus {
         Ok(())
     }
 
-    /// The async form of `record_callback_failure`.
+    /// The asynchronous variant of `record_callback_failure`.
     pub async fn record_callback_failure_async(
         &self,
         request: EventsCallbackFailureRequest,
@@ -6331,7 +6339,7 @@ impl EventBus {
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: EventsAgentToolsRequest,
@@ -6351,7 +6359,7 @@ impl EventBus {
         Ok(response)
     }
 
-    /// The async form of `run_tool`.
+    /// The asynchronous variant of `run_tool`.
     pub async fn run_tool_async(
         &self,
         request: EventsToolActionRequest,
@@ -6383,7 +6391,7 @@ impl DurableMailbox {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: EventsDurableMailboxOpenRequest,
@@ -6410,7 +6418,7 @@ impl DurableMailbox {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -6424,7 +6432,7 @@ impl DurableMailbox {
         Ok(response.sequence)
     }
 
-    /// The async form of `send`.
+    /// The asynchronous variant of `send`.
     pub async fn send_async(&self, request: EventsDurableMailboxSendRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.send(request)).await
@@ -6441,7 +6449,7 @@ impl DurableMailbox {
         Ok(response.message)
     }
 
-    /// The async form of `pop`.
+    /// The asynchronous variant of `pop`.
     pub async fn pop_async(
         &self,
         request: EventsDurableMailboxPopRequest,
@@ -6461,7 +6469,7 @@ impl DurableMailbox {
         Ok(response.claim)
     }
 
-    /// The async form of `claim`.
+    /// The asynchronous variant of `claim`.
     pub async fn claim_async(
         &self,
         request: EventsDurableMailboxClaimRequest,
@@ -6478,7 +6486,7 @@ impl DurableMailbox {
         Ok(response.acknowledged)
     }
 
-    /// The async form of `ack`.
+    /// The asynchronous variant of `ack`.
     pub async fn ack_async(&self, request: EventsDurableMailboxAckRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.ack(request)).await
@@ -6495,7 +6503,7 @@ impl DurableMailbox {
         Ok(response)
     }
 
-    /// The async form of `stats`.
+    /// The asynchronous variant of `stats`.
     pub async fn stats_async(
         &self,
         request: EventsDurableMailboxStatsRequest,
@@ -6512,7 +6520,7 @@ impl DurableMailbox {
         Ok(response.len)
     }
 
-    /// The async form of `len`.
+    /// The asynchronous variant of `len`.
     pub async fn len_async(&self, request: EventsDurableMailboxStatsRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.len(request)).await
@@ -6526,7 +6534,7 @@ impl DurableMailbox {
         Ok(response.is_empty)
     }
 
-    /// The async form of `is_empty`.
+    /// The asynchronous variant of `is_empty`.
     pub async fn is_empty_async(
         &self,
         request: EventsDurableMailboxStatsRequest,
@@ -6543,7 +6551,7 @@ impl DurableMailbox {
         Ok(response.current_bytes)
     }
 
-    /// The async form of `current_bytes`.
+    /// The asynchronous variant of `current_bytes`.
     pub async fn current_bytes_async(
         &self,
         request: EventsDurableMailboxStatsRequest,
@@ -6563,7 +6571,7 @@ impl DurableMailbox {
         Ok(response.quota)
     }
 
-    /// The async form of `quota`.
+    /// The asynchronous variant of `quota`.
     pub async fn quota_async(
         &self,
         request: EventsDurableMailboxStatsRequest,
@@ -6591,7 +6599,7 @@ impl AGUIStream {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: AguiStreamCreateRequest,
@@ -6618,7 +6626,7 @@ impl AGUIStream {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -6631,7 +6639,7 @@ impl AGUIStream {
         Ok(response.timestamp)
     }
 
-    /// The async form of `emit`.
+    /// The asynchronous variant of `emit`.
     pub async fn emit_async(&self, request: AguiStreamEmitRequest) -> Result<Float, Error> {
         let this = self.clone();
         blocking(move || this.emit(request)).await
@@ -6648,7 +6656,7 @@ impl AGUIStream {
         Ok(response)
     }
 
-    /// The async form of `receive`.
+    /// The asynchronous variant of `receive`.
     pub async fn receive_async(
         &self,
         request: AguiStreamReceiveRequest,
@@ -6664,7 +6672,7 @@ impl AGUIStream {
         Ok(response.closed)
     }
 
-    /// The async form of `close_stream`.
+    /// The asynchronous variant of `close_stream`.
     pub async fn close_stream_async(&self, request: AguiStreamCloseRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.close_stream(request)).await
@@ -6698,7 +6706,7 @@ impl AGUIEvent {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -6709,21 +6717,21 @@ impl AGUIEvent {
         request: AguiEventValidateRequest,
     ) -> Result<AguiEventValidateResponse, Error> {
         let mut request = request;
-        if request.event_type.is_none() {
-            request.event_type = self.options.event_type.clone().map(Into::into);
-        }
-        if request.data.is_none() {
-            request.data = self.options.data.clone();
-        }
-        if request.timestamp.is_none() {
-            request.timestamp = self.options.timestamp.clone();
-        }
+        request.event_type = request
+            .event_type
+            .take()
+            .or_else(|| self.options.event_type.clone().map(Into::into));
+        request.data = request.data.take().or_else(|| self.options.data.clone());
+        request.timestamp = request
+            .timestamp
+            .take()
+            .or_else(|| self.options.timestamp.clone());
         let response: AguiEventValidateResponse =
             self.client.call("agui.event.validate", &request)?;
         Ok(response)
     }
 
-    /// The async form of `validate`.
+    /// The asynchronous variant of `validate`.
     pub async fn validate_async(
         &self,
         request: AguiEventValidateRequest,
@@ -6734,20 +6742,20 @@ impl AGUIEvent {
 
     pub fn to_sse(&self, request: AguiEventSseRequest) -> Result<Option<String>, Error> {
         let mut request = request;
-        if request.event_type.is_none() {
-            request.event_type = self.options.event_type.clone().map(Into::into);
-        }
-        if request.data.is_none() {
-            request.data = self.options.data.clone();
-        }
-        if request.timestamp.is_none() {
-            request.timestamp = self.options.timestamp.clone();
-        }
+        request.event_type = request
+            .event_type
+            .take()
+            .or_else(|| self.options.event_type.clone().map(Into::into));
+        request.data = request.data.take().or_else(|| self.options.data.clone());
+        request.timestamp = request
+            .timestamp
+            .take()
+            .or_else(|| self.options.timestamp.clone());
         let response: AguiEventSseResponse = self.client.call("agui.event.sse", &request)?;
         Ok(response.sse)
     }
 
-    /// The async form of `to_sse`.
+    /// The asynchronous variant of `to_sse`.
     pub async fn to_sse_async(
         &self,
         request: AguiEventSseRequest,
@@ -6780,7 +6788,7 @@ impl AgentsMdMemory {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: AgentsMdCreateRequest,
@@ -6808,7 +6816,7 @@ impl AgentsMdMemory {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -6827,7 +6835,7 @@ impl AgentsMdMemory {
         Ok(response.content)
     }
 
-    /// The async form of `load`.
+    /// The asynchronous variant of `load`.
     pub async fn load_async(&self, request: AgentsMdLoadRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.load(request)).await
@@ -6841,7 +6849,7 @@ impl AgentsMdMemory {
         Ok(())
     }
 
-    /// The async form of `append`.
+    /// The asynchronous variant of `append`.
     pub async fn append_async(&self, request: AgentsMdAppendRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.append(request)).await
@@ -6856,7 +6864,7 @@ impl AgentsMdMemory {
         Ok(())
     }
 
-    /// The async form of `append_pitfall`.
+    /// The asynchronous variant of `append_pitfall`.
     pub async fn append_pitfall_async(
         &self,
         request: AgentsMdAppendPitfallRequest,
@@ -6884,7 +6892,7 @@ impl BM25Index {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: Bm25CreateRequest,
@@ -6911,7 +6919,7 @@ impl BM25Index {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -6924,7 +6932,7 @@ impl BM25Index {
         Ok(response.doc_id)
     }
 
-    /// The async form of `add_document`.
+    /// The asynchronous variant of `add_document`.
     pub async fn add_document_async(&self, request: Bm25AddRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.add_document(request)).await
@@ -6937,7 +6945,7 @@ impl BM25Index {
         Ok(response.num_docs)
     }
 
-    /// The async form of `num_docs`.
+    /// The asynchronous variant of `num_docs`.
     pub async fn num_docs_async(&self, request: Bm25NumDocsRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.num_docs(request)).await
@@ -6953,7 +6961,7 @@ impl BM25Index {
         Ok(response.results)
     }
 
-    /// The async form of `search`.
+    /// The asynchronous variant of `search`.
     pub async fn search_async(
         &self,
         request: Bm25SearchRequest,
@@ -6969,7 +6977,7 @@ impl BM25Index {
         Ok(response.tokens)
     }
 
-    /// The async form of `tokenize`.
+    /// The asynchronous variant of `tokenize`.
     pub async fn tokenize_async(&self, request: Bm25TokenizeRequest) -> Result<Vec<String>, Error> {
         let this = self.clone();
         blocking(move || this.tokenize(request)).await
@@ -6994,7 +7002,7 @@ impl Plan {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(client: &Client, request: PlanCreateRequest) -> Result<Plan, Error> {
         let client = client.clone();
         blocking(move || Plan::create(&client, request)).await
@@ -7018,7 +7026,7 @@ impl Plan {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -7031,7 +7039,7 @@ impl Plan {
         Ok(response.markdown)
     }
 
-    /// The async form of `update_steps`.
+    /// The asynchronous variant of `update_steps`.
     pub async fn update_steps_async(&self, request: PlanUpdateRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.update_steps(request)).await
@@ -7047,7 +7055,7 @@ impl Plan {
         Ok(response.steps)
     }
 
-    /// The async form of `steps`.
+    /// The asynchronous variant of `steps`.
     pub async fn steps_async(
         &self,
         request: PlanStepsRequest,
@@ -7063,7 +7071,7 @@ impl Plan {
         Ok(response.markdown)
     }
 
-    /// The async form of `to_markdown`.
+    /// The asynchronous variant of `to_markdown`.
     pub async fn to_markdown_async(&self, request: PlanMarkdownRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.to_markdown(request)).await
@@ -7079,7 +7087,7 @@ impl Plan {
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: PlanAgentToolsRequest,
@@ -7107,7 +7115,7 @@ impl ContextCompactor {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -7118,7 +7126,7 @@ impl ContextCompactor {
         Ok(response)
     }
 
-    /// The async form of `compact`.
+    /// The asynchronous variant of `compact`.
     pub async fn compact_async(
         &self,
         request: ContextCompactMessagesRequest,
@@ -7149,7 +7157,7 @@ impl AsyncJobStore {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: AsyncJobsCreateRequest,
@@ -7176,7 +7184,7 @@ impl AsyncJobStore {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -7192,7 +7200,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `launch`.
+    /// The asynchronous variant of `launch`.
     pub async fn launch_async(
         &self,
         request: AsyncJobsLaunchRequest,
@@ -7211,7 +7219,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: AsyncJobsGetRequest,
@@ -7230,7 +7238,7 @@ impl AsyncJobStore {
         Ok(response.jobs)
     }
 
-    /// The async form of `list`.
+    /// The asynchronous variant of `list`.
     pub async fn list_async(
         &self,
         request: AsyncJobsListRequest,
@@ -7249,7 +7257,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `update`.
+    /// The asynchronous variant of `update`.
     pub async fn update_async(
         &self,
         request: AsyncJobsUpdateRequest,
@@ -7269,7 +7277,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `complete`.
+    /// The asynchronous variant of `complete`.
     pub async fn complete_async(
         &self,
         request: AsyncJobsCompleteRequest,
@@ -7285,7 +7293,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `fail`.
+    /// The asynchronous variant of `fail`.
     pub async fn fail_async(
         &self,
         request: AsyncJobsFailRequest,
@@ -7304,7 +7312,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `cancel`.
+    /// The asynchronous variant of `cancel`.
     pub async fn cancel_async(
         &self,
         request: AsyncJobsCancelRequest,
@@ -7324,7 +7332,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `reconcile`.
+    /// The asynchronous variant of `reconcile`.
     pub async fn reconcile_async(
         &self,
         request: AsyncJobsReconcileRequest,
@@ -7343,7 +7351,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `claim`.
+    /// The asynchronous variant of `claim`.
     pub async fn claim_async(
         &self,
         request: AsyncJobsClaimRequest,
@@ -7359,7 +7367,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `renew`.
+    /// The asynchronous variant of `renew`.
     pub async fn renew_async(
         &self,
         request: AsyncJobsRenewRequest,
@@ -7376,7 +7384,7 @@ impl AsyncJobStore {
         Ok(response.released)
     }
 
-    /// The async form of `release_claim`.
+    /// The asynchronous variant of `release_claim`.
     pub async fn release_claim_async(
         &self,
         request: AsyncJobsReleaseRequest,
@@ -7396,7 +7404,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `complete_claimed`.
+    /// The asynchronous variant of `complete_claimed`.
     pub async fn complete_claimed_async(
         &self,
         request: AsyncJobsCompleteClaimedRequest,
@@ -7416,7 +7424,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `fail_claimed`.
+    /// The asynchronous variant of `fail_claimed`.
     pub async fn fail_claimed_async(
         &self,
         request: AsyncJobsFailClaimedRequest,
@@ -7436,7 +7444,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `cancel_claimed`.
+    /// The asynchronous variant of `cancel_claimed`.
     pub async fn cancel_claimed_async(
         &self,
         request: AsyncJobsCancelClaimedRequest,
@@ -7456,7 +7464,7 @@ impl AsyncJobStore {
         Ok(response.job)
     }
 
-    /// The async form of `update_claimed`.
+    /// The asynchronous variant of `update_claimed`.
     pub async fn update_claimed_async(
         &self,
         request: AsyncJobsUpdateClaimedRequest,
@@ -7476,7 +7484,7 @@ impl AsyncJobStore {
         Ok(response)
     }
 
-    /// The async form of `callback_result`.
+    /// The asynchronous variant of `callback_result`.
     pub async fn callback_result_async(
         &self,
         request: AsyncJobsCallbackResultRequest,
@@ -7496,7 +7504,7 @@ impl AsyncJobStore {
         Ok(response)
     }
 
-    /// The async form of `tool_action`.
+    /// The asynchronous variant of `tool_action`.
     pub async fn tool_action_async(
         &self,
         request: AsyncJobsToolActionRequest,
@@ -7524,7 +7532,7 @@ impl PromptAssembler {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -7535,7 +7543,7 @@ impl PromptAssembler {
         Ok(response.prompt)
     }
 
-    /// The async form of `assemble`.
+    /// The asynchronous variant of `assemble`.
     pub async fn assemble_async(&self, request: PromptAssembleRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.assemble(request)).await
@@ -7560,7 +7568,7 @@ impl SubagentSupport {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -7575,7 +7583,7 @@ impl SubagentSupport {
         Ok(response)
     }
 
-    /// The async form of `task_schema`.
+    /// The asynchronous variant of `task_schema`.
     pub async fn task_schema_async(
         &self,
         request: SubagentTaskSchemaRequest,
@@ -7593,7 +7601,7 @@ impl SubagentSupport {
         Ok(response)
     }
 
-    /// The async form of `normalize_task`.
+    /// The asynchronous variant of `normalize_task`.
     pub async fn normalize_task_async(
         &self,
         request: SubagentTaskNormalizeRequest,
@@ -7611,7 +7619,7 @@ impl SubagentSupport {
         Ok(response)
     }
 
-    /// The async form of `check_recursion`.
+    /// The asynchronous variant of `check_recursion`.
     pub async fn check_recursion_async(
         &self,
         request: SubagentGuardCheckRequest,
@@ -7629,7 +7637,7 @@ impl SubagentSupport {
         Ok(response)
     }
 
-    /// The async form of `prepare_task`.
+    /// The asynchronous variant of `prepare_task`.
     pub async fn prepare_task_async(
         &self,
         request: SubagentTaskPrepareRequest,
@@ -7647,7 +7655,7 @@ impl SubagentSupport {
         Ok(response)
     }
 
-    /// The async form of `format_report`.
+    /// The asynchronous variant of `format_report`.
     pub async fn format_report_async(
         &self,
         request: SubagentTaskFormatReportRequest,
@@ -7666,7 +7674,7 @@ impl SubagentSupport {
         Ok(response)
     }
 
-    /// The async form of `virtualization_plan`.
+    /// The asynchronous variant of `virtualization_plan`.
     pub async fn virtualization_plan_async(
         &self,
         request: SubagentTaskVirtualizationPlanRequest,
@@ -7685,7 +7693,7 @@ impl SubagentSupport {
         Ok(response)
     }
 
-    /// The async form of `virtualized_reference`.
+    /// The asynchronous variant of `virtualized_reference`.
     pub async fn virtualized_reference_async(
         &self,
         request: SubagentTaskVirtualizedReferenceRequest,
@@ -7713,7 +7721,7 @@ impl WebTools {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -7724,7 +7732,7 @@ impl WebTools {
         Ok(response.output)
     }
 
-    /// The async form of `fetch_page`.
+    /// The asynchronous variant of `fetch_page`.
     pub async fn fetch_page_async(&self, request: WebFetchPageRequest) -> Result<String, Error> {
         let this = self.clone();
         blocking(move || this.fetch_page(request)).await
@@ -7738,7 +7746,7 @@ impl WebTools {
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: WebToolsRequest,
@@ -7766,7 +7774,7 @@ impl CodeEvaluator {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -7778,7 +7786,7 @@ impl CodeEvaluator {
         Ok(response.output)
     }
 
-    /// The async form of `eval_code`.
+    /// The asynchronous variant of `eval_code`.
     pub async fn eval_code_async(
         &self,
         request: SandboxEvalExpressionRequest,
@@ -7797,7 +7805,7 @@ impl CodeEvaluator {
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: SandboxToolsRequest,
@@ -7837,7 +7845,7 @@ impl TransactionalSideEffect {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -7886,7 +7894,7 @@ impl TransactionalSideEffect {
         self.execute_impl(request, handler, status_lookup, cancel, false)
     }
 
-    /// The async form of `execute`.
+    /// The asynchronous variant of `execute`.
     pub async fn execute_async(
         &self,
         request: TransactionalSideEffectRunRequest,
@@ -7921,7 +7929,7 @@ impl MetricsInterceptor {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: MetricsCreateRequest,
@@ -7948,7 +7956,7 @@ impl MetricsInterceptor {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -7963,7 +7971,7 @@ impl MetricsInterceptor {
         Ok(())
     }
 
-    /// The async form of `on_lifecycle`.
+    /// The asynchronous variant of `on_lifecycle`.
     pub async fn on_lifecycle_async(
         &self,
         request: MetricsOnLifecycleRequest,
@@ -7981,7 +7989,7 @@ impl MetricsInterceptor {
         Ok(())
     }
 
-    /// The async form of `record_call`.
+    /// The asynchronous variant of `record_call`.
     pub async fn record_call_async(&self, request: MetricsRecordCallRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.record_call(request)).await
@@ -7996,7 +8004,7 @@ impl MetricsInterceptor {
         Ok(())
     }
 
-    /// The async form of `record_error`.
+    /// The asynchronous variant of `record_error`.
     pub async fn record_error_async(
         &self,
         request: MetricsRecordErrorRequest,
@@ -8015,7 +8023,7 @@ impl MetricsInterceptor {
         Ok(response)
     }
 
-    /// The async form of `snapshot`.
+    /// The asynchronous variant of `snapshot`.
     pub async fn snapshot_async(
         &self,
         request: MetricsSnapshotRequest,
@@ -8034,7 +8042,7 @@ impl MetricsInterceptor {
         Ok(response.calls)
     }
 
-    /// The async form of `call_counts`.
+    /// The asynchronous variant of `call_counts`.
     pub async fn call_counts_async(
         &self,
         request: MetricsSnapshotRequest,
@@ -8050,7 +8058,7 @@ impl MetricsInterceptor {
         Ok(response.errors)
     }
 
-    /// The async form of `errors_count`.
+    /// The asynchronous variant of `errors_count`.
     pub async fn errors_count_async(&self, request: MetricsSnapshotRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.errors_count(request)).await
@@ -8063,7 +8071,7 @@ impl MetricsInterceptor {
         Ok(response.total_duration_ms)
     }
 
-    /// The async form of `total_duration_ms`.
+    /// The asynchronous variant of `total_duration_ms`.
     pub async fn total_duration_ms_async(
         &self,
         request: MetricsSnapshotRequest,
@@ -8080,7 +8088,7 @@ impl MetricsInterceptor {
         Ok(response.observer)
     }
 
-    /// The async form of `observer`.
+    /// The asynchronous variant of `observer`.
     pub async fn observer_async(
         &self,
         request: MetricsObserverRequest,
@@ -8113,7 +8121,7 @@ impl OTelInterceptor {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: OtelExporterCreateRequest,
@@ -8141,7 +8149,7 @@ impl OTelInterceptor {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -8198,7 +8206,7 @@ impl OTelInterceptor {
         Ok(())
     }
 
-    /// The async form of `on_lifecycle`.
+    /// The asynchronous variant of `on_lifecycle`.
     pub async fn on_lifecycle_async(
         &self,
         request: OtelExporterOnLifecycleRequest,
@@ -8218,7 +8226,7 @@ impl OTelInterceptor {
         Ok(response.spans)
     }
 
-    /// The async form of `exported_spans`.
+    /// The asynchronous variant of `exported_spans`.
     pub async fn exported_spans_async(
         &self,
         request: OtelExporterSpansRequest,
@@ -8239,7 +8247,7 @@ impl OTelInterceptor {
         Ok(response.observer)
     }
 
-    /// The async form of `observer`.
+    /// The asynchronous variant of `observer`.
     pub async fn observer_async(
         &self,
         request: OtelExporterObserverRequest,
@@ -8260,7 +8268,7 @@ impl OTelInterceptor {
         Ok(response)
     }
 
-    /// The async form of `describe`.
+    /// The asynchronous variant of `describe`.
     pub async fn describe_async(
         &self,
         request: OtelExporterDescribeRequest,
@@ -8281,7 +8289,7 @@ impl OTelInterceptor {
         Ok(response.headers)
     }
 
-    /// The async form of `headers`.
+    /// The asynchronous variant of `headers`.
     pub async fn headers_async(
         &self,
         request: OtelExporterDescribeRequest,
@@ -8311,7 +8319,7 @@ impl McpClient {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: McpTransportStartRequest,
@@ -8339,7 +8347,7 @@ impl McpClient {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -8363,7 +8371,7 @@ impl McpClient {
         Ok(response.tools)
     }
 
-    /// The async form of `list_tools`.
+    /// The asynchronous variant of `list_tools`.
     pub async fn list_tools_async(
         &self,
         request: McpTransportListToolsRequest,
@@ -8381,7 +8389,7 @@ impl McpClient {
         Ok(response.text)
     }
 
-    /// The async form of `call_tool`.
+    /// The asynchronous variant of `call_tool`.
     pub async fn call_tool_async(
         &self,
         request: McpTransportCallToolRequest,
@@ -8402,7 +8410,7 @@ impl McpClient {
         Ok(response.resources)
     }
 
-    /// The async form of `list_resources`.
+    /// The asynchronous variant of `list_resources`.
     pub async fn list_resources_async(
         &self,
         request: McpTransportListResourcesRequest,
@@ -8420,7 +8428,7 @@ impl McpClient {
         Ok(response.resource)
     }
 
-    /// The async form of `read_resource`.
+    /// The asynchronous variant of `read_resource`.
     pub async fn read_resource_async(
         &self,
         request: McpTransportReadResourceRequest,
@@ -8441,7 +8449,7 @@ impl McpClient {
         Ok(response.prompts)
     }
 
-    /// The async form of `list_prompts`.
+    /// The asynchronous variant of `list_prompts`.
     pub async fn list_prompts_async(
         &self,
         request: McpTransportListPromptsRequest,
@@ -8459,7 +8467,7 @@ impl McpClient {
         Ok(response.prompt)
     }
 
-    /// The async form of `get_prompt`.
+    /// The asynchronous variant of `get_prompt`.
     pub async fn get_prompt_async(
         &self,
         request: McpTransportGetPromptRequest,
@@ -8477,7 +8485,7 @@ impl McpClient {
         Ok(response.result)
     }
 
-    /// The async form of `request`.
+    /// The asynchronous variant of `request`.
     pub async fn request_async(&self, request: McpTransportRequestRequest) -> Result<Json, Error> {
         let this = self.clone();
         blocking(move || this.request(request)).await
@@ -8492,7 +8500,7 @@ impl McpClient {
         Ok(())
     }
 
-    /// The async form of `notify`.
+    /// The asynchronous variant of `notify`.
     pub async fn notify_async(&self, request: McpTransportNotifyRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.notify(request)).await
@@ -8510,7 +8518,7 @@ impl McpClient {
         Ok(response.tools)
     }
 
-    /// The async form of `agent_tools`.
+    /// The asynchronous variant of `agent_tools`.
     pub async fn agent_tools_async(
         &self,
         request: McpTransportAgentToolsRequest,
@@ -8538,7 +8546,7 @@ impl McpToolSet {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: McpTransportStartRequest,
@@ -8565,7 +8573,7 @@ impl McpToolSet {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -8583,7 +8591,7 @@ impl McpToolSet {
         Ok(response.tools)
     }
 
-    /// The async form of `tools`.
+    /// The asynchronous variant of `tools`.
     pub async fn tools_async(
         &self,
         request: McpTransportAgentToolsRequest,
@@ -8611,7 +8619,7 @@ impl ModelProviders {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -8625,7 +8633,7 @@ impl ModelProviders {
         Ok(response.config)
     }
 
-    /// The async form of `anthropic`.
+    /// The asynchronous variant of `anthropic`.
     pub async fn anthropic_async(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
         let this = self.clone();
         blocking(move || this.anthropic(request)).await
@@ -8639,7 +8647,7 @@ impl ModelProviders {
         Ok(response.config)
     }
 
-    /// The async form of `gemini`.
+    /// The asynchronous variant of `gemini`.
     pub async fn gemini_async(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
         let this = self.clone();
         blocking(move || this.gemini(request)).await
@@ -8653,7 +8661,7 @@ impl ModelProviders {
         Ok(response.config)
     }
 
-    /// The async form of `openai_chat`.
+    /// The asynchronous variant of `openai_chat`.
     pub async fn openai_chat_async(
         &self,
         request: ModelConfigRequest,
@@ -8670,7 +8678,7 @@ impl ModelProviders {
         Ok(response.config)
     }
 
-    /// The async form of `openai_responses`.
+    /// The asynchronous variant of `openai_responses`.
     pub async fn openai_responses_async(
         &self,
         request: ModelConfigRequest,
@@ -8687,7 +8695,7 @@ impl ModelProviders {
         Ok(response.config)
     }
 
-    /// The async form of `openai_compatible`.
+    /// The asynchronous variant of `openai_compatible`.
     pub async fn openai_compatible_async(
         &self,
         request: ModelConfigRequest,
@@ -8702,7 +8710,7 @@ impl ModelProviders {
         Ok(response.config)
     }
 
-    /// The async form of `resolve`.
+    /// The asynchronous variant of `resolve`.
     pub async fn resolve_async(&self, request: ModelConfigRequest) -> Result<ModelConfig, Error> {
         let this = self.clone();
         blocking(move || this.resolve(request)).await
@@ -8731,7 +8739,7 @@ impl RunnerRegisters {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: RunnerRegistersCreateRequest,
@@ -8758,7 +8766,7 @@ impl RunnerRegisters {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -8772,7 +8780,7 @@ impl RunnerRegisters {
         Ok(response.value)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: RunnerRegistersGetRequest,
@@ -8790,7 +8798,7 @@ impl RunnerRegisters {
         Ok(())
     }
 
-    /// The async form of `set`.
+    /// The asynchronous variant of `set`.
     pub async fn set_async(&self, request: RunnerRegistersSetRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.set(request)).await
@@ -8804,7 +8812,7 @@ impl RunnerRegisters {
         Ok(response.count)
     }
 
-    /// The async form of `publish`.
+    /// The asynchronous variant of `publish`.
     pub async fn publish_async(
         &self,
         request: RunnerRegistersPublishRequest,
@@ -8821,7 +8829,7 @@ impl RunnerRegisters {
         Ok(response.pending)
     }
 
-    /// The async form of `defer`.
+    /// The asynchronous variant of `defer`.
     pub async fn defer_async(&self, request: RunnerRegistersDeferRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.defer(request)).await
@@ -8835,7 +8843,7 @@ impl RunnerRegisters {
         Ok(response.published)
     }
 
-    /// The async form of `finish`.
+    /// The asynchronous variant of `finish`.
     pub async fn finish_async(&self, request: RunnerRegistersFinishRequest) -> Result<bool, Error> {
         let this = self.clone();
         blocking(move || this.finish(request)).await
@@ -8852,7 +8860,7 @@ impl RunnerRegisters {
         Ok(response)
     }
 
-    /// The async form of `copy`.
+    /// The asynchronous variant of `copy`.
     pub async fn copy_async(
         &self,
         request: RunnerRegistersCloneRequest,
@@ -8880,7 +8888,7 @@ impl McpServer {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: McpServerCreateRequest,
@@ -8907,7 +8915,7 @@ impl McpServer {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -8922,7 +8930,7 @@ impl McpServer {
         Ok(())
     }
 
-    /// The async form of `configure`.
+    /// The asynchronous variant of `configure`.
     pub async fn configure_async(&self, request: McpServerConfigureRequest) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.configure(request)).await
@@ -8939,7 +8947,7 @@ impl McpServer {
         Ok(response)
     }
 
-    /// The async form of `register`.
+    /// The asynchronous variant of `register`.
     pub async fn register_async(
         &self,
         request: McpServerRegisterRequest,
@@ -8981,7 +8989,7 @@ impl McpServer {
         self.handle_impl(request, handlers, cancel, false)
     }
 
-    /// The async form of `handle`.
+    /// The asynchronous variant of `handle`.
     pub async fn handle_async(
         &self,
         request: McpServerHandleRequest,
@@ -9025,7 +9033,7 @@ impl McpServer {
         self.serve_stdio_impl(request, handlers, cancel, false)
     }
 
-    /// The async form of `serve_stdio`.
+    /// The asynchronous variant of `serve_stdio`.
     pub async fn serve_stdio_async(
         &self,
         request: McpServerServeStdioRequest,
@@ -9059,7 +9067,7 @@ impl WorkflowGraphBuilder {
         })
     }
 
-    /// The async form of `create`.
+    /// The asynchronous variant of `create`.
     pub async fn create_async(
         client: &Client,
         request: WorkflowGraphCreateRequest,
@@ -9086,7 +9094,7 @@ impl WorkflowGraphBuilder {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -9101,7 +9109,7 @@ impl WorkflowGraphBuilder {
         Ok(())
     }
 
-    /// The async form of `configure`.
+    /// The asynchronous variant of `configure`.
     pub async fn configure_async(
         &self,
         request: WorkflowGraphConfigureRequest,
@@ -9121,7 +9129,7 @@ impl WorkflowGraphBuilder {
         Ok(response)
     }
 
-    /// The async form of `add_node`.
+    /// The asynchronous variant of `add_node`.
     pub async fn add_node_async(
         &self,
         request: WorkflowGraphAddNodeRequest,
@@ -9138,7 +9146,7 @@ impl WorkflowGraphBuilder {
         Ok(response.targets)
     }
 
-    /// The async form of `add_edge`.
+    /// The asynchronous variant of `add_edge`.
     pub async fn add_edge_async(&self, request: WorkflowGraphAddEdgeRequest) -> Result<i64, Error> {
         let this = self.clone();
         blocking(move || this.add_edge(request)).await
@@ -9153,7 +9161,7 @@ impl WorkflowGraphBuilder {
         Ok(())
     }
 
-    /// The async form of `add_parallel`.
+    /// The asynchronous variant of `add_parallel`.
     pub async fn add_parallel_async(
         &self,
         request: WorkflowGraphAddParallelRequest,
@@ -9174,7 +9182,7 @@ impl WorkflowGraphBuilder {
         Ok(response.branches)
     }
 
-    /// The async form of `add_conditional`.
+    /// The asynchronous variant of `add_conditional`.
     pub async fn add_conditional_async(
         &self,
         request: WorkflowGraphAddConditionalRequest,
@@ -9192,7 +9200,7 @@ impl WorkflowGraphBuilder {
         Ok(())
     }
 
-    /// The async form of `set_reducer`.
+    /// The asynchronous variant of `set_reducer`.
     pub async fn set_reducer_async(
         &self,
         request: WorkflowGraphSetReducerRequest,
@@ -9212,7 +9220,7 @@ impl WorkflowGraphBuilder {
         Ok(response)
     }
 
-    /// The async form of `build`.
+    /// The asynchronous variant of `build`.
     pub async fn build_async(
         &self,
         request: WorkflowGraphBuildRequest,
@@ -9233,7 +9241,7 @@ impl WorkflowGraphBuilder {
         Ok(response)
     }
 
-    /// The async form of `validate`.
+    /// The asynchronous variant of `validate`.
     pub async fn validate_async(
         &self,
         request: WorkflowGraphValidateRequest,

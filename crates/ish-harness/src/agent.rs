@@ -11,6 +11,128 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+/// The host primitives (tools, then host subagents) as the facts `agent.request.compose` takes.
+fn host_primitives(handlers: &AgentHandlers) -> Vec<Json> {
+    let tools = handlers.tools.iter().map(|t| serde_json::json!({"kind": "tool", "name": t.descriptor.name, "has_executor": true, "descriptor": t.descriptor}));
+    let subagents = handlers.host_subagents.iter().map(|s| serde_json::json!({"kind": "host_subagent", "name": s.descriptor.name, "has_executor": true, "descriptor": s.descriptor}));
+    tools.chain(subagents).collect()
+}
+
+/// The model arguments the host provides itself.
+fn model_arguments(request: &AgentRunRequest, handlers: &AgentHandlers) -> Vec<Json> {
+    [("model_provider", handlers.model.is_some()), ("draft_model_provider", handlers.draft_model.is_some())]
+        .into_iter()
+        .filter(|(_, given)| *given)
+        .map(|(field, _)| serde_json::json!({"field": field, "host_provider": true, "config": request.model.is_some()}))
+        .collect()
+}
+
+/// The host facts of `agent.request.compose`: what the host provides, never what to do with it.
+fn host_facts(request: &AgentRunRequest, handlers: &AgentHandlers) -> Result<Json, Error> {
+    let arguments = model_arguments(request, handlers);
+    let given = !arguments.is_empty();
+    let hooks = (!handlers.host_persistence.is_empty())
+        .then(|| serde_json::json!(handlers.host_persistence.keys().collect::<Vec<_>>()));
+    let options = given.then(|| encode_value(&request.model)).transpose()?;
+    let facts = [
+        ("primitives", Some(Json::Array(host_primitives(handlers)))),
+        ("persistence_hooks", hooks),
+        ("model_arguments", given.then(|| Json::Array(arguments))),
+        ("model_provider_options", options),
+    ];
+    Ok(Json::Object(
+        facts
+            .into_iter()
+            .filter_map(|(key, value)| value.map(|value| (key.to_string(), value)))
+            .collect(),
+    ))
+}
+
+/// The routes of the host tools and host subagents, named in the order Rust's answer gives.
+fn primitive_routes(handlers: &AgentHandlers, order: &[String]) -> HashMap<String, Route> {
+    let table = handlers
+        .tools
+        .iter()
+        .map(|t| t.handler.clone())
+        .chain(handlers.host_subagents.iter().map(|s| s.handler.clone()));
+    let named: Vec<(bool, String, ToolHandler)> = table
+        .zip(order.iter())
+        .enumerate()
+        .map(|(index, (handler, name))| (index < handlers.tools.len(), name.clone(), handler))
+        .collect();
+    let mut routes: HashMap<String, Route> = named
+        .iter()
+        .filter(|row| row.0)
+        .map(|row| (row.1.clone(), row.2.clone().route()))
+        .collect();
+    let subagents: BTreeMap<String, ToolHandler> = named
+        .iter()
+        .filter(|row| !row.0)
+        .map(|row| (row.1.clone(), row.2.clone()))
+        .collect();
+    let subagent = (!subagents.is_empty()).then(|| {
+        (
+            "__ish_host_subagent".to_string(),
+            ToolHandler::selected(subagents, "subagent_name", "subagent"),
+        )
+    });
+    let persistence = (!handlers.host_persistence.is_empty()).then(|| {
+        (
+            "__ish_host_persistence".to_string(),
+            ToolHandler::selected(
+                handlers.host_persistence.clone(),
+                "hook",
+                "host_persistence",
+            ),
+        )
+    });
+    routes.extend(subagent.into_iter().chain(persistence));
+    routes
+}
+
+/// Adds the route of every handler the host gave and returns the handler mask of the call.
+fn handler_routes(handlers: &AgentHandlers, routes: &mut HashMap<String, Route>) -> u32 {
+    let given: Vec<(u32, &str, Option<Route>)> = vec![
+        (
+            32,
+            "__ish_event",
+            handlers.stream.as_ref().map(|h| h.clone().route()),
+        ),
+        (
+            2,
+            "__ish_lifecycle",
+            handlers.lifecycle.as_ref().map(|h| h.clone().route()),
+        ),
+        (
+            4,
+            "__ish_model",
+            handlers.model.as_ref().map(|h| h.clone().route()),
+        ),
+        (
+            16,
+            "__ish_draft_model",
+            handlers.draft_model.as_ref().map(|h| h.clone().route()),
+        ),
+        (
+            1,
+            "__ish_policy_decision",
+            handlers.policy_decision.as_ref().map(|h| h.clone().route()),
+        ),
+        (
+            8,
+            "__ish_tool_stage",
+            handlers.tool_stages.as_ref().map(|h| h.clone().route()),
+        ),
+    ];
+    given
+        .into_iter()
+        .filter_map(|(mask, callback, route)| route.map(|route| (mask, callback, route)))
+        .fold(0u32, |all, (mask, callback, route)| {
+            routes.insert(callback.to_string(), route);
+            all | mask
+        })
+}
+
 impl Client {
     /// Reports the handlers' facts to `agent.request.compose` and builds the table of handlers Rust's answer names.
     fn compose_agent(
@@ -18,44 +140,9 @@ impl Client {
         request: &AgentRunRequest,
         handlers: &AgentHandlers,
     ) -> Result<(Json, HashMap<String, Route>, u32), Error> {
-        let mut primitives: Vec<Json> = Vec::new();
-        let mut table: Vec<ToolHandler> = Vec::new();
-        for tool in &handlers.tools {
-            primitives.push(serde_json::json!({"kind": "tool", "name": tool.descriptor.name, "has_executor": true, "descriptor": tool.descriptor}));
-            table.push(tool.handler.clone());
-        }
-        for sub in &handlers.host_subagents {
-            primitives.push(serde_json::json!({"kind": "host_subagent", "name": sub.descriptor.name, "has_executor": true, "descriptor": sub.descriptor}));
-            table.push(sub.handler.clone());
-        }
-        let mut host = serde_json::Map::new();
-        host.insert("primitives".into(), Json::Array(primitives.clone()));
-        if !handlers.host_persistence.is_empty() {
-            host.insert(
-                "persistence_hooks".into(),
-                serde_json::json!(handlers.host_persistence.keys().collect::<Vec<_>>()),
-            );
-        }
-        let mut model_arguments = Vec::new();
-        for (field, given) in [
-            ("model_provider", handlers.model.is_some()),
-            ("draft_model_provider", handlers.draft_model.is_some()),
-        ] {
-            if given {
-                model_arguments.push(serde_json::json!({"field": field, "host_provider": true, "config": request.model.is_some()}));
-            }
-        }
-        if !model_arguments.is_empty() {
-            host.insert("model_arguments".into(), Json::Array(model_arguments));
-            host.insert(
-                "model_provider_options".into(),
-                serde_json::to_value(&request.model)
-                    .map_err(|e| Error::invalid_argument(e.to_string()))?,
-            );
-        }
         let composed: Json = self.call_value(
             "agent.request.compose",
-            &serde_json::json!({"request": request, "host": Json::Object(host)}),
+            &serde_json::json!({"request": request, "host": host_facts(request, handlers)?}),
         )?;
         let order: Vec<String> = composed["primitive_order"]
             .as_array()
@@ -65,81 +152,8 @@ impl Client {
                     .collect()
             })
             .unwrap_or_default();
-        let mut routes: HashMap<String, Route> = HashMap::new();
-        let mut subagents: BTreeMap<String, ToolHandler> = BTreeMap::new();
-        let mut tools: BTreeMap<String, ToolHandler> = BTreeMap::new();
-        for (index, handler) in table.into_iter().enumerate() {
-            let Some(name) = order.get(index) else {
-                continue;
-            };
-            if index < handlers.tools.len() {
-                tools.insert(name.clone(), handler);
-            } else {
-                subagents.insert(name.clone(), handler);
-            }
-        }
-        for (name, handler) in tools {
-            routes.insert(name, handler.route());
-        }
-        if !subagents.is_empty() {
-            routes.insert(
-                "__ish_host_subagent".into(),
-                ToolHandler::selected(subagents, "subagent_name", "subagent"),
-            );
-        }
-        if !handlers.host_persistence.is_empty() {
-            routes.insert(
-                "__ish_host_persistence".into(),
-                ToolHandler::selected(
-                    handlers.host_persistence.clone(),
-                    "hook",
-                    "host_persistence",
-                ),
-            );
-        }
-        let mut mask = 0u32;
-        if handlers.stream.is_some() {
-            mask |= 32;
-            routes.insert(
-                "__ish_event".to_string(),
-                handlers.stream.clone().expect("set").route(),
-            );
-        }
-        if handlers.lifecycle.is_some() {
-            mask |= 2;
-            routes.insert(
-                "__ish_lifecycle".to_string(),
-                handlers.lifecycle.clone().expect("set").route(),
-            );
-        }
-        if handlers.model.is_some() {
-            mask |= 4;
-            routes.insert(
-                "__ish_model".to_string(),
-                handlers.model.clone().expect("set").route(),
-            );
-        }
-        if handlers.draft_model.is_some() {
-            mask |= 16;
-            routes.insert(
-                "__ish_draft_model".to_string(),
-                handlers.draft_model.clone().expect("set").route(),
-            );
-        }
-        if handlers.policy_decision.is_some() {
-            mask |= 1;
-            routes.insert(
-                "__ish_policy_decision".to_string(),
-                handlers.policy_decision.clone().expect("set").route(),
-            );
-        }
-        if handlers.tool_stages.is_some() {
-            mask |= 8;
-            routes.insert(
-                "__ish_tool_stage".to_string(),
-                handlers.tool_stages.clone().expect("set").route(),
-            );
-        }
+        let mut routes = primitive_routes(handlers, &order);
+        let mask = handler_routes(handlers, &mut routes);
         Ok((composed["request"].clone(), routes, mask))
     }
 
@@ -177,7 +191,7 @@ impl Client {
         self.agent_run_impl(request, handlers, cancel, false)
     }
 
-    /// The async form of `agent_run`.
+    /// The asynchronous variant of `agent_run`.
     pub async fn agent_run_async(
         &self,
         request: AgentRunRequest,
@@ -231,7 +245,7 @@ impl Client {
         self.agent_stream_impl(request, handlers, cancel, false)
     }
 
-    /// The async form of `agent_stream`.
+    /// The asynchronous variant of `agent_stream`.
     pub async fn agent_stream_async(
         &self,
         request: AgentRunRequest,
@@ -308,7 +322,7 @@ impl AgentStream {
         Ok(response.event)
     }
 
-    /// The async form of `next_event`.
+    /// The asynchronous variant of `next_event`.
     pub async fn next_async(&self) -> Result<Option<BTreeMap<String, Json>>, Error> {
         let this = self.clone();
         blocking(move || this.next_event()).await
@@ -326,7 +340,7 @@ impl AgentStream {
         )
     }
 
-    /// The async form of `request`.
+    /// The asynchronous variant of `request`.
     pub async fn request_async(&self, n: i64) -> Result<AgentStreamDemandResponse, Error> {
         let this = self.clone();
         blocking(move || this.request(n)).await
@@ -347,7 +361,7 @@ impl AgentStream {
         }
     }
 
-    /// The async form of `result`.
+    /// The asynchronous variant of `result`.
     pub async fn result_async(&self) -> Result<Option<AgentRunResponse>, Error> {
         let this = self.clone();
         blocking(move || this.result()).await
@@ -367,7 +381,7 @@ impl AgentStream {
         self.stream.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -403,7 +417,7 @@ impl AsyncDelegationFleet {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -420,7 +434,7 @@ impl AsyncDelegationFleet {
         Ok(response)
     }
 
-    /// The async form of `cancel`.
+    /// The asynchronous variant of `cancel`.
     pub async fn cancel_async(
         &self,
         request: AsyncFleetCancelRequest,
@@ -436,7 +450,7 @@ impl AsyncDelegationFleet {
         Ok(response)
     }
 
-    /// The async form of `drain`.
+    /// The asynchronous variant of `drain`.
     pub async fn drain_async(
         &self,
         request: AsyncFleetDrainRequest,
@@ -452,7 +466,7 @@ impl AsyncDelegationFleet {
         Ok(response)
     }
 
-    /// The async form of `get`.
+    /// The asynchronous variant of `get`.
     pub async fn get_async(
         &self,
         request: AsyncFleetGetRequest,
@@ -472,7 +486,7 @@ impl AsyncDelegationFleet {
         Ok(response)
     }
 
-    /// The async form of `launch`.
+    /// The asynchronous variant of `launch`.
     pub async fn launch_async(
         &self,
         request: AsyncFleetLaunchRequest,
@@ -488,7 +502,7 @@ impl AsyncDelegationFleet {
         Ok(response)
     }
 
-    /// The async form of `list`.
+    /// The asynchronous variant of `list`.
     pub async fn list_async(
         &self,
         request: AsyncFleetListRequest,
@@ -509,7 +523,7 @@ impl AsyncDelegationFleet {
         Ok(response)
     }
 
-    /// The async form of `register_subagent`.
+    /// The asynchronous variant of `register_subagent`.
     pub async fn register_subagent_async(
         &self,
         request: AsyncFleetRegisterSubagentRequest,
@@ -529,7 +543,7 @@ impl AsyncDelegationFleet {
         Ok(response)
     }
 
-    /// The async form of `tool_action`.
+    /// The asynchronous variant of `tool_action`.
     pub async fn tool_action_async(
         &self,
         request: AsyncFleetToolActionRequest,
@@ -549,7 +563,7 @@ impl AsyncDelegationFleet {
         Ok(response)
     }
 
-    /// The async form of `tool_definitions`.
+    /// The asynchronous variant of `tool_definitions`.
     pub async fn tool_definitions_async(
         &self,
         request: AsyncFleetToolDefinitionsRequest,
@@ -589,7 +603,7 @@ impl Client {
         })
     }
 
-    /// The async form of `open_async_fleet`.
+    /// The asynchronous variant of `open_async_fleet`.
     pub async fn open_async_fleet_async(
         &self,
         request: AsyncJobsOpenFleetRequest,
@@ -618,7 +632,7 @@ impl AgentHttpServer {
         self.handle.close()
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         let this = self.clone();
         blocking(move || this.close()).await
@@ -636,7 +650,7 @@ impl AgentHttpServer {
         Ok(response)
     }
 
-    /// The async form of `address`.
+    /// The asynchronous variant of `address`.
     pub async fn address_async(
         &self,
         request: HttpServerAddressRequest,
@@ -653,7 +667,7 @@ impl AgentHttpServer {
         Ok(response)
     }
 
-    /// The async form of `start`.
+    /// The asynchronous variant of `start`.
     pub async fn start_async(
         &self,
         request: HttpServerStartRequest,
@@ -670,7 +684,7 @@ impl AgentHttpServer {
         Ok(response)
     }
 
-    /// The async form of `stop`.
+    /// The asynchronous variant of `stop`.
     pub async fn stop_async(
         &self,
         request: HttpServerStopRequest,
@@ -689,22 +703,23 @@ impl Client {
     ) -> Result<AgentHttpServer, Error> {
         self.require_open()?;
         let mut request = request;
-        for name in handlers.keys() {
-            if ![
-                "run",
-                "stream",
-                "events",
-                "stream_next",
-                "stream_close",
-                "approval_lookup",
-                "approval_resume",
-                "on_approval_required",
-            ]
-            .contains(&name.as_str())
-            {
-                return Err(require("handler", "not_registered", Some(name)));
-            }
-        }
+        handlers
+            .keys()
+            .find(|name| {
+                ![
+                    "run",
+                    "stream",
+                    "events",
+                    "stream_next",
+                    "stream_close",
+                    "approval_lookup",
+                    "approval_resume",
+                    "on_approval_required",
+                ]
+                .contains(&name.as_str())
+            })
+            .map(|name| require("handler", "not_registered", Some(name)))
+            .map_or(Ok(()), Err)?;
         request.handlers = Some(
             handlers
                 .keys()
@@ -731,7 +746,7 @@ impl Client {
         })
     }
 
-    /// The async form of `open_http_server`.
+    /// The asynchronous variant of `open_http_server`.
     pub async fn open_http_server_async(
         &self,
         request: HttpServerOpenRequest,
@@ -770,7 +785,7 @@ impl Client {
         Ok(PersistenceStore::attach(self, id))
     }
 
-    /// The async form of `open_persistence_connector`.
+    /// The asynchronous variant of `open_persistence_connector`.
     pub async fn open_persistence_connector_async(
         &self,
         request: PersistenceOpenConnectorRequest,

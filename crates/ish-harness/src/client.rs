@@ -33,7 +33,7 @@ impl Client {
         })
     }
 
-    /// The async form of `open`.
+    /// The asynchronous variant of `open`.
     pub async fn open_async(options: ClientOptions) -> Result<Client, Error> {
         blocking(move || Client::open(options)).await
     }
@@ -44,7 +44,7 @@ impl Client {
         Ok(())
     }
 
-    /// The async form of `close`.
+    /// The asynchronous variant of `close`.
     pub async fn close_async(&self) -> Result<(), Error> {
         self.close()
     }
@@ -64,17 +64,16 @@ impl Client {
         })
     }
 
-    /// The async form of `abi_version`.
+    /// The asynchronous variant of `abi_version`.
     pub async fn abi_version_async(&self) -> Result<AbiVersion, Error> {
         let client = self.clone();
         blocking(move || client.abi_version()).await
     }
 
     pub(crate) fn require_open(&self) -> Result<(), Error> {
-        if self.is_closed() {
-            return Err(require("client", "closed", None));
-        }
-        Ok(())
+        self.is_closed()
+            .then(|| require("client", "closed", None))
+            .map_or(Ok(()), Err)
     }
 
     pub(crate) fn call<T: Serialize + ?Sized, R: DeserializeOwned>(
@@ -96,7 +95,7 @@ impl Client {
         self.call("a2a.clear", &request)
     }
 
-    /// The async form of `a2a_clear`.
+    /// The asynchronous variant of `a2a_clear`.
     pub async fn a2a_clear_async(
         &self,
         request: A2aClearRequest,
@@ -109,7 +108,7 @@ impl Client {
         self.call("a2a.create", &request)
     }
 
-    /// The async form of `a2a_create`.
+    /// The asynchronous variant of `a2a_create`.
     pub async fn a2a_create_async(
         &self,
         request: A2aCreateRequest,
@@ -125,7 +124,7 @@ impl Client {
         self.call("a2a.endpoint.register", &request)
     }
 
-    /// The async form of `a2a_endpoint_register`.
+    /// The asynchronous variant of `a2a_endpoint_register`.
     pub async fn a2a_endpoint_register_async(
         &self,
         request: A2aEndpointRegisterRequest,
@@ -141,7 +140,7 @@ impl Client {
         self.call("a2a.endpoint.unregister", &request)
     }
 
-    /// The async form of `a2a_endpoint_unregister`.
+    /// The asynchronous variant of `a2a_endpoint_unregister`.
     pub async fn a2a_endpoint_unregister_async(
         &self,
         request: A2aEndpointUnregisterRequest,
@@ -154,7 +153,7 @@ impl Client {
         self.call("a2a.history", &request)
     }
 
-    /// The async form of `a2a_history`.
+    /// The asynchronous variant of `a2a_history`.
     pub async fn a2a_history_async(
         &self,
         request: A2aHistoryRequest,
@@ -167,7 +166,7 @@ impl Client {
         self.call("a2a.limits", &request)
     }
 
-    /// The async form of `a2a_limits`.
+    /// The asynchronous variant of `a2a_limits`.
     pub async fn a2a_limits_async(
         &self,
         request: A2aLimitsRequest,
@@ -183,7 +182,7 @@ impl Client {
         self.call("a2a.message.append", &request)
     }
 
-    /// The async form of `a2a_message_append`.
+    /// The asynchronous variant of `a2a_message_append`.
     pub async fn a2a_message_append_async(
         &self,
         request: A2aMessageAppendRequest,
@@ -199,7 +198,7 @@ impl Client {
         self.call("a2a.message.create", &request)
     }
 
-    /// The async form of `a2a_message_create`.
+    /// The asynchronous variant of `a2a_message_create`.
     pub async fn a2a_message_create_async(
         &self,
         request: A2aMessageCreateRequest,
@@ -215,7 +214,7 @@ impl Client {
         self.call("a2a.message.route", &request)
     }
 
-    /// The async form of `a2a_message_route`.
+    /// The asynchronous variant of `a2a_message_route`.
     pub async fn a2a_message_route_async(
         &self,
         request: A2aMessageRouteRequest,
@@ -228,7 +227,7 @@ impl Client {
         self.call("a2a.stats", &request)
     }
 
-    /// The async form of `a2a_stats`.
+    /// The asynchronous variant of `a2a_stats`.
     pub async fn a2a_stats_async(
         &self,
         request: A2aStatsRequest,
@@ -241,7 +240,7 @@ impl Client {
         self.call("abi.schema", &request)
     }
 
-    /// The async form of `abi_schema`.
+    /// The asynchronous variant of `abi_schema`.
     pub async fn abi_schema_async(
         &self,
         request: AbiSchemaRequest,
@@ -254,7 +253,7 @@ impl Client {
         self.call("abi.validate", &request)
     }
 
-    /// The async form of `abi_validate`.
+    /// The asynchronous variant of `abi_validate`.
     pub async fn abi_validate_async(
         &self,
         request: AbiValidateRequest,
@@ -270,7 +269,7 @@ impl Client {
         self.call("acp.complete_turn", &request)
     }
 
-    /// The async form of `acp_complete_turn`.
+    /// The asynchronous variant of `acp_complete_turn`.
     pub async fn acp_complete_turn_async(
         &self,
         request: AcpCompleteTurnRequest,
@@ -283,7 +282,7 @@ impl Client {
         self.call("acp.create", &request)
     }
 
-    /// The async form of `acp_create`.
+    /// The asynchronous variant of `acp_create`.
     pub async fn acp_create_async(
         &self,
         request: AcpCreateRequest,
@@ -299,7 +298,7 @@ impl Client {
         self.call("acp.handle_rpc", &request)
     }
 
-    /// The async form of `acp_handle_rpc`.
+    /// The asynchronous variant of `acp_handle_rpc`.
     pub async fn acp_handle_rpc_async(
         &self,
         request: AcpHandleRpcRequest,
@@ -315,7 +314,7 @@ impl Client {
         self.call("acp.session_status", &request)
     }
 
-    /// The async form of `acp_session_status`.
+    /// The asynchronous variant of `acp_session_status`.
     pub async fn acp_session_status_async(
         &self,
         request: AcpSessionStatusRequest,
@@ -332,7 +331,7 @@ impl Client {
         self.call("agent.host_runner.prepare", &request)
     }
 
-    /// The async form of `agent_host_runner_prepare`.
+    /// The asynchronous variant of `agent_host_runner_prepare`.
     pub async fn agent_host_runner_prepare_async(
         &self,
         request: AgentHostRunnerPrepareRequest,
@@ -348,7 +347,7 @@ impl Client {
         self.call("agent.options.validate", &request)
     }
 
-    /// The async form of `agent_options_validate`.
+    /// The asynchronous variant of `agent_options_validate`.
     pub async fn agent_options_validate_async(
         &self,
         request: AgentOptionsValidateRequest,
@@ -364,7 +363,7 @@ impl Client {
         self.call("agent.request.compose", &request)
     }
 
-    /// The async form of `agent_request_compose`.
+    /// The asynchronous variant of `agent_request_compose`.
     pub async fn agent_request_compose_async(
         &self,
         request: AgentRequestComposeRequest,
@@ -381,7 +380,7 @@ impl Client {
         self.call("agent.request.layer", &request)
     }
 
-    /// The async form of `agent_request_layer`.
+    /// The asynchronous variant of `agent_request_layer`.
     pub async fn agent_request_layer_async(
         &self,
         request: AgentRequestLayerRequest,
@@ -397,7 +396,7 @@ impl Client {
         self.call("agent.resume.plan", &request)
     }
 
-    /// The async form of `agent_resume_plan`.
+    /// The asynchronous variant of `agent_resume_plan`.
     pub async fn agent_resume_plan_async(
         &self,
         request: AgentResumePlanRequest,
@@ -414,7 +413,7 @@ impl Client {
         self.call("agent.stream.advance", &request)
     }
 
-    /// The async form of `agent_stream_advance`.
+    /// The asynchronous variant of `agent_stream_advance`.
     pub async fn agent_stream_advance_async(
         &self,
         request: AgentStreamAdvanceRequest,
@@ -431,7 +430,7 @@ impl Client {
         self.call("agent.stream.close", &request)
     }
 
-    /// The async form of `agent_stream_close`.
+    /// The asynchronous variant of `agent_stream_close`.
     pub async fn agent_stream_close_async(
         &self,
         request: AgentStreamCloseRequest,
@@ -448,7 +447,7 @@ impl Client {
         self.call("agent.stream.demand", &request)
     }
 
-    /// The async form of `agent_stream_demand`.
+    /// The asynchronous variant of `agent_stream_demand`.
     pub async fn agent_stream_demand_async(
         &self,
         request: AgentStreamDemandRequest,
@@ -465,7 +464,7 @@ impl Client {
         self.call("agent.stream.event", &request)
     }
 
-    /// The async form of `agent_stream_event`.
+    /// The asynchronous variant of `agent_stream_event`.
     pub async fn agent_stream_event_async(
         &self,
         request: AgentStreamEventRequest,
@@ -482,7 +481,7 @@ impl Client {
         self.call("agent.stream.open", &request)
     }
 
-    /// The async form of `agent_stream_open`.
+    /// The asynchronous variant of `agent_stream_open`.
     pub async fn agent_stream_open_async(
         &self,
         request: AgentStreamOpenRequest,
@@ -499,7 +498,7 @@ impl Client {
         self.call("agent.stream.result", &request)
     }
 
-    /// The async form of `agent_stream_result`.
+    /// The asynchronous variant of `agent_stream_result`.
     pub async fn agent_stream_result_async(
         &self,
         request: AgentStreamResultRequest,
@@ -516,7 +515,7 @@ impl Client {
         self.call("agent.subagent.require_executor", &request)
     }
 
-    /// The async form of `agent_subagent_require_executor`.
+    /// The asynchronous variant of `agent_subagent_require_executor`.
     pub async fn agent_subagent_require_executor_async(
         &self,
         request: AgentSubagentRequireExecutorRequest,
@@ -532,7 +531,7 @@ impl Client {
         self.call("agents_md.append", &request)
     }
 
-    /// The async form of `agents_md_append`.
+    /// The asynchronous variant of `agents_md_append`.
     pub async fn agents_md_append_async(
         &self,
         request: AgentsMdAppendRequest,
@@ -548,7 +547,7 @@ impl Client {
         self.call("agents_md.append_pitfall", &request)
     }
 
-    /// The async form of `agents_md_append_pitfall`.
+    /// The asynchronous variant of `agents_md_append_pitfall`.
     pub async fn agents_md_append_pitfall_async(
         &self,
         request: AgentsMdAppendPitfallRequest,
@@ -564,7 +563,7 @@ impl Client {
         self.call("agents_md.create", &request)
     }
 
-    /// The async form of `agents_md_create`.
+    /// The asynchronous variant of `agents_md_create`.
     pub async fn agents_md_create_async(
         &self,
         request: AgentsMdCreateRequest,
@@ -580,7 +579,7 @@ impl Client {
         self.call("agents_md.load", &request)
     }
 
-    /// The async form of `agents_md_load`.
+    /// The asynchronous variant of `agents_md_load`.
     pub async fn agents_md_load_async(
         &self,
         request: AgentsMdLoadRequest,
@@ -596,7 +595,7 @@ impl Client {
         self.call("agui.event.sse", &request)
     }
 
-    /// The async form of `agui_event_sse`.
+    /// The asynchronous variant of `agui_event_sse`.
     pub async fn agui_event_sse_async(
         &self,
         request: AguiEventSseRequest,
@@ -612,7 +611,7 @@ impl Client {
         self.call("agui.event.validate", &request)
     }
 
-    /// The async form of `agui_event_validate`.
+    /// The asynchronous variant of `agui_event_validate`.
     pub async fn agui_event_validate_async(
         &self,
         request: AguiEventValidateRequest,
@@ -628,7 +627,7 @@ impl Client {
         self.call("agui.stream.close", &request)
     }
 
-    /// The async form of `agui_stream_close`.
+    /// The asynchronous variant of `agui_stream_close`.
     pub async fn agui_stream_close_async(
         &self,
         request: AguiStreamCloseRequest,
@@ -644,7 +643,7 @@ impl Client {
         self.call("agui.stream.create", &request)
     }
 
-    /// The async form of `agui_stream_create`.
+    /// The asynchronous variant of `agui_stream_create`.
     pub async fn agui_stream_create_async(
         &self,
         request: AguiStreamCreateRequest,
@@ -660,7 +659,7 @@ impl Client {
         self.call("agui.stream.emit", &request)
     }
 
-    /// The async form of `agui_stream_emit`.
+    /// The asynchronous variant of `agui_stream_emit`.
     pub async fn agui_stream_emit_async(
         &self,
         request: AguiStreamEmitRequest,
@@ -676,7 +675,7 @@ impl Client {
         self.call("agui.stream.receive", &request)
     }
 
-    /// The async form of `agui_stream_receive`.
+    /// The asynchronous variant of `agui_stream_receive`.
     pub async fn agui_stream_receive_async(
         &self,
         request: AguiStreamReceiveRequest,
@@ -692,7 +691,7 @@ impl Client {
         self.call("approval.actions.index", &request)
     }
 
-    /// The async form of `approval_actions_index`.
+    /// The asynchronous variant of `approval_actions_index`.
     pub async fn approval_actions_index_async(
         &self,
         request: ApprovalActionsIndexRequest,
@@ -708,7 +707,7 @@ impl Client {
         self.call("approval.actions.validate", &request)
     }
 
-    /// The async form of `approval_actions_validate`.
+    /// The asynchronous variant of `approval_actions_validate`.
     pub async fn approval_actions_validate_async(
         &self,
         request: ApprovalActionsValidateRequest,
@@ -724,7 +723,7 @@ impl Client {
         self.call("approval.resume.begin", &request)
     }
 
-    /// The async form of `approval_resume_begin`.
+    /// The asynchronous variant of `approval_resume_begin`.
     pub async fn approval_resume_begin_async(
         &self,
         request: ApprovalResumeBeginRequest,
@@ -740,7 +739,7 @@ impl Client {
         self.call("approval.resume.finish", &request)
     }
 
-    /// The async form of `approval_resume_finish`.
+    /// The asynchronous variant of `approval_resume_finish`.
     pub async fn approval_resume_finish_async(
         &self,
         request: ApprovalResumeFinishRequest,
@@ -756,7 +755,7 @@ impl Client {
         self.call("approval.resume.history", &request)
     }
 
-    /// The async form of `approval_resume_history`.
+    /// The asynchronous variant of `approval_resume_history`.
     pub async fn approval_resume_history_async(
         &self,
         request: ApprovalResumeHistoryRequest,
@@ -772,7 +771,7 @@ impl Client {
         self.call("approval.resume.inspect", &request)
     }
 
-    /// The async form of `approval_resume_inspect`.
+    /// The asynchronous variant of `approval_resume_inspect`.
     pub async fn approval_resume_inspect_async(
         &self,
         request: ApprovalResumeInspectRequest,
@@ -788,7 +787,7 @@ impl Client {
         self.call("approval.resume.persist_reapproval", &request)
     }
 
-    /// The async form of `approval_resume_persist_reapproval`.
+    /// The asynchronous variant of `approval_resume_persist_reapproval`.
     pub async fn approval_resume_persist_reapproval_async(
         &self,
         request: ApprovalResumePersistReapprovalRequest,
@@ -804,7 +803,7 @@ impl Client {
         self.call("approval.resume.save_progress", &request)
     }
 
-    /// The async form of `approval_resume_save_progress`.
+    /// The asynchronous variant of `approval_resume_save_progress`.
     pub async fn approval_resume_save_progress_async(
         &self,
         request: ApprovalResumeSaveProgressRequest,
@@ -820,7 +819,7 @@ impl Client {
         self.call("approval.resume.session.begin", &request)
     }
 
-    /// The async form of `approval_resume_session_begin`.
+    /// The asynchronous variant of `approval_resume_session_begin`.
     pub async fn approval_resume_session_begin_async(
         &self,
         request: ApprovalResumeSessionBeginRequest,
@@ -836,7 +835,7 @@ impl Client {
         self.call("approval.resume.session.finish", &request)
     }
 
-    /// The async form of `approval_resume_session_finish`.
+    /// The asynchronous variant of `approval_resume_session_finish`.
     pub async fn approval_resume_session_finish_async(
         &self,
         request: ApprovalResumeSessionFinishRequest,
@@ -853,7 +852,7 @@ impl Client {
         self.call("approval.resume.session.inspect", &request)
     }
 
-    /// The async form of `approval_resume_session_inspect`.
+    /// The asynchronous variant of `approval_resume_session_inspect`.
     pub async fn approval_resume_session_inspect_async(
         &self,
         request: ApprovalResumeSessionInspectRequest,
@@ -869,7 +868,7 @@ impl Client {
         self.call("approval.resume.session.save_progress", &request)
     }
 
-    /// The async form of `approval_resume_session_save_progress`.
+    /// The asynchronous variant of `approval_resume_session_save_progress`.
     pub async fn approval_resume_session_save_progress_async(
         &self,
         request: ApprovalResumeSessionSaveProgressRequest,
@@ -886,7 +885,7 @@ impl Client {
         self.call("approval.resume.session.settle", &request)
     }
 
-    /// The async form of `approval_resume_session_settle`.
+    /// The asynchronous variant of `approval_resume_session_settle`.
     pub async fn approval_resume_session_settle_async(
         &self,
         request: ApprovalResumeSessionSettleRequest,
@@ -902,7 +901,7 @@ impl Client {
         self.call("approval.resume.session.state", &request)
     }
 
-    /// The async form of `approval_resume_session_state`.
+    /// The asynchronous variant of `approval_resume_session_state`.
     pub async fn approval_resume_session_state_async(
         &self,
         request: ApprovalResumeSessionStateRequest,
@@ -918,7 +917,7 @@ impl Client {
         self.call("approval.resume.settle", &request)
     }
 
-    /// The async form of `approval_resume_settle`.
+    /// The asynchronous variant of `approval_resume_settle`.
     pub async fn approval_resume_settle_async(
         &self,
         request: ApprovalResumeSettleRequest,
@@ -934,7 +933,7 @@ impl Client {
         self.call("async_fleet.cancel", &request)
     }
 
-    /// The async form of `async_fleet_cancel`.
+    /// The asynchronous variant of `async_fleet_cancel`.
     pub async fn async_fleet_cancel_async(
         &self,
         request: AsyncFleetCancelRequest,
@@ -951,7 +950,7 @@ impl Client {
         self.call("async_fleet.close", &request)
     }
 
-    /// The async form of `async_fleet_close`.
+    /// The asynchronous variant of `async_fleet_close`.
     pub async fn async_fleet_close_async(
         &self,
         request: AsyncFleetCloseRequest,
@@ -967,7 +966,7 @@ impl Client {
         self.call("async_fleet.drain", &request)
     }
 
-    /// The async form of `async_fleet_drain`.
+    /// The asynchronous variant of `async_fleet_drain`.
     pub async fn async_fleet_drain_async(
         &self,
         request: AsyncFleetDrainRequest,
@@ -983,7 +982,7 @@ impl Client {
         self.call("async_fleet.get", &request)
     }
 
-    /// The async form of `async_fleet_get`.
+    /// The asynchronous variant of `async_fleet_get`.
     pub async fn async_fleet_get_async(
         &self,
         request: AsyncFleetGetRequest,
@@ -999,7 +998,7 @@ impl Client {
         self.call("async_fleet.launch", &request)
     }
 
-    /// The async form of `async_fleet_launch`.
+    /// The asynchronous variant of `async_fleet_launch`.
     pub async fn async_fleet_launch_async(
         &self,
         request: AsyncFleetLaunchRequest,
@@ -1015,7 +1014,7 @@ impl Client {
         self.call("async_fleet.list", &request)
     }
 
-    /// The async form of `async_fleet_list`.
+    /// The asynchronous variant of `async_fleet_list`.
     pub async fn async_fleet_list_async(
         &self,
         request: AsyncFleetListRequest,
@@ -1031,7 +1030,7 @@ impl Client {
         self.call("async_fleet.register_subagent", &request)
     }
 
-    /// The async form of `async_fleet_register_subagent`.
+    /// The asynchronous variant of `async_fleet_register_subagent`.
     pub async fn async_fleet_register_subagent_async(
         &self,
         request: AsyncFleetRegisterSubagentRequest,
@@ -1047,7 +1046,7 @@ impl Client {
         self.call("async_fleet.tool_action", &request)
     }
 
-    /// The async form of `async_fleet_tool_action`.
+    /// The asynchronous variant of `async_fleet_tool_action`.
     pub async fn async_fleet_tool_action_async(
         &self,
         request: AsyncFleetToolActionRequest,
@@ -1063,7 +1062,7 @@ impl Client {
         self.call("async_fleet.tool_definitions", &request)
     }
 
-    /// The async form of `async_fleet_tool_definitions`.
+    /// The asynchronous variant of `async_fleet_tool_definitions`.
     pub async fn async_fleet_tool_definitions_async(
         &self,
         request: AsyncFleetToolDefinitionsRequest,
@@ -1079,7 +1078,7 @@ impl Client {
         self.call("async_job.format", &request)
     }
 
-    /// The async form of `async_job_format`.
+    /// The asynchronous variant of `async_job_format`.
     pub async fn async_job_format_async(
         &self,
         request: AsyncJobFormatRequest,
@@ -1095,7 +1094,7 @@ impl Client {
         self.call("async_job.tool_definitions", &request)
     }
 
-    /// The async form of `async_job_tool_definitions`.
+    /// The asynchronous variant of `async_job_tool_definitions`.
     pub async fn async_job_tool_definitions_async(
         &self,
         request: AsyncJobToolDefinitionsRequest,
@@ -1111,7 +1110,7 @@ impl Client {
         self.call("async_jobs.callback_result", &request)
     }
 
-    /// The async form of `async_jobs_callback_result`.
+    /// The asynchronous variant of `async_jobs_callback_result`.
     pub async fn async_jobs_callback_result_async(
         &self,
         request: AsyncJobsCallbackResultRequest,
@@ -1127,7 +1126,7 @@ impl Client {
         self.call("async_jobs.cancel", &request)
     }
 
-    /// The async form of `async_jobs_cancel`.
+    /// The asynchronous variant of `async_jobs_cancel`.
     pub async fn async_jobs_cancel_async(
         &self,
         request: AsyncJobsCancelRequest,
@@ -1143,7 +1142,7 @@ impl Client {
         self.call("async_jobs.cancel_claimed", &request)
     }
 
-    /// The async form of `async_jobs_cancel_claimed`.
+    /// The asynchronous variant of `async_jobs_cancel_claimed`.
     pub async fn async_jobs_cancel_claimed_async(
         &self,
         request: AsyncJobsCancelClaimedRequest,
@@ -1159,7 +1158,7 @@ impl Client {
         self.call("async_jobs.claim", &request)
     }
 
-    /// The async form of `async_jobs_claim`.
+    /// The asynchronous variant of `async_jobs_claim`.
     pub async fn async_jobs_claim_async(
         &self,
         request: AsyncJobsClaimRequest,
@@ -1175,7 +1174,7 @@ impl Client {
         self.call("async_jobs.complete", &request)
     }
 
-    /// The async form of `async_jobs_complete`.
+    /// The asynchronous variant of `async_jobs_complete`.
     pub async fn async_jobs_complete_async(
         &self,
         request: AsyncJobsCompleteRequest,
@@ -1191,7 +1190,7 @@ impl Client {
         self.call("async_jobs.complete_claimed", &request)
     }
 
-    /// The async form of `async_jobs_complete_claimed`.
+    /// The asynchronous variant of `async_jobs_complete_claimed`.
     pub async fn async_jobs_complete_claimed_async(
         &self,
         request: AsyncJobsCompleteClaimedRequest,
@@ -1207,7 +1206,7 @@ impl Client {
         self.call("async_jobs.create", &request)
     }
 
-    /// The async form of `async_jobs_create`.
+    /// The asynchronous variant of `async_jobs_create`.
     pub async fn async_jobs_create_async(
         &self,
         request: AsyncJobsCreateRequest,
@@ -1223,7 +1222,7 @@ impl Client {
         self.call("async_jobs.fail", &request)
     }
 
-    /// The async form of `async_jobs_fail`.
+    /// The asynchronous variant of `async_jobs_fail`.
     pub async fn async_jobs_fail_async(
         &self,
         request: AsyncJobsFailRequest,
@@ -1239,7 +1238,7 @@ impl Client {
         self.call("async_jobs.fail_claimed", &request)
     }
 
-    /// The async form of `async_jobs_fail_claimed`.
+    /// The asynchronous variant of `async_jobs_fail_claimed`.
     pub async fn async_jobs_fail_claimed_async(
         &self,
         request: AsyncJobsFailClaimedRequest,
@@ -1255,7 +1254,7 @@ impl Client {
         self.call("async_jobs.get", &request)
     }
 
-    /// The async form of `async_jobs_get`.
+    /// The asynchronous variant of `async_jobs_get`.
     pub async fn async_jobs_get_async(
         &self,
         request: AsyncJobsGetRequest,
@@ -1271,7 +1270,7 @@ impl Client {
         self.call("async_jobs.launch", &request)
     }
 
-    /// The async form of `async_jobs_launch`.
+    /// The asynchronous variant of `async_jobs_launch`.
     pub async fn async_jobs_launch_async(
         &self,
         request: AsyncJobsLaunchRequest,
@@ -1287,7 +1286,7 @@ impl Client {
         self.call("async_jobs.list", &request)
     }
 
-    /// The async form of `async_jobs_list`.
+    /// The asynchronous variant of `async_jobs_list`.
     pub async fn async_jobs_list_async(
         &self,
         request: AsyncJobsListRequest,
@@ -1303,7 +1302,7 @@ impl Client {
         self.call("async_jobs.reconcile", &request)
     }
 
-    /// The async form of `async_jobs_reconcile`.
+    /// The asynchronous variant of `async_jobs_reconcile`.
     pub async fn async_jobs_reconcile_async(
         &self,
         request: AsyncJobsReconcileRequest,
@@ -1319,7 +1318,7 @@ impl Client {
         self.call("async_jobs.release", &request)
     }
 
-    /// The async form of `async_jobs_release`.
+    /// The asynchronous variant of `async_jobs_release`.
     pub async fn async_jobs_release_async(
         &self,
         request: AsyncJobsReleaseRequest,
@@ -1335,7 +1334,7 @@ impl Client {
         self.call("async_jobs.renew", &request)
     }
 
-    /// The async form of `async_jobs_renew`.
+    /// The asynchronous variant of `async_jobs_renew`.
     pub async fn async_jobs_renew_async(
         &self,
         request: AsyncJobsRenewRequest,
@@ -1351,7 +1350,7 @@ impl Client {
         self.call("async_jobs.tool_action", &request)
     }
 
-    /// The async form of `async_jobs_tool_action`.
+    /// The asynchronous variant of `async_jobs_tool_action`.
     pub async fn async_jobs_tool_action_async(
         &self,
         request: AsyncJobsToolActionRequest,
@@ -1367,7 +1366,7 @@ impl Client {
         self.call("async_jobs.update", &request)
     }
 
-    /// The async form of `async_jobs_update`.
+    /// The asynchronous variant of `async_jobs_update`.
     pub async fn async_jobs_update_async(
         &self,
         request: AsyncJobsUpdateRequest,
@@ -1383,7 +1382,7 @@ impl Client {
         self.call("async_jobs.update_claimed", &request)
     }
 
-    /// The async form of `async_jobs_update_claimed`.
+    /// The asynchronous variant of `async_jobs_update_claimed`.
     pub async fn async_jobs_update_claimed_async(
         &self,
         request: AsyncJobsUpdateClaimedRequest,
@@ -1396,7 +1395,7 @@ impl Client {
         self.call("bm25.add", &request)
     }
 
-    /// The async form of `bm25_add`.
+    /// The asynchronous variant of `bm25_add`.
     pub async fn bm25_add_async(&self, request: Bm25AddRequest) -> Result<Bm25AddResponse, Error> {
         let client = self.clone();
         blocking(move || client.bm25_add(request)).await
@@ -1406,7 +1405,7 @@ impl Client {
         self.call("bm25.create", &request)
     }
 
-    /// The async form of `bm25_create`.
+    /// The asynchronous variant of `bm25_create`.
     pub async fn bm25_create_async(
         &self,
         request: Bm25CreateRequest,
@@ -1419,7 +1418,7 @@ impl Client {
         self.call("bm25.num_docs", &request)
     }
 
-    /// The async form of `bm25_num_docs`.
+    /// The asynchronous variant of `bm25_num_docs`.
     pub async fn bm25_num_docs_async(
         &self,
         request: Bm25NumDocsRequest,
@@ -1432,7 +1431,7 @@ impl Client {
         self.call("bm25.search", &request)
     }
 
-    /// The async form of `bm25_search`.
+    /// The asynchronous variant of `bm25_search`.
     pub async fn bm25_search_async(
         &self,
         request: Bm25SearchRequest,
@@ -1448,7 +1447,7 @@ impl Client {
         self.call("bm25.tokenize", &request)
     }
 
-    /// The async form of `bm25_tokenize`.
+    /// The asynchronous variant of `bm25_tokenize`.
     pub async fn bm25_tokenize_async(
         &self,
         request: Bm25TokenizeRequest,
@@ -1464,7 +1463,7 @@ impl Client {
         self.call("context.agent_tools", &request)
     }
 
-    /// The async form of `context_agent_tools`.
+    /// The asynchronous variant of `context_agent_tools`.
     pub async fn context_agent_tools_async(
         &self,
         request: ContextAgentToolsRequest,
@@ -1480,7 +1479,7 @@ impl Client {
         self.call("context.append", &request)
     }
 
-    /// The async form of `context_append`.
+    /// The asynchronous variant of `context_append`.
     pub async fn context_append_async(
         &self,
         request: ContextAppendRequest,
@@ -1496,7 +1495,7 @@ impl Client {
         self.call("context.blackboard.action", &request)
     }
 
-    /// The async form of `context_blackboard_action`.
+    /// The asynchronous variant of `context_blackboard_action`.
     pub async fn context_blackboard_action_async(
         &self,
         request: ContextBlackboardActionRequest,
@@ -1512,7 +1511,7 @@ impl Client {
         self.call("context.check_storage_path", &request)
     }
 
-    /// The async form of `context_check_storage_path`.
+    /// The asynchronous variant of `context_check_storage_path`.
     pub async fn context_check_storage_path_async(
         &self,
         request: ContextCheckStoragePathRequest,
@@ -1528,7 +1527,7 @@ impl Client {
         self.call("context.clear", &request)
     }
 
-    /// The async form of `context_clear`.
+    /// The asynchronous variant of `context_clear`.
     pub async fn context_clear_async(
         &self,
         request: ContextClearRequest,
@@ -1544,7 +1543,7 @@ impl Client {
         self.call("context.compact_messages", &request)
     }
 
-    /// The async form of `context_compact_messages`.
+    /// The asynchronous variant of `context_compact_messages`.
     pub async fn context_compact_messages_async(
         &self,
         request: ContextCompactMessagesRequest,
@@ -1560,7 +1559,7 @@ impl Client {
         self.call("context.create", &request)
     }
 
-    /// The async form of `context_create`.
+    /// The asynchronous variant of `context_create`.
     pub async fn context_create_async(
         &self,
         request: ContextCreateRequest,
@@ -1576,7 +1575,7 @@ impl Client {
         self.call("context.delete", &request)
     }
 
-    /// The async form of `context_delete`.
+    /// The asynchronous variant of `context_delete`.
     pub async fn context_delete_async(
         &self,
         request: ContextDeleteRequest,
@@ -1592,7 +1591,7 @@ impl Client {
         self.call("context.document.compare", &request)
     }
 
-    /// The async form of `context_document_compare`.
+    /// The asynchronous variant of `context_document_compare`.
     pub async fn context_document_compare_async(
         &self,
         request: ContextDocumentCompareRequest,
@@ -1608,7 +1607,7 @@ impl Client {
         self.call("context.document.inspect", &request)
     }
 
-    /// The async form of `context_document_inspect`.
+    /// The asynchronous variant of `context_document_inspect`.
     pub async fn context_document_inspect_async(
         &self,
         request: ContextDocumentInspectRequest,
@@ -1624,7 +1623,7 @@ impl Client {
         self.call("context.document.read", &request)
     }
 
-    /// The async form of `context_document_read`.
+    /// The asynchronous variant of `context_document_read`.
     pub async fn context_document_read_async(
         &self,
         request: ContextDocumentReadRequest,
@@ -1640,7 +1639,7 @@ impl Client {
         self.call("context.document.search", &request)
     }
 
-    /// The async form of `context_document_search`.
+    /// The asynchronous variant of `context_document_search`.
     pub async fn context_document_search_async(
         &self,
         request: ContextDocumentSearchRequest,
@@ -1656,7 +1655,7 @@ impl Client {
         self.call("context.document.stats", &request)
     }
 
-    /// The async form of `context_document_stats`.
+    /// The asynchronous variant of `context_document_stats`.
     pub async fn context_document_stats_async(
         &self,
         request: ContextDocumentStatsRequest,
@@ -1672,7 +1671,7 @@ impl Client {
         self.call("context.file.read", &request)
     }
 
-    /// The async form of `context_file_read`.
+    /// The asynchronous variant of `context_file_read`.
     pub async fn context_file_read_async(
         &self,
         request: ContextFileReadRequest,
@@ -1688,7 +1687,7 @@ impl Client {
         self.call("context.file.write", &request)
     }
 
-    /// The async form of `context_file_write`.
+    /// The asynchronous variant of `context_file_write`.
     pub async fn context_file_write_async(
         &self,
         request: ContextFileWriteRequest,
@@ -1701,7 +1700,7 @@ impl Client {
         self.call("context.get", &request)
     }
 
-    /// The async form of `context_get`.
+    /// The asynchronous variant of `context_get`.
     pub async fn context_get_async(
         &self,
         request: ContextGetRequest,
@@ -1714,7 +1713,7 @@ impl Client {
         self.call("context.grep", &request)
     }
 
-    /// The async form of `context_grep`.
+    /// The asynchronous variant of `context_grep`.
     pub async fn context_grep_async(
         &self,
         request: ContextGrepRequest,
@@ -1727,7 +1726,7 @@ impl Client {
         self.call("context.has", &request)
     }
 
-    /// The async form of `context_has`.
+    /// The asynchronous variant of `context_has`.
     pub async fn context_has_async(
         &self,
         request: ContextHasRequest,
@@ -1740,7 +1739,7 @@ impl Client {
         self.call("context.list", &request)
     }
 
-    /// The async form of `context_list`.
+    /// The asynchronous variant of `context_list`.
     pub async fn context_list_async(
         &self,
         request: ContextListRequest,
@@ -1756,7 +1755,7 @@ impl Client {
         self.call("context.list_formatted", &request)
     }
 
-    /// The async form of `context_list_formatted`.
+    /// The asynchronous variant of `context_list_formatted`.
     pub async fn context_list_formatted_async(
         &self,
         request: ContextListFormattedRequest,
@@ -1772,7 +1771,7 @@ impl Client {
         self.call("context.offload_output", &request)
     }
 
-    /// The async form of `context_offload_output`.
+    /// The asynchronous variant of `context_offload_output`.
     pub async fn context_offload_output_async(
         &self,
         request: ContextOffloadOutputRequest,
@@ -1788,7 +1787,7 @@ impl Client {
         self.call("context.patch", &request)
     }
 
-    /// The async form of `context_patch`.
+    /// The asynchronous variant of `context_patch`.
     pub async fn context_patch_async(
         &self,
         request: ContextPatchRequest,
@@ -1804,7 +1803,7 @@ impl Client {
         self.call("context.project", &request)
     }
 
-    /// The async form of `context_project`.
+    /// The asynchronous variant of `context_project`.
     pub async fn context_project_async(
         &self,
         request: ContextProjectRequest,
@@ -1820,7 +1819,7 @@ impl Client {
         self.call("context.prompt", &request)
     }
 
-    /// The async form of `context_prompt`.
+    /// The asynchronous variant of `context_prompt`.
     pub async fn context_prompt_async(
         &self,
         request: ContextPromptRequest,
@@ -1836,7 +1835,7 @@ impl Client {
         self.call("context.prompt_projection", &request)
     }
 
-    /// The async form of `context_prompt_projection`.
+    /// The asynchronous variant of `context_prompt_projection`.
     pub async fn context_prompt_projection_async(
         &self,
         request: ContextPromptProjectionRequest,
@@ -1852,7 +1851,7 @@ impl Client {
         self.call("context.read_bytes", &request)
     }
 
-    /// The async form of `context_read_bytes`.
+    /// The asynchronous variant of `context_read_bytes`.
     pub async fn context_read_bytes_async(
         &self,
         request: ContextReadBytesRequest,
@@ -1868,7 +1867,7 @@ impl Client {
         self.call("context.read_formatted", &request)
     }
 
-    /// The async form of `context_read_formatted`.
+    /// The asynchronous variant of `context_read_formatted`.
     pub async fn context_read_formatted_async(
         &self,
         request: ContextReadFormattedRequest,
@@ -1884,7 +1883,7 @@ impl Client {
         self.call("context.read_lines", &request)
     }
 
-    /// The async form of `context_read_lines`.
+    /// The asynchronous variant of `context_read_lines`.
     pub async fn context_read_lines_async(
         &self,
         request: ContextReadLinesRequest,
@@ -1900,7 +1899,7 @@ impl Client {
         self.call("context.replace_lines", &request)
     }
 
-    /// The async form of `context_replace_lines`.
+    /// The asynchronous variant of `context_replace_lines`.
     pub async fn context_replace_lines_async(
         &self,
         request: ContextReplaceLinesRequest,
@@ -1916,7 +1915,7 @@ impl Client {
         self.call("context.search_formatted", &request)
     }
 
-    /// The async form of `context_search_formatted`.
+    /// The asynchronous variant of `context_search_formatted`.
     pub async fn context_search_formatted_async(
         &self,
         request: ContextSearchFormattedRequest,
@@ -1932,7 +1931,7 @@ impl Client {
         self.call("context.section", &request)
     }
 
-    /// The async form of `context_section`.
+    /// The asynchronous variant of `context_section`.
     pub async fn context_section_async(
         &self,
         request: ContextSectionRequest,
@@ -1948,7 +1947,7 @@ impl Client {
         self.call("context.sections", &request)
     }
 
-    /// The async form of `context_sections`.
+    /// The asynchronous variant of `context_sections`.
     pub async fn context_sections_async(
         &self,
         request: ContextSectionsRequest,
@@ -1961,7 +1960,7 @@ impl Client {
         self.call("context.set", &request)
     }
 
-    /// The async form of `context_set`.
+    /// The asynchronous variant of `context_set`.
     pub async fn context_set_async(
         &self,
         request: ContextSetRequest,
@@ -1977,7 +1976,7 @@ impl Client {
         self.call("context.storage.create", &request)
     }
 
-    /// The async form of `context_storage_create`.
+    /// The asynchronous variant of `context_storage_create`.
     pub async fn context_storage_create_async(
         &self,
         request: ContextStorageCreateRequest,
@@ -1993,7 +1992,7 @@ impl Client {
         self.call("context.tool_action", &request)
     }
 
-    /// The async form of `context_tool_action`.
+    /// The asynchronous variant of `context_tool_action`.
     pub async fn context_tool_action_async(
         &self,
         request: ContextToolActionRequest,
@@ -2010,7 +2009,7 @@ impl Client {
         self.call("control_plane.start", &request)
     }
 
-    /// The async form of `control_plane_start`.
+    /// The asynchronous variant of `control_plane_start`.
     pub async fn control_plane_start_async(
         &self,
         request: ControlPlaneStartRequest,
@@ -2027,7 +2026,7 @@ impl Client {
         self.call("control_plane.status", &request)
     }
 
-    /// The async form of `control_plane_status`.
+    /// The asynchronous variant of `control_plane_status`.
     pub async fn control_plane_status_async(
         &self,
         request: ControlPlaneStatusRequest,
@@ -2044,7 +2043,7 @@ impl Client {
         self.call("control_plane.stop", &request)
     }
 
-    /// The async form of `control_plane_stop`.
+    /// The asynchronous variant of `control_plane_stop`.
     pub async fn control_plane_stop_async(
         &self,
         request: ControlPlaneStopRequest,
@@ -2057,7 +2056,7 @@ impl Client {
         self.call("crypto.info", &request)
     }
 
-    /// The async form of `crypto_info`.
+    /// The asynchronous variant of `crypto_info`.
     pub async fn crypto_info_async(
         &self,
         request: CryptoInfoRequest,
@@ -2073,7 +2072,7 @@ impl Client {
         self.call("crypto.sha256", &request)
     }
 
-    /// The async form of `crypto_sha256`.
+    /// The asynchronous variant of `crypto_sha256`.
     pub async fn crypto_sha256_async(
         &self,
         request: CryptoSha256Request,
@@ -2089,7 +2088,7 @@ impl Client {
         self.call("cycle_detector.before_tool", &request)
     }
 
-    /// The async form of `cycle_detector_before_tool`.
+    /// The asynchronous variant of `cycle_detector_before_tool`.
     pub async fn cycle_detector_before_tool_async(
         &self,
         request: CycleDetectorBeforeToolRequest,
@@ -2105,7 +2104,7 @@ impl Client {
         self.call("cycle_detector.create", &request)
     }
 
-    /// The async form of `cycle_detector_create`.
+    /// The asynchronous variant of `cycle_detector_create`.
     pub async fn cycle_detector_create_async(
         &self,
         request: CycleDetectorCreateRequest,
@@ -2121,7 +2120,7 @@ impl Client {
         self.call("cycle_detector.history", &request)
     }
 
-    /// The async form of `cycle_detector_history`.
+    /// The asynchronous variant of `cycle_detector_history`.
     pub async fn cycle_detector_history_async(
         &self,
         request: CycleDetectorHistoryRequest,
@@ -2137,7 +2136,7 @@ impl Client {
         self.call("cycle_detector.record", &request)
     }
 
-    /// The async form of `cycle_detector_record`.
+    /// The asynchronous variant of `cycle_detector_record`.
     pub async fn cycle_detector_record_async(
         &self,
         request: CycleDetectorRecordRequest,
@@ -2153,7 +2152,7 @@ impl Client {
         self.call("cycle_detector.record_event", &request)
     }
 
-    /// The async form of `cycle_detector_record_event`.
+    /// The asynchronous variant of `cycle_detector_record_event`.
     pub async fn cycle_detector_record_event_async(
         &self,
         request: CycleDetectorRecordEventRequest,
@@ -2169,7 +2168,7 @@ impl Client {
         self.call("data.blob.cache_stats", &request)
     }
 
-    /// The async form of `data_blob_cache_stats`.
+    /// The asynchronous variant of `data_blob_cache_stats`.
     pub async fn data_blob_cache_stats_async(
         &self,
         request: DataBlobCacheStatsRequest,
@@ -2185,7 +2184,7 @@ impl Client {
         self.call("data.blob.clear", &request)
     }
 
-    /// The async form of `data_blob_clear`.
+    /// The asynchronous variant of `data_blob_clear`.
     pub async fn data_blob_clear_async(
         &self,
         request: DataBlobClearRequest,
@@ -2201,7 +2200,7 @@ impl Client {
         self.call("data.blob.clear_cache", &request)
     }
 
-    /// The async form of `data_blob_clear_cache`.
+    /// The asynchronous variant of `data_blob_clear_cache`.
     pub async fn data_blob_clear_cache_async(
         &self,
         request: DataBlobClearCacheRequest,
@@ -2217,7 +2216,7 @@ impl Client {
         self.call("data.blob.contains", &request)
     }
 
-    /// The async form of `data_blob_contains`.
+    /// The asynchronous variant of `data_blob_contains`.
     pub async fn data_blob_contains_async(
         &self,
         request: DataBlobContainsRequest,
@@ -2233,7 +2232,7 @@ impl Client {
         self.call("data.blob.create", &request)
     }
 
-    /// The async form of `data_blob_create`.
+    /// The asynchronous variant of `data_blob_create`.
     pub async fn data_blob_create_async(
         &self,
         request: DataBlobCreateRequest,
@@ -2249,7 +2248,7 @@ impl Client {
         self.call("data.blob.delete", &request)
     }
 
-    /// The async form of `data_blob_delete`.
+    /// The asynchronous variant of `data_blob_delete`.
     pub async fn data_blob_delete_async(
         &self,
         request: DataBlobDeleteRequest,
@@ -2262,7 +2261,7 @@ impl Client {
         self.call("data.blob.get", &request)
     }
 
-    /// The async form of `data_blob_get`.
+    /// The asynchronous variant of `data_blob_get`.
     pub async fn data_blob_get_async(
         &self,
         request: DataBlobGetRequest,
@@ -2275,7 +2274,7 @@ impl Client {
         self.call("data.blob.len", &request)
     }
 
-    /// The async form of `data_blob_len`.
+    /// The asynchronous variant of `data_blob_len`.
     pub async fn data_blob_len_async(
         &self,
         request: DataBlobLenRequest,
@@ -2291,7 +2290,7 @@ impl Client {
         self.call("data.blob.metadata", &request)
     }
 
-    /// The async form of `data_blob_metadata`.
+    /// The asynchronous variant of `data_blob_metadata`.
     pub async fn data_blob_metadata_async(
         &self,
         request: DataBlobMetadataRequest,
@@ -2307,7 +2306,7 @@ impl Client {
         self.call("data.blob.path", &request)
     }
 
-    /// The async form of `data_blob_path`.
+    /// The asynchronous variant of `data_blob_path`.
     pub async fn data_blob_path_async(
         &self,
         request: DataBlobPathRequest,
@@ -2323,7 +2322,7 @@ impl Client {
         self.call("data.blob.purge", &request)
     }
 
-    /// The async form of `data_blob_purge`.
+    /// The asynchronous variant of `data_blob_purge`.
     pub async fn data_blob_purge_async(
         &self,
         request: DataBlobPurgeRequest,
@@ -2339,7 +2338,7 @@ impl Client {
         self.call("data.blob.store", &request)
     }
 
-    /// The async form of `data_blob_store`.
+    /// The asynchronous variant of `data_blob_store`.
     pub async fn data_blob_store_async(
         &self,
         request: DataBlobStoreRequest,
@@ -2355,7 +2354,7 @@ impl Client {
         self.call("data.object.clear", &request)
     }
 
-    /// The async form of `data_object_clear`.
+    /// The asynchronous variant of `data_object_clear`.
     pub async fn data_object_clear_async(
         &self,
         request: DataObjectClearRequest,
@@ -2371,7 +2370,7 @@ impl Client {
         self.call("data.object.contains", &request)
     }
 
-    /// The async form of `data_object_contains`.
+    /// The asynchronous variant of `data_object_contains`.
     pub async fn data_object_contains_async(
         &self,
         request: DataObjectContainsRequest,
@@ -2387,7 +2386,7 @@ impl Client {
         self.call("data.object.create", &request)
     }
 
-    /// The async form of `data_object_create`.
+    /// The asynchronous variant of `data_object_create`.
     pub async fn data_object_create_async(
         &self,
         request: DataObjectCreateRequest,
@@ -2403,7 +2402,7 @@ impl Client {
         self.call("data.object.delete", &request)
     }
 
-    /// The async form of `data_object_delete`.
+    /// The asynchronous variant of `data_object_delete`.
     pub async fn data_object_delete_async(
         &self,
         request: DataObjectDeleteRequest,
@@ -2419,7 +2418,7 @@ impl Client {
         self.call("data.object.get", &request)
     }
 
-    /// The async form of `data_object_get`.
+    /// The asynchronous variant of `data_object_get`.
     pub async fn data_object_get_async(
         &self,
         request: DataObjectGetRequest,
@@ -2435,7 +2434,7 @@ impl Client {
         self.call("data.object.get_str", &request)
     }
 
-    /// The async form of `data_object_get_str`.
+    /// The asynchronous variant of `data_object_get_str`.
     pub async fn data_object_get_str_async(
         &self,
         request: DataObjectGetStrRequest,
@@ -2451,7 +2450,7 @@ impl Client {
         self.call("data.object.len", &request)
     }
 
-    /// The async form of `data_object_len`.
+    /// The asynchronous variant of `data_object_len`.
     pub async fn data_object_len_async(
         &self,
         request: DataObjectLenRequest,
@@ -2467,7 +2466,7 @@ impl Client {
         self.call("data.object.store", &request)
     }
 
-    /// The async form of `data_object_store`.
+    /// The asynchronous variant of `data_object_store`.
     pub async fn data_object_store_async(
         &self,
         request: DataObjectStoreRequest,
@@ -2483,7 +2482,7 @@ impl Client {
         self.call("data_policy.check", &request)
     }
 
-    /// The async form of `data_policy_check`.
+    /// The asynchronous variant of `data_policy_check`.
     pub async fn data_policy_check_async(
         &self,
         request: DataPolicyCheckRequest,
@@ -2499,7 +2498,7 @@ impl Client {
         self.call("data_policy.create", &request)
     }
 
-    /// The async form of `data_policy_create`.
+    /// The asynchronous variant of `data_policy_create`.
     pub async fn data_policy_create_async(
         &self,
         request: DataPolicyCreateRequest,
@@ -2515,7 +2514,7 @@ impl Client {
         self.call("data_policy.describe", &request)
     }
 
-    /// The async form of `data_policy_describe`.
+    /// The asynchronous variant of `data_policy_describe`.
     pub async fn data_policy_describe_async(
         &self,
         request: DataPolicyDescribeRequest,
@@ -2531,7 +2530,7 @@ impl Client {
         self.call("data_policy.normalize_callback_result", &request)
     }
 
-    /// The async form of `data_policy_normalize_callback_result`.
+    /// The asynchronous variant of `data_policy_normalize_callback_result`.
     pub async fn data_policy_normalize_callback_result_async(
         &self,
         request: DataPolicyNormalizeCallbackResultRequest,
@@ -2547,7 +2546,7 @@ impl Client {
         self.call("data_policy.payload_length", &request)
     }
 
-    /// The async form of `data_policy_payload_length`.
+    /// The asynchronous variant of `data_policy_payload_length`.
     pub async fn data_policy_payload_length_async(
         &self,
         request: DataPolicyPayloadLengthRequest,
@@ -2563,7 +2562,7 @@ impl Client {
         self.call("data_policy.sanitize", &request)
     }
 
-    /// The async form of `data_policy_sanitize`.
+    /// The asynchronous variant of `data_policy_sanitize`.
     pub async fn data_policy_sanitize_async(
         &self,
         request: DataPolicySanitizeRequest,
@@ -2579,7 +2578,7 @@ impl Client {
         self.call("data_policy.sanitize_nested", &request)
     }
 
-    /// The async form of `data_policy_sanitize_nested`.
+    /// The asynchronous variant of `data_policy_sanitize_nested`.
     pub async fn data_policy_sanitize_nested_async(
         &self,
         request: DataPolicySanitizeNestedRequest,
@@ -2595,7 +2594,7 @@ impl Client {
         self.call("document_index.compare", &request)
     }
 
-    /// The async form of `document_index_compare`.
+    /// The asynchronous variant of `document_index_compare`.
     pub async fn document_index_compare_async(
         &self,
         request: DocumentIndexCompareRequest,
@@ -2611,7 +2610,7 @@ impl Client {
         self.call("document_index.create", &request)
     }
 
-    /// The async form of `document_index_create`.
+    /// The asynchronous variant of `document_index_create`.
     pub async fn document_index_create_async(
         &self,
         request: DocumentIndexCreateRequest,
@@ -2627,7 +2626,7 @@ impl Client {
         self.call("document_index.inspect", &request)
     }
 
-    /// The async form of `document_index_inspect`.
+    /// The asynchronous variant of `document_index_inspect`.
     pub async fn document_index_inspect_async(
         &self,
         request: DocumentIndexInspectRequest,
@@ -2643,7 +2642,7 @@ impl Client {
         self.call("document_index.read", &request)
     }
 
-    /// The async form of `document_index_read`.
+    /// The asynchronous variant of `document_index_read`.
     pub async fn document_index_read_async(
         &self,
         request: DocumentIndexReadRequest,
@@ -2659,7 +2658,7 @@ impl Client {
         self.call("document_index.search", &request)
     }
 
-    /// The async form of `document_index_search`.
+    /// The asynchronous variant of `document_index_search`.
     pub async fn document_index_search_async(
         &self,
         request: DocumentIndexSearchRequest,
@@ -2675,7 +2674,7 @@ impl Client {
         self.call("document_index.stats", &request)
     }
 
-    /// The async form of `document_index_stats`.
+    /// The asynchronous variant of `document_index_stats`.
     pub async fn document_index_stats_async(
         &self,
         request: DocumentIndexStatsRequest,
@@ -2691,7 +2690,7 @@ impl Client {
         self.call("env.fingerprint", &request)
     }
 
-    /// The async form of `env_fingerprint`.
+    /// The asynchronous variant of `env_fingerprint`.
     pub async fn env_fingerprint_async(
         &self,
         request: EnvFingerprintRequest,
@@ -2704,7 +2703,7 @@ impl Client {
         self.call("env.verify", &request)
     }
 
-    /// The async form of `env_verify`.
+    /// The asynchronous variant of `env_verify`.
     pub async fn env_verify_async(
         &self,
         request: EnvVerifyRequest,
@@ -2720,7 +2719,7 @@ impl Client {
         self.call("eval.aggregate", &request)
     }
 
-    /// The async form of `eval_aggregate`.
+    /// The asynchronous variant of `eval_aggregate`.
     pub async fn eval_aggregate_async(
         &self,
         request: EvalAggregateRequest,
@@ -2736,7 +2735,7 @@ impl Client {
         self.call("eval.aggregate_by_tag", &request)
     }
 
-    /// The async form of `eval_aggregate_by_tag`.
+    /// The asynchronous variant of `eval_aggregate_by_tag`.
     pub async fn eval_aggregate_by_tag_async(
         &self,
         request: EvalAggregateByTagRequest,
@@ -2749,7 +2748,7 @@ impl Client {
         self.call("eval.assert", &request)
     }
 
-    /// The async form of `eval_assert`.
+    /// The asynchronous variant of `eval_assert`.
     pub async fn eval_assert_async(
         &self,
         request: EvalAssertRequest,
@@ -2762,7 +2761,7 @@ impl Client {
         self.call("eval.case", &request)
     }
 
-    /// The async form of `eval_case`.
+    /// The asynchronous variant of `eval_case`.
     pub async fn eval_case_async(
         &self,
         request: EvalCaseRequest,
@@ -2775,7 +2774,7 @@ impl Client {
         self.call("eval.case_id", &request)
     }
 
-    /// The async form of `eval_case_id`.
+    /// The asynchronous variant of `eval_case_id`.
     pub async fn eval_case_id_async(
         &self,
         request: EvalCaseIdRequest,
@@ -2788,7 +2787,7 @@ impl Client {
         self.call("eval.diff", &request)
     }
 
-    /// The async form of `eval_diff`.
+    /// The asynchronous variant of `eval_diff`.
     pub async fn eval_diff_async(
         &self,
         request: EvalDiffRequest,
@@ -2804,7 +2803,7 @@ impl Client {
         self.call("eval.format_scoreboard", &request)
     }
 
-    /// The async form of `eval_format_scoreboard`.
+    /// The asynchronous variant of `eval_format_scoreboard`.
     pub async fn eval_format_scoreboard_async(
         &self,
         request: EvalFormatScoreboardRequest,
@@ -2820,7 +2819,7 @@ impl Client {
         self.call("eval.normalize_concurrency", &request)
     }
 
-    /// The async form of `eval_normalize_concurrency`.
+    /// The asynchronous variant of `eval_normalize_concurrency`.
     pub async fn eval_normalize_concurrency_async(
         &self,
         request: EvalNormalizeConcurrencyRequest,
@@ -2836,7 +2835,7 @@ impl Client {
         self.call("eval.parse_jsonl", &request)
     }
 
-    /// The async form of `eval_parse_jsonl`.
+    /// The asynchronous variant of `eval_parse_jsonl`.
     pub async fn eval_parse_jsonl_async(
         &self,
         request: EvalParseJsonlRequest,
@@ -2852,7 +2851,7 @@ impl Client {
         self.call("eval.quality_gate", &request)
     }
 
-    /// The async form of `eval_quality_gate`.
+    /// The asynchronous variant of `eval_quality_gate`.
     pub async fn eval_quality_gate_async(
         &self,
         request: EvalQualityGateRequest,
@@ -2868,7 +2867,7 @@ impl Client {
         self.call("eval.replay_artifact", &request)
     }
 
-    /// The async form of `eval_replay_artifact`.
+    /// The asynchronous variant of `eval_replay_artifact`.
     pub async fn eval_replay_artifact_async(
         &self,
         request: EvalReplayArtifactRequest,
@@ -2884,7 +2883,7 @@ impl Client {
         self.call("eval.run.claim", &request)
     }
 
-    /// The async form of `eval_run_claim`.
+    /// The asynchronous variant of `eval_run_claim`.
     pub async fn eval_run_claim_async(
         &self,
         request: EvalRunClaimRequest,
@@ -2900,7 +2899,7 @@ impl Client {
         self.call("eval.run.finish", &request)
     }
 
-    /// The async form of `eval_run_finish`.
+    /// The asynchronous variant of `eval_run_finish`.
     pub async fn eval_run_finish_async(
         &self,
         request: EvalRunFinishRequest,
@@ -2913,7 +2912,7 @@ impl Client {
         self.call("eval.run.get", &request)
     }
 
-    /// The async form of `eval_run_get`.
+    /// The asynchronous variant of `eval_run_get`.
     pub async fn eval_run_get_async(
         &self,
         request: EvalRunGetRequest,
@@ -2926,7 +2925,7 @@ impl Client {
         self.call("eval.run.list", &request)
     }
 
-    /// The async form of `eval_run_list`.
+    /// The asynchronous variant of `eval_run_list`.
     pub async fn eval_run_list_async(
         &self,
         request: EvalRunListRequest,
@@ -2942,7 +2941,7 @@ impl Client {
         self.call("eval.run.prepare", &request)
     }
 
-    /// The async form of `eval_run_prepare`.
+    /// The asynchronous variant of `eval_run_prepare`.
     pub async fn eval_run_prepare_async(
         &self,
         request: EvalRunPrepareRequest,
@@ -2958,7 +2957,7 @@ impl Client {
         self.call("eval.run.record_case", &request)
     }
 
-    /// The async form of `eval_run_record_case`.
+    /// The asynchronous variant of `eval_run_record_case`.
     pub async fn eval_run_record_case_async(
         &self,
         request: EvalRunRecordCaseRequest,
@@ -2974,7 +2973,7 @@ impl Client {
         self.call("eval.run.release", &request)
     }
 
-    /// The async form of `eval_run_release`.
+    /// The asynchronous variant of `eval_run_release`.
     pub async fn eval_run_release_async(
         &self,
         request: EvalRunReleaseRequest,
@@ -2987,7 +2986,7 @@ impl Client {
         self.call("eval.run.save", &request)
     }
 
-    /// The async form of `eval_run_save`.
+    /// The asynchronous variant of `eval_run_save`.
     pub async fn eval_run_save_async(
         &self,
         request: EvalRunSaveRequest,
@@ -3003,7 +3002,7 @@ impl Client {
         self.call("eval.run.save_claimed", &request)
     }
 
-    /// The async form of `eval_run_save_claimed`.
+    /// The asynchronous variant of `eval_run_save_claimed`.
     pub async fn eval_run_save_claimed_async(
         &self,
         request: EvalRunSaveClaimedRequest,
@@ -3016,7 +3015,7 @@ impl Client {
         self.call("eval.suite", &request)
     }
 
-    /// The async form of `eval_suite`.
+    /// The asynchronous variant of `eval_suite`.
     pub async fn eval_suite_async(
         &self,
         request: EvalSuiteRequest,
@@ -3032,7 +3031,7 @@ impl Client {
         self.call("eval.validate_cases", &request)
     }
 
-    /// The async form of `eval_validate_cases`.
+    /// The asynchronous variant of `eval_validate_cases`.
     pub async fn eval_validate_cases_async(
         &self,
         request: EvalValidateCasesRequest,
@@ -3048,7 +3047,7 @@ impl Client {
         self.call("events.agent_tools", &request)
     }
 
-    /// The async form of `events_agent_tools`.
+    /// The asynchronous variant of `events_agent_tools`.
     pub async fn events_agent_tools_async(
         &self,
         request: EventsAgentToolsRequest,
@@ -3065,7 +3064,7 @@ impl Client {
         self.call("events.clear_failures", &request)
     }
 
-    /// The async form of `events_clear_failures`.
+    /// The asynchronous variant of `events_clear_failures`.
     pub async fn events_clear_failures_async(
         &self,
         request: EventsClearFailuresRequest,
@@ -3081,7 +3080,7 @@ impl Client {
         self.call("events.clear_history", &request)
     }
 
-    /// The async form of `events_clear_history`.
+    /// The asynchronous variant of `events_clear_history`.
     pub async fn events_clear_history_async(
         &self,
         request: EventsClearHistoryRequest,
@@ -3098,7 +3097,7 @@ impl Client {
         self.call("events.create", &request)
     }
 
-    /// The async form of `events_create`.
+    /// The asynchronous variant of `events_create`.
     pub async fn events_create_async(
         &self,
         request: EventsCreateRequest,
@@ -3114,7 +3113,7 @@ impl Client {
         self.call("events.durable_mailbox.ack", &request)
     }
 
-    /// The async form of `events_durable_mailbox_ack`.
+    /// The asynchronous variant of `events_durable_mailbox_ack`.
     pub async fn events_durable_mailbox_ack_async(
         &self,
         request: EventsDurableMailboxAckRequest,
@@ -3130,7 +3129,7 @@ impl Client {
         self.call("events.durable_mailbox.claim", &request)
     }
 
-    /// The async form of `events_durable_mailbox_claim`.
+    /// The asynchronous variant of `events_durable_mailbox_claim`.
     pub async fn events_durable_mailbox_claim_async(
         &self,
         request: EventsDurableMailboxClaimRequest,
@@ -3146,7 +3145,7 @@ impl Client {
         self.call("events.durable_mailbox.open", &request)
     }
 
-    /// The async form of `events_durable_mailbox_open`.
+    /// The asynchronous variant of `events_durable_mailbox_open`.
     pub async fn events_durable_mailbox_open_async(
         &self,
         request: EventsDurableMailboxOpenRequest,
@@ -3162,7 +3161,7 @@ impl Client {
         self.call("events.durable_mailbox.pop", &request)
     }
 
-    /// The async form of `events_durable_mailbox_pop`.
+    /// The asynchronous variant of `events_durable_mailbox_pop`.
     pub async fn events_durable_mailbox_pop_async(
         &self,
         request: EventsDurableMailboxPopRequest,
@@ -3178,7 +3177,7 @@ impl Client {
         self.call("events.durable_mailbox.send", &request)
     }
 
-    /// The async form of `events_durable_mailbox_send`.
+    /// The asynchronous variant of `events_durable_mailbox_send`.
     pub async fn events_durable_mailbox_send_async(
         &self,
         request: EventsDurableMailboxSendRequest,
@@ -3194,7 +3193,7 @@ impl Client {
         self.call("events.durable_mailbox.stats", &request)
     }
 
-    /// The async form of `events_durable_mailbox_stats`.
+    /// The asynchronous variant of `events_durable_mailbox_stats`.
     pub async fn events_durable_mailbox_stats_async(
         &self,
         request: EventsDurableMailboxStatsRequest,
@@ -3211,7 +3210,7 @@ impl Client {
         self.call("events.failures", &request)
     }
 
-    /// The async form of `events_failures`.
+    /// The asynchronous variant of `events_failures`.
     pub async fn events_failures_async(
         &self,
         request: EventsFailuresRequest,
@@ -3227,7 +3226,7 @@ impl Client {
         self.call("events.history", &request)
     }
 
-    /// The async form of `events_history`.
+    /// The asynchronous variant of `events_history`.
     pub async fn events_history_async(
         &self,
         request: EventsHistoryRequest,
@@ -3240,7 +3239,7 @@ impl Client {
         self.call("events.inbox", &request)
     }
 
-    /// The async form of `events_inbox`.
+    /// The asynchronous variant of `events_inbox`.
     pub async fn events_inbox_async(
         &self,
         request: EventsInboxRequest,
@@ -3256,7 +3255,7 @@ impl Client {
         self.call("events.mailbox.create", &request)
     }
 
-    /// The async form of `events_mailbox_create`.
+    /// The asynchronous variant of `events_mailbox_create`.
     pub async fn events_mailbox_create_async(
         &self,
         request: EventsMailboxCreateRequest,
@@ -3272,7 +3271,7 @@ impl Client {
         self.call("events.mailbox.delivery_gaps", &request)
     }
 
-    /// The async form of `events_mailbox_delivery_gaps`.
+    /// The asynchronous variant of `events_mailbox_delivery_gaps`.
     pub async fn events_mailbox_delivery_gaps_async(
         &self,
         request: EventsMailboxDeliveryGapsRequest,
@@ -3288,7 +3287,7 @@ impl Client {
         self.call("events.mailbox.pop", &request)
     }
 
-    /// The async form of `events_mailbox_pop`.
+    /// The asynchronous variant of `events_mailbox_pop`.
     pub async fn events_mailbox_pop_async(
         &self,
         request: EventsMailboxPopRequest,
@@ -3304,7 +3303,7 @@ impl Client {
         self.call("events.mailbox.send", &request)
     }
 
-    /// The async form of `events_mailbox_send`.
+    /// The asynchronous variant of `events_mailbox_send`.
     pub async fn events_mailbox_send_async(
         &self,
         request: EventsMailboxSendRequest,
@@ -3320,7 +3319,7 @@ impl Client {
         self.call("events.mailbox.stats", &request)
     }
 
-    /// The async form of `events_mailbox_stats`.
+    /// The asynchronous variant of `events_mailbox_stats`.
     pub async fn events_mailbox_stats_async(
         &self,
         request: EventsMailboxStatsRequest,
@@ -3336,7 +3335,7 @@ impl Client {
         self.call("events.mailbox.telemetry_tags", &request)
     }
 
-    /// The async form of `events_mailbox_telemetry_tags`.
+    /// The asynchronous variant of `events_mailbox_telemetry_tags`.
     pub async fn events_mailbox_telemetry_tags_async(
         &self,
         request: EventsMailboxTelemetryTagsRequest,
@@ -3352,7 +3351,7 @@ impl Client {
         self.call("events.matches_topic", &request)
     }
 
-    /// The async form of `events_matches_topic`.
+    /// The asynchronous variant of `events_matches_topic`.
     pub async fn events_matches_topic_async(
         &self,
         request: EventsMatchesTopicRequest,
@@ -3365,7 +3364,7 @@ impl Client {
         self.call("events.poll", &request)
     }
 
-    /// The async form of `events_poll`.
+    /// The asynchronous variant of `events_poll`.
     pub async fn events_poll_async(
         &self,
         request: EventsPollRequest,
@@ -3381,7 +3380,7 @@ impl Client {
         self.call("events.publish", &request)
     }
 
-    /// The async form of `events_publish`.
+    /// The asynchronous variant of `events_publish`.
     pub async fn events_publish_async(
         &self,
         request: EventsPublishRequest,
@@ -3397,7 +3396,7 @@ impl Client {
         self.call("events.publish_batch", &request)
     }
 
-    /// The async form of `events_publish_batch`.
+    /// The asynchronous variant of `events_publish_batch`.
     pub async fn events_publish_batch_async(
         &self,
         request: EventsPublishBatchRequest,
@@ -3413,7 +3412,7 @@ impl Client {
         self.call("events.subscribe", &request)
     }
 
-    /// The async form of `events_subscribe`.
+    /// The asynchronous variant of `events_subscribe`.
     pub async fn events_subscribe_async(
         &self,
         request: EventsSubscribeRequest,
@@ -3429,7 +3428,7 @@ impl Client {
         self.call("events.tool_action", &request)
     }
 
-    /// The async form of `events_tool_action`.
+    /// The asynchronous variant of `events_tool_action`.
     pub async fn events_tool_action_async(
         &self,
         request: EventsToolActionRequest,
@@ -3445,7 +3444,7 @@ impl Client {
         self.call("events.unsubscribe", &request)
     }
 
-    /// The async form of `events_unsubscribe`.
+    /// The asynchronous variant of `events_unsubscribe`.
     pub async fn events_unsubscribe_async(
         &self,
         request: EventsUnsubscribeRequest,
@@ -3461,7 +3460,7 @@ impl Client {
         self.call("guardrail.check", &request)
     }
 
-    /// The async form of `guardrail_check`.
+    /// The asynchronous variant of `guardrail_check`.
     pub async fn guardrail_check_async(
         &self,
         request: GuardrailCheckRequest,
@@ -3477,7 +3476,7 @@ impl Client {
         self.call("guardrail.check_all", &request)
     }
 
-    /// The async form of `guardrail_check_all`.
+    /// The asynchronous variant of `guardrail_check_all`.
     pub async fn guardrail_check_all_async(
         &self,
         request: GuardrailCheckAllRequest,
@@ -3493,7 +3492,7 @@ impl Client {
         self.call("guardrail.create", &request)
     }
 
-    /// The async form of `guardrail_create`.
+    /// The asynchronous variant of `guardrail_create`.
     pub async fn guardrail_create_async(
         &self,
         request: GuardrailCreateRequest,
@@ -3507,7 +3506,7 @@ impl Client {
         self.call("handle.close", &request)
     }
 
-    /// The async form of `handle_close`.
+    /// The asynchronous variant of `handle_close`.
     pub async fn handle_close_async(
         &self,
         request: HandleCloseRequest,
@@ -3524,7 +3523,7 @@ impl Client {
         self.call("host.handlers.add", &request)
     }
 
-    /// The async form of `host_handlers_add`.
+    /// The asynchronous variant of `host_handlers_add`.
     pub async fn host_handlers_add_async(
         &self,
         request: HostHandlersAddRequest,
@@ -3541,7 +3540,7 @@ impl Client {
         self.call("host.options.validate", &request)
     }
 
-    /// The async form of `host_options_validate`.
+    /// The asynchronous variant of `host_options_validate`.
     pub async fn host_options_validate_async(
         &self,
         request: HostOptionsValidateRequest,
@@ -3558,7 +3557,7 @@ impl Client {
         self.call("host.state.require", &request)
     }
 
-    /// The async form of `host_state_require`.
+    /// The asynchronous variant of `host_state_require`.
     pub async fn host_state_require_async(
         &self,
         request: HostStateRequireRequest,
@@ -3575,7 +3574,7 @@ impl Client {
         self.call("host.value.require", &request)
     }
 
-    /// The async form of `host_value_require`.
+    /// The asynchronous variant of `host_value_require`.
     pub async fn host_value_require_async(
         &self,
         request: HostValueRequireRequest,
@@ -3592,7 +3591,7 @@ impl Client {
         self.call("http_server.address", &request)
     }
 
-    /// The async form of `http_server_address`.
+    /// The asynchronous variant of `http_server_address`.
     pub async fn http_server_address_async(
         &self,
         request: HttpServerAddressRequest,
@@ -3609,7 +3608,7 @@ impl Client {
         self.call("http_server.start", &request)
     }
 
-    /// The async form of `http_server_start`.
+    /// The asynchronous variant of `http_server_start`.
     pub async fn http_server_start_async(
         &self,
         request: HttpServerStartRequest,
@@ -3626,7 +3625,7 @@ impl Client {
         self.call("http_server.stop", &request)
     }
 
-    /// The async form of `http_server_stop`.
+    /// The asynchronous variant of `http_server_stop`.
     pub async fn http_server_stop_async(
         &self,
         request: HttpServerStopRequest,
@@ -3639,7 +3638,7 @@ impl Client {
         self.call("id.generate", &request)
     }
 
-    /// The async form of `id_generate`.
+    /// The asynchronous variant of `id_generate`.
     pub async fn id_generate_async(
         &self,
         request: IdGenerateRequest,
@@ -3655,7 +3654,7 @@ impl Client {
         self.call("mcp.client.catalog", &request)
     }
 
-    /// The async form of `mcp_client_catalog`.
+    /// The asynchronous variant of `mcp_client_catalog`.
     pub async fn mcp_client_catalog_async(
         &self,
         request: McpClientCatalogRequest,
@@ -3671,7 +3670,7 @@ impl Client {
         self.call("mcp.client.catalog_continue", &request)
     }
 
-    /// The async form of `mcp_client_catalog_continue`.
+    /// The asynchronous variant of `mcp_client_catalog_continue`.
     pub async fn mcp_client_catalog_continue_async(
         &self,
         request: McpClientCatalogContinueRequest,
@@ -3687,7 +3686,7 @@ impl Client {
         self.call("mcp.client.catalog_page", &request)
     }
 
-    /// The async form of `mcp_client_catalog_page`.
+    /// The asynchronous variant of `mcp_client_catalog_page`.
     pub async fn mcp_client_catalog_page_async(
         &self,
         request: McpClientCatalogPageRequest,
@@ -3703,7 +3702,7 @@ impl Client {
         self.call("mcp.client.notification", &request)
     }
 
-    /// The async form of `mcp_client_notification`.
+    /// The asynchronous variant of `mcp_client_notification`.
     pub async fn mcp_client_notification_async(
         &self,
         request: McpClientNotificationRequest,
@@ -3719,7 +3718,7 @@ impl Client {
         self.call("mcp.client.request", &request)
     }
 
-    /// The async form of `mcp_client_request`.
+    /// The asynchronous variant of `mcp_client_request`.
     pub async fn mcp_client_request_async(
         &self,
         request: McpClientRequestRequest,
@@ -3732,7 +3731,7 @@ impl Client {
         self.call("mcp.client.result", &request)
     }
 
-    /// The async form of `mcp_client_result`.
+    /// The asynchronous variant of `mcp_client_result`.
     pub async fn mcp_client_result_async(
         &self,
         request: McpClientResultRequest,
@@ -3748,7 +3747,7 @@ impl Client {
         self.call("mcp.client.route_response", &request)
     }
 
-    /// The async form of `mcp_client_route_response`.
+    /// The asynchronous variant of `mcp_client_route_response`.
     pub async fn mcp_client_route_response_async(
         &self,
         request: McpClientRouteResponseRequest,
@@ -3764,7 +3763,7 @@ impl Client {
         self.call("mcp.client.tool_text", &request)
     }
 
-    /// The async form of `mcp_client_tool_text`.
+    /// The asynchronous variant of `mcp_client_tool_text`.
     pub async fn mcp_client_tool_text_async(
         &self,
         request: McpClientToolTextRequest,
@@ -3780,7 +3779,7 @@ impl Client {
         self.call("mcp.client.tools", &request)
     }
 
-    /// The async form of `mcp_client_tools`.
+    /// The asynchronous variant of `mcp_client_tools`.
     pub async fn mcp_client_tools_async(
         &self,
         request: McpClientToolsRequest,
@@ -3796,7 +3795,7 @@ impl Client {
         self.call("mcp.server.complete_result", &request)
     }
 
-    /// The async form of `mcp_server_complete_result`.
+    /// The asynchronous variant of `mcp_server_complete_result`.
     pub async fn mcp_server_complete_result_async(
         &self,
         request: McpServerCompleteResultRequest,
@@ -3812,7 +3811,7 @@ impl Client {
         self.call("mcp.server.complete_tool", &request)
     }
 
-    /// The async form of `mcp_server_complete_tool`.
+    /// The asynchronous variant of `mcp_server_complete_tool`.
     pub async fn mcp_server_complete_tool_async(
         &self,
         request: McpServerCompleteToolRequest,
@@ -3828,7 +3827,7 @@ impl Client {
         self.call("mcp.server.configure", &request)
     }
 
-    /// The async form of `mcp_server_configure`.
+    /// The asynchronous variant of `mcp_server_configure`.
     pub async fn mcp_server_configure_async(
         &self,
         request: McpServerConfigureRequest,
@@ -3844,7 +3843,7 @@ impl Client {
         self.call("mcp.server.create", &request)
     }
 
-    /// The async form of `mcp_server_create`.
+    /// The asynchronous variant of `mcp_server_create`.
     pub async fn mcp_server_create_async(
         &self,
         request: McpServerCreateRequest,
@@ -3860,7 +3859,7 @@ impl Client {
         self.call("mcp.server.dispatch", &request)
     }
 
-    /// The async form of `mcp_server_dispatch`.
+    /// The asynchronous variant of `mcp_server_dispatch`.
     pub async fn mcp_server_dispatch_async(
         &self,
         request: McpServerDispatchRequest,
@@ -3876,7 +3875,7 @@ impl Client {
         self.call("mcp.server.error", &request)
     }
 
-    /// The async form of `mcp_server_error`.
+    /// The asynchronous variant of `mcp_server_error`.
     pub async fn mcp_server_error_async(
         &self,
         request: McpServerErrorRequest,
@@ -3892,7 +3891,7 @@ impl Client {
         self.call("mcp.server.register", &request)
     }
 
-    /// The async form of `mcp_server_register`.
+    /// The asynchronous variant of `mcp_server_register`.
     pub async fn mcp_server_register_async(
         &self,
         request: McpServerRegisterRequest,
@@ -3909,7 +3908,7 @@ impl Client {
         self.call("mcp.transport.agent_tools", &request)
     }
 
-    /// The async form of `mcp_transport_agent_tools`.
+    /// The asynchronous variant of `mcp_transport_agent_tools`.
     pub async fn mcp_transport_agent_tools_async(
         &self,
         request: McpTransportAgentToolsRequest,
@@ -3925,7 +3924,7 @@ impl Client {
         self.call("mcp.transport.call", &request)
     }
 
-    /// The async form of `mcp_transport_call`.
+    /// The asynchronous variant of `mcp_transport_call`.
     pub async fn mcp_transport_call_async(
         &self,
         request: McpTransportCallRequest,
@@ -3942,7 +3941,7 @@ impl Client {
         self.call("mcp.transport.call_tool", &request)
     }
 
-    /// The async form of `mcp_transport_call_tool`.
+    /// The asynchronous variant of `mcp_transport_call_tool`.
     pub async fn mcp_transport_call_tool_async(
         &self,
         request: McpTransportCallToolRequest,
@@ -3959,7 +3958,7 @@ impl Client {
         self.call("mcp.transport.get_prompt", &request)
     }
 
-    /// The async form of `mcp_transport_get_prompt`.
+    /// The asynchronous variant of `mcp_transport_get_prompt`.
     pub async fn mcp_transport_get_prompt_async(
         &self,
         request: McpTransportGetPromptRequest,
@@ -3976,7 +3975,7 @@ impl Client {
         self.call("mcp.transport.list_prompts", &request)
     }
 
-    /// The async form of `mcp_transport_list_prompts`.
+    /// The asynchronous variant of `mcp_transport_list_prompts`.
     pub async fn mcp_transport_list_prompts_async(
         &self,
         request: McpTransportListPromptsRequest,
@@ -3993,7 +3992,7 @@ impl Client {
         self.call("mcp.transport.list_resources", &request)
     }
 
-    /// The async form of `mcp_transport_list_resources`.
+    /// The asynchronous variant of `mcp_transport_list_resources`.
     pub async fn mcp_transport_list_resources_async(
         &self,
         request: McpTransportListResourcesRequest,
@@ -4010,7 +4009,7 @@ impl Client {
         self.call("mcp.transport.list_tools", &request)
     }
 
-    /// The async form of `mcp_transport_list_tools`.
+    /// The asynchronous variant of `mcp_transport_list_tools`.
     pub async fn mcp_transport_list_tools_async(
         &self,
         request: McpTransportListToolsRequest,
@@ -4026,7 +4025,7 @@ impl Client {
         self.call("mcp.transport.notify", &request)
     }
 
-    /// The async form of `mcp_transport_notify`.
+    /// The asynchronous variant of `mcp_transport_notify`.
     pub async fn mcp_transport_notify_async(
         &self,
         request: McpTransportNotifyRequest,
@@ -4043,7 +4042,7 @@ impl Client {
         self.call("mcp.transport.read_resource", &request)
     }
 
-    /// The async form of `mcp_transport_read_resource`.
+    /// The asynchronous variant of `mcp_transport_read_resource`.
     pub async fn mcp_transport_read_resource_async(
         &self,
         request: McpTransportReadResourceRequest,
@@ -4060,7 +4059,7 @@ impl Client {
         self.call("mcp.transport.request", &request)
     }
 
-    /// The async form of `mcp_transport_request`.
+    /// The asynchronous variant of `mcp_transport_request`.
     pub async fn mcp_transport_request_async(
         &self,
         request: McpTransportRequestRequest,
@@ -4077,7 +4076,7 @@ impl Client {
         self.call("mcp.transport.start", &request)
     }
 
-    /// The async form of `mcp_transport_start`.
+    /// The asynchronous variant of `mcp_transport_start`.
     pub async fn mcp_transport_start_async(
         &self,
         request: McpTransportStartRequest,
@@ -4093,7 +4092,7 @@ impl Client {
         self.call("mcp.transport.start_http", &request)
     }
 
-    /// The async form of `mcp_transport_start_http`.
+    /// The asynchronous variant of `mcp_transport_start_http`.
     pub async fn mcp_transport_start_http_async(
         &self,
         request: McpTransportStartHttpRequest,
@@ -4109,7 +4108,7 @@ impl Client {
         self.call("mcp.transport.start_stdio", &request)
     }
 
-    /// The async form of `mcp_transport_start_stdio`.
+    /// The asynchronous variant of `mcp_transport_start_stdio`.
     pub async fn mcp_transport_start_stdio_async(
         &self,
         request: McpTransportStartStdioRequest,
@@ -4125,7 +4124,7 @@ impl Client {
         self.call("memory.agent_tools", &request)
     }
 
-    /// The async form of `memory_agent_tools`.
+    /// The asynchronous variant of `memory_agent_tools`.
     pub async fn memory_agent_tools_async(
         &self,
         request: MemoryAgentToolsRequest,
@@ -4138,7 +4137,7 @@ impl Client {
         self.call("memory.clear", &request)
     }
 
-    /// The async form of `memory_clear`.
+    /// The asynchronous variant of `memory_clear`.
     pub async fn memory_clear_async(
         &self,
         request: MemoryClearRequest,
@@ -4154,7 +4153,7 @@ impl Client {
         self.call("memory.create", &request)
     }
 
-    /// The async form of `memory_create`.
+    /// The asynchronous variant of `memory_create`.
     pub async fn memory_create_async(
         &self,
         request: MemoryCreateRequest,
@@ -4167,7 +4166,7 @@ impl Client {
         self.call("memory.get", &request)
     }
 
-    /// The async form of `memory_get`.
+    /// The asynchronous variant of `memory_get`.
     pub async fn memory_get_async(
         &self,
         request: MemoryGetRequest,
@@ -4183,7 +4182,7 @@ impl Client {
         self.call("memory.prompt", &request)
     }
 
-    /// The async form of `memory_prompt`.
+    /// The asynchronous variant of `memory_prompt`.
     pub async fn memory_prompt_async(
         &self,
         request: MemoryPromptRequest,
@@ -4199,7 +4198,7 @@ impl Client {
         self.call("memory.recall", &request)
     }
 
-    /// The async form of `memory_recall`.
+    /// The asynchronous variant of `memory_recall`.
     pub async fn memory_recall_async(
         &self,
         request: MemoryRecallRequest,
@@ -4215,7 +4214,7 @@ impl Client {
         self.call("memory.search", &request)
     }
 
-    /// The async form of `memory_search`.
+    /// The asynchronous variant of `memory_search`.
     pub async fn memory_search_async(
         &self,
         request: MemorySearchRequest,
@@ -4228,7 +4227,7 @@ impl Client {
         self.call("memory.store", &request)
     }
 
-    /// The async form of `memory_store`.
+    /// The asynchronous variant of `memory_store`.
     pub async fn memory_store_async(
         &self,
         request: MemoryStoreRequest,
@@ -4244,7 +4243,7 @@ impl Client {
         self.call("metrics.create", &request)
     }
 
-    /// The async form of `metrics_create`.
+    /// The asynchronous variant of `metrics_create`.
     pub async fn metrics_create_async(
         &self,
         request: MetricsCreateRequest,
@@ -4261,7 +4260,7 @@ impl Client {
         self.call("metrics.observer", &request)
     }
 
-    /// The async form of `metrics_observer`.
+    /// The asynchronous variant of `metrics_observer`.
     pub async fn metrics_observer_async(
         &self,
         request: MetricsObserverRequest,
@@ -4277,7 +4276,7 @@ impl Client {
         self.call("metrics.on_lifecycle", &request)
     }
 
-    /// The async form of `metrics_on_lifecycle`.
+    /// The asynchronous variant of `metrics_on_lifecycle`.
     pub async fn metrics_on_lifecycle_async(
         &self,
         request: MetricsOnLifecycleRequest,
@@ -4293,7 +4292,7 @@ impl Client {
         self.call("metrics.record_call", &request)
     }
 
-    /// The async form of `metrics_record_call`.
+    /// The asynchronous variant of `metrics_record_call`.
     pub async fn metrics_record_call_async(
         &self,
         request: MetricsRecordCallRequest,
@@ -4309,7 +4308,7 @@ impl Client {
         self.call("metrics.record_error", &request)
     }
 
-    /// The async form of `metrics_record_error`.
+    /// The asynchronous variant of `metrics_record_error`.
     pub async fn metrics_record_error_async(
         &self,
         request: MetricsRecordErrorRequest,
@@ -4325,7 +4324,7 @@ impl Client {
         self.call("metrics.snapshot", &request)
     }
 
-    /// The async form of `metrics_snapshot`.
+    /// The asynchronous variant of `metrics_snapshot`.
     pub async fn metrics_snapshot_async(
         &self,
         request: MetricsSnapshotRequest,
@@ -4342,7 +4341,7 @@ impl Client {
         self.call("model.argument.check", &request)
     }
 
-    /// The async form of `model_argument_check`.
+    /// The asynchronous variant of `model_argument_check`.
     pub async fn model_argument_check_async(
         &self,
         request: ModelArgumentCheckRequest,
@@ -4358,7 +4357,7 @@ impl Client {
         self.call("model.cacheable_text", &request)
     }
 
-    /// The async form of `model_cacheable_text`.
+    /// The asynchronous variant of `model_cacheable_text`.
     pub async fn model_cacheable_text_async(
         &self,
         request: ModelCacheableTextRequest,
@@ -4374,7 +4373,7 @@ impl Client {
         self.call("model.cascade.normalize", &request)
     }
 
-    /// The async form of `model_cascade_normalize`.
+    /// The asynchronous variant of `model_cascade_normalize`.
     pub async fn model_cascade_normalize_async(
         &self,
         request: ModelCascadeNormalizeRequest,
@@ -4388,7 +4387,7 @@ impl Client {
         self.call("model.config", &request)
     }
 
-    /// The async form of `model_config`.
+    /// The asynchronous variant of `model_config`.
     pub async fn model_config_async(
         &self,
         request: ModelConfigRequest,
@@ -4401,7 +4400,7 @@ impl Client {
         self.call("model.decide", &request)
     }
 
-    /// The async form of `model_decide`.
+    /// The asynchronous variant of `model_decide`.
     pub async fn model_decide_async(
         &self,
         request: ModelDecideRequest,
@@ -4417,7 +4416,7 @@ impl Client {
         self.call("model.generate", &request)
     }
 
-    /// The async form of `model_generate`.
+    /// The asynchronous variant of `model_generate`.
     pub async fn model_generate_async(
         &self,
         request: ModelGenerateRequest,
@@ -4433,7 +4432,7 @@ impl Client {
         self.call("model.provider.normalize", &request)
     }
 
-    /// The async form of `model_provider_normalize`.
+    /// The asynchronous variant of `model_provider_normalize`.
     pub async fn model_provider_normalize_async(
         &self,
         request: ModelProviderNormalizeRequest,
@@ -4449,7 +4448,7 @@ impl Client {
         self.call("model.provider.resolve", &request)
     }
 
-    /// The async form of `model_provider_resolve`.
+    /// The asynchronous variant of `model_provider_resolve`.
     pub async fn model_provider_resolve_async(
         &self,
         request: ModelProviderResolveRequest,
@@ -4465,7 +4464,7 @@ impl Client {
         self.call("model.supports_temperature", &request)
     }
 
-    /// The async form of `model_supports_temperature`.
+    /// The asynchronous variant of `model_supports_temperature`.
     pub async fn model_supports_temperature_async(
         &self,
         request: ModelSupportsTemperatureRequest,
@@ -4481,7 +4480,7 @@ impl Client {
         self.call("otel.build_span", &request)
     }
 
-    /// The async form of `otel_build_span`.
+    /// The asynchronous variant of `otel_build_span`.
     pub async fn otel_build_span_async(
         &self,
         request: OtelBuildSpanRequest,
@@ -4497,7 +4496,7 @@ impl Client {
         self.call("otel.exporter.create", &request)
     }
 
-    /// The async form of `otel_exporter_create`.
+    /// The asynchronous variant of `otel_exporter_create`.
     pub async fn otel_exporter_create_async(
         &self,
         request: OtelExporterCreateRequest,
@@ -4514,7 +4513,7 @@ impl Client {
         self.call("otel.exporter.describe", &request)
     }
 
-    /// The async form of `otel_exporter_describe`.
+    /// The asynchronous variant of `otel_exporter_describe`.
     pub async fn otel_exporter_describe_async(
         &self,
         request: OtelExporterDescribeRequest,
@@ -4531,7 +4530,7 @@ impl Client {
         self.call("otel.exporter.observer", &request)
     }
 
-    /// The async form of `otel_exporter_observer`.
+    /// The asynchronous variant of `otel_exporter_observer`.
     pub async fn otel_exporter_observer_async(
         &self,
         request: OtelExporterObserverRequest,
@@ -4547,7 +4546,7 @@ impl Client {
         self.call("otel.exporter.on_lifecycle", &request)
     }
 
-    /// The async form of `otel_exporter_on_lifecycle`.
+    /// The asynchronous variant of `otel_exporter_on_lifecycle`.
     pub async fn otel_exporter_on_lifecycle_async(
         &self,
         request: OtelExporterOnLifecycleRequest,
@@ -4563,7 +4562,7 @@ impl Client {
         self.call("otel.exporter.spans", &request)
     }
 
-    /// The async form of `otel_exporter_spans`.
+    /// The asynchronous variant of `otel_exporter_spans`.
     pub async fn otel_exporter_spans_async(
         &self,
         request: OtelExporterSpansRequest,
@@ -4576,7 +4575,7 @@ impl Client {
         self.call("otel.hex", &request)
     }
 
-    /// The async form of `otel_hex`.
+    /// The asynchronous variant of `otel_hex`.
     pub async fn otel_hex_async(&self, request: OtelHexRequest) -> Result<OtelHexResponse, Error> {
         let client = self.clone();
         blocking(move || client.otel_hex(request)).await
@@ -4586,7 +4585,7 @@ impl Client {
         self.call("otel.project", &request)
     }
 
-    /// The async form of `otel_project`.
+    /// The asynchronous variant of `otel_project`.
     pub async fn otel_project_async(
         &self,
         request: OtelProjectRequest,
@@ -4602,7 +4601,7 @@ impl Client {
         self.call("output.extract_structured_json", &request)
     }
 
-    /// The async form of `output_extract_structured_json`.
+    /// The asynchronous variant of `output_extract_structured_json`.
     pub async fn output_extract_structured_json_async(
         &self,
         request: OutputExtractStructuredJsonRequest,
@@ -4618,7 +4617,7 @@ impl Client {
         self.call("permissions.check", &request)
     }
 
-    /// The async form of `permissions_check`.
+    /// The asynchronous variant of `permissions_check`.
     pub async fn permissions_check_async(
         &self,
         request: PermissionsCheckRequest,
@@ -4634,7 +4633,7 @@ impl Client {
         self.call("permissions.check_file_tool", &request)
     }
 
-    /// The async form of `permissions_check_file_tool`.
+    /// The asynchronous variant of `permissions_check_file_tool`.
     pub async fn permissions_check_file_tool_async(
         &self,
         request: PermissionsCheckFileToolRequest,
@@ -4650,7 +4649,7 @@ impl Client {
         self.call("permissions.check_tool_call", &request)
     }
 
-    /// The async form of `permissions_check_tool_call`.
+    /// The asynchronous variant of `permissions_check_tool_call`.
     pub async fn permissions_check_tool_call_async(
         &self,
         request: PermissionsCheckToolCallRequest,
@@ -4666,7 +4665,7 @@ impl Client {
         self.call("permissions.create", &request)
     }
 
-    /// The async form of `permissions_create`.
+    /// The asynchronous variant of `permissions_create`.
     pub async fn permissions_create_async(
         &self,
         request: PermissionsCreateRequest,
@@ -4682,7 +4681,7 @@ impl Client {
         self.call("permissions.describe", &request)
     }
 
-    /// The async form of `permissions_describe`.
+    /// The asynchronous variant of `permissions_describe`.
     pub async fn permissions_describe_async(
         &self,
         request: PermissionsDescribeRequest,
@@ -4698,7 +4697,7 @@ impl Client {
         self.call("permissions.explain_file_tool", &request)
     }
 
-    /// The async form of `permissions_explain_file_tool`.
+    /// The asynchronous variant of `permissions_explain_file_tool`.
     pub async fn permissions_explain_file_tool_async(
         &self,
         request: PermissionsExplainFileToolRequest,
@@ -4715,7 +4714,7 @@ impl Client {
         self.call("persistence.argument.check", &request)
     }
 
-    /// The async form of `persistence_argument_check`.
+    /// The asynchronous variant of `persistence_argument_check`.
     pub async fn persistence_argument_check_async(
         &self,
         request: PersistenceArgumentCheckRequest,
@@ -4731,7 +4730,7 @@ impl Client {
         self.call("persistence.await_durable_ack", &request)
     }
 
-    /// The async form of `persistence_await_durable_ack`.
+    /// The asynchronous variant of `persistence_await_durable_ack`.
     pub async fn persistence_await_durable_ack_async(
         &self,
         request: PersistenceAwaitDurableAckRequest,
@@ -4747,7 +4746,7 @@ impl Client {
         self.call("persistence.create", &request)
     }
 
-    /// The async form of `persistence_create`.
+    /// The asynchronous variant of `persistence_create`.
     pub async fn persistence_create_async(
         &self,
         request: PersistenceCreateRequest,
@@ -4763,7 +4762,7 @@ impl Client {
         self.call("persistence.flush", &request)
     }
 
-    /// The async form of `persistence_flush`.
+    /// The asynchronous variant of `persistence_flush`.
     pub async fn persistence_flush_async(
         &self,
         request: PersistenceFlushRequest,
@@ -4779,7 +4778,7 @@ impl Client {
         self.call("persistence.info", &request)
     }
 
-    /// The async form of `persistence_info`.
+    /// The asynchronous variant of `persistence_info`.
     pub async fn persistence_info_async(
         &self,
         request: PersistenceInfoRequest,
@@ -4795,7 +4794,7 @@ impl Client {
         self.call("persistence.intent.claim_irreversible", &request)
     }
 
-    /// The async form of `persistence_intent_claim_irreversible`.
+    /// The asynchronous variant of `persistence_intent_claim_irreversible`.
     pub async fn persistence_intent_claim_irreversible_async(
         &self,
         request: PersistenceIntentClaimIrreversibleRequest,
@@ -4811,7 +4810,7 @@ impl Client {
         self.call("persistence.intent.get", &request)
     }
 
-    /// The async form of `persistence_intent_get`.
+    /// The asynchronous variant of `persistence_intent_get`.
     pub async fn persistence_intent_get_async(
         &self,
         request: PersistenceIntentGetRequest,
@@ -4827,7 +4826,7 @@ impl Client {
         self.call("persistence.intent.get_by_key", &request)
     }
 
-    /// The async form of `persistence_intent_get_by_key`.
+    /// The asynchronous variant of `persistence_intent_get_by_key`.
     pub async fn persistence_intent_get_by_key_async(
         &self,
         request: PersistenceIntentGetByKeyRequest,
@@ -4843,7 +4842,7 @@ impl Client {
         self.call("persistence.intent.save", &request)
     }
 
-    /// The async form of `persistence_intent_save`.
+    /// The asynchronous variant of `persistence_intent_save`.
     pub async fn persistence_intent_save_async(
         &self,
         request: PersistenceIntentSaveRequest,
@@ -4859,7 +4858,7 @@ impl Client {
         self.call("persistence.intent.update", &request)
     }
 
-    /// The async form of `persistence_intent_update`.
+    /// The asynchronous variant of `persistence_intent_update`.
     pub async fn persistence_intent_update_async(
         &self,
         request: PersistenceIntentUpdateRequest,
@@ -4875,7 +4874,7 @@ impl Client {
         self.call("persistence.latency_samples", &request)
     }
 
-    /// The async form of `persistence_latency_samples`.
+    /// The asynchronous variant of `persistence_latency_samples`.
     pub async fn persistence_latency_samples_async(
         &self,
         request: PersistenceLatencySamplesRequest,
@@ -4891,7 +4890,7 @@ impl Client {
         self.call("persistence.plan_run_spans", &request)
     }
 
-    /// The async form of `persistence_plan_run_spans`.
+    /// The asynchronous variant of `persistence_plan_run_spans`.
     pub async fn persistence_plan_run_spans_async(
         &self,
         request: PersistencePlanRunSpansRequest,
@@ -4908,7 +4907,7 @@ impl Client {
         self.call("persistence.resolve", &request)
     }
 
-    /// The async form of `persistence_resolve`.
+    /// The asynchronous variant of `persistence_resolve`.
     pub async fn persistence_resolve_async(
         &self,
         request: PersistenceResolveRequest,
@@ -4924,7 +4923,7 @@ impl Client {
         self.call("persistence.ring_buffer_stats", &request)
     }
 
-    /// The async form of `persistence_ring_buffer_stats`.
+    /// The asynchronous variant of `persistence_ring_buffer_stats`.
     pub async fn persistence_ring_buffer_stats_async(
         &self,
         request: PersistenceRingBufferStatsRequest,
@@ -4940,7 +4939,7 @@ impl Client {
         self.call("persistence.session.get_messages", &request)
     }
 
-    /// The async form of `persistence_session_get_messages`.
+    /// The asynchronous variant of `persistence_session_get_messages`.
     pub async fn persistence_session_get_messages_async(
         &self,
         request: PersistenceSessionGetMessagesRequest,
@@ -4956,7 +4955,7 @@ impl Client {
         self.call("persistence.session.save_message", &request)
     }
 
-    /// The async form of `persistence_session_save_message`.
+    /// The asynchronous variant of `persistence_session_save_message`.
     pub async fn persistence_session_save_message_async(
         &self,
         request: PersistenceSessionSaveMessageRequest,
@@ -4972,7 +4971,7 @@ impl Client {
         self.call("persistence.snapshot.claim_resume", &request)
     }
 
-    /// The async form of `persistence_snapshot_claim_resume`.
+    /// The asynchronous variant of `persistence_snapshot_claim_resume`.
     pub async fn persistence_snapshot_claim_resume_async(
         &self,
         request: PersistenceSnapshotClaimResumeRequest,
@@ -4988,7 +4987,7 @@ impl Client {
         self.call("persistence.snapshot.finish_resume", &request)
     }
 
-    /// The async form of `persistence_snapshot_finish_resume`.
+    /// The asynchronous variant of `persistence_snapshot_finish_resume`.
     pub async fn persistence_snapshot_finish_resume_async(
         &self,
         request: PersistenceSnapshotFinishResumeRequest,
@@ -5004,7 +5003,7 @@ impl Client {
         self.call("persistence.snapshot.get", &request)
     }
 
-    /// The async form of `persistence_snapshot_get`.
+    /// The asynchronous variant of `persistence_snapshot_get`.
     pub async fn persistence_snapshot_get_async(
         &self,
         request: PersistenceSnapshotGetRequest,
@@ -5020,7 +5019,7 @@ impl Client {
         self.call("persistence.snapshot.get_resume_claim", &request)
     }
 
-    /// The async form of `persistence_snapshot_get_resume_claim`.
+    /// The asynchronous variant of `persistence_snapshot_get_resume_claim`.
     pub async fn persistence_snapshot_get_resume_claim_async(
         &self,
         request: PersistenceSnapshotGetResumeClaimRequest,
@@ -5036,7 +5035,7 @@ impl Client {
         self.call("persistence.snapshot.reconcile_resume", &request)
     }
 
-    /// The async form of `persistence_snapshot_reconcile_resume`.
+    /// The asynchronous variant of `persistence_snapshot_reconcile_resume`.
     pub async fn persistence_snapshot_reconcile_resume_async(
         &self,
         request: PersistenceSnapshotReconcileResumeRequest,
@@ -5052,7 +5051,7 @@ impl Client {
         self.call("persistence.snapshot.save", &request)
     }
 
-    /// The async form of `persistence_snapshot_save`.
+    /// The asynchronous variant of `persistence_snapshot_save`.
     pub async fn persistence_snapshot_save_async(
         &self,
         request: PersistenceSnapshotSaveRequest,
@@ -5068,7 +5067,7 @@ impl Client {
         self.call("persistence.snapshot.save_claimed", &request)
     }
 
-    /// The async form of `persistence_snapshot_save_claimed`.
+    /// The asynchronous variant of `persistence_snapshot_save_claimed`.
     pub async fn persistence_snapshot_save_claimed_async(
         &self,
         request: PersistenceSnapshotSaveClaimedRequest,
@@ -5084,7 +5083,7 @@ impl Client {
         self.call("persistence.span.list", &request)
     }
 
-    /// The async form of `persistence_span_list`.
+    /// The asynchronous variant of `persistence_span_list`.
     pub async fn persistence_span_list_async(
         &self,
         request: PersistenceSpanListRequest,
@@ -5100,7 +5099,7 @@ impl Client {
         self.call("persistence.span.list_all", &request)
     }
 
-    /// The async form of `persistence_span_list_all`.
+    /// The asynchronous variant of `persistence_span_list_all`.
     pub async fn persistence_span_list_all_async(
         &self,
         request: PersistenceSpanListAllRequest,
@@ -5116,7 +5115,7 @@ impl Client {
         self.call("persistence.span.log", &request)
     }
 
-    /// The async form of `persistence_span_log`.
+    /// The asynchronous variant of `persistence_span_log`.
     pub async fn persistence_span_log_async(
         &self,
         request: PersistenceSpanLogRequest,
@@ -5132,7 +5131,7 @@ impl Client {
         self.call("persistence.step.get", &request)
     }
 
-    /// The async form of `persistence_step_get`.
+    /// The asynchronous variant of `persistence_step_get`.
     pub async fn persistence_step_get_async(
         &self,
         request: PersistenceStepGetRequest,
@@ -5148,7 +5147,7 @@ impl Client {
         self.call("persistence.step.result", &request)
     }
 
-    /// The async form of `persistence_step_result`.
+    /// The asynchronous variant of `persistence_step_result`.
     pub async fn persistence_step_result_async(
         &self,
         request: PersistenceStepResultRequest,
@@ -5164,7 +5163,7 @@ impl Client {
         self.call("persistence.step.save", &request)
     }
 
-    /// The async form of `persistence_step_save`.
+    /// The asynchronous variant of `persistence_step_save`.
     pub async fn persistence_step_save_async(
         &self,
         request: PersistenceStepSaveRequest,
@@ -5180,7 +5179,7 @@ impl Client {
         self.call("persistence.telemetry", &request)
     }
 
-    /// The async form of `persistence_telemetry`.
+    /// The asynchronous variant of `persistence_telemetry`.
     pub async fn persistence_telemetry_async(
         &self,
         request: PersistenceTelemetryRequest,
@@ -5196,7 +5195,7 @@ impl Client {
         self.call("persistence.trace.finish", &request)
     }
 
-    /// The async form of `persistence_trace_finish`.
+    /// The asynchronous variant of `persistence_trace_finish`.
     pub async fn persistence_trace_finish_async(
         &self,
         request: PersistenceTraceFinishRequest,
@@ -5212,7 +5211,7 @@ impl Client {
         self.call("persistence.trace.list", &request)
     }
 
-    /// The async form of `persistence_trace_list`.
+    /// The asynchronous variant of `persistence_trace_list`.
     pub async fn persistence_trace_list_async(
         &self,
         request: PersistenceTraceListRequest,
@@ -5228,7 +5227,7 @@ impl Client {
         self.call("persistence.trace.start", &request)
     }
 
-    /// The async form of `persistence_trace_start`.
+    /// The asynchronous variant of `persistence_trace_start`.
     pub async fn persistence_trace_start_async(
         &self,
         request: PersistenceTraceStartRequest,
@@ -5244,7 +5243,7 @@ impl Client {
         self.call("persistence.workflow.list", &request)
     }
 
-    /// The async form of `persistence_workflow_list`.
+    /// The asynchronous variant of `persistence_workflow_list`.
     pub async fn persistence_workflow_list_async(
         &self,
         request: PersistenceWorkflowListRequest,
@@ -5260,7 +5259,7 @@ impl Client {
         self.call("persistence.workflow.steps", &request)
     }
 
-    /// The async form of `persistence_workflow_steps`.
+    /// The asynchronous variant of `persistence_workflow_steps`.
     pub async fn persistence_workflow_steps_async(
         &self,
         request: PersistenceWorkflowStepsRequest,
@@ -5276,7 +5275,7 @@ impl Client {
         self.call("plan.agent_tools", &request)
     }
 
-    /// The async form of `plan_agent_tools`.
+    /// The asynchronous variant of `plan_agent_tools`.
     pub async fn plan_agent_tools_async(
         &self,
         request: PlanAgentToolsRequest,
@@ -5289,7 +5288,7 @@ impl Client {
         self.call("plan.create", &request)
     }
 
-    /// The async form of `plan_create`.
+    /// The asynchronous variant of `plan_create`.
     pub async fn plan_create_async(
         &self,
         request: PlanCreateRequest,
@@ -5305,7 +5304,7 @@ impl Client {
         self.call("plan.markdown", &request)
     }
 
-    /// The async form of `plan_markdown`.
+    /// The asynchronous variant of `plan_markdown`.
     pub async fn plan_markdown_async(
         &self,
         request: PlanMarkdownRequest,
@@ -5318,7 +5317,7 @@ impl Client {
         self.call("plan.steps", &request)
     }
 
-    /// The async form of `plan_steps`.
+    /// The asynchronous variant of `plan_steps`.
     pub async fn plan_steps_async(
         &self,
         request: PlanStepsRequest,
@@ -5331,7 +5330,7 @@ impl Client {
         self.call("plan.update", &request)
     }
 
-    /// The async form of `plan_update`.
+    /// The asynchronous variant of `plan_update`.
     pub async fn plan_update_async(
         &self,
         request: PlanUpdateRequest,
@@ -5347,7 +5346,7 @@ impl Client {
         self.call("prompt.assemble", &request)
     }
 
-    /// The async form of `prompt_assemble`.
+    /// The asynchronous variant of `prompt_assemble`.
     pub async fn prompt_assemble_async(
         &self,
         request: PromptAssembleRequest,
@@ -5363,7 +5362,7 @@ impl Client {
         self.call("remote_agent.run", &request)
     }
 
-    /// The async form of `remote_agent_run`.
+    /// The asynchronous variant of `remote_agent_run`.
     pub async fn remote_agent_run_async(
         &self,
         request: RemoteAgentRunRequest,
@@ -5379,7 +5378,7 @@ impl Client {
         self.call("runner.checkpoint.fingerprint", &request)
     }
 
-    /// The async form of `runner_checkpoint_fingerprint`.
+    /// The asynchronous variant of `runner_checkpoint_fingerprint`.
     pub async fn runner_checkpoint_fingerprint_async(
         &self,
         request: RunnerCheckpointFingerprintRequest,
@@ -5395,7 +5394,7 @@ impl Client {
         self.call("runner.checkpoint.get", &request)
     }
 
-    /// The async form of `runner_checkpoint_get`.
+    /// The asynchronous variant of `runner_checkpoint_get`.
     pub async fn runner_checkpoint_get_async(
         &self,
         request: RunnerCheckpointGetRequest,
@@ -5411,7 +5410,7 @@ impl Client {
         self.call("runner.checkpoint.reconcile", &request)
     }
 
-    /// The async form of `runner_checkpoint_reconcile`.
+    /// The asynchronous variant of `runner_checkpoint_reconcile`.
     pub async fn runner_checkpoint_reconcile_async(
         &self,
         request: RunnerCheckpointReconcileRequest,
@@ -5427,7 +5426,7 @@ impl Client {
         self.call("runner.checkpoint.validate_controls", &request)
     }
 
-    /// The async form of `runner_checkpoint_validate_controls`.
+    /// The asynchronous variant of `runner_checkpoint_validate_controls`.
     pub async fn runner_checkpoint_validate_controls_async(
         &self,
         request: RunnerCheckpointValidateControlsRequest,
@@ -5443,7 +5442,7 @@ impl Client {
         self.call("runner.options.validate", &request)
     }
 
-    /// The async form of `runner_options_validate`.
+    /// The asynchronous variant of `runner_options_validate`.
     pub async fn runner_options_validate_async(
         &self,
         request: RunnerOptionsValidateRequest,
@@ -5459,7 +5458,7 @@ impl Client {
         self.call("runner.registers.clone", &request)
     }
 
-    /// The async form of `runner_registers_clone`.
+    /// The asynchronous variant of `runner_registers_clone`.
     pub async fn runner_registers_clone_async(
         &self,
         request: RunnerRegistersCloneRequest,
@@ -5475,7 +5474,7 @@ impl Client {
         self.call("runner.registers.create", &request)
     }
 
-    /// The async form of `runner_registers_create`.
+    /// The asynchronous variant of `runner_registers_create`.
     pub async fn runner_registers_create_async(
         &self,
         request: RunnerRegistersCreateRequest,
@@ -5491,7 +5490,7 @@ impl Client {
         self.call("runner.registers.defer", &request)
     }
 
-    /// The async form of `runner_registers_defer`.
+    /// The asynchronous variant of `runner_registers_defer`.
     pub async fn runner_registers_defer_async(
         &self,
         request: RunnerRegistersDeferRequest,
@@ -5507,7 +5506,7 @@ impl Client {
         self.call("runner.registers.finish", &request)
     }
 
-    /// The async form of `runner_registers_finish`.
+    /// The asynchronous variant of `runner_registers_finish`.
     pub async fn runner_registers_finish_async(
         &self,
         request: RunnerRegistersFinishRequest,
@@ -5523,7 +5522,7 @@ impl Client {
         self.call("runner.registers.get", &request)
     }
 
-    /// The async form of `runner_registers_get`.
+    /// The asynchronous variant of `runner_registers_get`.
     pub async fn runner_registers_get_async(
         &self,
         request: RunnerRegistersGetRequest,
@@ -5539,7 +5538,7 @@ impl Client {
         self.call("runner.registers.publish", &request)
     }
 
-    /// The async form of `runner_registers_publish`.
+    /// The asynchronous variant of `runner_registers_publish`.
     pub async fn runner_registers_publish_async(
         &self,
         request: RunnerRegistersPublishRequest,
@@ -5555,7 +5554,7 @@ impl Client {
         self.call("runner.registers.set", &request)
     }
 
-    /// The async form of `runner_registers_set`.
+    /// The asynchronous variant of `runner_registers_set`.
     pub async fn runner_registers_set_async(
         &self,
         request: RunnerRegistersSetRequest,
@@ -5571,7 +5570,7 @@ impl Client {
         self.call("runner.transcript.after_persisted_prefix", &request)
     }
 
-    /// The async form of `runner_transcript_after_persisted_prefix`.
+    /// The asynchronous variant of `runner_transcript_after_persisted_prefix`.
     pub async fn runner_transcript_after_persisted_prefix_async(
         &self,
         request: RunnerTranscriptAfterPersistedPrefixRequest,
@@ -5587,7 +5586,7 @@ impl Client {
         self.call("runner.transcript.new_run_messages", &request)
     }
 
-    /// The async form of `runner_transcript_new_run_messages`.
+    /// The asynchronous variant of `runner_transcript_new_run_messages`.
     pub async fn runner_transcript_new_run_messages_async(
         &self,
         request: RunnerTranscriptNewRunMessagesRequest,
@@ -5603,7 +5602,7 @@ impl Client {
         self.call("sandbox.assess", &request)
     }
 
-    /// The async form of `sandbox_assess`.
+    /// The asynchronous variant of `sandbox_assess`.
     pub async fn sandbox_assess_async(
         &self,
         request: SandboxAssessRequest,
@@ -5619,7 +5618,7 @@ impl Client {
         self.call("sandbox.create", &request)
     }
 
-    /// The async form of `sandbox_create`.
+    /// The asynchronous variant of `sandbox_create`.
     pub async fn sandbox_create_async(
         &self,
         request: SandboxCreateRequest,
@@ -5635,7 +5634,7 @@ impl Client {
         self.call("sandbox.delete", &request)
     }
 
-    /// The async form of `sandbox_delete`.
+    /// The asynchronous variant of `sandbox_delete`.
     pub async fn sandbox_delete_async(
         &self,
         request: SandboxDeleteRequest,
@@ -5651,7 +5650,7 @@ impl Client {
         self.call("sandbox.edit_file", &request)
     }
 
-    /// The async form of `sandbox_edit_file`.
+    /// The asynchronous variant of `sandbox_edit_file`.
     pub async fn sandbox_edit_file_async(
         &self,
         request: SandboxEditFileRequest,
@@ -5667,7 +5666,7 @@ impl Client {
         self.call("sandbox.eval_expression", &request)
     }
 
-    /// The async form of `sandbox_eval_expression`.
+    /// The asynchronous variant of `sandbox_eval_expression`.
     pub async fn sandbox_eval_expression_async(
         &self,
         request: SandboxEvalExpressionRequest,
@@ -5684,7 +5683,7 @@ impl Client {
         self.call("sandbox.execute", &request)
     }
 
-    /// The async form of `sandbox_execute`.
+    /// The asynchronous variant of `sandbox_execute`.
     pub async fn sandbox_execute_async(
         &self,
         request: SandboxExecuteRequest,
@@ -5697,7 +5696,7 @@ impl Client {
         self.call("sandbox.glob", &request)
     }
 
-    /// The async form of `sandbox_glob`.
+    /// The asynchronous variant of `sandbox_glob`.
     pub async fn sandbox_glob_async(
         &self,
         request: SandboxGlobRequest,
@@ -5710,7 +5709,7 @@ impl Client {
         self.call("sandbox.grep", &request)
     }
 
-    /// The async form of `sandbox_grep`.
+    /// The asynchronous variant of `sandbox_grep`.
     pub async fn sandbox_grep_async(
         &self,
         request: SandboxGrepRequest,
@@ -5723,7 +5722,7 @@ impl Client {
         self.call("sandbox.ls", &request)
     }
 
-    /// The async form of `sandbox_ls`.
+    /// The asynchronous variant of `sandbox_ls`.
     pub async fn sandbox_ls_async(
         &self,
         request: SandboxLsRequest,
@@ -5739,7 +5738,7 @@ impl Client {
         self.call("sandbox.process.execute", &request)
     }
 
-    /// The async form of `sandbox_process_execute`.
+    /// The asynchronous variant of `sandbox_process_execute`.
     pub async fn sandbox_process_execute_async(
         &self,
         request: SandboxProcessExecuteRequest,
@@ -5755,7 +5754,7 @@ impl Client {
         self.call("sandbox.process.format", &request)
     }
 
-    /// The async form of `sandbox_process_format`.
+    /// The asynchronous variant of `sandbox_process_format`.
     pub async fn sandbox_process_format_async(
         &self,
         request: SandboxProcessFormatRequest,
@@ -5771,7 +5770,7 @@ impl Client {
         self.call("sandbox.process.options", &request)
     }
 
-    /// The async form of `sandbox_process_options`.
+    /// The asynchronous variant of `sandbox_process_options`.
     pub async fn sandbox_process_options_async(
         &self,
         request: SandboxProcessOptionsRequest,
@@ -5787,7 +5786,7 @@ impl Client {
         self.call("sandbox.read_file", &request)
     }
 
-    /// The async form of `sandbox_read_file`.
+    /// The asynchronous variant of `sandbox_read_file`.
     pub async fn sandbox_read_file_async(
         &self,
         request: SandboxReadFileRequest,
@@ -5803,7 +5802,7 @@ impl Client {
         self.call("sandbox.resolve", &request)
     }
 
-    /// The async form of `sandbox_resolve`.
+    /// The asynchronous variant of `sandbox_resolve`.
     pub async fn sandbox_resolve_async(
         &self,
         request: SandboxResolveRequest,
@@ -5819,7 +5818,7 @@ impl Client {
         self.call("sandbox.tools", &request)
     }
 
-    /// The async form of `sandbox_tools`.
+    /// The asynchronous variant of `sandbox_tools`.
     pub async fn sandbox_tools_async(
         &self,
         request: SandboxToolsRequest,
@@ -5835,7 +5834,7 @@ impl Client {
         self.call("sandbox.wasm.execute", &request)
     }
 
-    /// The async form of `sandbox_wasm_execute`.
+    /// The asynchronous variant of `sandbox_wasm_execute`.
     pub async fn sandbox_wasm_execute_async(
         &self,
         request: SandboxWasmExecuteRequest,
@@ -5851,7 +5850,7 @@ impl Client {
         self.call("sandbox.write_file", &request)
     }
 
-    /// The async form of `sandbox_write_file`.
+    /// The asynchronous variant of `sandbox_write_file`.
     pub async fn sandbox_write_file_async(
         &self,
         request: SandboxWriteFileRequest,
@@ -5867,7 +5866,7 @@ impl Client {
         self.call("schema.minify", &request)
     }
 
-    /// The async form of `schema_minify`.
+    /// The asynchronous variant of `schema_minify`.
     pub async fn schema_minify_async(
         &self,
         request: SchemaMinifyRequest,
@@ -5883,7 +5882,7 @@ impl Client {
         self.call("schema.provider.normalize", &request)
     }
 
-    /// The async form of `schema_provider_normalize`.
+    /// The asynchronous variant of `schema_provider_normalize`.
     pub async fn schema_provider_normalize_async(
         &self,
         request: SchemaProviderNormalizeRequest,
@@ -5899,7 +5898,7 @@ impl Client {
         self.call("scratchpad.create", &request)
     }
 
-    /// The async form of `scratchpad_create`.
+    /// The asynchronous variant of `scratchpad_create`.
     pub async fn scratchpad_create_async(
         &self,
         request: ScratchpadCreateRequest,
@@ -5915,7 +5914,7 @@ impl Client {
         self.call("scratchpad.export", &request)
     }
 
-    /// The async form of `scratchpad_export`.
+    /// The asynchronous variant of `scratchpad_export`.
     pub async fn scratchpad_export_async(
         &self,
         request: ScratchpadExportRequest,
@@ -5931,7 +5930,7 @@ impl Client {
         self.call("scratchpad.get", &request)
     }
 
-    /// The async form of `scratchpad_get`.
+    /// The asynchronous variant of `scratchpad_get`.
     pub async fn scratchpad_get_async(
         &self,
         request: ScratchpadGetRequest,
@@ -5947,7 +5946,7 @@ impl Client {
         self.call("scratchpad.merge", &request)
     }
 
-    /// The async form of `scratchpad_merge`.
+    /// The asynchronous variant of `scratchpad_merge`.
     pub async fn scratchpad_merge_async(
         &self,
         request: ScratchpadMergeRequest,
@@ -5963,7 +5962,7 @@ impl Client {
         self.call("scratchpad.set", &request)
     }
 
-    /// The async form of `scratchpad_set`.
+    /// The asynchronous variant of `scratchpad_set`.
     pub async fn scratchpad_set_async(
         &self,
         request: ScratchpadSetRequest,
@@ -5979,7 +5978,7 @@ impl Client {
         self.call("security.check_domain", &request)
     }
 
-    /// The async form of `security_check_domain`.
+    /// The asynchronous variant of `security_check_domain`.
     pub async fn security_check_domain_async(
         &self,
         request: SecurityCheckDomainRequest,
@@ -5995,7 +5994,7 @@ impl Client {
         self.call("security.find_forged_secret", &request)
     }
 
-    /// The async form of `security_find_forged_secret`.
+    /// The asynchronous variant of `security_find_forged_secret`.
     pub async fn security_find_forged_secret_async(
         &self,
         request: SecurityFindForgedSecretRequest,
@@ -6011,7 +6010,7 @@ impl Client {
         self.call("security.masker.create", &request)
     }
 
-    /// The async form of `security_masker_create`.
+    /// The asynchronous variant of `security_masker_create`.
     pub async fn security_masker_create_async(
         &self,
         request: SecurityMaskerCreateRequest,
@@ -6027,7 +6026,7 @@ impl Client {
         self.call("security.masker.has", &request)
     }
 
-    /// The async form of `security_masker_has`.
+    /// The asynchronous variant of `security_masker_has`.
     pub async fn security_masker_has_async(
         &self,
         request: SecurityMaskerHasRequest,
@@ -6043,7 +6042,7 @@ impl Client {
         self.call("security.masker.info", &request)
     }
 
-    /// The async form of `security_masker_info`.
+    /// The asynchronous variant of `security_masker_info`.
     pub async fn security_masker_info_async(
         &self,
         request: SecurityMaskerInfoRequest,
@@ -6059,7 +6058,7 @@ impl Client {
         self.call("security.masker.mask", &request)
     }
 
-    /// The async form of `security_masker_mask`.
+    /// The asynchronous variant of `security_masker_mask`.
     pub async fn security_masker_mask_async(
         &self,
         request: SecurityMaskerMaskRequest,
@@ -6075,7 +6074,7 @@ impl Client {
         self.call("security.masker.register", &request)
     }
 
-    /// The async form of `security_masker_register`.
+    /// The asynchronous variant of `security_masker_register`.
     pub async fn security_masker_register_async(
         &self,
         request: SecurityMaskerRegisterRequest,
@@ -6091,7 +6090,7 @@ impl Client {
         self.call("security.masker.register_capability", &request)
     }
 
-    /// The async form of `security_masker_register_capability`.
+    /// The asynchronous variant of `security_masker_register_capability`.
     pub async fn security_masker_register_capability_async(
         &self,
         request: SecurityMaskerRegisterCapabilityRequest,
@@ -6107,7 +6106,7 @@ impl Client {
         self.call("security.masker.resolve", &request)
     }
 
-    /// The async form of `security_masker_resolve`.
+    /// The asynchronous variant of `security_masker_resolve`.
     pub async fn security_masker_resolve_async(
         &self,
         request: SecurityMaskerResolveRequest,
@@ -6123,7 +6122,7 @@ impl Client {
         self.call("security.masker.revoke", &request)
     }
 
-    /// The async form of `security_masker_revoke`.
+    /// The asynchronous variant of `security_masker_revoke`.
     pub async fn security_masker_revoke_async(
         &self,
         request: SecurityMaskerRevokeRequest,
@@ -6139,7 +6138,7 @@ impl Client {
         self.call("security.masker.unmask", &request)
     }
 
-    /// The async form of `security_masker_unmask`.
+    /// The asynchronous variant of `security_masker_unmask`.
     pub async fn security_masker_unmask_async(
         &self,
         request: SecurityMaskerUnmaskRequest,
@@ -6155,7 +6154,7 @@ impl Client {
         self.call("security.masker.unmask_nested", &request)
     }
 
-    /// The async form of `security_masker_unmask_nested`.
+    /// The asynchronous variant of `security_masker_unmask_nested`.
     pub async fn security_masker_unmask_nested_async(
         &self,
         request: SecurityMaskerUnmaskNestedRequest,
@@ -6172,7 +6171,7 @@ impl Client {
         self.call("security.masker.unmask_nested_host", &request)
     }
 
-    /// The async form of `security_masker_unmask_nested_host`.
+    /// The asynchronous variant of `security_masker_unmask_nested_host`.
     pub async fn security_masker_unmask_nested_host_async(
         &self,
         request: SecurityMaskerUnmaskNestedHostRequest,
@@ -6188,7 +6187,7 @@ impl Client {
         self.call("security.masker.valid", &request)
     }
 
-    /// The async form of `security_masker_valid`.
+    /// The asynchronous variant of `security_masker_valid`.
     pub async fn security_masker_valid_async(
         &self,
         request: SecurityMaskerValidRequest,
@@ -6204,7 +6203,7 @@ impl Client {
         self.call("security.sanitize", &request)
     }
 
-    /// The async form of `security_sanitize`.
+    /// The asynchronous variant of `security_sanitize`.
     pub async fn security_sanitize_async(
         &self,
         request: SecuritySanitizeRequest,
@@ -6220,7 +6219,7 @@ impl Client {
         self.call("server.configure_webhooks", &request)
     }
 
-    /// The async form of `server_configure_webhooks`.
+    /// The asynchronous variant of `server_configure_webhooks`.
     pub async fn server_configure_webhooks_async(
         &self,
         request: ServerConfigureWebhooksRequest,
@@ -6236,7 +6235,7 @@ impl Client {
         self.call("server.json_body", &request)
     }
 
-    /// The async form of `server_json_body`.
+    /// The asynchronous variant of `server_json_body`.
     pub async fn server_json_body_async(
         &self,
         request: ServerJsonBodyRequest,
@@ -6252,7 +6251,7 @@ impl Client {
         self.call("server.notify_webhook", &request)
     }
 
-    /// The async form of `server_notify_webhook`.
+    /// The asynchronous variant of `server_notify_webhook`.
     pub async fn server_notify_webhook_async(
         &self,
         request: ServerNotifyWebhookRequest,
@@ -6268,7 +6267,7 @@ impl Client {
         self.call("server.response_plan", &request)
     }
 
-    /// The async form of `server_response_plan`.
+    /// The asynchronous variant of `server_response_plan`.
     pub async fn server_response_plan_async(
         &self,
         request: ServerResponsePlanRequest,
@@ -6281,7 +6280,7 @@ impl Client {
         self.call("server.route", &request)
     }
 
-    /// The async form of `server_route`.
+    /// The asynchronous variant of `server_route`.
     pub async fn server_route_async(
         &self,
         request: ServerRouteRequest,
@@ -6298,7 +6297,7 @@ impl Client {
         self.call("server.sse_frame", &request)
     }
 
-    /// The async form of `server_sse_frame`.
+    /// The asynchronous variant of `server_sse_frame`.
     pub async fn server_sse_frame_async(
         &self,
         request: ServerSseFrameRequest,
@@ -6314,7 +6313,7 @@ impl Client {
         self.call("server.stream_plan", &request)
     }
 
-    /// The async form of `server_stream_plan`.
+    /// The asynchronous variant of `server_stream_plan`.
     pub async fn server_stream_plan_async(
         &self,
         request: ServerStreamPlanRequest,
@@ -6330,7 +6329,7 @@ impl Client {
         self.call("server.stream_record", &request)
     }
 
-    /// The async form of `server_stream_record`.
+    /// The asynchronous variant of `server_stream_record`.
     pub async fn server_stream_record_async(
         &self,
         request: ServerStreamRecordRequest,
@@ -6346,7 +6345,7 @@ impl Client {
         self.call("server.validate_bind", &request)
     }
 
-    /// The async form of `server_validate_bind`.
+    /// The asynchronous variant of `server_validate_bind`.
     pub async fn server_validate_bind_async(
         &self,
         request: ServerValidateBindRequest,
@@ -6362,7 +6361,7 @@ impl Client {
         self.call("server.validate_request", &request)
     }
 
-    /// The async form of `server_validate_request`.
+    /// The asynchronous variant of `server_validate_request`.
     pub async fn server_validate_request_async(
         &self,
         request: ServerValidateRequestRequest,
@@ -6378,7 +6377,7 @@ impl Client {
         self.call("skills.activate", &request)
     }
 
-    /// The async form of `skills_activate`.
+    /// The asynchronous variant of `skills_activate`.
     pub async fn skills_activate_async(
         &self,
         request: SkillsActivateRequest,
@@ -6394,7 +6393,7 @@ impl Client {
         self.call("skills.activate_stateless", &request)
     }
 
-    /// The async form of `skills_activate_stateless`.
+    /// The asynchronous variant of `skills_activate_stateless`.
     pub async fn skills_activate_stateless_async(
         &self,
         request: SkillsActivateStatelessRequest,
@@ -6410,7 +6409,7 @@ impl Client {
         self.call("skills.activation.format", &request)
     }
 
-    /// The async form of `skills_activation_format`.
+    /// The asynchronous variant of `skills_activation_format`.
     pub async fn skills_activation_format_async(
         &self,
         request: SkillsActivationFormatRequest,
@@ -6426,7 +6425,7 @@ impl Client {
         self.call("skills.activation.transition", &request)
     }
 
-    /// The async form of `skills_activation_transition`.
+    /// The asynchronous variant of `skills_activation_transition`.
     pub async fn skills_activation_transition_async(
         &self,
         request: SkillsActivationTransitionRequest,
@@ -6442,7 +6441,7 @@ impl Client {
         self.call("skills.active", &request)
     }
 
-    /// The async form of `skills_active`.
+    /// The asynchronous variant of `skills_active`.
     pub async fn skills_active_async(
         &self,
         request: SkillsActiveRequest,
@@ -6458,7 +6457,7 @@ impl Client {
         self.call("skills.add_search_path", &request)
     }
 
-    /// The async form of `skills_add_search_path`.
+    /// The asynchronous variant of `skills_add_search_path`.
     pub async fn skills_add_search_path_async(
         &self,
         request: SkillsAddSearchPathRequest,
@@ -6474,7 +6473,7 @@ impl Client {
         self.call("skills.agent_tools", &request)
     }
 
-    /// The async form of `skills_agent_tools`.
+    /// The asynchronous variant of `skills_agent_tools`.
     pub async fn skills_agent_tools_async(
         &self,
         request: SkillsAgentToolsRequest,
@@ -6490,7 +6489,7 @@ impl Client {
         self.call("skills.attach_prompt", &request)
     }
 
-    /// The async form of `skills_attach_prompt`.
+    /// The asynchronous variant of `skills_attach_prompt`.
     pub async fn skills_attach_prompt_async(
         &self,
         request: SkillsAttachPromptRequest,
@@ -6507,7 +6506,7 @@ impl Client {
         self.call("skills.bind_tool", &request)
     }
 
-    /// The async form of `skills_bind_tool`.
+    /// The asynchronous variant of `skills_bind_tool`.
     pub async fn skills_bind_tool_async(
         &self,
         request: SkillsBindToolRequest,
@@ -6523,7 +6522,7 @@ impl Client {
         self.call("skills.create", &request)
     }
 
-    /// The async form of `skills_create`.
+    /// The asynchronous variant of `skills_create`.
     pub async fn skills_create_async(
         &self,
         request: SkillsCreateRequest,
@@ -6539,7 +6538,7 @@ impl Client {
         self.call("skills.deactivate", &request)
     }
 
-    /// The async form of `skills_deactivate`.
+    /// The asynchronous variant of `skills_deactivate`.
     pub async fn skills_deactivate_async(
         &self,
         request: SkillsDeactivateRequest,
@@ -6552,7 +6551,7 @@ impl Client {
         self.call("skills.get", &request)
     }
 
-    /// The async form of `skills_get`.
+    /// The asynchronous variant of `skills_get`.
     pub async fn skills_get_async(
         &self,
         request: SkillsGetRequest,
@@ -6565,7 +6564,7 @@ impl Client {
         self.call("skills.list", &request)
     }
 
-    /// The async form of `skills_list`.
+    /// The asynchronous variant of `skills_list`.
     pub async fn skills_list_async(
         &self,
         request: SkillsListRequest,
@@ -6581,7 +6580,7 @@ impl Client {
         self.call("skills.list_files", &request)
     }
 
-    /// The async form of `skills_list_files`.
+    /// The asynchronous variant of `skills_list_files`.
     pub async fn skills_list_files_async(
         &self,
         request: SkillsListFilesRequest,
@@ -6597,7 +6596,7 @@ impl Client {
         self.call("skills.parse_markdown", &request)
     }
 
-    /// The async form of `skills_parse_markdown`.
+    /// The asynchronous variant of `skills_parse_markdown`.
     pub async fn skills_parse_markdown_async(
         &self,
         request: SkillsParseMarkdownRequest,
@@ -6613,7 +6612,7 @@ impl Client {
         self.call("skills.prompt", &request)
     }
 
-    /// The async form of `skills_prompt`.
+    /// The asynchronous variant of `skills_prompt`.
     pub async fn skills_prompt_async(
         &self,
         request: SkillsPromptRequest,
@@ -6629,7 +6628,7 @@ impl Client {
         self.call("skills.read_reference", &request)
     }
 
-    /// The async form of `skills_read_reference`.
+    /// The asynchronous variant of `skills_read_reference`.
     pub async fn skills_read_reference_async(
         &self,
         request: SkillsReadReferenceRequest,
@@ -6645,7 +6644,7 @@ impl Client {
         self.call("skills.register", &request)
     }
 
-    /// The async form of `skills_register`.
+    /// The asynchronous variant of `skills_register`.
     pub async fn skills_register_async(
         &self,
         request: SkillsRegisterRequest,
@@ -6661,7 +6660,7 @@ impl Client {
         self.call("skills.remove", &request)
     }
 
-    /// The async form of `skills_remove`.
+    /// The asynchronous variant of `skills_remove`.
     pub async fn skills_remove_async(
         &self,
         request: SkillsRemoveRequest,
@@ -6677,7 +6676,7 @@ impl Client {
         self.call("skills.search", &request)
     }
 
-    /// The async form of `skills_search`.
+    /// The asynchronous variant of `skills_search`.
     pub async fn skills_search_async(
         &self,
         request: SkillsSearchRequest,
@@ -6693,7 +6692,7 @@ impl Client {
         self.call("sqlite.dsn.parse", &request)
     }
 
-    /// The async form of `sqlite_dsn_parse`.
+    /// The asynchronous variant of `sqlite_dsn_parse`.
     pub async fn sqlite_dsn_parse_async(
         &self,
         request: SqliteDsnParseRequest,
@@ -6709,7 +6708,7 @@ impl Client {
         self.call("sqlite.path_is_memory", &request)
     }
 
-    /// The async form of `sqlite_path_is_memory`.
+    /// The asynchronous variant of `sqlite_path_is_memory`.
     pub async fn sqlite_path_is_memory_async(
         &self,
         request: SqlitePathIsMemoryRequest,
@@ -6725,7 +6724,7 @@ impl Client {
         self.call("storage.callback.plan", &request)
     }
 
-    /// The async form of `storage_callback_plan`.
+    /// The asynchronous variant of `storage_callback_plan`.
     pub async fn storage_callback_plan_async(
         &self,
         request: StorageCallbackPlanRequest,
@@ -6742,7 +6741,7 @@ impl Client {
         self.call("stream.demand.validate", &request)
     }
 
-    /// The async form of `stream_demand_validate`.
+    /// The asynchronous variant of `stream_demand_validate`.
     pub async fn stream_demand_validate_async(
         &self,
         request: StreamDemandValidateRequest,
@@ -6759,7 +6758,7 @@ impl Client {
         self.call("subagent.definition.normalize", &request)
     }
 
-    /// The async form of `subagent_definition_normalize`.
+    /// The asynchronous variant of `subagent_definition_normalize`.
     pub async fn subagent_definition_normalize_async(
         &self,
         request: SubagentDefinitionNormalizeRequest,
@@ -6775,7 +6774,7 @@ impl Client {
         self.call("subagent.guard.check", &request)
     }
 
-    /// The async form of `subagent_guard_check`.
+    /// The asynchronous variant of `subagent_guard_check`.
     pub async fn subagent_guard_check_async(
         &self,
         request: SubagentGuardCheckRequest,
@@ -6791,7 +6790,7 @@ impl Client {
         self.call("subagent.task.normalize", &request)
     }
 
-    /// The async form of `subagent_task_normalize`.
+    /// The asynchronous variant of `subagent_task_normalize`.
     pub async fn subagent_task_normalize_async(
         &self,
         request: SubagentTaskNormalizeRequest,
@@ -6807,7 +6806,7 @@ impl Client {
         self.call("subagent.task.prepare", &request)
     }
 
-    /// The async form of `subagent_task_prepare`.
+    /// The asynchronous variant of `subagent_task_prepare`.
     pub async fn subagent_task_prepare_async(
         &self,
         request: SubagentTaskPrepareRequest,
@@ -6823,7 +6822,7 @@ impl Client {
         self.call("subagent.task.schema", &request)
     }
 
-    /// The async form of `subagent_task_schema`.
+    /// The asynchronous variant of `subagent_task_schema`.
     pub async fn subagent_task_schema_async(
         &self,
         request: SubagentTaskSchemaRequest,
@@ -6839,7 +6838,7 @@ impl Client {
         self.call("tool.accepts_secret_path", &request)
     }
 
-    /// The async form of `tool_accepts_secret_path`.
+    /// The asynchronous variant of `tool_accepts_secret_path`.
     pub async fn tool_accepts_secret_path_async(
         &self,
         request: ToolAcceptsSecretPathRequest,
@@ -6855,7 +6854,7 @@ impl Client {
         self.call("tool.execution_metadata.normalize", &request)
     }
 
-    /// The async form of `tool_execution_metadata_normalize`.
+    /// The asynchronous variant of `tool_execution_metadata_normalize`.
     pub async fn tool_execution_metadata_normalize_async(
         &self,
         request: ToolExecutionMetadataNormalizeRequest,
@@ -6872,7 +6871,7 @@ impl Client {
         self.call("tool.from_descriptors", &request)
     }
 
-    /// The async form of `tool_from_descriptors`.
+    /// The asynchronous variant of `tool_from_descriptors`.
     pub async fn tool_from_descriptors_async(
         &self,
         request: ToolFromDescriptorsRequest,
@@ -6888,7 +6887,7 @@ impl Client {
         self.call("tool.names.validate", &request)
     }
 
-    /// The async form of `tool_names_validate`.
+    /// The asynchronous variant of `tool_names_validate`.
     pub async fn tool_names_validate_async(
         &self,
         request: ToolNamesValidateRequest,
@@ -6905,7 +6904,7 @@ impl Client {
         self.call("tool.openai_tool", &request)
     }
 
-    /// The async form of `tool_openai_tool`.
+    /// The asynchronous variant of `tool_openai_tool`.
     pub async fn tool_openai_tool_async(
         &self,
         request: ToolOpenaiToolRequest,
@@ -6922,7 +6921,7 @@ impl Client {
         self.call("tool.operation.request", &request)
     }
 
-    /// The async form of `tool_operation_request`.
+    /// The asynchronous variant of `tool_operation_request`.
     pub async fn tool_operation_request_async(
         &self,
         request: ToolOperationRequestRequest,
@@ -6939,7 +6938,7 @@ impl Client {
         self.call("tool.operation.result", &request)
     }
 
-    /// The async form of `tool_operation_result`.
+    /// The asynchronous variant of `tool_operation_result`.
     pub async fn tool_operation_result_async(
         &self,
         request: ToolOperationResultRequest,
@@ -6956,7 +6955,7 @@ impl Client {
         self.call("tool.schema_from_signature", &request)
     }
 
-    /// The async form of `tool_schema_from_signature`.
+    /// The asynchronous variant of `tool_schema_from_signature`.
     pub async fn tool_schema_from_signature_async(
         &self,
         request: ToolSchemaFromSignatureRequest,
@@ -6972,7 +6971,7 @@ impl Client {
         self.call("trace.context.child", &request)
     }
 
-    /// The async form of `trace_context_child`.
+    /// The asynchronous variant of `trace_context_child`.
     pub async fn trace_context_child_async(
         &self,
         request: TraceContextChildRequest,
@@ -6988,7 +6987,7 @@ impl Client {
         self.call("trace.context.format", &request)
     }
 
-    /// The async form of `trace_context_format`.
+    /// The asynchronous variant of `trace_context_format`.
     pub async fn trace_context_format_async(
         &self,
         request: TraceContextFormatRequest,
@@ -7004,7 +7003,7 @@ impl Client {
         self.call("trace.context.parse", &request)
     }
 
-    /// The async form of `trace_context_parse`.
+    /// The asynchronous variant of `trace_context_parse`.
     pub async fn trace_context_parse_async(
         &self,
         request: TraceContextParseRequest,
@@ -7020,7 +7019,7 @@ impl Client {
         self.call("trace.context.parse_headers", &request)
     }
 
-    /// The async form of `trace_context_parse_headers`.
+    /// The asynchronous variant of `trace_context_parse_headers`.
     pub async fn trace_context_parse_headers_async(
         &self,
         request: TraceContextParseHeadersRequest,
@@ -7036,7 +7035,7 @@ impl Client {
         self.call("web.fetch_page", &request)
     }
 
-    /// The async form of `web_fetch_page`.
+    /// The asynchronous variant of `web_fetch_page`.
     pub async fn web_fetch_page_async(
         &self,
         request: WebFetchPageRequest,
@@ -7049,7 +7048,7 @@ impl Client {
         self.call("web.tools", &request)
     }
 
-    /// The async form of `web_tools`.
+    /// The asynchronous variant of `web_tools`.
     pub async fn web_tools_async(
         &self,
         request: WebToolsRequest,
@@ -7065,7 +7064,7 @@ impl Client {
         self.call("workflow.approve", &request)
     }
 
-    /// The async form of `workflow_approve`.
+    /// The asynchronous variant of `workflow_approve`.
     pub async fn workflow_approve_async(
         &self,
         request: WorkflowApproveRequest,
@@ -7081,7 +7080,7 @@ impl Client {
         self.call("workflow.callback_step.finish", &request)
     }
 
-    /// The async form of `workflow_callback_step_finish`.
+    /// The asynchronous variant of `workflow_callback_step_finish`.
     pub async fn workflow_callback_step_finish_async(
         &self,
         request: WorkflowCallbackStepFinishRequest,
@@ -7097,7 +7096,7 @@ impl Client {
         self.call("workflow.callback_step.prepare", &request)
     }
 
-    /// The async form of `workflow_callback_step_prepare`.
+    /// The asynchronous variant of `workflow_callback_step_prepare`.
     pub async fn workflow_callback_step_prepare_async(
         &self,
         request: WorkflowCallbackStepPrepareRequest,
@@ -7113,7 +7112,7 @@ impl Client {
         self.call("workflow.condition.build", &request)
     }
 
-    /// The async form of `workflow_condition_build`.
+    /// The asynchronous variant of `workflow_condition_build`.
     pub async fn workflow_condition_build_async(
         &self,
         request: WorkflowConditionBuildRequest,
@@ -7129,7 +7128,7 @@ impl Client {
         self.call("workflow.graph.add_conditional", &request)
     }
 
-    /// The async form of `workflow_graph_add_conditional`.
+    /// The asynchronous variant of `workflow_graph_add_conditional`.
     pub async fn workflow_graph_add_conditional_async(
         &self,
         request: WorkflowGraphAddConditionalRequest,
@@ -7145,7 +7144,7 @@ impl Client {
         self.call("workflow.graph.add_edge", &request)
     }
 
-    /// The async form of `workflow_graph_add_edge`.
+    /// The asynchronous variant of `workflow_graph_add_edge`.
     pub async fn workflow_graph_add_edge_async(
         &self,
         request: WorkflowGraphAddEdgeRequest,
@@ -7161,7 +7160,7 @@ impl Client {
         self.call("workflow.graph.add_node", &request)
     }
 
-    /// The async form of `workflow_graph_add_node`.
+    /// The asynchronous variant of `workflow_graph_add_node`.
     pub async fn workflow_graph_add_node_async(
         &self,
         request: WorkflowGraphAddNodeRequest,
@@ -7177,7 +7176,7 @@ impl Client {
         self.call("workflow.graph.add_parallel", &request)
     }
 
-    /// The async form of `workflow_graph_add_parallel`.
+    /// The asynchronous variant of `workflow_graph_add_parallel`.
     pub async fn workflow_graph_add_parallel_async(
         &self,
         request: WorkflowGraphAddParallelRequest,
@@ -7193,7 +7192,7 @@ impl Client {
         self.call("workflow.graph.build", &request)
     }
 
-    /// The async form of `workflow_graph_build`.
+    /// The asynchronous variant of `workflow_graph_build`.
     pub async fn workflow_graph_build_async(
         &self,
         request: WorkflowGraphBuildRequest,
@@ -7209,7 +7208,7 @@ impl Client {
         self.call("workflow.graph.configure", &request)
     }
 
-    /// The async form of `workflow_graph_configure`.
+    /// The asynchronous variant of `workflow_graph_configure`.
     pub async fn workflow_graph_configure_async(
         &self,
         request: WorkflowGraphConfigureRequest,
@@ -7225,7 +7224,7 @@ impl Client {
         self.call("workflow.graph.create", &request)
     }
 
-    /// The async form of `workflow_graph_create`.
+    /// The asynchronous variant of `workflow_graph_create`.
     pub async fn workflow_graph_create_async(
         &self,
         request: WorkflowGraphCreateRequest,
@@ -7241,7 +7240,7 @@ impl Client {
         self.call("workflow.graph.set_reducer", &request)
     }
 
-    /// The async form of `workflow_graph_set_reducer`.
+    /// The asynchronous variant of `workflow_graph_set_reducer`.
     pub async fn workflow_graph_set_reducer_async(
         &self,
         request: WorkflowGraphSetReducerRequest,
@@ -7258,7 +7257,7 @@ impl Client {
         self.call("workflow.graph.validate", &request)
     }
 
-    /// The async form of `workflow_graph_validate`.
+    /// The asynchronous variant of `workflow_graph_validate`.
     pub async fn workflow_graph_validate_async(
         &self,
         request: WorkflowGraphValidateRequest,
@@ -7274,7 +7273,7 @@ impl Client {
         self.call("workflow.positions.create", &request)
     }
 
-    /// The async form of `workflow_positions_create`.
+    /// The asynchronous variant of `workflow_positions_create`.
     pub async fn workflow_positions_create_async(
         &self,
         request: WorkflowPositionsCreateRequest,
@@ -7290,7 +7289,7 @@ impl Client {
         self.call("workflow.positions.next", &request)
     }
 
-    /// The async form of `workflow_positions_next`.
+    /// The asynchronous variant of `workflow_positions_next`.
     pub async fn workflow_positions_next_async(
         &self,
         request: WorkflowPositionsNextRequest,
@@ -7306,7 +7305,7 @@ impl Client {
         self.call("workflow.reconcile_claim", &request)
     }
 
-    /// The async form of `workflow_reconcile_claim`.
+    /// The asynchronous variant of `workflow_reconcile_claim`.
     pub async fn workflow_reconcile_claim_async(
         &self,
         request: WorkflowReconcileClaimRequest,
@@ -7322,7 +7321,7 @@ impl Client {
         self.call("workflow.reject", &request)
     }
 
-    /// The async form of `workflow_reject`.
+    /// The asynchronous variant of `workflow_reject`.
     pub async fn workflow_reject_async(
         &self,
         request: WorkflowRejectRequest,
@@ -7338,7 +7337,7 @@ impl Client {
         self.call("workflow.retry_policy", &request)
     }
 
-    /// The async form of `workflow_retry_policy`.
+    /// The asynchronous variant of `workflow_retry_policy`.
     pub async fn workflow_retry_policy_async(
         &self,
         request: WorkflowRetryPolicyRequest,
@@ -7354,7 +7353,7 @@ impl Client {
         self.call("workflow.run_step", &request)
     }
 
-    /// The async form of `workflow_run_step`.
+    /// The asynchronous variant of `workflow_run_step`.
     pub async fn workflow_run_step_async(
         &self,
         request: WorkflowRunStepRequest,
@@ -7370,7 +7369,7 @@ impl Client {
         self.call("workflow.step_cache_key", &request)
     }
 
-    /// The async form of `workflow_step_cache_key`.
+    /// The asynchronous variant of `workflow_step_cache_key`.
     pub async fn workflow_step_cache_key_async(
         &self,
         request: WorkflowStepCacheKeyRequest,
@@ -7386,7 +7385,7 @@ impl Client {
         self.call("workflow.step_decision", &request)
     }
 
-    /// The async form of `workflow_step_decision`.
+    /// The asynchronous variant of `workflow_step_decision`.
     pub async fn workflow_step_decision_async(
         &self,
         request: WorkflowStepDecisionRequest,
@@ -7402,7 +7401,7 @@ impl Client {
         self.call("workflow.step_input_matches", &request)
     }
 
-    /// The async form of `workflow_step_input_matches`.
+    /// The asynchronous variant of `workflow_step_input_matches`.
     pub async fn workflow_step_input_matches_async(
         &self,
         request: WorkflowStepInputMatchesRequest,
@@ -7418,7 +7417,7 @@ impl Client {
         self.call("workflow.step_key", &request)
     }
 
-    /// The async form of `workflow_step_key`.
+    /// The asynchronous variant of `workflow_step_key`.
     pub async fn workflow_step_key_async(
         &self,
         request: WorkflowStepKeyRequest,

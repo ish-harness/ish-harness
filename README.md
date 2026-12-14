@@ -201,10 +201,10 @@ The C ABI is at version 3.0, with 473 registered operations and 473 published re
 
 ## Rust headless task runner
 
-The `ish` binary runs one task through the Rust agent API. It is separate from `ish-server`, which serves the Control Plane and its SQLite inspection APIs. Build and run it from a source checkout:
+The `ish` binary runs one task through the Rust agent API. It is separate from `ish-server`, which serves the Control Plane and its SQLite inspection APIs. It ships in the `ish-cli` crate. Install it with `cargo install ish-cli` (or `cargo install --path crates/ish-cli` from a source checkout) and run:
 
 ```bash
-cargo run --release -p ish-harness --bin ish -- run \
+ish run \
   --model gpt-4o-mini --workspace . --mode readonly \
   --task "Summarize the project's main components"
 ```

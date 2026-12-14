@@ -124,10 +124,10 @@ impl StreamHandler {
     pub(crate) fn route(self) -> Route {
         Arc::new(move |name, args, cancel, id| {
             let _ = (name, id);
-            match crate::runtime::json_args(args) {
-                Ok(request) => self.work(request, cancel),
-                Err(e) => Work::Ready(Err(e)),
-            }
+            crate::runtime::json_args(args).map_or_else(
+                |e| Work::Ready(Err(e)),
+                |request| self.work(request, cancel),
+            )
         })
     }
 }
@@ -189,10 +189,10 @@ impl LifecycleHandler {
     pub(crate) fn route(self) -> Route {
         Arc::new(move |name, args, cancel, id| {
             let _ = (name, id);
-            match crate::runtime::json_args(args) {
-                Ok(request) => self.work(request, cancel),
-                Err(e) => Work::Ready(Err(e)),
-            }
+            crate::runtime::json_args(args).map_or_else(
+                |e| Work::Ready(Err(e)),
+                |request| self.work(request, cancel),
+            )
         })
     }
 }
@@ -274,10 +274,10 @@ impl ModelHandler {
     pub(crate) fn route(self) -> Route {
         Arc::new(move |name, args, cancel, id| {
             let _ = (name, id);
-            match crate::runtime::json_args(args) {
-                Ok(request) => self.work(request, ModelChunks { id }, cancel),
-                Err(e) => Work::Ready(Err(e)),
-            }
+            crate::runtime::json_args(args).map_or_else(
+                |e| Work::Ready(Err(e)),
+                |request| self.work(request, ModelChunks { id }, cancel),
+            )
         })
     }
 }
@@ -453,10 +453,10 @@ impl StorageHandler {
     pub(crate) fn route(self) -> Route {
         Arc::new(move |name, args, cancel, id| {
             let _ = (name, id);
-            match crate::runtime::json_args(args) {
-                Ok(request) => self.work(request, cancel),
-                Err(e) => Work::Ready(Err(e)),
-            }
+            crate::runtime::json_args(args).map_or_else(
+                |e| Work::Ready(Err(e)),
+                |request| self.work(request, cancel),
+            )
         })
     }
 }
@@ -518,9 +518,13 @@ impl StorageCloseHandler {
 impl ToolHandler {
     /// A route serving every callback name from a table of handlers (a name not in the table is not registered).
     pub(crate) fn table(map: BTreeMap<String, ToolHandler>) -> Route {
-        Arc::new(move |name, args, cancel, _id| match map.get(name) {
-            Some(handler) => handler.work(name.to_string(), args, cancel),
-            None => Work::Ready(Err(require("handler", "not_registered", Some(name)))),
+        Arc::new(move |name, args, cancel, _id| {
+            map.get(name)
+                .ok_or_else(|| require("handler", "not_registered", Some(name)))
+                .map_or_else(
+                    |e| Work::Ready(Err(e)),
+                    |handler| handler.work(name.to_string(), args, cancel),
+                )
         })
     }
 
@@ -532,10 +536,12 @@ impl ToolHandler {
     ) -> Route {
         Arc::new(move |_name, args, cancel, _id| {
             let key = args[field].as_str().unwrap_or("").to_string();
-            match map.get(&key) {
-                Some(handler) => handler.work(key, args, cancel),
-                None => Work::Ready(Err(require(subject, "not_registered", Some(&key)))),
-            }
+            map.get(&key)
+                .ok_or_else(|| require(subject, "not_registered", Some(&key)))
+                .map_or_else(
+                    |e| Work::Ready(Err(e)),
+                    |handler| handler.work(key.clone(), args, cancel),
+                )
         })
     }
 }
