@@ -723,7 +723,25 @@ def start_mock(case):
     return server, state, f"http://127.0.0.1:{server.server_port}/v1"
 
 
-def command_for(sdk):
+def rust_runner_without_server():
+    """The Rust runner linked against ish-core without its `server` feature (same sources, `--no-default-features --features wasm`)."""
+    exe_name = "ish_conformance_runner.exe" if os.name == "nt" else "ish_conformance_runner"
+    target_dir = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+    binary = target_dir / "release" / exe_name
+    variant = binary.with_name(binary.stem + "_without_server" + binary.suffix)
+    manifest = HERE / "rust" / "Cargo.toml"
+    newest = max((p.stat().st_mtime for p in [*HERE.joinpath("rust", "src").rglob("*.rs"), *ROOT.joinpath("crates").rglob("*.rs"), manifest] if p.is_file()), default=0.0)
+    if not variant.exists() or variant.stat().st_mtime < newest:
+        _tool_run(["cargo", "build", "--release", "--locked", "--manifest-path", str(manifest), "--target-dir", str(target_dir),
+                   "--no-default-features", "--features", "wasm"], cwd=ROOT, check=True)
+        shutil.copy2(binary, variant)
+        binary.unlink()  # the default runner is rebuilt (cached dependencies) the next time it is asked for
+    return variant
+
+
+def command_for(sdk, case=None):
+    if sdk == "rust" and case is not None and case.get("library") == "without_server":
+        return [str(rust_runner_without_server())]
     if sdk in PREBUILT_COMMANDS:
         return PREBUILT_COMMANDS[sdk]
     if sdk == "rust":
@@ -869,6 +887,23 @@ def normalize_for_cross_sdk_comparison(value):
 TRACES = {}
 
 
+def case_library(case):
+    """The native library a case loads: the shared one, or (`library: without_server`) the same Rust core built without the
+    `server` feature, so the `feature_disabled` code a default build can never produce is asserted like every other code."""
+    kind = case.get("library")
+    if kind is None:
+        return SDK_LIB
+    if kind != "without_server":
+        raise SystemExit(f"case {case['id']}: unknown library {kind!r}")
+    path = SDK_LIB.with_name(SDK_LIB.stem + "_without_server" + SDK_LIB.suffix)
+    if os.environ.get("ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY"):
+        path = Path(os.environ["ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY"])
+    if not path.is_file():
+        raise SystemExit(f"case {case['id']} needs {path}: build it with `cargo build -p ish-core --no-default-features` and copy "
+                         "libish_core there (or set ISH_CONFORMANCE_WITHOUT_SERVER_LIBRARY)")
+    return path
+
+
 def run_one(sdk, case):
     server, state, url = start_mock(case)
     trace_file = Path(tempfile.gettempdir()) / f"ish-abi-trace-{uuid.uuid4().hex}.tsv"
@@ -879,7 +914,7 @@ def run_one(sdk, case):
     env.pop("ISH_CONFORMANCE_CASE_FILE", None)
     env.update({
         "ISH_CONFORMANCE_MOCK_URL": url,
-        "ISH_NATIVE_LIBRARY": str(SDK_LIB),
+        "ISH_NATIVE_LIBRARY": str(case_library(case)),
         "OPENAI_API_KEY": "",
         "ANTHROPIC_API_KEY": "",
         "GEMINI_API_KEY": "",
@@ -914,7 +949,7 @@ def run_one(sdk, case):
     if artifact_path is not None:
         artifact_path.write_text("conformance artifact\n")
     try:
-        completed = _tool_run(command_for(sdk), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
+        completed = _tool_run(command_for(sdk, case), cwd=ROOT, env=env, text=True, capture_output=True, timeout=180)
         if trace_file.exists():
             TRACES[(case["id"], sdk)] = operation_exercise.parse_trace(trace_file.read_text(encoding="utf-8", errors="replace"))
             trace_file.unlink()

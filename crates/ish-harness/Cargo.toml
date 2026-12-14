@@ -12,8 +12,14 @@ readme = "README.md"
 keywords = ["agents", "llm", "harness", "async"]
 categories = ["api-bindings", "asynchronous", "development-tools"]
 
+[features]
+# The features of ish-core the SDK forwards; a build without `server` reports `feature_disabled` for control_plane.*.
+default = ["server", "wasm"]
+server = ["ish-core/server"]
+wasm = ["ish-core/wasm"]
+
 [dependencies]
-ish-core = { version = "0.1.6", path = "../ish-core" }
+ish-core = { version = "0.1.6", path = "../ish-core", default-features = false }
 tokio.workspace = true
 tokio-util.workspace = true
 serde.workspace = true

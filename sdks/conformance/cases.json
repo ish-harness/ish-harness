@@ -13759,6 +13759,34 @@
           }
         }
       }
+    },
+    {
+      "id": "control_plane_without_the_server_feature_reports_feature_disabled",
+      "kind": "basic",
+      "temperature": null,
+      "description": "A native library built without the `server` feature (cargo build -p ish-core --no-default-features) refuses control_plane.start with the catalogue code feature_disabled, the same in every SDK. run.py loads that second library for this case only (`library: without_server`).",
+      "library": "without_server",
+      "temporary_directory": true,
+      "operation_sequence": [
+        {
+          "key": "start",
+          "operation": "control_plane.start",
+          "payload": {},
+          "expect_error": true
+        }
+      ],
+      "expected": {
+        "request_temperature": 0.7,
+        "content": "ok",
+        "model_calls": 1,
+        "operation_sequence_results": {
+          "start": {
+            "error": "ish-core was built without the `server` feature; control_plane operations are unavailable",
+            "code": "feature_disabled",
+            "error_type": "FeatureDisabled"
+          }
+        }
+      }
     }
   ]
 }
