@@ -3173,21 +3173,21 @@
     ],
     "required_for_surface_complete": true,
     "note": "Every SDK (python, typescript, go, csharp, java and the Rust crate ish-harness) is generated from sdks/generator/describe/api.json and inventoried from its API lock (sdks/generator/api/<sdk>.txt). Parity of the six is proved by check_sdk_signature_parity.py and check_sdk_feature_parity.py and conformance by run.py; the Rust workspace crates are inventoried separately under rust_public_api_inventory.",
-    "api_item_count": 64632,
+    "api_item_count": 64586,
     "public_type_count": 8697,
-    "public_member_count": 37813
+    "public_member_count": 37767
   },
   "rust_public_api_inventory": {
-    "status": "complete",
+    "status": "enumerated-unmapped",
     "inventory_file": "rust-public-api-surface.json",
     "mapping_file": "rust-public-api-map.json",
     "required_for_surface_complete": true,
     "package_count": 12,
-    "public_item_count": 10989,
-    "mapped_item_count": 10989,
-    "unmapped_item_count": 0,
+    "public_item_count": 11062,
+    "mapped_item_count": 10721,
+    "unmapped_item_count": 341,
     "note": "Rust is the behavioral authority, but its own exported workspace surface must also be mapped to portable capability contracts or explicitly Rust-specific APIs before claiming complete cross-language surface parity.",
-    "surface_fingerprint": "93ca60f796acab3f05878dc77af5dba017b476b565b4f37c12657dfc81a69e54"
+    "surface_fingerprint": "353b620184a84ec777a913557631b951e4259b17b95219f99383578cd320e12e"
   },
   "abi_version": "1.122",
   "case_inventory": []

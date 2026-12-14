@@ -1,7 +1,7 @@
 {
-  "api_item_count": 64632,
+  "api_item_count": 64586,
   "authority": "The public API lock of each SDK (sdks/generator/api/<sdk>.txt), written from the SDK's own compiled or imported public API; every SDK is generated from sdks/generator/describe/api.json.",
-  "public_member_count": 37813,
+  "public_member_count": 37767,
   "public_type_count": 8697,
   "schema_version": 2,
   "sdk_locks": {
@@ -9,35 +9,35 @@
       "declarations": 9324,
       "lock": "sdks/generator/api/csharp.txt",
       "members": 6389,
-      "sha256": "d5179d431dc41ec71415673af22858802a9b2a225e6fd62ef4d61fa64247afb5",
+      "sha256": "f824a897e23b4ae0112f3bef08e5ae22a0926bd673f7c28d1be57c37fed8a3bd",
       "types": 1448
     },
     "go": {
       "declarations": 8901,
       "lock": "sdks/generator/api/go.txt",
       "members": 6376,
-      "sha256": "af991a67cc54b701a90da3f23157d410e5fb412a9948a2625a95af6accdfd978",
+      "sha256": "f760e03032b7b5b9e85129083404d281ee6343d0f8e4587ebb97bc6705579333",
       "types": 1449
     },
     "java": {
       "declarations": 17246,
       "lock": "sdks/generator/api/java.txt",
       "members": 6396,
-      "sha256": "b810ce92cc270d42304a94da09929659f02e3327a73272bcf88708a5fb1ffa43",
+      "sha256": "c0b05e9bffbee75510b879ce9286586f41f8fc5be5e40e0092ea011fcb80dbaa",
       "types": 1452
     },
     "python": {
-      "declarations": 12734,
+      "declarations": 12688,
       "lock": "sdks/generator/api/python.txt",
-      "members": 6193,
-      "sha256": "b1b2359be51865ca169ee82d6432edc4cd30baa8fb1bb84546f25604fcc947cb",
+      "members": 6147,
+      "sha256": "eee6690b59c8bac4319f2685dc0a30b07cfa5c04eea2d4cf1122c676d27c076d",
       "types": 1448
     },
     "rust": {
       "declarations": 8269,
       "lock": "sdks/generator/api/rust.txt",
       "members": 6269,
-      "sha256": "159fe16f8ce0fcee61029836afe42684402e9e0766e38c6ea08770fd6070f91a",
+      "sha256": "f4fbb0840b1275bc9dcc906e8f895f7b5cbe29ac5318774dad852af7a6fefd87",
       "types": 1452
     },
     "typescript": {
