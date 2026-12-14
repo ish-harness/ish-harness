@@ -45,8 +45,7 @@
     "check:package": "node scripts/verify-package.mjs",
     "prepack": "npm run check:package",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs",
-    "example": "npm run build && node examples/operations.mjs"
+    "test": "npm run build && node --test --test-concurrency=1 test/*.test.mjs"
   },
   "engines": {
     "node": ">=22"

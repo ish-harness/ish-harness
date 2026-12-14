@@ -184,34 +184,5 @@
       "purpose": "native library lookup, the same in every SDK (explicit path, ISH_NATIVE_LIBRARY as an existing file, the bundled library, the bare file name for the system loader), the one-library-per-process load and the ABI check; loader code, no portable decisions; extraction of the bundled jar resource to a temporary file",
       "budget": 85
     }
-  },
-  "typescript": {
-    "sdks/typescript/src/glue/agent.ts": {
-      "purpose": "agent-run adapter: tool/model/policy/lifecycle callback dispatchers, AbortSignal bridging (Promise.race, the run signal combined with the kernel's per-request abort signal), the reserved host-subagent and host-persistence tools (AsyncLocalStorage carries a host subagent's delegation into nested runs; persistence hooks dispatched to host methods) and the async event queue of Agent.stream (early return cancels the run); withDelegation/delegationFromContext; the one host handler table of every agent call (tool, model, draft model, policy, lifecycle; runHandlers), the same for the blocking forms (a Promise is handed back for the kernel to reject with Rust's async_handler_in_sync_call) and the asynchronous ones, the blocking Agent.stream generator over the Rust pump (early return closes the stream and drains) and the async policy stream loop",
-      "budget": 186,
-      "note": "last-differences +3: a synchronous stream whose onEvent failed after the run ended throws the handler's error (as Go's Fail and the other SDKs do), never the run's success; sync-async parity +36: syncHandlers, runSync and the streamEvents generator behind the blocking Agent.run/stream/streamSse and IshClient.runWithPolicy"
-    },
-    "sdks/typescript/src/glue/storage.ts": {
-      "purpose": "StorageConnector and workflow-persistence callback dispatch to host objects; exact-integer JSON (bigint) marshalling of their records",
-      "budget": 104
-    },
-    "sdks/typescript/src/glue/workflow.ts": {
-      "purpose": "workflow step-handler and durable host-step callback bridges (await under an AbortSignal); reserved callbacks (the transactional side effect status lookup) dispatched to their own functions",
-      "budget": 27
-    },
-    "sdks/typescript/src/glue/server.ts": {
-      "purpose": "AgentHttpServer's host side over the Rust-owned socket (ish_ffi_http_server_open_completion): the adapter's callbacks as the server's handlers, each under the kernel's per-request AbortSignal (Rust's timers abort it); a stream producer pulled one item per stream_next with no buffer and released on stream_close; the approval result; camelCase options to wire names; a ref'd message port keeping the event loop alive while Rust listens; mapItems, the async map behind Agent.streamSse",
-      "budget": 70,
-      "note": "parity +3: a synchronous adapter's stream/events may return an Iterable (the iterator of either kind); parity protocols 67 -> 70: the async twin of each adapter callback (D6), stopAsync and close"
-    },
-    "sdks/typescript/src/glue/host.ts": {
-      "purpose": "host-handler operation call (handler table over callWithHandlersJson, and its blocking form over callWithHandlersSync), binary resource results and the stdio byte adapters of mcp.server.serve_stdio (the loop is Rust's)",
-      "budget": 53,
-      "note": "parity +6: the blocking host-handler call (callWithHandlers, the per-op handler methods, the *WithEngine calls) shares the request and handler table of the asynchronous one; parity protocols 46 -> 53: issue 2: the blocking serveStdio reads and writes any stream (buffered stream chunks, immediate writes), not only a file descriptor"
-    },
-    "sdks/typescript/src/generated/library.ts": {
-      "purpose": "native library lookup, the same in every SDK (explicit path, ISH_NATIVE_LIBRARY as an existing file, the bundled library, the bare file name for the system loader), the one-library-per-process load and the ABI check; loader code, no portable decisions; binding the generated ish.h prototypes (generated/ffi.ts), owned results released with ish_ffi_free",
-      "budget": 44
-    }
   }
 }

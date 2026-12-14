@@ -2,7 +2,7 @@
 """Generate each SDK's operation-name table from the Rust ABI manifest.
 
 ``sdks/c/abi/operations.json`` is generated from the Rust dispatcher. This script
-turns it into one generated source file per migrated SDK (Python and TypeScript; the Go, C# and Java
+turns it into one generated source file per migrated SDK (Python; the Go, C# and Java
 SDKs are produced entirely by sdks/generator, which owns their operation tables) so that hand-written SDK
 code never spells an operation name: it can only reference a generated constant.
 That makes the set of reachable operations exactly the manifest, makes typos a
@@ -42,13 +42,6 @@ def operations() -> list[str]:
 
 
 
-def typescript(ops: list[str]) -> str:
-    lines = [f"// {HEADER}", "", "/** Operation names exposed by the Rust core ABI. */", "export const Op = {"]
-    lines += [f'  {pascal(op)}: "{op}",' for op in ops]
-    lines += ["} as const;", ""]
-    return "\n".join(lines)
-
-
 def python(ops: list[str]) -> str:
     lines = [f'"""{HEADER}"""', "", "", "class Op:", '    """Operation names exposed by the Rust core ABI."""', ""]
     lines += [f'    {pascal(op)} = "{op}"' for op in ops]
@@ -57,7 +50,6 @@ def python(ops: list[str]) -> str:
 
 
 TARGETS = {
-    "typescript": (ROOT / "sdks/typescript/src/ops_gen.ts", typescript),
     "python": (ROOT / "sdks/python/src/ish/_ops_gen.py", python),
 }
 

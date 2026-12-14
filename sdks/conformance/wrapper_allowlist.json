@@ -59,46 +59,6 @@
       "max_branches": 10
     },
     {
-      "sdk": "typescript",
-      "file": "sdks/typescript/src/generated/library.ts",
-      "symbol": "locateLibrary",
-      "category": "native-load",
-      "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
-      "max_branches": 5
-    },
-    {
-      "sdk": "typescript",
-      "file": "sdks/typescript/src/generated/library.ts",
-      "symbol": "loadLibrary",
-      "category": "native-load",
-      "reason": "locates/loads the native library and checks its ABI version (host plumbing, no portable decision)",
-      "max_branches": 7
-    },
-    {
-      "sdk": "typescript",
-      "file": "sdks/typescript/src/kernel.ts",
-      "symbol": "envelope",
-      "category": "abi-marshal",
-      "reason": "decodes the Rust status/envelope into the host's result or error; the error text is Rust's",
-      "max_branches": 4
-    },
-    {
-      "sdk": "typescript",
-      "file": "sdks/typescript/src/kernel.ts",
-      "symbol": "Kernel.pumped",
-      "category": "async-bridge",
-      "reason": "bridges Rust completion onto the host's thread/event-loop/future primitive",
-      "max_branches": 16
-    },
-    {
-      "sdk": "typescript",
-      "file": "sdks/typescript/src/kernel.ts",
-      "symbol": "Kernel.notify",
-      "category": "callback-invoke",
-      "reason": "delivers a Rust-initiated host callback to the registered host handler",
-      "max_branches": 4
-    },
-    {
       "sdk": "go",
       "file": "sdks/go/internal/kernel/kernel.go",
       "symbol": "notify",
@@ -185,6 +145,30 @@
       "category": "callback-invoke",
       "reason": "delivers a Rust-initiated host callback to the registered host handler",
       "max_branches": 4
+    },
+    {
+      "sdk": "typescript",
+      "file": "sdks/typescript/src/native.ts",
+      "symbol": "configuredLibrary",
+      "category": "native-load",
+      "reason": "locates the native library (explicit path, ISH_NATIVE_LIBRARY, bundled copy); host plumbing, no portable decision",
+      "max_branches": 4
+    },
+    {
+      "sdk": "typescript",
+      "file": "sdks/typescript/src/native.ts",
+      "symbol": "loadNative",
+      "category": "native-load",
+      "reason": "loads the native library and checks its ABI version (host plumbing, no portable decision)",
+      "max_branches": 4
+    },
+    {
+      "sdk": "typescript",
+      "file": "sdks/typescript/src/runtime.ts",
+      "symbol": "pump",
+      "category": "async-bridge",
+      "reason": "steps Rust's completion pump on the calling thread: serves each callback it yields and ends with the envelope",
+      "max_branches": 6
     }
   ]
 }

@@ -180,6 +180,14 @@
         "doc": "Host tools: each HostTool pairs the tool's descriptor (name, description, parameters, ... : Rust refuses a missing or blank name) with its handler. The model-facing callback name is the descriptor's name."
       },
       {
+        "name": "workflows",
+        "kind": "tool",
+        "list": "HostWorkflow",
+        "descriptor": "ToolDescriptor",
+        "fact": "workflow",
+        "doc": "Agent-callable workflows: each HostWorkflow pairs the workflow's descriptor (the same shape as a tool's) with the handler that runs it. Rust makes it a model tool of entity type workflow (the request's workflows member), reports its calls as workflow events and serves it by the descriptor's name."
+      },
+      {
         "name": "host_subagents",
         "kind": "tool",
         "list": "HostSubagent",
@@ -245,7 +253,7 @@
       "run": "ish_ffi_agent_run_completion_v2",
       "stream": "ish_ffi_agent_stream_completion_v2"
     },
-    "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor} followed by one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself."
+    "compose": "Before the entry point the SDK reports to agent.request.compose {request, host: {primitives, persistence_hooks, model_arguments, model_provider_options}}: one primitive per HostTool {kind: tool, name: descriptor.name, has_executor: true, descriptor}, then one per HostWorkflow {kind: workflow, name: descriptor.name, has_executor: true, descriptor}, then one per HostSubagent {kind: host_subagent, name: descriptor.name, has_executor: true, descriptor}, in that order; a model/draft_model handler adds {field: model_provider|draft_model_provider, host_provider: true, config: <request.model set>}. The SDK runs the request Rust returns and builds its table of handlers by zipping the response's primitive_order with the primitives it sent; it never builds, merges, defaults or validates a request member itself."
   },
   "entry_classes": {
     "description": "Public classes created by a completion entry point that keeps host callbacks beyond the call (a retained session). Each has the blocking and async open forms, the methods of its operations (typed request in, typed response out, handle filled by the class) and close().",
@@ -291,7 +299,11 @@
             "on_approval_required"
           ],
           "names_field": "handlers",
-          "doc": "The HttpAgentAdapter: one handler per served route (run is required)."
+          "undeclared": [
+            "stream_next",
+            "stream_close"
+          ],
+          "doc": "The HttpAgentAdapter: one handler per served route (run is required). The handlers named 'undeclared' are served like the others but are not sent in the names field: Rust names only the routes it opens and calls the producer's pull and close callbacks of the stream handler's producer itself."
         },
         "prefix": "http_server.",
         "close_notice": "__ish_http_server_closed",

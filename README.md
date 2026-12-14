@@ -87,16 +87,17 @@ asyncio.run(main())
 ### TypeScript
 
 ```typescript
-import { Agent, IshClient } from "ish-harness";
+import { Client } from "ish-harness";
 
-const ish = new IshClient();
-const agent = new Agent(ish, {
+const client = Client.open();
+const result = await client.agentRunAsync({
   agent_name: "assistant",
   model: { provider: "openai_chat", name: "gpt-4o-mini" },
   instructions: "Answer clearly and briefly.",
+  user_prompt: "Explain a Rust ownership rule in one sentence.",
 });
-const result = await agent.runAsync("Explain a Rust ownership rule in one sentence.");
 console.log(result.content);
+client.close();
 ```
 
 ### Go
@@ -270,11 +271,13 @@ with ish.ControlPlaneServer(port=0, database_path="control.sqlite3") as server:
 #### TypeScript
 
 ```typescript
-import { ControlPlaneServer, IshClient } from "ish-harness";
+import { Client, ControlPlaneServer } from "ish-harness";
 
-const server = new ControlPlaneServer(new IshClient(), { port: 0, databasePath: "control.sqlite3" });
+const client = Client.open();
+const server = ControlPlaneServer.create(client, { port: 0, database_path: "control.sqlite3" });
 console.log(server.url, server.status().running);
 server.close();
+client.close();
 ```
 
 #### Go

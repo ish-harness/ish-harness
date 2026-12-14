@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Glue gate for the generated Go, C#, Java and TypeScript SDKs.
+"""Glue gate for the generated Go, C# and Java SDKs.
 
 Scanned: Go ish/ and native/, C# ish/ and native/, every Java package (recursively, ffi/ and generated/
-included), and the TypeScript module (src/index.ts, src/ops_gen.ts, src/generated/ and src/glue/); only the hand-written
-kernels (kernel directories, sdks/typescript/src/kernel.ts) are skipped. Every scanned SDK source file is either
+included); only the hand-written
+kernels (kernel directories) are skipped. TypeScript has no hand-written glue: check_generated.py counts its hand-written lines (0). Every scanned SDK source file is either
   * schema-derived: a 1:1 rendering of Rust artefacts (operation schemas, host callbacks, facades, ish.h). These may
     only marshal and call the kernel: no sockets, threads, clocks, regular expressions, file or process I/O; or
   * glue: hand-authored behaviour templates that cannot live in Rust (socket adapters, async bridges, the agent-run
@@ -44,8 +44,6 @@ SOURCES = {
     "csharp": (ROOT / "sdks/csharp", ("ish/*.cs", "native/*.cs")),
     # Recursive: ffi/ (the FFM layer and the library locator) and generated/ are scanned like the top-level files.
     "java": (ROOT / "sdks/java/src/main/java/io/github/ishharness", ("**/*.java",)),
-    # src/kernel.ts (the koffi kernel) is not matched: it is capped by check_generated.py instead.
-    "typescript": (ROOT / "sdks/typescript/src", ("index.ts", "ops_gen.ts", "generated/*.ts", "glue/*.ts")),
 }
 # Primitives that mean behaviour beyond marshalling. Allowed only in declared glue files. Unit types such as
 # time.Duration, TimeSpan and java.time.Duration are conversions, not clocks, so only clock and timer calls are banned.
@@ -56,15 +54,6 @@ BANNED = {
     "java": [r"\bjava\.net\b", r"\bcom\.sun\.net\b", r"\bnew Thread\(", r"\bjava\.util\.regex\b", r"\bPattern\.compile\b",
              r"\bjava\.nio\.file\b", r"\bProcessBuilder\b", r"\bThread\.sleep\b", r"\bSystem\.currentTimeMillis\b",
              r"\bInstant\.now\b"],
-    # Node: I/O modules (a type-only import is not I/O), timers and clocks, workers, Promise construction and
-    # combinators, AbortSignal plumbing, async iteration, process state, and HTTP response writes. These are the
-    # host-adapter primitives; only declared glue modules may use them.
-    "typescript": [r'(?m)^import\s+(?!type\b)[^;]*from\s+"node:(?!buffer")', r"\bset(Timeout|Interval|Immediate)\(",
-                   r"\bDate\.now\(", r"\bnew Date\(", r"\bperformance\.now\(", r"\bnew Worker\(", r"\bAtomics\.",
-                   r"\bSharedArrayBuffer\b", r"\bnew Promise\b", r"\bPromise\.(race|all|allSettled|any)\(",
-                   r"\baddEventListener\(", r"\bnew AbortController\(", r"\bfor await\b", r"\[Symbol\.asyncIterator\]",
-                   r"\basync\s*\*", r"\bprocess\.(env|exit|argv|cwd|on)\b", r"\brequire\(", r"\bkoffi\b",
-                   r"\.setHeader\(|\.writeHead\(|\bstatusCode\s*="],
 }
 # Banned everywhere, declared glue files included.
 _RETRY = (r"\b(for|while)\b[^\n]*\b(retr(y|ies)|backoff|attempts?)\w*\b",
@@ -79,21 +68,17 @@ ALWAYS_BANNED = {
     "java": [("retry/backoff loop", p) for p in _RETRY]
     + [("regular expression", r"\bjava\.util\.regex\b|\bPattern\.compile\b|\.(matches|replaceAll|replaceFirst)\(\s*\""),
        ("path traversal or normalisation", r'"\.\."|\.normalize\(\)|\.toRealPath\(|\.getCanonicalPath\(')],
-    "typescript": [("retry/backoff loop", p) for p in _RETRY]
-    + [("regular expression", r"\bnew RegExp\b|\bRegExp\(|/[dgimsuy]*\.(test|exec)\(|\.(match|matchAll|replace|replaceAll|split|search)\(\s*/[^/*]"),
-       ("path traversal or normalisation", r'"\.\."|\bpath\.(normalize|resolve|relative)\(|\brealpath(Sync)?\(')],
 }
 # Status-code decisions are the HTTP adapter's alone (it writes the status Rust chose); banned in every other file.
 STATUS_DECISION = {
     "go": r"\bhttp\.Status[A-Z]\w+|\b[sS]tatus\w*\s*(==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",
     "csharp": r"\bHttpStatusCode\b|\bStatusCodes\.|\b[sS]tatus\w*\s*(==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",
     "java": r"\bHttpURLConnection\.HTTP_|\bHttpStatus\b|\b[sS]tatus\w*\s*(\(\))?\s*(==|!=|<=|>=|<|>)\s*[1-5]\d\d\b",
-    "typescript": r"\b[sS]tatus\w*\s*(===?|!==?|<=|>=|<|>)\s*[1-5]\d\d\b|\bstatusCode\s*(===?|!==?)",
 }
 # The one counting rule of every SDK gate (this file, check_generated.py's kernel cap and
 # sdks/conformance/check_sdk_size_budget.py): a counted line is a non-blank line that is not a comment or documentation:
 # line and block comment lines (doc comments included) and Python docstrings, which are Python's doc comments.
-COMMENT = {"go": ("//", "/*", "*"), "csharp": ("//", "/*", "*", "///"), "java": ("//", "/*", "*"), "typescript": ("//", "/*", "*"),
+COMMENT = {"go": ("//", "/*", "*"), "csharp": ("//", "/*", "*", "///"), "java": ("//", "/*", "*"),
            "python": ("#",)}
 
 
@@ -231,6 +216,8 @@ def glue_lines(lang: str) -> int:
                    if p.name not in PYTHON_HAND_WRITTEN and "__pycache__" not in p.parts
                    for lines in python_split(p.read_text(encoding="utf-8"))[0].values())
     declared = json.loads(MANIFEST.read_text()).get(lang, {})
+    if lang not in SOURCES:  # TypeScript is fully generated: no declared glue
+        return 0
     return sum(len(code_lines(p, lang)) for p in files(lang) if p.relative_to(ROOT).as_posix() in declared)
 
 

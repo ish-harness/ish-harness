@@ -386,82 +386,6 @@ final class NativeLocator {{
 """
 
 
-def typescript_ffi(banner: str, header_text: str) -> str:
-    """generated/ffi.ts: the koffi prototypes of ish.h (data only)."""
-    callbacks, protos = typescript_prototypes(header_text)
-    return f"""{banner}
-// koffi prototypes of the callback types and entry points of ish.h, parsed from the header: a `void *` user pointer and
-// a token pointer are integers (session and token ids); an owned `char *` result is an IshText.
-export const CALLBACKS = [
-{callbacks}
-];
-export const PROTOS: Record<string, string> = {{
-{protos}
-}};
-"""
-
-
-def typescript(banner: str, abi_major: int, abi_minor: int) -> str:
-    return f"""{banner}
-{comment("//")}
-import koffi from "koffi";
-import {{ existsSync, statSync }} from "node:fs";
-import {{ fileURLToPath }} from "node:url";
-import {{ CALLBACKS, PROTOS }} from "./ffi.js";
-
-/** The environment variable that names the native library. */
-export const LIBRARY_ENV = "{ENV}";
-/** The ABI major of libish_core, and the minimum minor (sdks/c/abi/operations.json). */
-export const ABI_MAJOR = {abi_major};
-export const ABI_MINOR = {abi_minor};
-const FILE = process.platform === "win32" ? "{FILES['windows']}" : process.platform === "darwin" ? "{FILES['macos']}" : "{FILES['linux']}";
-/** A bound entry point of ish.h (koffi is dynamically typed). */
-export type NativeFn = (...args: any[]) => any;
-/** Every entry point of ish.h by name, bound on first use; an owned `char *` result is returned as a string (null for
- * NULL) and released with ish_ffi_free. */
-export type Native = Record<string, NativeFn>;
-interface Loaded {{ lib: ReturnType<typeof koffi.load>; native: Native; path: string; version: number }}
-let loaded: Loaded | undefined;
-
-/** The library to load for `explicit` (empty: none); the bundled library is native/<platform>-<arch>/ of the package. */
-export function locateLibrary(explicit?: string): string {{
-  if (explicit?.trim()) return explicit.trim();
-  const configured = process.env[LIBRARY_ENV]?.trim();
-  if (configured) {{
-    if (!existsSync(configured) || !statSync(configured).isFile()) throw new Error(`{ENV}=${{configured}} is not a file`);
-    return configured;
-  }}
-  const bundled = fileURLToPath(new URL(`../../native/${{process.platform}}-${{process.arch}}/${{FILE}}`, import.meta.url));
-  return existsSync(bundled) ? bundled : FILE;
-}}
-
-const sameFile = (a: string, b: string): boolean => {{
-  try {{ return a === b || statSync(a).ino === statSync(b).ino && statSync(a).dev === statSync(b).dev; }} catch {{ return false; }}
-}};
-
-/** The process's library, loaded and ABI-checked on first use. */
-export function loadLibrary(explicit?: string): Loaded {{
-  if (loaded) {{
-    if (explicit?.trim() && !sameFile(explicit.trim(), loaded.path)) {{
-      throw new Error(`libish_core is already loaded from ${{loaded.path}}; a process loads one library (asked for ${{explicit.trim()}})`);
-    }}
-    return loaded;
-  }}
-  const path = locateLibrary(explicit);
-  let lib: ReturnType<typeof koffi.load>;
-  try {{ lib = koffi.load(path); }} catch (error) {{ throw new Error(`${{(error as Error).message}}{HINT}`, {{ cause: error }}); }}
-  const version = lib.func("uint32_t ish_ffi_abi_version()")() as number;
-  if (version >>> 16 !== ABI_MAJOR || (version & 0xffff) < ABI_MINOR) {{
-    throw new Error(`unsupported ISH ABI version 0x${{version.toString(16).toUpperCase().padStart(8, "0")}}; this SDK needs major ${{ABI_MAJOR}}, minor >= ${{ABI_MINOR}}`);
-  }}
-  koffi.disposable("IshText", "str", lib.func("void ish_ffi_free(void *p)"));
-  for (const proto of CALLBACKS) koffi.proto(proto);
-  const native = new Proxy({{}} as Native, {{ get: (cache, name: string) => (cache[name] ??= lib.func(PROTOS[name]!)) }});
-  return (loaded = {{ lib, native, path, version }});
-}}
-"""
-
-
 def python(banner: str, abi_major: int, abi_minor: int, prototypes: str) -> str:
     return f'''{banner}
 """The native layer of the Python SDK: library lookup, the ctypes prototypes of ish.h and the error envelope."""
@@ -579,39 +503,6 @@ def report(error) -> str:
 
 {prototypes}
 '''
-
-
-def _ts_type(ctype: str, typedefs: set, result: bool = False) -> str:
-    """The koffi type of a C type of ish.h."""
-    if ctype in typedefs:
-        return f"{ctype} *"
-    if ctype == "char *":
-        return "IshText" if result else "void *"
-    return ctype if ctype in ("void", "const char *", "uint32_t", "uint64_t", "int32_t") else "intptr_t"
-
-
-def typescript_prototypes(header_text: str) -> tuple[str, str]:
-    """koffi prototypes of the callback typedefs and the entry points of ish.h."""
-    import re
-
-    text = re.sub(r"/\*.*?\*/", "", header_text, flags=re.S)
-
-    def params(raw):
-        out = []
-        for p in ([] if raw.strip() in ("", "void") else raw.split(",")):
-            m = re.match(r"^(.*?)(\w+)$", " ".join(p.split()))
-            out.append((m.group(1).strip(), m.group(2)))
-        return out
-
-    defs = list(re.finditer(r"typedef\s+(\w+\s*\**)\s*\(\*(\w+)\)\s*\((.*?)\)\s*;", text, flags=re.S))
-    names = {m.group(2) for m in defs}
-    sig = lambda ret, name, raw: (f"{_ts_type(' '.join(ret.split()), names, True)} {name}("
-                                  + ", ".join(f"{_ts_type(t, names)} {n}" for t, n in params(raw)) + ")")
-    callbacks = ",\n".join(f'  "{sig(m.group(1), m.group(2), m.group(3))}"' for m in defs)
-    body = re.sub(r"typedef[^;]*;", "", text, flags=re.S)
-    protos = ",\n".join(f'  {m.group(2)}: "{sig(m.group(1), m.group(2), m.group(3))}"' for m in
-                         re.finditer(r"^\s*([A-Za-z_][\w\s\*]*?)\b(ish_ffi_\w+)\s*\((.*?)\)\s*;", body, flags=re.S | re.M))
-    return callbacks, protos
 
 
 _CTYPES = {"uint32_t": "C.c_uint32", "uint64_t": "C.c_uint64", "int32_t": "C.c_int32", "const char *": "Text",

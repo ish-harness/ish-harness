@@ -62,7 +62,7 @@ PLUMBING_CATEGORIES = (
 # The only hand-written files that may carry plumbing entries: the kernels and the native library layer.
 PLUMBING_FILES = {
     "python": ("sdks/python/src/ish/_kernel.py", "sdks/python/src/ish/_native.py"),
-    "typescript": ("sdks/typescript/src/kernel.ts", "sdks/typescript/src/generated/library.ts", "sdks/typescript/src/generated/ffi.ts"),
+    "typescript": ("sdks/typescript/src/runtime.ts", "sdks/typescript/src/native.ts"),
     "go": ("sdks/go/internal/kernel/", "sdks/go/native/"),
     "csharp": ("sdks/csharp/kernel/", "sdks/csharp/native/"),
     "java": ("sdks/java/src/main/java/io/github/ishharness/Kernel.java", "sdks/java/src/main/java/io/github/ishharness/Cancellation.java",

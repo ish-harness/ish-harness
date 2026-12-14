@@ -1855,7 +1855,8 @@
                 "tool_names": [
                   "lookup",
                   "unnamed_tool"
-                ]
+                ],
+                "warnings": []
               },
               "agent.host_runner.prepare.host_model": {
                 "host_model": true,
@@ -1869,7 +1870,8 @@
                   },
                   "tools": []
                 },
-                "tool_names": []
+                "tool_names": [],
+                "warnings": []
               }
             }
           }
@@ -7369,7 +7371,8 @@
               },
               "tools": []
             },
-            "tool_names": []
+            "tool_names": [],
+            "warnings": []
           },
           "host_runner_rust_model": {
             "host_model": false,
@@ -7383,7 +7386,8 @@
               },
               "tools": []
             },
-            "tool_names": []
+            "tool_names": [],
+            "warnings": []
           },
           "operation_tool_request": {
             "operation": "sandbox.read_file",
@@ -7751,7 +7755,7 @@
               "parameters": [
                 {
                   "name": "city",
-                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "kind": "positional",
                   "annotation": {
                     "type": "str"
                   },
@@ -7759,7 +7763,7 @@
                 },
                 {
                   "name": "days",
-                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "kind": "positional",
                   "annotation": {
                     "type": "int"
                   },
@@ -7768,7 +7772,7 @@
                 },
                 {
                   "name": "api_key",
-                  "kind": "KEYWORD_ONLY",
+                  "kind": "named",
                   "annotation": {
                     "origin": "Union",
                     "args": [
@@ -7785,7 +7789,7 @@
                 },
                 {
                   "name": "kwargs",
-                  "kind": "VAR_KEYWORD",
+                  "kind": "variadic",
                   "annotation": null,
                   "has_default": false
                 }
@@ -7803,7 +7807,7 @@
               "parameters": [
                 {
                   "name": "city",
-                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "kind": "positional",
                   "annotation": {
                     "type": "str"
                   },
@@ -7811,7 +7815,7 @@
                 },
                 {
                   "name": "days",
-                  "kind": "POSITIONAL_OR_KEYWORD",
+                  "kind": "positional",
                   "annotation": {
                     "type": "int"
                   },
@@ -7820,7 +7824,7 @@
                 },
                 {
                   "name": "api_key",
-                  "kind": "KEYWORD_ONLY",
+                  "kind": "named",
                   "annotation": {
                     "origin": "Union",
                     "args": [
@@ -7837,7 +7841,7 @@
                 },
                 {
                   "name": "kwargs",
-                  "kind": "VAR_KEYWORD",
+                  "kind": "variadic",
                   "annotation": null,
                   "has_default": false
                 }
@@ -9601,8 +9605,9 @@
           ],
           "early_stop": {
             "events_seen": 1,
-            "error": null,
-            "run_stopped": true
+            "closed": true,
+            "next_after_close": "stream_closed",
+            "result_after_close": "stream_closed"
           }
         }
       }
@@ -10282,7 +10287,6 @@
               "message": "Agent turn failed: boom",
               "data": {
                 "sessionId": "sess_1",
-                "type": "ValueError",
                 "code": "invalid_argument"
               }
             }
@@ -10295,7 +10299,6 @@
               "message": "Agent turn failed: plain failure",
               "data": {
                 "sessionId": "sess_1",
-                "type": "Error",
                 "code": "host_callback_failed"
               }
             }
@@ -10620,15 +10623,18 @@
         },
         {
           "key": "plan_skill_and_context_prompt",
-          "operation": "agent.request.plan",
+          "operation": "agent.request.compose",
           "payload": {
-            "agent_name": "planner",
-            "instructions": "Base.",
-            "skill_prompt": "Use the skills.",
-            "context_prompt": "Known context."
+            "request": {
+              "agent_name": "planner",
+              "instructions": "Base.",
+              "skill_prompt": "Use the skills.",
+              "context_prompt": "Known context."
+            },
+            "host": {}
           },
           "fields": [
-            "system_prompt"
+            "request.system_prompt"
           ]
         },
         {
@@ -10808,7 +10814,7 @@
             "error_type": "IshError"
           },
           "plan_skill_and_context_prompt": {
-            "system_prompt": "Base.\n\nKnown context.\n\nUse the skills."
+            "request.system_prompt": "Base.\n\nKnown context.\n\nUse the skills."
           },
           "workflow_all_handlers_registered": {
             "valid": true,
@@ -11551,27 +11557,73 @@
     },
     {
       "id": "facade_delegation_scope",
-      "kind": "facade_surface_delegation",
+      "kind": "basic",
       "temperature": null,
+      "operation_sequence": [
+        {
+          "key": "outside",
+          "operation": "agent.request.compose",
+          "payload": {
+            "request": {
+              "user_prompt": "go"
+            },
+            "host": {}
+          },
+          "fields": [
+            "request.delegation"
+          ]
+        },
+        {
+          "key": "inside",
+          "operation": "agent.request.compose",
+          "payload": {
+            "request": {
+              "user_prompt": "go"
+            },
+            "host": {
+              "ambient_delegation": {
+                "agent": "child",
+                "depth": 1
+              }
+            }
+          },
+          "fields": [
+            "request.delegation"
+          ]
+        },
+        {
+          "key": "after",
+          "operation": "agent.request.compose",
+          "payload": {
+            "request": {
+              "user_prompt": "go"
+            },
+            "host": {}
+          },
+          "fields": [
+            "request.delegation"
+          ]
+        }
+      ],
       "expected": {
         "request_temperature": 0.7,
+        "content": "ok",
         "model_calls": 1,
-        "workflow_results": {
-          "outside": null,
-          "inside": {
-            "agent": "child",
-            "depth": 1
+        "operation_sequence_results": {
+          "outside": {
+            "request.delegation": null
           },
-          "after": null
+          "inside": {
+            "request.delegation": {
+              "agent": "child",
+              "depth": 1
+            }
+          },
+          "after": {
+            "request.delegation": null
+          }
         }
-      },
-      "sdks": [
-        "python",
-        "typescript",
-        "csharp",
-        "java",
-        "go"
-      ]
+      }
     },
     {
       "id": "metrics_interceptor_facade",
@@ -12401,7 +12453,12 @@
                   "name": "publish"
                 }
               ]
-            }
+            },
+            "primitive_order": [
+              "lookup",
+              "publish"
+            ],
+            "subagent_runs": []
           }
         }
       }
