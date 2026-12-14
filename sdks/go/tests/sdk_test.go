@@ -56,7 +56,7 @@ func TestClosedClientFailsWithRustsError(t *testing.T) {
 	if err.Error() != "the ISH client is closed" {
 		t.Fatalf("message = %q", err.Error())
 	}
-	var closed ish.ClientClosedError
+	var closed *ish.ClientClosedError
 	if !errors.As(err, &closed) {
 		t.Fatalf("not a ClientClosedError: %T", err)
 	}
