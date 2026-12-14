@@ -1,8 +1,8 @@
 {
-  "abi_version": "3.0",
+  "abi_version": "4.0",
   "schema_dialect": "https://json-schema.org/draft/2020-12/schema",
   "coverage": "complete",
-  "covered_operation_count": 473,
+  "covered_operation_count": 492,
   "enforcement": "request validation is available through abi.validate; normal calls retain compatibility defaults",
   "operations": {
     "a2a.clear": {
@@ -1415,7 +1415,7 @@
                 "staged": {
                   "type": "boolean",
                   "default": false,
-                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
+                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
                 },
                 "unfoldable": {
                   "type": "boolean",
@@ -1508,7 +1508,7 @@
                 "staged": {
                   "type": "boolean",
                   "default": false,
-                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
+                  "description": "Host callback tool whose invocation Rust drives in stages (prepare, normalize, before, invoke, after, discard, finish), each requested through completion-mode notify as the reserved name `__ish_tool_stage`. Rust mints the invocation token (`ish-inv-<n>`) and sends it as `token` with the prepare request; the host keeps its invocation state under it and every later stage carries it (a token in the prepare answer is ignored); the prepare answer is {arguments?}. Requires bit 8 of the `handlers` mask of ish_ffi_agent_*_completion_v2."
                 },
                 "unfoldable": {
                   "type": "boolean",
@@ -14807,9 +14807,15 @@
         "title": "ISH mcp.server.handle request payload",
         "type": "object",
         "required": [
+          "handle",
           "request"
         ],
         "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it."
+          },
           "request": {
             "type": [
               "object",
@@ -14817,62 +14823,12 @@
             ],
             "description": "JSON-RPC request object or raw JSON line; a malformed line gets a Rust-generated -32700 Parse error response."
           },
-          "server_name": {
-            "type": "string",
-            "description": "Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."
-          },
-          "server_version": {
-            "type": "string",
-            "description": "Server version in the initialize result; omitted, null or empty selects the ISH core version."
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'."
-          },
-          "resources": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins."
-          },
-          "resource_templates": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins."
-          },
-          "prompts": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins."
-          },
-          "instructions": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "registered_handlers": {
             "type": "array",
             "items": {
               "type": "string"
             },
             "description": "Handler names the host can service. When present, Rust never calls the host for another name. Omit it when the host answers every name."
-          },
-          "catalog_page_size": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "description": "Items per catalog list page; omitted/null keeps the Rust default (100)."
           }
         },
         "additionalProperties": false
@@ -25556,9 +25512,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH workflow.graph.validate request payload",
         "type": "object",
-        "required": [
-          "graph"
-        ],
         "properties": {
           "graph": {
             "$ref": "#/$defs/WorkflowGraph"
@@ -25569,6 +25522,11 @@
               "type": "string"
             },
             "description": "The step handler names the host can service; a step whose handler is not listed is refused (host_callback_not_registered, the same refusal as the graph run). Omit it when the host answers every name."
+          },
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create, instead of graph."
           }
         },
         "additionalProperties": false,
@@ -25868,7 +25826,8 @@
             },
             "additionalProperties": false
           }
-        }
+        },
+        "description": "Give exactly one of graph and handle."
       },
       "response_schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -26388,17 +26347,23 @@
         "title": "ISH mcp.server.register request payload",
         "type": "object",
         "required": [
+          "handle",
           "kind",
           "descriptor",
           "has_handler"
         ],
         "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "mcp_server handle of mcp.server.create."
+          },
           "kind": {
             "type": "string",
             "description": "tool, resource, template or prompt; Rust refuses any other value."
           },
           "descriptor": {
-            "description": "The entry's descriptor; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template)."
+            "description": "The entry's descriptor object; Rust requires a string name (tool, prompt), uri (resource) or uriTemplate (template). Rust keeps it in the server's catalog; the first descriptor of a key wins."
           },
           "has_handler": {
             "type": "boolean",
@@ -26412,15 +26377,20 @@
         "title": "ISH mcp.server.register response data",
         "type": "object",
         "required": [
-          "handler"
+          "handler",
+          "added"
         ],
         "properties": {
           "handler": {
             "type": "string",
             "description": "The host handler name (<kind>:<key>) that serves the entry in mcp.server.handle and mcp.server.serve_stdio."
+          },
+          "added": {
+            "type": "boolean",
+            "description": "False when the key was already registered: the descriptor is not added and the host keeps the first handler."
           }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       }
     },
     "mcp.server.serve_stdio": {
@@ -26428,49 +26398,14 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "ISH mcp.server.serve_stdio request payload",
         "type": "object",
-        "required": [],
+        "required": [
+          "handle"
+        ],
         "properties": {
-          "server_name": {
+          "handle": {
             "type": "string",
-            "description": "Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."
-          },
-          "server_version": {
-            "type": "string",
-            "description": "Server version in the initialize result; omitted, null or empty selects the ISH core version."
-          },
-          "tools": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Tool descriptors (name, description, inputSchema, outputSchema). The first descriptor of a name wins. Each is served by the host handler 'tool:<name>'."
-          },
-          "resources": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Resource descriptors (uri, name, description, mimeType). Handler 'resource:<uri>'; the first descriptor of a uri wins."
-          },
-          "resource_templates": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Resource templates (uriTemplate, name, description, mimeType). Handler 'template:<uriTemplate>'; the first of a uriTemplate wins."
-          },
-          "prompts": {
-            "type": "array",
-            "items": {
-              "type": "object"
-            },
-            "description": "Prompt descriptors (name, description, arguments). Handler 'prompt:<name>'; the first of a name wins."
-          },
-          "instructions": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "minLength": 1,
+            "description": "mcp_server handle of mcp.server.create: the catalog (tools, resources, resource templates, prompts), server name and version, instructions and catalog page size come from it."
           },
           "registered_handlers": {
             "type": "array",
@@ -26483,14 +26418,6 @@
             "type": "integer",
             "minimum": 1,
             "description": "Longest message line in bytes; a longer line is answered with a -32700 parse error and skipped. Omitted: 16777216 (16 MiB)."
-          },
-          "catalog_page_size": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "description": "Items per catalog list page; omitted/null keeps the Rust default (100)."
           }
         },
         "additionalProperties": false
@@ -28293,6 +28220,1144 @@
             "type": "string"
           }
         },
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.create request payload",
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The root source register to start from; absent or null is empty."
+          },
+          "inherited": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The root inherited-source register to start from; absent or null is empty."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.create response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The runner registers handle (close with handle.close)."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.get": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.get request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "register": {
+            "type": "string",
+            "enum": [
+              "source",
+              "inherited"
+            ],
+            "description": "Which register."
+          },
+          "worker_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's."
+          }
+        },
+        "required": [
+          "handle",
+          "register"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.get response data",
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "object",
+            "description": "The register as the worker sees it: its own scope, else the root's."
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.set": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.set request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "register": {
+            "type": "string",
+            "enum": [
+              "source",
+              "inherited"
+            ],
+            "description": "Which register."
+          },
+          "worker_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's."
+          },
+          "value": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The scope's new contents; null empties it."
+          }
+        },
+        "required": [
+          "handle",
+          "register"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.set response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.publish": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.publish request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "worker_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The source register key (a tool name)."
+          },
+          "value": {
+            "description": "The published value; absent is null."
+          }
+        },
+        "required": [
+          "handle",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.publish response data",
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Entries the worker's source register now holds."
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.defer": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.defer request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The source register key (a tool name)."
+          },
+          "value": {
+            "description": "The output to hold back until finish; absent is null."
+          }
+        },
+        "required": [
+          "handle",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.defer response data",
+        "type": "object",
+        "properties": {
+          "pending": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Outputs now held for the key, oldest first."
+          }
+        },
+        "required": [
+          "pending"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.finish": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.finish request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          },
+          "worker_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The worker scope; absent or null is the root scope. A worker without a scope of its own reads (and starts from) the root's."
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The source register key (a tool name)."
+          },
+          "publish": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The `publish` flag of the tool's finish stage (agent.run __ish_tool_stage); absent or null is false."
+          }
+        },
+        "required": [
+          "handle",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.finish response data",
+        "type": "object",
+        "properties": {
+          "published": {
+            "type": "boolean",
+            "description": "True when the oldest deferred output of the key was published to the worker's source register."
+          }
+        },
+        "required": [
+          "published"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "runner.registers.clone": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.clone request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "runner_registers handle of runner.registers.create."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH runner.registers.clone response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A new runner registers handle holding a copy of both registers (every worker scope); deferred outputs are not copied."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "mcp.server.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.create request payload",
+        "type": "object",
+        "properties": {
+          "server_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."
+          },
+          "server_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server version in the initialize result; omitted, null or empty selects the ISH core version."
+          },
+          "instructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "catalog_page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Items per catalog list page; null keeps the Rust default (100)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.create response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The MCP server handle: Rust keeps its catalog (mcp.server.register) and identity (close with handle.close)."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "mcp.server.configure": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.configure request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "mcp_server handle of mcp.server.create."
+          },
+          "server_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server name in the initialize result; omitted, null or empty selects 'ish-mcp-server'."
+          },
+          "server_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Server version in the initialize result; omitted, null or empty selects the ISH core version."
+          },
+          "instructions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "catalog_page_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Items per catalog list page; null keeps the Rust default (100)."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH mcp.server.configure response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.create": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.create request payload",
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The entry node id."
+          },
+          "max_steps": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "compensate_on_failure": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.create response data",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The workflow graph handle (close with handle.close)."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.configure": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.configure request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "entry": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The entry node id."
+          },
+          "max_steps": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "compensate_on_failure": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.configure response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.add_node": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_node request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "node": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "step",
+                  "map_fan_out"
+                ],
+                "default": "step"
+              },
+              "handler": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Host handler name Rust calls for this node; omitted: the node id."
+              },
+              "output_key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "State key that receives a map_fan_out result."
+              },
+              "items_path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Dotted state path of the items a map_fan_out node maps over."
+              },
+              "max_concurrency": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "max_visits": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 1
+              },
+              "requires_approval": {
+                "type": "boolean",
+                "default": false
+              },
+              "compensate": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Handler name called to undo this node when compensate_on_failure is set."
+              },
+              "join": {
+                "type": "boolean",
+                "default": false,
+                "description": "Marks the join node of a parallel fan-out."
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "handle",
+          "node"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_node response data",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "handler": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "handler"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.add_edge": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_edge request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Source node id."
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target node id or END."
+          }
+        },
+        "required": [
+          "handle",
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_edge response data",
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Targets the source node now has."
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.add_parallel": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_parallel request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Source node id."
+          },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The fan-out targets; replaces the source's earlier parallel edges."
+          }
+        },
+        "required": [
+          "handle",
+          "from",
+          "targets"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_parallel response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.add_conditional": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_conditional request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Source node id."
+          },
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ConditionalBranch"
+            },
+            "description": "First matching branch wins; replaces the source's earlier conditional edges."
+          },
+          "default": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target when no branch matches."
+          }
+        },
+        "required": [
+          "handle",
+          "from",
+          "branches",
+          "default"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "Condition": {
+            "description": "JSON predicate evaluated by Rust against the workflow state. Exactly one variant applies.",
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ConditionAll"
+              },
+              {
+                "$ref": "#/$defs/ConditionAny"
+              },
+              {
+                "$ref": "#/$defs/ConditionNot"
+              },
+              {
+                "$ref": "#/$defs/ConditionCompare"
+              },
+              {
+                "$ref": "#/$defs/ConditionUnary"
+              }
+            ]
+          },
+          "ConditionAll": {
+            "type": "object",
+            "required": [
+              "all"
+            ],
+            "properties": {
+              "all": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Condition"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionAny": {
+            "type": "object",
+            "required": [
+              "any"
+            ],
+            "properties": {
+              "any": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Condition"
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionNot": {
+            "type": "object",
+            "required": [
+              "not"
+            ],
+            "properties": {
+              "not": {
+                "$ref": "#/$defs/Condition"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionCompare": {
+            "type": "object",
+            "description": "Compares the state value at a dotted path with a literal.",
+            "required": [
+              "op",
+              "path"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "eq",
+                  "ne",
+                  "gt",
+                  "gte",
+                  "lt",
+                  "lte",
+                  "in",
+                  "not_in",
+                  "contains",
+                  "starts_with"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "description": "Literal to compare with; an absent value is the same as null."
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionUnary": {
+            "type": "object",
+            "description": "Tests the state value at a dotted path without a literal.",
+            "required": [
+              "op",
+              "path"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "exists",
+                  "is_empty"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionalBranch": {
+            "type": "object",
+            "required": [
+              "when",
+              "to"
+            ],
+            "properties": {
+              "when": {
+                "$ref": "#/$defs/Condition"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          "ConditionalEdges": {
+            "type": "object",
+            "description": "First matching branch wins; default is taken when none match.",
+            "required": [
+              "branches",
+              "default"
+            ],
+            "properties": {
+              "branches": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/ConditionalBranch"
+                }
+              },
+              "default": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.add_conditional response data",
+        "type": "object",
+        "properties": {
+          "branches": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "branches"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.set_reducer": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.set_reducer request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          },
+          "field": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The state field."
+          },
+          "reducer": {
+            "type": "string",
+            "enum": [
+              "replace",
+              "append",
+              "merge_object",
+              "sum",
+              "min",
+              "max"
+            ],
+            "default": "replace"
+          }
+        },
+        "required": [
+          "handle",
+          "field",
+          "reducer"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.set_reducer response data",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "workflow.graph.build": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.build request payload",
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "minLength": 1,
+            "description": "workflow_graph handle of workflow.graph.create."
+          }
+        },
+        "required": [
+          "handle"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.graph.build response data",
+        "type": "object",
+        "properties": {
+          "graph": {
+            "$ref": "#/$defs/WorkflowGraph"
+          },
+          "handlers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The distinct node handler names in node order (the registered_handlers of a run)."
+          }
+        },
+        "required": [
+          "graph",
+          "handlers"
+        ],
+        "additionalProperties": false,
+        "$defs": {
+          "WorkflowGraph": {
+            "type": "object",
+            "description": "The normalized definition: only members that were set; every node carries kind and handler. Not validated (workflow.graph.validate takes the handle).",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "workflow.condition.build": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.condition.build request payload",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "eq",
+              "ne",
+              "gt",
+              "gte",
+              "lt",
+              "lte",
+              "in",
+              "not_in",
+              "contains",
+              "starts_with",
+              "exists",
+              "is_empty",
+              "all",
+              "any",
+              "not"
+            ],
+            "description": "A comparison, a unary test (no value) or a combinator."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Dotted state path (comparisons and unary tests)."
+          },
+          "value": {
+            "description": "The literal of a comparison; a present value is kept, null included; absent means null."
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "all and any: the conditions."
+          },
+          "condition": {
+            "type": "object",
+            "description": "not: the condition."
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH workflow.condition.build response data",
+        "type": "object",
+        "properties": {
+          "condition": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "condition"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "storage.callback.plan": {
+      "request_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH storage.callback.plan request payload",
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": [
+              "object",
+              "string"
+            ],
+            "description": "The request Rust sent the host storage callback (an object or its JSON text)."
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "additionalProperties": false
+      },
+      "response_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "ISH storage.callback.plan response data",
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "get",
+              "put",
+              "put_if",
+              "query",
+              "scan",
+              "delete",
+              "workflow_adapter"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "get",
+              "put",
+              "put_if",
+              "query",
+              "scan",
+              "delete",
+              "get_step_result",
+              "claim_workflow_step",
+              "save_step_result"
+            ],
+            "description": "The connector method to call."
+          },
+          "args": {
+            "type": "array",
+            "description": "Its positional arguments."
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "record_or_null",
+              "records",
+              "bool",
+              "ack"
+            ],
+            "description": "What the method returns; the host answers the callback with the JSON result untouched (a null records answer is an empty list)."
+          }
+        },
+        "required": [
+          "op",
+          "method",
+          "args",
+          "result"
+        ],
         "additionalProperties": false
       }
     }

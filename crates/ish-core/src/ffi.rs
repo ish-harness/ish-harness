@@ -304,6 +304,7 @@ mod persistence_snapshots;
 mod pin;
 mod portable_helpers;
 mod pump;
+mod runner_registers;
 pub use pump::{
     ish_ffi_pump_create, ish_ffi_pump_next, ish_ffi_pump_release, ish_ffi_pump_route,
     ish_ffi_pump_spawn,
@@ -316,6 +317,7 @@ mod ssrf;
 mod storage_rules;
 mod stream;
 mod workflow;
+mod workflow_graph;
 use handles::close_registered_handle;
 pub use handles::{global_registry, EventSubscription, UniversalHandleRegistry};
 pub use lifecycle::configure_agent_lifecycle_observers;
@@ -1038,6 +1040,13 @@ pub(crate) fn classify_host_tool_failure(
     }
 }
 
+/// The token of one staged host tool invocation (`ish-inv-<n>`, never reused in a process): minted by
+/// Rust in the `prepare` stage and carried by every later stage of the invocation.
+pub(crate) fn mint_invocation_token() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    format!("ish-inv-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
 impl HostCallbackTool {
     /// The error of a failed host tool callback: its report `output` parsed and classified once
     /// ([`ish_data_plane::host_error`]). A failure the model sees is its message (the runner shows
@@ -1552,14 +1561,21 @@ impl ToolBackend for HostCallbackTool {
                 adapter_token: None,
             });
         }
-        let text = self.stage("prepare", None, Some(&arguments), None).await?;
+        // Rust mints the invocation token and sends it with the prepare request; the host keeps its
+        // invocation state under it and every later stage of this invocation carries it back.
+        let token = mint_invocation_token();
+        let text = self
+            .stage(
+                "prepare",
+                None,
+                Some(&arguments),
+                Some(("token", Value::String(token.clone()))),
+            )
+            .await?;
         let reply = serde_json::from_str::<Value>(&text).unwrap_or(Value::Null);
         Ok(PreparedToolInvocation {
             arguments: reply.get("arguments").cloned().unwrap_or(arguments),
-            adapter_token: reply
-                .get("token")
-                .and_then(Value::as_str)
-                .map(str::to_string),
+            adapter_token: Some(token),
         })
     }
 
@@ -4302,6 +4318,8 @@ fn ish_invoke_json_unmutated(op: &str, payload_json: &str) -> String {
         .or_else(|| mcp::dispatch(op, &args, reg))
         .or_else(|| host_ops::dispatch(op, &args, reg, &host_ops::NoHost))
         .or_else(|| workflow::dispatch(op, &args, reg))
+        .or_else(|| runner_registers::dispatch(op, &args, reg))
+        .or_else(|| workflow_graph::dispatch(op, &args, reg))
         .or_else(|| events::dispatch(op, &args, reg))
         .or_else(|| context_memory::dispatch(op, &args, reg))
         .or_else(|| persistence_snapshots::dispatch(op, &args, reg))
@@ -8541,10 +8559,9 @@ mod host_contract_tests {
         let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": "2024-11-05"}});
         let info = |extra: Value| {
-            let mut request = json!({"request": initialize});
-            for (key, value) in extra.as_object().unwrap() {
-                request[key] = value.clone();
-            }
+            let created = invoke("mcp.server.create", extra);
+            assert_eq!(created["ok"], true, "{created}");
+            let request = json!({"request": initialize, "handle": created["data"]["handle"]});
             let response = invoke("mcp.server.handle", request);
             assert_eq!(response["ok"], true, "{response}");
             response["data"]["response"]["result"]["serverInfo"].clone()
@@ -8564,8 +8581,12 @@ mod host_contract_tests {
 
     #[test]
     fn a_blank_json_rpc_line_is_a_parse_error_from_rust() {
+        let created = invoke("mcp.server.create", json!({}));
         for line in ["", "   ", "\t"] {
-            let response = invoke("mcp.server.handle", json!({"request": line}));
+            let response = invoke(
+                "mcp.server.handle",
+                json!({"request": line, "handle": created["data"]["handle"]}),
+            );
             assert_eq!(
                 response["data"]["response"]["error"]["code"], -32700,
                 "{line:?}: {response}"

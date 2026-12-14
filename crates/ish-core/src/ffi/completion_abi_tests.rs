@@ -71,9 +71,20 @@ fn call(request: &Value, notify: IshCompletionCallback, delay: usize) -> Value {
 }
 
 fn mcp_request(tool: &str) -> Value {
+    let created: Value =
+        serde_json::from_str(&crate::ffi::ish_invoke_json("mcp.server.create", "{}")).unwrap();
+    let handle = created["data"]["handle"].as_str().unwrap().to_owned();
+    for name in ["echo", "fails"] {
+        let out = crate::ffi::ish_invoke_json(
+            "mcp.server.register",
+            &json!({"handle": handle, "kind": "tool", "descriptor": {"name": name}, "has_handler": true})
+                .to_string(),
+        );
+        assert!(out.contains("\"ok\":true"), "{out}");
+    }
     json!({"operation": "mcp.server.handle", "payload": {
         "request": {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":{}}},
-        "tools": [{"name": "echo"}, {"name": "fails"}],
+        "handle": handle,
     }})
 }
 

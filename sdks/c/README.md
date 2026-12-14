@@ -2,7 +2,7 @@
 
 `ish-core` is the shared Rust implementation of ISH Harness. Every language SDK binds it through this C ABI: UTF-8 JSON operations plus opaque, process-local handles.
 
-The ABI is at version 3.0 and accepts 473 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
+The ABI is at version 4.0 and accepts 492 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
 
 ## How the SDKs use the ABI
 
@@ -101,11 +101,11 @@ target/release/ish_abi_smoke target/release/libish_core.so
 
 Include `include/ish.h`. The header is generated from the Rust entry points and their doc comments by `sdks/generator/targets/c_abi.py`; do not edit it by hand.
 
-- `ish_ffi_abi_version()` returns `0x00030000` for ABI 3.0.
+- `ish_ffi_abi_version()` returns `0x00040000` for ABI 4.0.
 - The high 16 bits are the ABI major; the low 16 bits are the minor.
 - `ISH_ABI_VERSION_MAJOR` and `ISH_ABI_VERSION_MINOR` in `ish.h` are the ABI the header describes.
 - Wrappers should reject an incompatible major (one other than `ISH_ABI_VERSION_MAJOR`) and a minor below `ISH_ABI_VERSION_MINOR`.
-- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`).
+- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`; 4.0, package 0.1.6, changed `mcp.server.register`, `mcp.server.handle` and `mcp.server.serve_stdio` to take the `mcp.server.create` handle instead of descriptor lists, replaced the `connector_query` and `connector_scan` options of `ish_ffi_persistence_open_connector` with `connector_methods`, made Rust mint the `__ish_tool_stage` invocation token, and added `runner.registers.*`, `mcp.server.create`, `mcp.server.configure`, `workflow.graph.*` builder operations, `workflow.condition.build` and `storage.callback.plan`).
 
 ### Calling an operation
 
@@ -270,7 +270,7 @@ See [CALLBACKS.md](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/C
 ### Schemas and validation
 
 - The [machine-readable operation inventory](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/abi/operations.json) records the current ABI version and accepted operation names.
-- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 473 operations with a request and a response schema each.
+- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 492 operations with a request and a response schema each.
 - A new operation cannot land without its schemas: the checker fails when any manifest operation is missing from the catalog.
 - `abi.validate` asks the Rust validator to check a payload against a published request schema. Ordinary calls keep their existing defaulting behavior.
 - CI checks schema field reads and ensures the catalog uses only validator-supported keywords. Coverage is complete.
@@ -669,7 +669,7 @@ The complete operation name reference is the last section of this page so that t
 
 ## Complete operation name reference
 
-This list contains all 473 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
+This list contains all 492 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
 
 ### a2a
 
@@ -1001,6 +1001,8 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 - `mcp.client.tools`
 - `mcp.server.complete_result`
 - `mcp.server.complete_tool`
+- `mcp.server.configure`
+- `mcp.server.create`
 - `mcp.server.dispatch`
 - `mcp.server.error`
 - `mcp.server.handle`
@@ -1145,6 +1147,13 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 - `runner.checkpoint.reconcile`
 - `runner.checkpoint.validate_controls`
 - `runner.options.validate`
+- `runner.registers.clone`
+- `runner.registers.create`
+- `runner.registers.defer`
+- `runner.registers.finish`
+- `runner.registers.get`
+- `runner.registers.publish`
+- `runner.registers.set`
 - `runner.transcript.after_persisted_prefix`
 - `runner.transcript.new_run_messages`
 
@@ -1245,6 +1254,10 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 
 - `statistics.percentiles`
 
+### storage
+
+- `storage.callback.plan`
+
 ### stream
 
 - `stream.demand.validate`
@@ -1288,6 +1301,15 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 - `workflow.approve`
 - `workflow.callback_step.finish`
 - `workflow.callback_step.prepare`
+- `workflow.condition.build`
+- `workflow.graph.add_conditional`
+- `workflow.graph.add_edge`
+- `workflow.graph.add_node`
+- `workflow.graph.add_parallel`
+- `workflow.graph.build`
+- `workflow.graph.configure`
+- `workflow.graph.create`
+- `workflow.graph.set_reducer`
 - `workflow.graph.validate`
 - `workflow.positions.create`
 - `workflow.positions.next`
