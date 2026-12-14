@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""One feature set in every SDK: the Go, C#, Java, Python and TypeScript SDKs expose the same public features, each in
+"""(Names and options only. check_sdk_signature_parity.py compares the full signatures: types, optionality, arity, results.)
+
+One feature set in every SDK: the Go, C#, Java, Python and TypeScript SDKs expose the same public features, each in
 the same call forms and with the same options.
 
 Input: the public API locks (sdks/generator/api/<sdk>.txt, written by sdks/generator/api_lock.py): one line per public
@@ -35,9 +37,9 @@ Canonical naming and forms (the only differences allowed between SDKs):
   * construction: Python `__init__`, TypeScript `constructor`, Go `NewX`, C#/Java constructors (feature `<type>.new`);
     a value type (only fields) is built by the language's literal syntax, or in Java by its `Builder`;
   * release: C# `Dispose`/`DisposeAsync` and Python `__enter__`/`__exit__`/`__aenter__`/`__aexit__` are `close`;
-  * the language's object protocol (serialization hooks, equality, hashing, string form, C# conversion and operator overloads, iteration (`__iter__`), a Python callable's `__call__`,
-    `[Symbol.asyncIterator]`, `GetEnumerator`, `iterator`/`hasNext`, a Go `iter.Seq` method); a Java enum's value/fromValue/
-    values; Go's Error/Unwrap/Is/As on an error type) belongs to the type, not to a feature of its own;
+  * the language's object protocol (serialization hooks, equality, hashing, string form, C# conversion and operator overloads;
+    Go's Error/Unwrap/Is/As on an error type) belongs to the type, not to a feature of its own. Iteration, async iteration,
+    a callable's `__call__` and an enum's `value`/`fromValue`/`values` are features and are compared (decisions 4 and 5);
   * Go drops the package name from a type name (`ish.Client` is IshClient, `ish.Error` is IshError);
   * errors: `...Error` (Python, TypeScript, Go) and `...Exception` (C#, Java) are one error, when the type is an error
     (derives from the language's exception type, or has Go's Error()); a value type named `...Error` is a value type;
@@ -48,9 +50,8 @@ Canonical naming and forms (the only differences allowed between SDKs):
   * options: parameter names, except the cancellation primitive. A parameter typed as the client is the option
     `client`; the call's request object (a `request`/`options`/... parameter, or a `...Request`/`...Options`/`...Input`
     type, through Optional and type aliases; a TypeScript inline object type) stands for its fields, and a `request`
-    field of it for that request's fields, so a request object and separate arguments are one option set; a method's
-    `handle` field is filled by an object that has a handle, and a storage connector's `connector_query`/`connector_scan` fields
-    by what the connector implements. An untyped map parameter (Mapping, JsonObject, JsonNode,
+    field of it for that request's fields, so a request object and separate arguments are one option set. No field is
+    exempt as "SDK-filled": a request field is an option everywhere. An untyped map parameter (Mapping, JsonObject, JsonNode,
     map[string]any) carries every option (counted apart, as a typing difference). Overloads of one member are one feature;
   * a fluent setter (one argument, returns its own object) is the field of that name where another SDK has the field
     or the object is a value type, otherwise a member taking that option; an `extra()` accessor is the `extra` field;
@@ -445,18 +446,17 @@ def key(name: str) -> str:
 
 
 ASYNC_SUFFIX = re.compile(r"(?i)_?async$")
+# The language's own object protocol: identity, string form, serialization hooks. Iteration, async iteration, release and
+# a callable's `__call__` are decided features (streams, close, handlers) and are NOT filtered here.
 OBJECT_PROTOCOL = {
     "python": {"__repr__", "__str__", "__eq__", "__ne__", "__hash__", "__slots__", "__post_init__", "__copy__",
                "__deepcopy__", "__reduce__", "__getattr__", "__setattr__", "__delattr__", "__dir__", "__init_subclass__",
-               "__class_getitem__", "__bool__", "__match_args__", "__call__", "__iter__", "__next__", "__aiter__", "__anext__"},
-    "typescript": {"toJSON", "toString", "[Symbol.iterator]", "[Symbol.asyncIterator]"},
+               "__class_getitem__", "__bool__", "__match_args__"},
+    "typescript": {"toJSON", "toString"},
     "go": {"MarshalJSON", "UnmarshalJSON", "String", "GoString", "Format"},
-    "csharp": {"ToString", "Equals", "GetHashCode", "Deconstruct", "operator", "PrintMembers", "GetEnumerator", "GetAsyncEnumerator"},
-    "java": {"equals", "hashCode", "toString", "iterator", "hasNext", "spliterator"},
+    "csharp": {"ToString", "Equals", "GetHashCode", "Deconstruct", "operator", "PrintMembers"},
+    "java": {"equals", "hashCode", "toString"},
 }
-# Request fields the SDK fills from what the host object implements (host facts Rust decides on), never from the caller: the
-# connector's query and scan methods. Python and TypeScript read the facts off the connector without a field for them.
-SDK_FILLED_OPTIONS = frozenset({"connectorquery", "connectorscan"})
 ENUM_PROTOCOL = {"java": {"value", "fromValue", "values"}}
 GO_ERROR_PROTOCOL = {"Error", "Unwrap", "Is", "As"}
 RELEASE = {"csharp": {"Dispose": "blocking", "DisposeAsync": "async"},
@@ -713,19 +713,10 @@ def member_symbol(lang: Language, d: Decl, owner: str) -> Sym:
     return Sym(f"{owner}.{key(name)}", "member", form, frozenset(handlers), decl=d)
 
 
-def open_enums(items: list[Decl]) -> list[Decl]:
-    """A generated Java value class with a static `fromValue` returning itself is an enum that carries any string to Rust
-    (which validates it): its `public static final` constants are the enum's members."""
-    names = {d.owner for d in items if d.kind == "method" and d.name == "fromValue" and d.static and d.ret == d.owner}
-    return [Decl(**{**d.__dict__, "type_kind": "enum"}) if d.kind == "type" and d.name in names else
-            Decl(**{**d.__dict__, "kind": "enum-member"}) if d.kind == "field" and d.owner in names and d.static else d for d in items]
-
-
 def symbols(decls: dict[str, list[Decl]]) -> tuple[dict[str, list[Sym]], dict[str, list[Decl]]]:
     syms: dict[str, list[Sym]] = {}
     unparsed: dict[str, list[Decl]] = {}
     for sdk, items in decls.items():
-        items = open_enums(items) if sdk == "java" else items
         lang = Language(sdk, items)
         tk = lang.tk
         records = {d.name for d in items if d.kind == "type" and d.type_kind == "record"}
@@ -986,10 +977,8 @@ def option_sets(syms: dict[str, list[Sym]], langs: dict[str, Language]) -> dict[
                     if "ishclient" in cands:
                         names = {"client"}
                     elif hit:
-                        names = flatten(hit, frozenset({hit})) - SDK_FILLED_OPTIONS
+                        names = flatten(hit, frozenset({hit}))
                         handlers |= flat_handlers(hit, frozenset({hit}))
-                        if d.kind != "ctor":
-                            names -= {"handle"} if "handle" in members.get(owner, ()) else set()
                         if any(UNTYPED.match(x.replace(" ", "")) for x in parts):
                             names.add("*")
                         p = Param(p.name, p.type, True)

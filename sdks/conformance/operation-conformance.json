@@ -1,13 +1,7 @@
 {
   "schema_version": 1,
   "operations": {
-    "a2a.clear": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "a2a.clear": [],
     "a2a.create": [
       "csharp",
       "go",
@@ -22,13 +16,7 @@
       "python",
       "typescript"
     ],
-    "a2a.endpoint.unregister": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "a2a.endpoint.unregister": [],
     "a2a.history": [
       "csharp",
       "go",
@@ -58,11 +46,7 @@
       "typescript"
     ],
     "a2a.message.route": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
+      "go"
     ],
     "a2a.message.send": [
       "csharp",
@@ -302,13 +286,7 @@
       "python",
       "typescript"
     ],
-    "approval.resume.finish": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "approval.resume.finish": [],
     "approval.resume.history": [
       "csharp",
       "go",
@@ -316,13 +294,7 @@
       "python",
       "typescript"
     ],
-    "approval.resume.inspect": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "approval.resume.inspect": [],
     "approval.resume.persist_reapproval": [
       "csharp",
       "go",
@@ -400,62 +372,14 @@
       "python",
       "typescript"
     ],
-    "async_fleet.close": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_fleet.drain": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_fleet.get": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_fleet.launch": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_fleet.list": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_fleet.register_subagent": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_fleet.tool_action": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_fleet.tool_definitions": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "async_fleet.close": [],
+    "async_fleet.drain": [],
+    "async_fleet.get": [],
+    "async_fleet.launch": [],
+    "async_fleet.list": [],
+    "async_fleet.register_subagent": [],
+    "async_fleet.tool_action": [],
+    "async_fleet.tool_definitions": [],
     "async_job.format": [
       "csharp",
       "go",
@@ -477,20 +401,8 @@
       "python",
       "typescript"
     ],
-    "async_jobs.cancel": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_jobs.cancel_claimed": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "async_jobs.cancel": [],
+    "async_jobs.cancel_claimed": [],
     "async_jobs.claim": [
       "csharp",
       "go",
@@ -498,20 +410,8 @@
       "python",
       "typescript"
     ],
-    "async_jobs.complete": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_jobs.complete_claimed": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "async_jobs.complete": [],
+    "async_jobs.complete_claimed": [],
     "async_jobs.create": [
       "csharp",
       "go",
@@ -519,20 +419,8 @@
       "python",
       "typescript"
     ],
-    "async_jobs.fail": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_jobs.fail_claimed": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "async_jobs.fail": [],
+    "async_jobs.fail_claimed": [],
     "async_jobs.get": [
       "csharp",
       "go",
@@ -547,13 +435,7 @@
       "python",
       "typescript"
     ],
-    "async_jobs.list": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "async_jobs.list": [],
     "async_jobs.reconcile": [
       "csharp",
       "go",
@@ -568,13 +450,7 @@
       "python",
       "typescript"
     ],
-    "async_jobs.renew": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "async_jobs.renew": [],
     "async_jobs.tool_action": [
       "csharp",
       "go",
@@ -582,20 +458,8 @@
       "python",
       "typescript"
     ],
-    "async_jobs.update": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "async_jobs.update_claimed": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "async_jobs.update": [],
+    "async_jobs.update_claimed": [],
     "bm25.add": [
       "csharp",
       "go",
@@ -652,20 +516,8 @@
       "python",
       "typescript"
     ],
-    "context.check_storage_path": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "context.clear": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "context.check_storage_path": [],
+    "context.clear": [],
     "context.compact_messages": [
       "csharp",
       "go",
@@ -694,13 +546,7 @@
       "python",
       "typescript"
     ],
-    "context.document.inspect": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "context.document.inspect": [],
     "context.document.read": [
       "csharp",
       "go",
@@ -715,13 +561,7 @@
       "python",
       "typescript"
     ],
-    "context.document.stats": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "context.document.stats": [],
     "context.file.read": [
       "csharp",
       "go",
@@ -759,11 +599,7 @@
       "typescript"
     ],
     "context.list": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
+      "python"
     ],
     "context.list_formatted": [
       "csharp",
@@ -898,13 +734,7 @@
       "python",
       "typescript"
     ],
-    "crypto.info": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "crypto.info": [],
     "crypto.sha256": [
       "csharp",
       "go",
@@ -912,13 +742,7 @@
       "python",
       "typescript"
     ],
-    "cycle_detector.before_tool": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "cycle_detector.before_tool": [],
     "cycle_detector.create": [
       "csharp",
       "go",
@@ -982,13 +806,7 @@
       "python",
       "typescript"
     ],
-    "data.blob.delete": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "data.blob.delete": [],
     "data.blob.get": [
       "csharp",
       "go",
@@ -1213,13 +1031,7 @@
       "python",
       "typescript"
     ],
-    "eval.aggregate": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "eval.aggregate": [],
     "eval.aggregate_by_tag": [
       "csharp",
       "go",
@@ -1227,13 +1039,7 @@
       "python",
       "typescript"
     ],
-    "eval.assert": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "eval.assert": [],
     "eval.case": [
       "csharp",
       "go",
@@ -1241,13 +1047,7 @@
       "python",
       "typescript"
     ],
-    "eval.case_id": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "eval.case_id": [],
     "eval.diff": [
       "csharp",
       "go",
@@ -1262,13 +1062,7 @@
       "python",
       "typescript"
     ],
-    "eval.normalize_concurrency": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "eval.normalize_concurrency": [],
     "eval.parse_jsonl": [
       "csharp",
       "go",
@@ -1290,13 +1084,7 @@
       "python",
       "typescript"
     ],
-    "eval.run.claim": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "eval.run.claim": [],
     "eval.run.finish": [
       "csharp",
       "go",
@@ -1332,13 +1120,7 @@
       "python",
       "typescript"
     ],
-    "eval.run.release": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "eval.run.release": [],
     "eval.run.save": [
       "csharp",
       "go",
@@ -1346,13 +1128,7 @@
       "python",
       "typescript"
     ],
-    "eval.run.save_claimed": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "eval.run.save_claimed": [],
     "eval.suite": [
       "csharp",
       "go",
@@ -1360,13 +1136,7 @@
       "python",
       "typescript"
     ],
-    "eval.validate_cases": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "eval.validate_cases": [],
     "events.agent_tools": [
       "csharp",
       "go",
@@ -1378,20 +1148,8 @@
     "events.callback.plan": [],
     "events.callback.register": [],
     "events.callback.unregister": [],
-    "events.clear_failures": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "events.clear_history": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "events.clear_failures": [],
+    "events.clear_history": [],
     "events.create": [
       "csharp",
       "go",
@@ -1399,20 +1157,8 @@
       "python",
       "typescript"
     ],
-    "events.durable_mailbox.ack": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "events.durable_mailbox.claim": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "events.durable_mailbox.ack": [],
+    "events.durable_mailbox.claim": [],
     "events.durable_mailbox.close": [
       "csharp",
       "go",
@@ -1427,13 +1173,7 @@
       "python",
       "typescript"
     ],
-    "events.durable_mailbox.pop": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "events.durable_mailbox.pop": [],
     "events.durable_mailbox.send": [
       "csharp",
       "go",
@@ -1448,13 +1188,7 @@
       "python",
       "typescript"
     ],
-    "events.failures": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "events.failures": [],
     "events.history": [
       "csharp",
       "go",
@@ -1539,9 +1273,7 @@
       "python",
       "typescript"
     ],
-    "events.record_failure": [
-      "csharp"
-    ],
+    "events.record_failure": [],
     "events.subscribe": [
       "csharp",
       "go",
@@ -1549,13 +1281,7 @@
       "python",
       "typescript"
     ],
-    "events.tool_action": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "events.tool_action": [],
     "events.unsubscribe": [
       "csharp",
       "go",
@@ -1633,20 +1359,8 @@
       "python",
       "typescript"
     ],
-    "id.generate": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "mcp.client.catalog": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "id.generate": [],
+    "mcp.client.catalog": [],
     "mcp.client.catalog_continue": [
       "csharp",
       "go",
@@ -1654,20 +1368,8 @@
       "python",
       "typescript"
     ],
-    "mcp.client.catalog_page": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "mcp.client.notification": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "mcp.client.catalog_page": [],
+    "mcp.client.notification": [],
     "mcp.client.request": [
       "csharp",
       "go",
@@ -1682,20 +1384,8 @@
       "python",
       "typescript"
     ],
-    "mcp.client.route_response": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "mcp.client.tool_text": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "mcp.client.route_response": [],
+    "mcp.client.tool_text": [],
     "mcp.client.tools": [
       "csharp",
       "go",
@@ -1703,13 +1393,7 @@
       "python",
       "typescript"
     ],
-    "mcp.server.complete_result": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "mcp.server.complete_result": [],
     "mcp.server.complete_tool": [
       "csharp",
       "go",
@@ -1717,20 +1401,8 @@
       "python",
       "typescript"
     ],
-    "mcp.server.dispatch": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "mcp.server.error": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "mcp.server.dispatch": [],
+    "mcp.server.error": [],
     "mcp.server.handle": [
       "csharp",
       "go",
@@ -1839,9 +1511,7 @@
     "mcp.transport.start_http": [
       "csharp",
       "go",
-      "java",
-      "python",
-      "typescript"
+      "java"
     ],
     "mcp.transport.start_stdio": [
       "csharp",
@@ -1964,7 +1634,6 @@
     ],
     "model.cascade.normalize": [
       "csharp",
-      "go",
       "java",
       "python",
       "typescript"
@@ -2004,20 +1673,8 @@
       "python",
       "typescript"
     ],
-    "model.supports_temperature": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "otel.build_span": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "model.supports_temperature": [],
+    "otel.build_span": [],
     "otel.export_payload": [
       "csharp",
       "go",
@@ -2074,13 +1731,7 @@
       "python",
       "typescript"
     ],
-    "otel.project": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "otel.project": [],
     "otel.resolve_exporter": [
       "csharp",
       "go",
@@ -2109,13 +1760,7 @@
       "python",
       "typescript"
     ],
-    "permissions.check_tool_call": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "permissions.check_tool_call": [],
     "permissions.create": [
       "csharp",
       "go",
@@ -2151,13 +1796,7 @@
       "python",
       "typescript"
     ],
-    "persistence.await_durable_ack": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "persistence.await_durable_ack": [],
     "persistence.create": [
       "csharp",
       "go",
@@ -2186,20 +1825,8 @@
       "python",
       "typescript"
     ],
-    "persistence.intent.get": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "persistence.intent.get_by_key": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "persistence.intent.get": [],
+    "persistence.intent.get_by_key": [],
     "persistence.intent.save": [
       "csharp",
       "go",
@@ -2256,12 +1883,8 @@
       "python",
       "typescript"
     ],
-    "persistence.side_effect.finish": [
-      "csharp"
-    ],
-    "persistence.side_effect.prepare": [
-      "csharp"
-    ],
+    "persistence.side_effect.finish": [],
+    "persistence.side_effect.prepare": [],
     "persistence.side_effect.resolve_status": [],
     "persistence.snapshot.claim_resume": [
       "csharp",
@@ -2438,13 +2061,7 @@
       "python",
       "typescript"
     ],
-    "remote_agent.run": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "remote_agent.run": [],
     "runner.checkpoint.fingerprint": [
       "csharp",
       "go",
@@ -2494,13 +2111,7 @@
       "python",
       "typescript"
     ],
-    "sandbox.assess": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "sandbox.assess": [],
     "sandbox.create": [
       "csharp",
       "go",
@@ -2561,7 +2172,6 @@
       "csharp",
       "go",
       "java",
-      "python",
       "typescript"
     ],
     "sandbox.process.format": [
@@ -2718,13 +2328,7 @@
       "python",
       "typescript"
     ],
-    "security.masker.register_capability": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "security.masker.register_capability": [],
     "security.masker.resolve": [
       "csharp",
       "go",
@@ -2732,20 +2336,8 @@
       "python",
       "typescript"
     ],
-    "security.masker.revoke": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "security.masker.unmask": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "security.masker.revoke": [],
+    "security.masker.unmask": [],
     "security.masker.unmask_nested": [
       "csharp",
       "go",
@@ -2865,13 +2457,7 @@
       "python",
       "typescript"
     ],
-    "skills.activation.transition": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "skills.activation.transition": [],
     "skills.active": [
       "csharp",
       "go",
@@ -2914,13 +2500,7 @@
       "python",
       "typescript"
     ],
-    "skills.deactivate": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "skills.deactivate": [],
     "skills.get": [
       "csharp",
       "go",
@@ -2928,13 +2508,7 @@
       "python",
       "typescript"
     ],
-    "skills.list": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "skills.list": [],
     "skills.list_files": [
       "csharp",
       "go",
@@ -3068,13 +2642,7 @@
       "python",
       "typescript"
     ],
-    "tool.accepts_secret_path": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "tool.accepts_secret_path": [],
     "tool.execution_metadata.normalize": [
       "csharp",
       "go",
@@ -3084,7 +2652,6 @@
     ],
     "tool.from_descriptors": [
       "csharp",
-      "go",
       "java",
       "python",
       "typescript"
@@ -3124,27 +2691,9 @@
       "python",
       "typescript"
     ],
-    "trace.context.child": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "trace.context.format": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
-    "trace.context.parse": [
-      "csharp",
-      "go",
-      "java",
-      "python",
-      "typescript"
-    ],
+    "trace.context.child": [],
+    "trace.context.format": [],
+    "trace.context.parse": [],
     "trace.context.parse_headers": [
       "csharp",
       "go",

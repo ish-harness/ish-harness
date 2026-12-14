@@ -1,0 +1,130 @@
+const ish.HOST_JSON_MAX_DEPTH
+const ish.MAX_OTEL_EXPORTS_IN_FLIGHT
+const ish.TOKEN_INVALID
+const ish.TOKEN_UNKNOWN
+const ish.TOOL_STAGE_CALLBACK_NAME
+fn ish.agent_run_error_envelope(error: String) -> serde_json::Value
+fn ish.configure_agent_handles(args: &serde_json::Value, reg: &UniversalHandleRegistry, config: &mut crate::runner::RunnerConfig) -> Result<(), String>
+fn ish.configure_agent_lifecycle_observers(args: &serde_json::Value, registry: &super::handles::UniversalHandleRegistry, config: &mut crate::runner::RunnerConfig) -> Result<(), String>
+fn ish.format_sse_comment(comment: &str) -> String
+fn ish.format_stream_record(format: &str, event_type: Option<&str>, event_source: Option<&str>, data: &serde_json::Value, comment: Option<&str>) -> Result<String, String>
+fn ish.global_registry() -> &UniversalHandleRegistry
+fn ish.host_dispatch_tool(self: &Self, tool: &Value, invoker: Arc<dyn_trait>) -> Result<Arc<dyn_trait>, String>
+fn ish.http_chunk(data: &str) -> String
+fn ish.is_host_dispatch_tool(self: &Self, tool: &Value) -> bool
+fn ish.ish_ffi_abi_version() -> u32
+fn ish.ish_ffi_agent_run_callbacks_v2(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyCheckCallback>, on_policy_decision: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, on_lifecycle: Option<IshLifecycleCallback>, release_lifecycle_result: Option<IshLifecycleResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_callbacks_v2_cancelable(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyCheckCallback>, on_policy_decision: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, on_lifecycle: Option<IshLifecycleCallback>, release_lifecycle_result: Option<IshLifecycleResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_callbacks_v3(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyCheckCallback>, on_policy_decision: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, on_lifecycle: Option<IshLifecycleCallback>, release_lifecycle_result: Option<IshLifecycleResultFreeCallback>, on_model: Option<IshModelCallCallback>, release_model_result: Option<IshModelResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_callbacks_v3_cancelable(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyCheckCallback>, on_policy_decision: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, on_lifecycle: Option<IshLifecycleCallback>, release_lifecycle_result: Option<IshLifecycleResultFreeCallback>, on_model: Option<IshModelCallCallback>, release_model_result: Option<IshModelResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_cancelable(payload_json: *const std::os::raw::c_char, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_completion(payload_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_completion_v2(payload_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken, callback_timeout_ms: u32, handlers: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_with_policy(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyCheckCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_with_policy_cancelable(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyCheckCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_with_policy_decision(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyDecisionCallback>, release_result: Option<IshPolicyDecisionFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_with_policy_decision_and_tools(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_with_policy_decision_and_tools_cancelable(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_with_policy_decision_cancelable(payload_json: *const std::os::raw::c_char, on_policy: Option<IshPolicyDecisionCallback>, release_result: Option<IshPolicyDecisionFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_with_tools(payload_json: *const std::os::raw::c_char, on_tool: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_run_with_tools_cancelable(payload_json: *const std::os::raw::c_char, on_tool: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_callbacks_v2(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyCheckCallback>, on_policy_decision: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, on_lifecycle: Option<IshLifecycleCallback>, release_lifecycle_result: Option<IshLifecycleResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_callbacks_v2_cancelable(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyCheckCallback>, on_policy_decision: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, on_lifecycle: Option<IshLifecycleCallback>, release_lifecycle_result: Option<IshLifecycleResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_callbacks_v3(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyCheckCallback>, on_policy_decision: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, on_lifecycle: Option<IshLifecycleCallback>, release_lifecycle_result: Option<IshLifecycleResultFreeCallback>, on_model: Option<IshModelCallCallback>, release_model_result: Option<IshModelResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_callbacks_v3_cancelable(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyCheckCallback>, on_policy_decision: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, on_lifecycle: Option<IshLifecycleCallback>, release_lifecycle_result: Option<IshLifecycleResultFreeCallback>, on_model: Option<IshModelCallCallback>, release_model_result: Option<IshModelResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_cancelable(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_completion(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_completion_v2(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken, callback_timeout_ms: u32, handlers: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_with_policy(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyCheckCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_with_policy_cancelable(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyCheckCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_with_policy_decision(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyDecisionCallback>, release_result: Option<IshPolicyDecisionFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_with_policy_decision_and_tools(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_with_policy_decision_and_tools_cancelable(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyDecisionCallback>, release_policy_result: Option<IshPolicyDecisionFreeCallback>, on_tool: Option<IshToolCallCallback>, release_tool_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_with_policy_decision_cancelable(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_policy: Option<IshPolicyDecisionCallback>, release_result: Option<IshPolicyDecisionFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_with_tools(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_tool: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_agent_stream_with_tools_cancelable(payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, on_tool: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_async_jobs_open_fleet(options_json: *const std::os::raw::c_char, on_subagent: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, on_close: Option<IshStorageCloseCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_async_jobs_open_fleet_completion(options_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_call(operation: *const std::os::raw::c_char, payload_json: *const std::os::raw::c_char) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_call_with_completion_handlers(request_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_call_with_handlers(request_json: *const std::os::raw::c_char, on_handler: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_callback_cancel(id: u64) -> i32
+fn ish.ish_ffi_callback_chunk(id: u64, text: *const std::os::raw::c_char) -> i32
+fn ish.ish_ffi_callback_complete(id: u64, result_json: *const std::os::raw::c_char) -> i32
+fn ish.ish_ffi_callback_fail(id: u64, error_text: *const std::os::raw::c_char) -> i32
+fn ish.ish_ffi_callback_failure_id() -> u64
+fn ish.ish_ffi_callback_reject_async(id: u64) -> i32
+fn ish.ish_ffi_cancellation_token_cancel(token: *const IshCancellationToken)
+fn ish.ish_ffi_cancellation_token_cancel_id(id: u64) -> i32
+fn ish.ish_ffi_cancellation_token_create() -> u64
+fn ish.ish_ffi_cancellation_token_fail(token: *const IshCancellationToken, message: *const std::os::raw::c_char)
+fn ish.ish_ffi_cancellation_token_fail_id(id: u64, message: *const std::os::raw::c_char) -> i32
+fn ish.ish_ffi_cancellation_token_free(token: *mut IshCancellationToken)
+fn ish.ish_ffi_cancellation_token_is_cancelled(token: *const IshCancellationToken) -> i32
+fn ish.ish_ffi_cancellation_token_new() -> *mut IshCancellationToken
+fn ish.ish_ffi_cancellation_token_release(id: u64) -> i32
+fn ish.ish_ffi_free(response: *mut std::os::raw::c_char)
+fn ish.ish_ffi_host_callback_open(options_json: *const std::os::raw::c_char, on_call: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, on_close: Option<IshStorageCloseCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_host_callback_open_completion(options_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_http_server_open(options_json: *const std::os::raw::c_char, on_handler: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, on_close: Option<IshStorageCloseCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_http_server_open_completion(options_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_persistence_open_connector(options_json: *const std::os::raw::c_char, on_storage: Option<IshStorageCallback>, release_result: Option<IshStorageResultFreeCallback>, on_close: Option<IshStorageCloseCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_persistence_open_connector_completion(options_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_pump_create() -> u64
+fn ish.ish_ffi_pump_next(pump_id: u64) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_pump_release(pump_id: u64) -> i32
+fn ish.ish_ffi_pump_route(pump_id: u64, notify: Option<super::IshCompletionCallback>, user_data: *mut std::os::raw::c_void) -> i32
+fn ish.ish_ffi_pump_spawn(pump_id: u64, entry: *const std::os::raw::c_char, payload_json: *const std::os::raw::c_char, events: u32, token_id: u64, callback_timeout_ms: u32, handlers: u32) -> i32
+fn ish.ish_ffi_spawn_completion(entry: *const std::os::raw::c_char, payload_json: *const std::os::raw::c_char, on_event: Option<IshStreamEventCallback>, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token_id: u64, callback_timeout_ms: u32, handlers: u32) -> i32
+fn ish.ish_ffi_transactional_side_effect_run(request_json: *const std::os::raw::c_char, on_callback: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_transactional_side_effect_run_completion(request_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_workflow_callback_step_run(request_json: *const std::os::raw::c_char, on_step: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_workflow_callback_step_run_completion(request_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_workflow_graph_run(request_json: *const std::os::raw::c_char, on_step: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_workflow_graph_run_cancelable(request_json: *const std::os::raw::c_char, on_step: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_workflow_graph_run_completion(request_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_workflow_sequence_run(request_json: *const std::os::raw::c_char, on_step: Option<IshToolCallCallback>, release_result: Option<IshToolResultFreeCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken) -> *mut std::os::raw::c_char
+fn ish.ish_ffi_workflow_sequence_run_completion(request_json: *const std::os::raw::c_char, notify: Option<IshCompletionCallback>, user_data: *mut std::os::raw::c_void, token: *const IshCancellationToken, callback_timeout_ms: u32) -> *mut std::os::raw::c_char
+fn ish.ish_invoke_json(op: &str, payload_json: &str) -> String
+fn ish.json_operation_tool(spec: &serde_json::Value, approved_actions: &[serde_json::Value]) -> Result<std::sync::Arc<dyn_trait>, String>
+fn ish.json_operation_tool_with_skill_gate(spec: &serde_json::Value, approved_actions: &[serde_json::Value], skill_gate: Option<(crate::skills::SkillCatalog, String)>) -> Result<std::sync::Arc<dyn_trait>, String>
+fn ish.missing_tool_callback_error(name: &str) -> String
+fn ish.normalize_agent_request(args: &serde_json::Value) -> Result<serde_json::Value, String>
+fn ish.normalize_host_model_response(value: &mut serde_json::Value)
+fn ish.on_budget_exceeded_warning(args: &serde_json::Value) -> Option<String>
+fn ish.parse_agent_trace_context(args: &serde_json::Value) -> Result<Option<ish_data_plane::interceptors::TraceContext>, String>
+fn ish.plan_agent_run(normalized_args: &serde_json::Value, reg: &UniversalHandleRegistry) -> Result<PlannedAgentRun, String>
+fn ish.plan_agent_run_request(args: &serde_json::Value, reg: &UniversalHandleRegistry) -> Result<serde_json::Value, String>
+fn ish.prepare_agent_system_prompt(args: &serde_json::Value) -> String
+fn ish.register_metrics(self: &Self, metrics: MetricsAccumulator) -> String
+fn ish.response_plan(outcome: &str, args: &serde_json::Value) -> Result<serde_json::Value, String>
+fn ish.response_plan_for_status(status: i64, data: &serde_json::Value) -> Result<serde_json::Value, String>
+fn ish.response_text(plan: &serde_json::Value) -> String
+fn ish.runner_checkpoint_options(args: &serde_json::Value) -> Result<Option<crate::runner::RunnerCheckpointOptions>, String>
+fn ish.stream_event_sse(event: &serde_json::Value) -> Result<(String, serde_json::Value), String>
+fn ish.stream_plan(format: &str) -> Result<serde_json::Value, String>
+fn ish.validate_runner_checkpoint_controls(checkpoint_run_id: Option<&str>, checkpoint_resume: bool, checkpoint_fingerprint: Option<&str>) -> Result<(), String>
+fn ish.validate_runner_execution_options(worker_id: &serde_json::Value, timeout_seconds: Option<f64>) -> Result<(), String>
+fn ish.validate_shared_agent_options(args: &serde_json::Value) -> Result<(), String>
+fn ish.validate_unique_tool_names(tools: &[serde_json::Value]) -> Result<(), String>
+struct ish.DurableStateBinding
+struct ish.IshCancellationToken
+struct ish.OTelExporter
+struct ish.PlannedAgentRun
+struct ish.UniversalHandleRegistry
+type ish.EventSubscription
+type ish.IshCompletionCallback
+type ish.IshLifecycleCallback
+type ish.IshLifecycleResultFreeCallback
+type ish.IshModelCallCallback
+type ish.IshModelResultFreeCallback
+type ish.IshPolicyCheckCallback
+type ish.IshPolicyDecisionCallback
+type ish.IshPolicyDecisionFreeCallback
+type ish.IshStorageCallback
+type ish.IshStorageCloseCallback
+type ish.IshStorageResultFreeCallback
+type ish.IshStreamEventCallback
+type ish.IshToolCallCallback
+type ish.IshToolResultFreeCallback

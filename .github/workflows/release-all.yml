@@ -344,9 +344,20 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  conformance:
+    name: Cross-SDK conformance of the release commit
+    needs: guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.guard.outputs.source_sha }}
+      - uses: ./.github/actions/sdk-conformance
+
   approve:
     name: Approve coordinated package release
-    needs: prepare
+    needs: [prepare, conformance]
     runs-on: ubuntu-latest
     environment:
       name: release-approval

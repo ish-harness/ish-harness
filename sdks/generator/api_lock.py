@@ -37,8 +37,9 @@ SOURCES = {
     "java": [ROOT / "sdks/java/src/main/java/io/github/ishharness"],
     "python": [ROOT / "sdks/python/src/ish"],
     "typescript": [ROOT / "sdks/typescript/src"],
+    "rust": [ROOT / "crates/ish-harness/src"],
 }
-EXT = {"go": "*.go", "csharp": "*.cs", "java": "*.java", "python": "*.py", "typescript": "*.ts"}
+EXT = {"go": "*.go", "csharp": "*.cs", "java": "*.java", "python": "*.py", "typescript": "*.ts", "rust": "*.rs"}
 TS_DIR = ROOT / "sdks/typescript"
 # Emits index.d.ts in memory and prints one JSON row per public declaration: [owner or null, declaration text].
 TS_DECLARATIONS = r"""
@@ -326,9 +327,66 @@ def normalise(decl: str, lang: str, file_stem: str) -> str:
     return squash(f"{file_stem}: {decl}")
 
 
+RUST_INVENTORY = ROOT / "sdks/conformance/rust-public-api-surface.json"
+# The Rust SDK is the crate `ish-harness`, which re-exports `ish_core` (`pub use ish_core::*`): its public surface is the
+# public surface of ish_core, from the rustdoc-JSON inventory (sdks/conformance/rust_public_api_inventory.py).
+RUST_SDK_CRATES = ("ish_core", "ish_harness")
+
+
+def rust_type(t) -> str:
+    """Render a rustdoc-JSON type."""
+    if t is None:
+        return "()"
+    if isinstance(t, str):
+        return t
+    (kind, v), = t.items()
+    if kind == "primitive" or kind == "generic":
+        return v
+    if kind == "resolved_path":
+        args = v.get("args")
+        inner = ""
+        if args and "angle_bracketed" in args:
+            inner = "<" + ", ".join(rust_type(a["type"]) for a in args["angle_bracketed"]["args"] if "type" in a) + ">"
+        return v["path"] + inner
+    if kind == "borrowed_ref":
+        return "&" + ("mut " if v["is_mutable"] else "") + rust_type(v["type"])
+    if kind == "tuple":
+        return "(" + ", ".join(rust_type(x) for x in v) + ")"
+    if kind == "slice":
+        return "[" + rust_type(v) + "]"
+    if kind == "array":
+        return "[" + rust_type(v["type"]) + "; " + str(v.get("len")) + "]"
+    if kind == "raw_pointer":
+        return "*" + ("mut " if v["is_mutable"] else "const ") + rust_type(v["type"])
+    return kind
+
+
+def rust_api() -> list[str]:
+    import json as _json
+    doc = _json.loads(RUST_INVENTORY.read_text(encoding="utf-8"))
+    out = set()
+    for item in doc["items"]:
+        if item["crate"] not in RUST_SDK_CRATES:
+            continue
+        kind, name, sig = item["kind"], item["name"], item["signature"]
+        if kind == "function":
+            ins = ", ".join(f"{n}: {rust_type(t)}" for n, t in sig["sig"]["inputs"])
+            ret = sig["sig"]["output"]
+            out.add(f"{'async ' if sig['header']['is_async'] else ''}fn ish.{name}({ins})" + (f" -> {rust_type(ret)}" if ret else ""))
+        elif kind in ("struct", "enum", "trait"):
+            out.add(f"{kind} ish.{name}")
+        elif kind == "type_alias":
+            out.add(f"type ish.{name}")
+        elif kind == "constant":
+            out.add(f"const ish.{name}")
+    return sorted(out)
+
+
 def extract(lang: str) -> list[str]:
     if lang == "typescript":
         return typescript_api()
+    if lang == "rust":
+        return rust_api()
     decls: set[str] = set()
     for base in SOURCES[lang]:
         if not base.is_dir():

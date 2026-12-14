@@ -1768,6 +1768,11 @@ def main():
             "check_source_ownership.py",
             "check_wrapper_only.py",
             "check_portable_abi_parity.py",
+            "check_sdk_signature_parity.py",
+            "check_sdk_feature_parity.py",
+            "check_sdk_size_budget.py",
+            "check_conformance_coverage.py",
+            "../generator/check_generated.py",
         ):
             completed = _tool_run([sys.executable, str(HERE / gate)], cwd=ROOT,
                                        text=True, capture_output=True)
@@ -2025,7 +2030,7 @@ def main():
                 # Cross-SDK equivalence checks compare semantic observations, not runtime metadata.
                 comparable = normalize_for_cross_sdk_comparison(
                     # trace_id is a fresh random id per run; its format is checked per case.
-                    {key: value for key, value in results[sdk].items() if key not in ("error_message", "trace_id")}
+                    {key: value for key, value in results[sdk].items() if key != "trace_id"}
                 )
                 if "canonical" not in report:
                     report["canonical"] = {}
@@ -2054,8 +2059,7 @@ def main():
         Path(os.environ["ISH_OPERATION_TRACE_DUMP"]).write_text(json.dumps(
             {f"{case}|{sdk}": rows for (case, sdk), rows in TRACES.items()}), encoding="utf-8")
     if args.sdk == "all" and not args.case:
-        unit_ops = None if os.environ.get("ISH_SKIP_UNIT_TEST_TRACES") else operation_exercise.collect_unit_test_ops(SDK_LIB)
-        for message in operation_exercise.evaluate(TRACES, unit_test_ops=unit_ops):
+        for message in operation_exercise.evaluate(TRACES):
             report["errors"].append({"case": "operation_exercise", "sdk": "all", "error": message})
             print(f"FAIL operation_exercise: {message}", file=sys.stderr, flush=True)
         (HERE / "operation-differential.json").write_text(
@@ -2109,7 +2113,10 @@ def main():
             "contract_ids": linked,
             "status": feature["differential_status"],
             "contracts_complete": linked_complete,
-            "complete": linked_complete and feature["differential_status"] == "covered" and matrix_complete,
+            # `covered` needs named cases that exist: a family that only borrows its contracts' cases proves nothing itself.
+            "cases": feature.get("cases", []),
+            "complete": linked_complete and feature["differential_status"] == "covered" and matrix_complete
+            and bool(feature.get("cases")) and all(case_id in selected_case_ids for case_id in feature["cases"]),
         })
     api_member_rows = []
     host_coverage_by_id = {row["id"]: row for row in host_adapter_coverage}

@@ -2,11 +2,12 @@
   "schema_version": 2,
   "unit": "non-blank non-comment, non-documentation lines of hand-written SDK source",
   "budget": {
-    "go": 2438,
-    "csharp": 1285,
-    "java": 2048,
-    "python": 1175,
-    "typescript": 561
+    "go": 150,
+    "csharp": 150,
+    "java": 150,
+    "python": 150,
+    "typescript": 150,
+    "rust": 150
   },
   "note": "Every SDK is counted the same way: kernel lines (check_generated.py, one KERNEL_CAP for all) plus declared glue lines (glue.json, as check_glue.py counts them)."
 }
