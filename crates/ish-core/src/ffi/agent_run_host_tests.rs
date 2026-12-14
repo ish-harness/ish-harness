@@ -579,7 +579,7 @@ fn mcp_agent_tools_run_through_the_transport() {
         .lock()
         .iter()
         .all(|(name, _)| name == "__ish_model"));
-    invoke("mcp.transport.close", json!({"handle": handle}));
+    invoke("handle.close", json!({"handle": handle}));
 }
 
 fn persistence_payload(host_persistence: Value) -> Value {

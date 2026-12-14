@@ -334,7 +334,7 @@ fn ffi_durable_mailbox_open_send_pop_stats_close_survives_reopen() {
         assert_eq!(sent["data"]["sequence"], expected_seq, "{sent}");
     }
     let closed: serde_json::Value = serde_json::from_str(&ish_invoke_json(
-        "events.durable_mailbox.close",
+        "handle.close",
         &serde_json::json!({"handle":first_handle}).to_string(),
     ))
     .unwrap();
@@ -386,7 +386,7 @@ fn ffi_durable_mailbox_open_send_pop_stats_close_survives_reopen() {
     assert_eq!(popped["data"]["message"]["seq"], 2, "{popped}");
     assert_eq!(popped["data"]["message"]["payload"], "second", "{popped}");
     let final_close: serde_json::Value = serde_json::from_str(&ish_invoke_json(
-        "events.durable_mailbox.close",
+        "handle.close",
         &serde_json::json!({"handle":handle}).to_string(),
     ))
     .unwrap();
@@ -968,15 +968,12 @@ fn ffi_call(op: &str, payload: serde_json::Value) -> serde_json::Value {
     serde_json::from_str(&ish_core::ffi::ish_invoke_json(op, &payload.to_string())).unwrap()
 }
 
-/// `handle.close` and `events.durable_mailbox.close` are the same operation on a durable mailbox:
-/// both remove the registered mailbox and answer `{"closed": bool}`, and a second close answers false.
+/// `handle.close` is the one close of a durable mailbox (there is no kind-specific close operation): it
+/// removes the registered mailbox and answers `{"closed": bool}`, and a second close answers false.
 #[test]
-fn handle_close_and_durable_mailbox_close_are_equivalent() {
+fn handle_close_closes_a_durable_mailbox() {
     let dir = tempfile::tempdir().unwrap();
-    for (index, close_op) in ["handle.close", "events.durable_mailbox.close"]
-        .into_iter()
-        .enumerate()
-    {
+    for (index, close_op) in ["handle.close"].into_iter().enumerate() {
         let path = dir.path().join(format!("close-{index}.sqlite"));
         let opened = ffi_call(
             "events.durable_mailbox.open",
@@ -1004,15 +1001,14 @@ fn handle_close_and_durable_mailbox_close_are_equivalent() {
             serde_json::json!({"handle": handle}),
         );
         assert_eq!(stats["ok"], false, "{close_op}: {stats}");
-        // Closing again, or through the other op, is a plain `false`.
-        for again in ["handle.close", "events.durable_mailbox.close"] {
-            let twice = ffi_call(again, serde_json::json!({"handle": handle}));
-            assert_eq!(
-                twice["data"],
-                serde_json::json!({"closed": false}),
-                "{again}: {twice}"
-            );
-        }
+        // Closing again is a plain `false`.
+        let again = "handle.close";
+        let twice = ffi_call(again, serde_json::json!({"handle": handle}));
+        assert_eq!(
+            twice["data"],
+            serde_json::json!({"closed": false}),
+            "{again}: {twice}"
+        );
         // Durable state survives either close.
         let reopened = ffi_call(
             "events.durable_mailbox.open",

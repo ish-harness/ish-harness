@@ -2,7 +2,7 @@
 
 `ish-core` is the shared Rust implementation of ISH Harness. Every language SDK binds it through this C ABI: UTF-8 JSON operations plus opaque, process-local handles.
 
-The ABI is at version 3.0 and accepts 473 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
+The ABI is at version 4.0 and accepts 472 operations. Portable policy and state transitions stay in Rust; the SDKs only convert values and run host-language callbacks.
 
 ## How the SDKs use the ABI
 
@@ -105,7 +105,7 @@ Include `include/ish.h`. The header is generated from the Rust entry points and 
 - The high 16 bits are the ABI major; the low 16 bits are the minor.
 - `ISH_ABI_VERSION_MAJOR` and `ISH_ABI_VERSION_MINOR` in `ish.h` are the ABI the header describes.
 - Wrappers should reject an incompatible major (one other than `ISH_ABI_VERSION_MAJOR`) and a minor below `ISH_ABI_VERSION_MINOR`.
-- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`).
+- New operations and optional JSON fields may be added within an ABI major; removing an operation starts a new major (2.0 removed `agent.stream.next`, which `agent.stream.advance` replaces; 3.0 removed `host.blocking_call_in_async_context`, which no SDK calls (a blocking call runs wherever it is made), and added `stream.demand.validate`, `host.value.require`, `host.options.validate`, `model.argument.check`, `persistence.argument.check`, `mcp.server.register` and `agent.subagent.require_executor`; 4.0 (package 0.1.6) removed `permissions.remove`, `events.durable_mailbox.close` and `mcp.transport.close` (`handle.close` closes every kind), made an error envelope's `details` always an object, and added `host.state.require` and `agent.stream.demand`).
 
 ### Calling an operation
 
@@ -270,7 +270,7 @@ See [CALLBACKS.md](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/C
 ### Schemas and validation
 
 - The [machine-readable operation inventory](https://github.com/ish-harness/ish-harness/blob/main/sdks/c/abi/operations.json) records the current ABI version and accepted operation names.
-- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 473 operations with a request and a response schema each.
+- The [operation schema catalog](https://github.com/ish-harness/ish-harness/blob/main/crates/ish-core/schemas/operation-schemas.json) is embedded in `ish-core` and retrievable through `abi.schema`. It covers all 472 operations with a request and a response schema each.
 - A new operation cannot land without its schemas: the checker fails when any manifest operation is missing from the catalog.
 - `abi.validate` asks the Rust validator to check a payload against a published request schema. Ordinary calls keep their existing defaulting behavior.
 - CI checks schema field reads and ensures the catalog uses only validator-supported keywords. Coverage is complete.
@@ -669,7 +669,7 @@ The complete operation name reference is the last section of this page so that t
 
 ## Complete operation name reference
 
-This list contains all 473 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
+This list contains all 472 operation names currently accepted by the Rust C ABI dispatcher. It is grouped by the first segment of the name and sorted alphabetically.
 
 ### a2a
 
@@ -708,6 +708,7 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 - `agent.run`
 - `agent.stream.advance`
 - `agent.stream.close`
+- `agent.stream.demand`
 - `agent.stream.event`
 - `agent.stream.open`
 - `agent.stream.result`
@@ -939,7 +940,6 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 - `events.create`
 - `events.durable_mailbox.ack`
 - `events.durable_mailbox.claim`
-- `events.durable_mailbox.close`
 - `events.durable_mailbox.open`
 - `events.durable_mailbox.pop`
 - `events.durable_mailbox.send`
@@ -976,6 +976,7 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 
 - `host.handlers.add`
 - `host.options.validate`
+- `host.state.require`
 - `host.value.require`
 
 ### http_server
@@ -1009,7 +1010,6 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 - `mcp.transport.agent_tools`
 - `mcp.transport.call`
 - `mcp.transport.call_tool`
-- `mcp.transport.close`
 - `mcp.transport.get_prompt`
 - `mcp.transport.list_prompts`
 - `mcp.transport.list_resources`
@@ -1079,7 +1079,6 @@ This list contains all 473 operation names currently accepted by the Rust C ABI 
 - `permissions.create`
 - `permissions.describe`
 - `permissions.explain_file_tool`
-- `permissions.remove`
 
 ### persistence
 

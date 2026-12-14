@@ -241,6 +241,7 @@ enum HandleKind {
     Acp,
     McpClient,
     AgentStream,
+    ControlPlane,
 }
 
 fn handle_kind(handle: &str) -> Option<HandleKind> {
@@ -278,6 +279,10 @@ fn handle_kind(handle: &str) -> Option<HandleKind> {
         ("acp_", HandleKind::Acp),
         ("mcp_client_", HandleKind::McpClient),
         (super::stream::STREAM_HANDLE_PREFIX, HandleKind::AgentStream),
+        (
+            super::control_plane::HANDLE_PREFIX,
+            HandleKind::ControlPlane,
+        ),
     ]
     .into_iter()
     .find_map(|(prefix, kind)| handle.starts_with(prefix).then_some(kind))
@@ -331,6 +336,7 @@ pub(super) fn close_registered_handle(
             }
         }
         HandleKind::AgentStream => super::stream::close_handle(handle),
+        HandleKind::ControlPlane => super::control_plane::close_handle(handle),
         HandleKind::Mailbox => reg.mailboxes.remove(handle).is_some(),
         HandleKind::DurableMailbox => reg.durable_mailboxes.remove(handle).is_some(),
         HandleKind::Permissions => reg.permissions.remove(handle).is_some(),
@@ -379,7 +385,7 @@ pub(super) fn close_registered_handle(
         }
         HandleKind::Guardrail => reg.guardrails.remove(handle).is_some(),
         HandleKind::AsyncJobs => reg.async_jobs.remove(handle).is_some(),
-        HandleKind::AsyncFleet => super::async_fleet::close_fleet(reg, handle),
+        HandleKind::AsyncFleet => super::async_fleet::close_fleet(reg, handle).is_some(),
         HandleKind::A2A => reg.a2a_logs.remove(handle).is_some(),
         HandleKind::AguiStream => {
             if let Some((_, stream)) = reg.agui_streams.remove(handle) {
@@ -420,6 +426,7 @@ mod tests {
             ("policy_1", HandleKind::DataPlanePolicy),
             ("masker_1", HandleKind::Masker),
             ("wal_1", HandleKind::Persistence),
+            ("cp_1", HandleKind::ControlPlane),
             ("context_1", HandleKind::Context),
             ("mem_1", HandleKind::Memory),
             ("bm25_1", HandleKind::Bm25),
@@ -560,5 +567,70 @@ mod tests {
         assert!(close_registered_handle(&registry, "wal_close_flush").unwrap());
         assert_eq!(logger.ring_buffer_stats().2, 0);
         assert!(!registry.persistence.contains_key("wal_close_flush"));
+    }
+
+    /// Every facade handle kind closes through `handle.close` (no SDK picks a close operation per kind).
+    #[test]
+    fn every_facade_handle_kind_closes_through_handle_close() {
+        let facades: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../sdks/c/abi/facades.json")).unwrap();
+        let kinds = facades["handle_kinds"].as_object().unwrap();
+        assert!(kinds.len() > 20);
+        for (kind, spec) in kinds {
+            assert_eq!(spec["close"], "handle.close", "{kind}");
+        }
+    }
+
+    #[test]
+    fn handle_close_tears_down_permissions_mailboxes_and_unknown_handles() {
+        let invoke = |op: &str, args: serde_json::Value| -> serde_json::Value {
+            serde_json::from_str(&super::super::ish_invoke_json(op, &args.to_string())).unwrap()
+        };
+        let created = invoke("permissions.create", serde_json::json!({}));
+        let handle = created["data"]["handle"].as_str().unwrap().to_owned();
+        let closed = invoke("handle.close", serde_json::json!({"handle": handle}));
+        assert_eq!(closed["data"], serde_json::json!({"closed": true}));
+        let again = invoke("handle.close", serde_json::json!({"handle": handle}));
+        assert_eq!(again["data"], serde_json::json!({"closed": false}));
+        let unknown = invoke("handle.close", serde_json::json!({"handle": "nothing_1"}));
+        assert_eq!(unknown["data"], serde_json::json!({"closed": false}));
+        // A stopped control plane, an MCP client and the removed per-kind close operations.
+        for removed in [
+            "permissions.remove",
+            "mcp.transport.close",
+            "events.durable_mailbox.close",
+        ] {
+            let out = invoke(removed, serde_json::json!({"handle": "x_1"}));
+            assert_eq!(out["ok"], false, "{removed}");
+        }
+    }
+
+    #[cfg(feature = "server")]
+    #[test]
+    fn handle_close_stops_a_control_plane_server() {
+        let invoke = |op: &str, args: serde_json::Value| -> serde_json::Value {
+            serde_json::from_str(&super::super::ish_invoke_json(op, &args.to_string())).unwrap()
+        };
+        let root = tempfile::tempdir().unwrap();
+        let started = invoke(
+            "control_plane.start",
+            serde_json::json!({"port": 0, "workspace": root.path().to_string_lossy(),
+                "admin_api_key": "handle-close-admin-key-32-characters-x"}),
+        );
+        assert_eq!(started["ok"], true, "{started}");
+        let handle = started["data"]["handle"].as_str().unwrap().to_owned();
+        assert!(handle.starts_with("cp_"));
+        let closed = invoke("handle.close", serde_json::json!({"handle": handle}));
+        assert_eq!(closed["data"], serde_json::json!({"closed": true}));
+        // Stopped: its status is refused and a second close is false.
+        assert_eq!(
+            invoke(
+                "control_plane.status",
+                serde_json::json!({"handle": handle})
+            )["ok"],
+            false
+        );
+        let again = invoke("handle.close", serde_json::json!({"handle": handle}));
+        assert_eq!(again["data"], serde_json::json!({"closed": false}));
     }
 }

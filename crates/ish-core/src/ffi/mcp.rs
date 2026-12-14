@@ -65,7 +65,6 @@ pub(super) fn dispatch(
             | "mcp.transport.call"
             | "mcp.transport.agent_tools"
             | "mcp.transport.notify"
-            | "mcp.transport.close"
             | "mcp.transport.start"
             | "mcp.transport.list_tools"
             | "mcp.transport.call_tool"
@@ -630,10 +629,6 @@ pub(super) fn dispatch(
                 client.send_notification(&method, &params).await
             })??;
             Ok(json!({"sent":true}))
-        }
-        "mcp.transport.close" => {
-            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
-            Ok(json!({"closed": super::close_registered_handle(reg, handle)?}))
         }
         "mcp.transport.start" => {
             let given = |field: &str| args.get(field).is_some_and(|value| !value.is_null());
@@ -1220,7 +1215,7 @@ mod tests {
         );
         assert_eq!(tools["ok"], true, "{tools}");
         assert_eq!(tools["data"]["tools"][0]["name"], "lookup");
-        let closed = invoke("mcp.transport.close", json!({"handle":handle}));
+        let closed = invoke("handle.close", json!({"handle":handle}));
         assert_eq!(closed["data"]["closed"], true);
         server.join().unwrap();
     }

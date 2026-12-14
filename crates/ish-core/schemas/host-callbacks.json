@@ -1,6 +1,6 @@
 {
   "host_callbacks_spec_version": 1,
-  "description": "Rust-owned spec of the host callback surface that ish.h only describes in comments: the convention of each callback kind, the request/response schemas of the entry points that take callbacks, and the payload schemas of the callbacks themselves. SDK generators emit typed entry points, graph types and connector interfaces from it; sdks/c/scripts/check_host_callbacks.py gates it against sdks/c/include/ish.h and the operation schemas. Every schema is self-contained ($defs are local) and uses the dialect of crates/ish-core/schemas/operation-schemas.json. Failure report (every callback kind, also the error_text of ish_ffi_callback_fail): the SDK kernel reports a failed host callback as compact JSON {\"type\": \"<host error class name>\", \"message\": \"<host error message>\"} plus \"code\" and \"details\" when the host error is one of the SDK's typed ISH errors. Rust parses it in one place (text that is not such an object is {type: \"Error\", message: <text>}) and uses `message` as the failure text, never the raw JSON.",
+  "description": "Rust-owned spec of the host callback surface that ish.h only describes in comments: the convention of each callback kind, the request/response schemas of the entry points that take callbacks, and the payload schemas of the callbacks themselves. SDK generators emit typed entry points, graph types and connector interfaces from it; sdks/c/scripts/check_host_callbacks.py gates it against sdks/c/include/ish.h and the operation schemas. Every schema is self-contained ($defs are local) and uses the dialect of crates/ish-core/schemas/operation-schemas.json. Failure report (every callback kind, also the error_text of ish_ffi_callback_fail): the SDK kernel reports a failed host callback as compact JSON {\"type\": \"HostError\", \"message\": \"<host error message>\"} plus \"code\" and \"details\" (any JSON value; an object is the details, any other value is carried as {\"value\": <it>}) when the host error is one of the SDK's typed ISH errors. Rust parses it in one place (text that is not such an object is the message) and uses `message` as the failure text, never the raw JSON; `type` only marks the text as a report and is never read, matched or shown.",
   "callback_kinds": {
     "stream": {
       "typedef": "ish_stream_callback",
@@ -2168,6 +2168,32 @@
           }
         }
       }
+    }
+  },
+  "notices": {
+    "description": "Reserved notices Rust sends to a host's completion callback with request id 0 (no reply is expected). They are the only notices; the host runs no handler for a notice and applies exactly these rules, the same in every SDK.",
+    "cancel": {
+      "name": "__ish_cancel",
+      "args": {
+        "id": "integer: the abandoned request id",
+        "reason": "string: cancelled or timeout"
+      },
+      "rule": "Rust sends it once for every request it abandons (a cancelled call, a closed host, a handler timeout, a cancelled fleet job), also when the call returns before the waiting thread noticed. The host cancels that request's handler and ignores a notice for an id it no longer holds. A call needs no host-side sweep of its pending requests at its end: every one Rust abandoned has had its notice."
+    },
+    "closed": {
+      "names": [
+        "__ish_storage_closed",
+        "__ish_fleet_closed",
+        "__ish_host_callback_closed",
+        "__ish_http_server_closed"
+      ],
+      "rule": "Sent once by an entry point whose callbacks outlive the call, after its last call returned; notify is never called again. The host releases the session that received it. A failed open retains nothing and sends none."
+    },
+    "done": {
+      "names": [
+        "__ish_done"
+      ],
+      "rule": "Sent by a pump (ish_ffi_pump_*) when the pumped call has returned; args is its response envelope. It ends the pump loop."
     }
   }
 }

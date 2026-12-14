@@ -1,6 +1,6 @@
 {
   "error_codes_spec_version": 1,
-  "description": "Rust-owned catalogue of the stable machine codes in the `code` member of an error envelope ({\"ok\":false,\"error\":...,\"code\":...,\"details\":...}). Hosts classify failures by code and never by message text; the `error` text is Rust's and every SDK uses it verbatim as the message. Each code names its error `type`: SDK generators emit one typed error per type (Go `<type>Error` view and `Err<type>` sentinel, TypeScript `<type>Error`, C# and Java `<type>Exception`, Python `<type>Error`), each a subclass of the SDK's base error carrying `code`, `details` and the message; several codes may share a type, and a type's constructor uses its first code. `python_builtin` (optional) is the Python builtin exception the type's Python class also subclasses (all codes of one type agree). `details` lists the members the envelope's details may carry (all optional; JSON Schema type keywords). Every envelope's details may also carry the callback members of host_callback_failed (`callback_details`). ish-core's tests check that every code Rust emits is listed here.",
+  "description": "Rust-owned catalogue of the stable machine codes in the `code` member of an error envelope ({\"ok\":false,\"error\":...,\"code\":...,\"details\":...}). Hosts classify failures by code and never by message text; the `error` text is Rust's and every SDK uses it verbatim as the message. Each code names its error `type`: SDK generators emit one typed error per type (Go `<type>Error` view and `Err<type>` sentinel, TypeScript `<type>Error`, C# and Java `<type>Exception`, Python `<type>Error`), each a subclass of the SDK's base error carrying `code`, `details` and the message; several codes may share a type, and a type's constructor uses its first code. `python_builtin` (optional) is the Python builtin exception the type's Python class also subclasses (all codes of one type agree). `details` lists the members the envelope's details may carry (all optional; JSON Schema type keywords). `details` is always a JSON object (`{}` when the failure has none). A host error that reports a code carries its own details (any JSON value; an object as given, any other value as {\"value\": <it>}). Every envelope's details may also carry the callback members of host_callback_failed (`callback_details`). ish-core's tests check that every code Rust emits is listed here.",
   "callback_details": {
     "callback_id": {
       "type": "integer",
@@ -478,7 +478,32 @@
     },
     "host_callback_not_registered": {
       "type": "HostCallbackNotRegistered",
-      "description": "A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list (\"no callback registered for tool '<name>'\", \"no callback registered for workflow step '<handler>'\").",
+      "description": "A planned tool, side effect, workflow step or protocol handler needs a host callback that registered_tools / registered_handlers does not list (\"no callback registered for tool '<name>'\", \"no callback registered for workflow step '<handler>'\"). host.state.require (subjects handler, tool, workflow_step, workflow_step_store, subagent, host_persistence, storage_connector; states not_registered, missing, not_implemented) raises it with Rust's text for a host that has no such handler, subagent, store, persistence object or connector method (\"no host handler for <name>\", \"host subagent '<name>' is not registered\", \"host persistence does not implement <hook>\", \"the connector does not implement <method>\").",
+      "details": {}
+    },
+    "client_closed": {
+      "type": "ClientClosed",
+      "description": "A call was made on an ISH client the host closed. The error text is 'the ISH client is closed'. Raised through host.state.require (subject client, state closed): the host reports the fact, Rust words and codes the error, so it is the same in every SDK.",
+      "details": {}
+    },
+    "runner_closed": {
+      "type": "RunnerClosed",
+      "description": "A call was made on a Runner the host closed. The error text is 'the runner is closed'. Raised through host.state.require (subject runner, state closed).",
+      "details": {}
+    },
+    "stream_closed": {
+      "type": "StreamClosed",
+      "description": "A call was made on an agent stream or an HTTP stream the host closed. The error text is 'the stream is closed' or 'the HTTP stream is closed'. Raised through host.state.require (subject stream or http_stream, state closed).",
+      "details": {}
+    },
+    "stream_not_open": {
+      "type": "StreamNotOpen",
+      "description": "The agent HTTP server asked for the next events of a request that has no open stream. The error text is 'no open stream for request <request_id>'. Raised through host.state.require (subject http_stream, state missing).",
+      "details": {}
+    },
+    "handle_closed": {
+      "type": "HandleClosed",
+      "description": "A call was made on a facade object whose handle the host closed. The error text is '<name> is closed'. Raised through host.state.require (subject handle, state closed, name the object's name).",
       "details": {}
     },
     "status_lookup_not_provided": {
