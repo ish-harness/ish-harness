@@ -1,5 +1,5 @@
-use ish_harness::data_plane::tool_backend::ToolBackend;
-use ish_harness::{Agent, LocalSandbox, OpenAIModel};
+use ish_core::data_plane::tool_backend::ToolBackend;
+use ish_core::{Agent, LocalSandbox, OpenAIModel};
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Arc;

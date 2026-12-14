@@ -1394,14 +1394,6 @@
           "fixed": {
             "blackboard_only": true
           }
-        },
-        {
-          "name": "get_tools",
-          "op": "context.agent_tools",
-          "result": "tools",
-          "fixed": {
-            "blackboard_only": true
-          }
         }
       ],
       "excluded": {}
@@ -1487,11 +1479,6 @@
       "methods": [
         {
           "name": "mark_cacheable_text",
-          "op": "model.cacheable_text",
-          "result": "block"
-        },
-        {
-          "name": "mark_prompt_cacheable",
           "op": "model.cacheable_text",
           "result": "block"
         }
@@ -2408,11 +2395,6 @@
           "result": "*"
         },
         {
-          "name": "metrics",
-          "op": "metrics.snapshot",
-          "result": "*"
-        },
-        {
           "name": "call_counts",
           "op": "metrics.snapshot",
           "result": "calls"
@@ -2643,14 +2625,52 @@
           "result": "published"
         },
         {
-          "name": "clone",
+          "name": "copy",
           "op": "runner.registers.clone",
           "result": "*"
         }
       ],
       "excluded": {}
     },
-    "WorkflowGraph": {
+    "McpServer": {
+      "handle_kind": "mcp_server",
+      "prefixes": [
+        "mcp.server."
+      ],
+      "methods": [
+        {
+          "name": "configure",
+          "op": "mcp.server.configure",
+          "result": null
+        },
+        {
+          "name": "register",
+          "op": "mcp.server.register",
+          "result": "*"
+        }
+      ],
+      "dynamic_handler_methods": [
+        {
+          "name": "handle",
+          "entry": "ish_ffi_call_with_handlers",
+          "op": "mcp.server.handle",
+          "result": "response"
+        },
+        {
+          "name": "serve_stdio",
+          "entry": "ish_ffi_call_with_handlers",
+          "op": "mcp.server.serve_stdio",
+          "result": "messages"
+        }
+      ],
+      "excluded": {
+        "mcp.server.complete_result": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
+        "mcp.server.complete_tool": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
+        "mcp.server.dispatch": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
+        "mcp.server.error": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves."
+      }
+    },
+    "WorkflowGraphBuilder": {
       "handle_kind": "workflow_graph",
       "prefixes": [
         "workflow.graph."
@@ -2698,44 +2718,6 @@
         }
       ],
       "excluded": {}
-    },
-    "McpServer": {
-      "handle_kind": "mcp_server",
-      "prefixes": [
-        "mcp.server."
-      ],
-      "methods": [
-        {
-          "name": "configure",
-          "op": "mcp.server.configure",
-          "result": null
-        },
-        {
-          "name": "register",
-          "op": "mcp.server.register",
-          "result": "*"
-        }
-      ],
-      "dynamic_handler_methods": [
-        {
-          "name": "handle",
-          "entry": "ish_ffi_call_with_handlers",
-          "op": "mcp.server.handle",
-          "result": "response"
-        },
-        {
-          "name": "serve_stdio",
-          "entry": "ish_ffi_call_with_handlers",
-          "op": "mcp.server.serve_stdio",
-          "result": "messages"
-        }
-      ],
-      "excluded": {
-        "mcp.server.complete_result": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
-        "mcp.server.complete_tool": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
-        "mcp.server.dispatch": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves.",
-        "mcp.server.error": "Rust calls it inside mcp.server.handle (dispatch, completion and error answers); hosts never sequence an MCP request themselves."
-      }
     }
   }
 }

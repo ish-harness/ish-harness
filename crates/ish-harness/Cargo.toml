@@ -6,8 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Isolated State Harness: Rust SDK facade over ish-core."
-default-run = "ish"
+description = "Isolated State Harness: the generated Rust SDK over ish-core."
 documentation = "https://ish-harness.github.io/docs/getting-started/rust"
 readme = "README.md"
 keywords = ["agents", "llm", "harness", "async"]
@@ -16,3 +15,6 @@ categories = ["api-bindings", "asynchronous", "development-tools"]
 [dependencies]
 ish-core = { version = "0.1.6", path = "../ish-core" }
 tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true

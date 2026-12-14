@@ -1,0 +1,18 @@
+[package]
+name = "ish-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "ish: the Rust headless agent runner of the ISH Harness."
+publish = false
+
+[[bin]]
+name = "ish"
+path = "src/main.rs"
+
+[dependencies]
+ish-core = { version = "0.1.6", path = "../ish-core" }
+tokio.workspace = true

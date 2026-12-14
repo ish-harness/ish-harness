@@ -1167,6 +1167,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ish-cli"
+version = "0.1.6"
+dependencies = [
+ "ish-core",
+ "tokio",
+]
+
+[[package]]
 name = "ish-context"
 version = "0.1.6"
 dependencies = [
@@ -1293,7 +1301,10 @@ name = "ish-harness"
 version = "0.1.6"
 dependencies = [
  "ish-core",
+ "serde",
+ "serde_json",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
